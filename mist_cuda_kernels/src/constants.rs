@@ -5,7 +5,6 @@ use crate::attention_tiling::AttentionTiling;
 use crate::column_gram_kernel_shapes::ColumnGramKernelShapes;
 use crate::cuda_kernel::CudaKernel;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
-use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::layer_norm_kernel::LayerNormKernel;
 use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
@@ -114,18 +113,6 @@ pub(crate) const MIXTURE_OF_EXPERTS_LIMITS: MixtureOfExpertsLimits =
 /// The build script's `PROJECTION_TILE_*`, `MMA_*` and `NVFP4_EXPERT_TILE_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const PROJECTION_TILE: ProjectionTile =
     include!(concat!(env!("OUT_DIR"), "/projection_tile.rs"));
-pub(crate) const GATHER_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
-    embedding_element_bytes: size_of::<u16>(),
-    embedding_rows_argument: KernelBufferArgument::GatherEmbeddingRowsEmbeddingRows,
-    token_ids_argument: KernelBufferArgument::GatherEmbeddingRowsTokenIds,
-    gathered_rows_argument: KernelBufferArgument::GatherEmbeddingRowsGatheredRows,
-};
-pub(crate) const GATHER_F32_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
-    embedding_element_bytes: size_of::<f32>(),
-    embedding_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsEmbeddingRows,
-    token_ids_argument: KernelBufferArgument::GatherF32EmbeddingRowsTokenIds,
-    gathered_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsGatheredRows,
-};
 pub(crate) const F32_AFFINE_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernels: ProjectionKernels::RowsAndRowTiles {
         rows_kernel: CudaKernel::F32AffineRows,

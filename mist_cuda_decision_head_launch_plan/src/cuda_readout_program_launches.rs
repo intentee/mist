@@ -12,6 +12,7 @@ use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::layer_norm_rows::LayerNormRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
+use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_decision_head_program_ir::readout_plane::ReadoutPlane;
 use mist_decision_head_program_ir::readout_plane_disposition::ReadoutPlaneDisposition;
 
@@ -122,8 +123,8 @@ impl CudaReadoutProgramLaunches {
     {
         match operation {
             CudaReadoutOperationRegions::Affine { weight, bias } => match input_rows {
-                CudaReadoutPlaneRows::F32(input_rows) => {
-                    Ok(KernelLaunch::F32AffineRows(AffineRows {
+                CudaReadoutPlaneRows::F32(input_rows) => Ok(KernelLaunch::Unsplit(Box::new(
+                    UnsplitKernelLaunch::F32AffineRows(AffineRows {
                         projection: LinearRows {
                             input_rows,
                             weight,
@@ -133,8 +134,8 @@ impl CudaReadoutProgramLaunches {
                             output_rows,
                         },
                         bias,
-                    }))
-                }
+                    }),
+                ))),
                 CudaReadoutPlaneRows::Bf16(_) => Err(
                     CudaHiddenStateReadoutLaunchesError::AffineOfFinalHiddenStateUnsupported {
                         instruction_index,
@@ -157,12 +158,12 @@ impl CudaReadoutProgramLaunches {
                 };
 
                 Ok(match input_rows {
-                    CudaReadoutPlaneRows::Bf16(input_rows) => {
-                        KernelLaunch::LayerNormRows(layer_norm_rows(input_rows))
-                    }
-                    CudaReadoutPlaneRows::F32(input_rows) => {
-                        KernelLaunch::F32LayerNormRows(layer_norm_rows(input_rows))
-                    }
+                    CudaReadoutPlaneRows::Bf16(input_rows) => KernelLaunch::Unsplit(Box::new(
+                        UnsplitKernelLaunch::LayerNormRows(layer_norm_rows(input_rows)),
+                    )),
+                    CudaReadoutPlaneRows::F32(input_rows) => KernelLaunch::Unsplit(Box::new(
+                        UnsplitKernelLaunch::F32LayerNormRows(layer_norm_rows(input_rows)),
+                    )),
                 })
             }
         }

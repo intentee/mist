@@ -1,13 +1,13 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
+use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
+use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 
 #[test]
 fn gathered_f32_rows_are_the_bfloat16_rounding_of_their_embedding_rows() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let device = kernels.device();
+    let device = CudaDevice::open(0).unwrap();
+    let kernels = EmbeddingLookupKernels::load(&device).unwrap();
     let embedding_rows: Vec<u8> = [
         1.0_f32,
         f32::from_bits(0x3f80_8000),
@@ -32,14 +32,17 @@ fn gathered_f32_rows_are_the_bfloat16_rounding_of_their_embedding_rows() {
         .copy_to_device(&token_ids_allocation, 0, &token_ids)
         .unwrap();
     kernels
-        .gather_f32_embedding_rows(GatherEmbeddingRows {
-            embedding_rows: *embedding_rows_allocation,
-            embedding_row_count: NonZeroU32::new(2).unwrap(),
-            column_count: NonZeroU32::new(3).unwrap(),
-            token_ids: *token_ids_allocation,
-            token_count: NonZeroU32::new(2).unwrap(),
-            gathered_rows: *gathered_rows_allocation,
-        })
+        .gather_f32_embedding_rows(
+            &device,
+            GatherEmbeddingRows {
+                embedding_rows: *embedding_rows_allocation,
+                embedding_row_count: NonZeroU32::new(2).unwrap(),
+                column_count: NonZeroU32::new(3).unwrap(),
+                token_ids: *token_ids_allocation,
+                token_count: NonZeroU32::new(2).unwrap(),
+                gathered_rows: *gathered_rows_allocation,
+            },
+        )
         .unwrap();
     device
         .copy_from_device(&gathered_rows_allocation, 0, &mut gathered_rows)

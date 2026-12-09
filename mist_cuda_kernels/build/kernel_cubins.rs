@@ -126,7 +126,7 @@ const GRAM_STAGED_ROWS: u32 = 16;
 /// Threads along each side of a Gram accumulation tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GRAM_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 66] = [
+const KERNEL_NAMES: [&str; 64] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -150,8 +150,6 @@ const KERNEL_NAMES: [&str; 66] = [
     "gated_delta_rule_heads",
     "gated_delta_rule_heads_of_one_new_token_per_sequence",
     "gated_rms_norm_rows",
-    "gather_embedding_rows",
-    "gather_f32_embedding_rows",
     "group_expert_assignments",
     "highest_vocabulary_logit_rows",
     "layer_norm_rows",

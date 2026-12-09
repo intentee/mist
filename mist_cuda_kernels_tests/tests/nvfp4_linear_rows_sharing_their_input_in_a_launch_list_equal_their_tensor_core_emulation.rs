@@ -8,6 +8,7 @@ use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
+use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_linear_rows_case::Nvfp4LinearRowsCase;
 use mist_dtype::dtype::Dtype;
@@ -65,19 +66,21 @@ fn nvfp4_linear_rows_sharing_their_input_in_a_launch_list_equal_their_tensor_cor
                 .unwrap();
 
             launch_list_builder
-                .push(KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
-                    input_rows: shared_input.regions(),
-                    weight: Nvfp4Weight {
-                        packed_rows: *packed_rows,
-                        block_scale_rows: *block_scale_rows,
-                    },
-                    accumulator_scales: *accumulator_scale_values,
-                    output_columns_per_accumulator_scale: *output_columns_per_accumulator_scale,
-                    row_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
-                    input_row_bytes: token_rows.row_bytes,
-                    output_column_count: *output_column_count,
-                    output_rows: *output_rows,
-                }))
+                .push(KernelLaunch::Unsplit(Box::new(
+                    UnsplitKernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                        input_rows: shared_input.regions(),
+                        weight: Nvfp4Weight {
+                            packed_rows: *packed_rows,
+                            block_scale_rows: *block_scale_rows,
+                        },
+                        accumulator_scales: *accumulator_scale_values,
+                        output_columns_per_accumulator_scale: *output_columns_per_accumulator_scale,
+                        row_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
+                        input_row_bytes: token_rows.row_bytes,
+                        output_column_count: *output_column_count,
+                        output_rows: *output_rows,
+                    }),
+                )))
                 .unwrap();
 
             [

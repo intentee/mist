@@ -1,13 +1,13 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
+use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
+use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 
 #[test]
 fn gathered_rows_are_the_embedding_rows_of_the_token_ids() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let device = kernels.device();
+    let device = CudaDevice::open(0).unwrap();
+    let kernels = EmbeddingLookupKernels::load(&device).unwrap();
     let embedding_rows: Vec<u8> = (0_u16..12).flat_map(u16::to_le_bytes).collect();
     let token_ids: Vec<u8> = [2_u32, 0, 2]
         .into_iter()
@@ -25,19 +25,22 @@ fn gathered_rows_are_the_embedding_rows_of_the_token_ids() {
         .copy_to_device(&token_ids_allocation, 0, &token_ids)
         .unwrap();
     kernels
-        .gather_embedding_rows(GatherEmbeddingRows {
-            embedding_rows: *embedding_rows_allocation,
-            embedding_row_count: NonZeroU32::new(4).unwrap(),
-            column_count: NonZeroU32::new(3).unwrap(),
-            token_ids: *token_ids_allocation,
-            token_count: NonZeroU32::new(3).unwrap(),
-            gathered_rows: *gathered_rows_allocation,
-        })
+        .gather_embedding_rows(
+            &device,
+            GatherEmbeddingRows {
+                embedding_rows: *embedding_rows_allocation,
+                embedding_row_count: NonZeroU32::new(4).unwrap(),
+                column_count: NonZeroU32::new(3).unwrap(),
+                token_ids: *token_ids_allocation,
+                token_count: NonZeroU32::new(3).unwrap(),
+                gathered_rows: *gathered_rows_allocation,
+            },
+        )
         .unwrap();
     device
         .copy_from_device(&gathered_rows_allocation, 0, &mut gathered_rows)
         .unwrap();
-    kernels.unload().unwrap();
+    kernels.unload(&device).unwrap();
 
     assert_eq!(
         gathered_rows.to_vec(),

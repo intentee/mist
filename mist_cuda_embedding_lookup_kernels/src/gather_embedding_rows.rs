@@ -6,10 +6,10 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::constants::GATHER_EMBEDDING_ROWS_KERNEL;
-use crate::constants::GATHER_F32_EMBEDDING_ROWS_KERNEL;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::gather_kernel::GatherKernel;
+use crate::constants::GATHER_EMBEDDING_ROWS_FORMAT;
+use crate::constants::GATHER_F32_EMBEDDING_ROWS_FORMAT;
+use crate::embedding_gather_format::EmbeddingGatherFormat;
+use crate::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GatherEmbeddingRows<TCount = NonZeroU32> {
@@ -45,23 +45,25 @@ impl<TCount: CountExpression> GatherEmbeddingRows<TCount> {
 }
 
 impl GatherEmbeddingRows {
-    pub(crate) fn validate_gather_embedding_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_gather(GATHER_EMBEDDING_ROWS_KERNEL)
+    pub(crate) fn validate_gather_embedding_rows(&self) -> Result<(), EmbeddingLookupKernelsError> {
+        self.validate_gather(GATHER_EMBEDDING_ROWS_FORMAT)
     }
 
-    pub(crate) fn validate_gather_f32_embedding_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_gather(GATHER_F32_EMBEDDING_ROWS_KERNEL)
+    pub(crate) fn validate_gather_f32_embedding_rows(
+        &self,
+    ) -> Result<(), EmbeddingLookupKernelsError> {
+        self.validate_gather(GATHER_F32_EMBEDDING_ROWS_FORMAT)
     }
 
     fn validate_gather(
         &self,
-        GatherKernel {
+        EmbeddingGatherFormat {
             embedding_element_bytes,
             embedding_rows_argument,
             token_ids_argument,
             gathered_rows_argument,
-        }: GatherKernel,
-    ) -> Result<(), CudaKernelsError> {
+        }: EmbeddingGatherFormat,
+    ) -> Result<(), EmbeddingLookupKernelsError> {
         let &Self {
             embedding_rows,
             embedding_row_count,
@@ -99,7 +101,7 @@ impl GatherEmbeddingRows {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(EmbeddingLookupKernelsError::BufferArgumentRejected)
     }
 }
 

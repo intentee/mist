@@ -7,6 +7,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::linear_rows::LinearRows;
+use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -39,14 +40,16 @@ fn linear_rows_of_large_calls_in_a_launch_list_equal_their_direct_launch() {
             let mut launch_list_builder = KernelLaunchListBuilder::new(counts);
 
             launch_list_builder
-                .push(KernelLaunch::LinearRows(LinearRows {
-                    row_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
-                    input_rows: linear_rows.input_rows,
-                    weight: linear_rows.weight,
-                    input_column_count: linear_rows.input_column_count,
-                    output_column_count: linear_rows.output_column_count,
-                    output_rows: linear_rows.output_rows,
-                }))
+                .push(KernelLaunch::Unsplit(Box::new(
+                    UnsplitKernelLaunch::LinearRows(LinearRows {
+                        row_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
+                        input_rows: linear_rows.input_rows,
+                        weight: linear_rows.weight,
+                        input_column_count: linear_rows.input_column_count,
+                        output_column_count: linear_rows.output_column_count,
+                        output_rows: linear_rows.output_rows,
+                    }),
+                )))
                 .and_then(|()| {
                     launch_list_builder
                         .finish()

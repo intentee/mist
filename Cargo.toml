@@ -32,6 +32,7 @@ members = [
   "mist_cuda_decision_http_server",
   "mist_cuda_device_region",
   "mist_cuda_driver_api",
+  "mist_cuda_embedding_lookup_kernels",
   "mist_cuda_forward_pass_builder",
   "mist_cuda_generation_http_server",
   "mist_cuda_gptq",
@@ -228,6 +229,7 @@ mist_cuda_decision_head_launch_plan = { path = "mist_cuda_decision_head_launch_p
 mist_cuda_decision_http_server = { path = "mist_cuda_decision_http_server" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }
+mist_cuda_embedding_lookup_kernels = { path = "mist_cuda_embedding_lookup_kernels" }
 mist_cuda_forward_pass_builder = { path = "mist_cuda_forward_pass_builder" }
 mist_cuda_generation_http_server = { path = "mist_cuda_generation_http_server" }
 mist_cuda_gptq = { path = "mist_cuda_gptq" }

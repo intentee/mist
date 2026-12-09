@@ -1,12 +1,14 @@
 use serde_json::Value;
 
 use mist_cuda_cubin_kernel_launcher_tests::constants::FIXTURE_KERNEL_CLANG_COMPILATION_DATABASE;
+use mist_cuda_embedding_lookup_kernels::constants::EMBEDDING_LOOKUP_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_gptq_kernels::constants::GPTQ_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
 
 fn main() -> Result<(), serde_json::Error> {
     [
         KERNEL_CLANG_COMPILATION_DATABASE,
+        EMBEDDING_LOOKUP_KERNEL_CLANG_COMPILATION_DATABASE,
         GPTQ_KERNEL_CLANG_COMPILATION_DATABASE,
         FIXTURE_KERNEL_CLANG_COMPILATION_DATABASE,
     ]

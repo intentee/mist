@@ -6,7 +6,7 @@ use thiserror::Error;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_continuous_batching_engine::inference_engine_error::InferenceEngineError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 
@@ -29,7 +29,7 @@ pub enum CudaSingleLayerStreamingError {
     #[error("the embedding cannot be uploaded")]
     EmbeddingNotUploaded(#[source] CudaDriverError),
     #[error("the embedding rows of the prompt tokens cannot be gathered")]
-    EmbeddingRowsNotGathered(#[source] CudaKernelsError),
+    EmbeddingRowsNotGathered(#[source] EmbeddingLookupKernelsError),
     #[error("the checkpoint holds no embedding tensor of the decoder layout")]
     EmbeddingTensorNotLocated(#[source] SafetensorsCheckpointError),
     #[error("the single-layer engine cannot be created")]

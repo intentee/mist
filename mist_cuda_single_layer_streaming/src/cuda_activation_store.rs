@@ -6,8 +6,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_transformer_decoder_tensor_inventory::embedding_layout::EmbeddingLayout;
@@ -87,10 +87,14 @@ impl CudaActivationStore {
                                     gathered_rows: *rows,
                                 };
 
+                                let embedding_lookup = kernels.embedding_lookup();
+
                                 match dtype {
-                                    DenseFloatDtype::Bf16 => kernels.gather_embedding_rows(gather),
+                                    DenseFloatDtype::Bf16 => {
+                                        embedding_lookup.gather_embedding_rows(device, gather)
+                                    }
                                     DenseFloatDtype::F32 => {
-                                        kernels.gather_f32_embedding_rows(gather)
+                                        embedding_lookup.gather_f32_embedding_rows(device, gather)
                                     }
                                 }
                                 .map_err(CudaSingleLayerStreamingError::EmbeddingRowsNotGathered)

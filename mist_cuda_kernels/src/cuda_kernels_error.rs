@@ -9,6 +9,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
+use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
 
 use crate::cuda_kernel::CudaKernel;
@@ -213,6 +214,12 @@ pub enum CudaKernelsError {
         "a listed launch names geometry {geometry_index}, which the round's planned launches do not hold"
     )]
     LaunchGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error(
+        "a listed embedding lookup names geometry {geometry_index}, which the round's planned embedding lookups do not hold"
+    )]
+    EmbeddingLookupGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error("an embedding lookup is invalid at the step capacity")]
+    EmbeddingLookupLaunchInvalidAtStepCapacity(#[source] EmbeddingLookupKernelsError),
     #[error(
         "listed delta-rule input launches name geometry {geometry_index}, which the round's planned launches do not hold"
     )]
@@ -505,6 +512,10 @@ pub enum CudaKernelsError {
     KernelsNotLoaded(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
     #[error("the kernels cannot be unloaded")]
     KernelsNotUnloaded(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
+    #[error("the embedding lookup kernels cannot be loaded")]
+    EmbeddingLookupKernelsNotLoaded(#[source] EmbeddingLookupKernelsError),
+    #[error("the embedding lookup kernels cannot be unloaded")]
+    EmbeddingLookupKernelsNotUnloaded(#[source] EmbeddingLookupKernelsError),
     #[error("the queued kernels did not complete")]
     QueuedKernelsNotCompleted { source: CudaDriverError },
     #[error("{kernel:?} did not complete")]
@@ -514,4 +525,6 @@ pub enum CudaKernelsError {
     },
     #[error("a kernel cannot be launched")]
     KernelNotLaunched(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
+    #[error("an embedding lookup kernel cannot be launched")]
+    EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
 }

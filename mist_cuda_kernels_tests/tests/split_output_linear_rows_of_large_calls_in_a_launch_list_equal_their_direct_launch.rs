@@ -7,6 +7,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
+use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_cuda_kernels_tests::output_segment_column_counts::OutputSegmentColumnCounts;
@@ -49,13 +50,15 @@ fn split_output_linear_rows_of_large_calls_in_a_launch_list_equal_their_direct_l
             let mut launch_list_builder = KernelLaunchListBuilder::new(counts);
 
             launch_list_builder
-                .push(KernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
-                    row_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
-                    input_rows: split_output_linear_rows.input_rows,
-                    weight: split_output_linear_rows.weight,
-                    input_column_count: split_output_linear_rows.input_column_count,
-                    output_segments: split_output_linear_rows.output_segments,
-                }))
+                .push(KernelLaunch::Unsplit(Box::new(
+                    UnsplitKernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
+                        row_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
+                        input_rows: split_output_linear_rows.input_rows,
+                        weight: split_output_linear_rows.weight,
+                        input_column_count: split_output_linear_rows.input_column_count,
+                        output_segments: split_output_linear_rows.output_segments,
+                    }),
+                )))
                 .and_then(|()| {
                     launch_list_builder
                         .finish()

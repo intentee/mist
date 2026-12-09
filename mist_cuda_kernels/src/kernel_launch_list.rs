@@ -1,6 +1,7 @@
 use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_batch_dimension_expressions::counts::Counts;
 use mist_batch_dimension_expressions::round_counts::RoundCounts;
+use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -8,12 +9,16 @@ use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
 use crate::kernel_launch_list_entry::KernelLaunchListEntry;
 use crate::launch_geometry::LaunchGeometry;
 use crate::round_planned_launches::RoundPlannedLaunches;
+use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
 
 #[derive(Clone, Debug)]
 pub struct KernelLaunchList<TCountExpression: CountExpression> {
     pub(crate) step_capacity: TCountExpression::Counts,
     pub(crate) delta_rule_input_geometries: Vec<DeltaRuleInputGeometry<TCountExpression>>,
-    pub(crate) launch_geometries: Vec<LaunchGeometry<TCountExpression>>,
+    pub(crate) embedding_lookup_geometries:
+        Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
+    pub(crate) unsplit_launch_geometries:
+        Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     pub(crate) launches: Vec<KernelLaunchListEntry<TCountExpression>>,
 }
 
@@ -37,8 +42,13 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
                         .iter()
                         .map(|geometry| geometry.round_planned_launches(&round_counts))
                         .collect(),
+                    embedding_lookups: self
+                        .embedding_lookup_geometries
+                        .iter()
+                        .map(|geometry| geometry.round_planned_launch(&round_counts))
+                        .collect(),
                     single_launches: self
-                        .launch_geometries
+                        .unsplit_launch_geometries
                         .iter()
                         .map(|geometry| geometry.round_planned_launch(&round_counts))
                         .collect(),

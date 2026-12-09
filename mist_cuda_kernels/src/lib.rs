@@ -83,10 +83,6 @@ pub mod gated_delta_rule_heads;
 #[cfg(feature = "cuda")]
 pub mod gated_rms_norm_rows;
 #[cfg(feature = "cuda")]
-pub mod gather_embedding_rows;
-#[cfg(feature = "cuda")]
-mod gather_kernel;
-#[cfg(feature = "cuda")]
 pub mod group_expert_assignments;
 #[cfg(feature = "cuda")]
 pub mod highest_vocabulary_logit_rows;
@@ -234,5 +230,9 @@ pub mod tensor_map_layout;
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]
 pub mod token_row_columns;
+#[cfg(feature = "cuda")]
+pub mod unsplit_kernel_launch;
+#[cfg(feature = "cuda")]
+mod unsplit_kernel_launch_list_entry;
 #[cfg(feature = "cuda")]
 pub mod write_kv_cells;

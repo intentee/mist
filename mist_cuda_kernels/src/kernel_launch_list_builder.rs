@@ -2,6 +2,7 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_batch_dimension_expressions::round_counts::RoundCounts;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
@@ -13,12 +14,15 @@ use crate::launch_geometry::LaunchGeometry;
 use crate::listed_geometry::ListedGeometry;
 use crate::listed_tensor_map::ListedTensorMap;
 use crate::tensor_map_layout::TensorMapLayout;
+use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
+use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     step_capacity: TCountExpression::RoundCounts,
     delta_rule_input_geometries: Vec<DeltaRuleInputGeometry<TCountExpression>>,
-    launch_geometries: Vec<LaunchGeometry<TCountExpression>>,
+    embedding_lookup_geometries: Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
+    unsplit_launch_geometries: Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     launches: Vec<KernelLaunchListEntry<TCountExpression>>,
     listed_tensor_maps: Vec<ListedTensorMap>,
 }
@@ -29,7 +33,8 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         Self {
             step_capacity: TCountExpression::RoundCounts::of_counts(step_capacity),
             delta_rule_input_geometries: Vec::new(),
-            launch_geometries: Vec::new(),
+            embedding_lookup_geometries: Vec::new(),
+            unsplit_launch_geometries: Vec::new(),
             launches: Vec::new(),
             listed_tensor_maps: Vec::new(),
         }
@@ -40,7 +45,8 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         let Self {
             step_capacity,
             delta_rule_input_geometries,
-            launch_geometries,
+            embedding_lookup_geometries,
+            unsplit_launch_geometries,
             launches,
             ..
         } = self;
@@ -48,7 +54,8 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         KernelLaunchList {
             step_capacity: step_capacity.counts(),
             delta_rule_input_geometries,
-            launch_geometries,
+            embedding_lookup_geometries,
+            unsplit_launch_geometries,
             launches,
         }
     }
@@ -57,104 +64,10 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     ///
     /// Returns the [`CudaKernelsError`] of a launch whose arguments are invalid at the step capacity, which every round the list launches must fit.
     pub fn push(&mut self, launch: KernelLaunch<TCountExpression>) -> Result<(), CudaKernelsError> {
-        let launch_without_buffers = launch.without_buffers();
-        let step_capacity = &self.step_capacity;
-        let ListedGeometry {
-            index: geometry_index,
-            geometry: LaunchGeometry { fixed_shape, .. },
-        } = ListedGeometry::found_or_appended(
-            &mut self.launch_geometries,
-            |LaunchGeometry {
-                 launch_without_buffers: known,
-                 ..
-             }| *known == launch_without_buffers,
-            || LaunchGeometry {
-                launch_without_buffers,
-                fixed_shape: launch_without_buffers
-                    .resolve(step_capacity)
-                    .fixed_launch_shape(),
-            },
-        );
-
-        let resolved_launch = launch.resolve(&self.step_capacity);
-
-        resolved_launch
-            .validate(fixed_shape)
-            .and_then(|()| match (launch, resolved_launch) {
-                (
-                    KernelLaunch::LinearRows(arguments),
-                    KernelLaunch::LinearRows(resolved_arguments),
-                ) => resolved_arguments
-                    .tensor_maps_if_wide_enough_for_large_calls(|layout| {
-                        self.found_or_encoded_tensor_map(layout)
-                    })
-                    .map(|tensor_maps| KernelLaunchListEntry::LinearRows {
-                        arguments: Box::new(arguments),
-                        tensor_maps: tensor_maps.map(Box::new),
-                        geometry_index,
-                    }),
-                (
-                    KernelLaunch::SplitOutputLinearRows(arguments),
-                    KernelLaunch::SplitOutputLinearRows(resolved_arguments),
-                ) => resolved_arguments
-                    .tensor_maps_if_wide_enough_for_large_calls(|layout| {
-                        self.found_or_encoded_tensor_map(layout)
-                    })
-                    .map(|tensor_maps| KernelLaunchListEntry::SplitOutputLinearRows {
-                        arguments: Box::new(arguments),
-                        tensor_maps: tensor_maps.map(Box::new),
-                        geometry_index,
-                    }),
-                (
-                    KernelLaunch::Nvfp4LinearRows(arguments),
-                    KernelLaunch::Nvfp4LinearRows(resolved_arguments),
-                ) => resolved_arguments
-                    .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
-                    .map(|tensor_maps| KernelLaunchListEntry::Nvfp4LinearRows {
-                        arguments: Box::new(arguments),
-                        tensor_maps: tensor_maps.map(Box::new),
-                        geometry_index,
-                    }),
-                (
-                    KernelLaunch::Fp8E4m3LinearRows(arguments),
-                    KernelLaunch::Fp8E4m3LinearRows(resolved_arguments),
-                ) => resolved_arguments
-                    .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
-                    .map(|tensor_maps| KernelLaunchListEntry::Fp8E4m3LinearRows {
-                        arguments: Box::new(arguments),
-                        tensor_maps: Box::new(tensor_maps),
-                        geometry_index,
-                    }),
-                (
-                    KernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments),
-                    KernelLaunch::Fp8E4m3SplitOutputLinearRows(resolved_arguments),
-                ) => resolved_arguments
-                    .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
-                    .map(
-                        |tensor_maps| KernelLaunchListEntry::Fp8E4m3SplitOutputLinearRows {
-                            arguments: Box::new(arguments),
-                            tensor_maps: Box::new(tensor_maps),
-                            geometry_index,
-                        },
-                    ),
-                (
-                    KernelLaunch::PairedFp8E4m3AndBf16Projections(arguments),
-                    KernelLaunch::PairedFp8E4m3AndBf16Projections(resolved_arguments),
-                ) => resolved_arguments
-                    .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
-                    .map(
-                        |tensor_maps| KernelLaunchListEntry::PairedFp8E4m3AndBf16Projections {
-                            arguments: Box::new(arguments),
-                            tensor_maps: Box::new(tensor_maps),
-                            geometry_index,
-                        },
-                    ),
-                (launch, _) => Ok(KernelLaunchListEntry::Single {
-                    launch: Box::new(launch),
-                    geometry_index,
-                }),
-            })
-            .map(|entry| self.launches.push(entry))
+        match launch {
+            KernelLaunch::EmbeddingLookup(launch) => self.push_embedding_lookup(launch),
+            KernelLaunch::Unsplit(launch) => self.push_unsplit(*launch),
+        }
     }
 
     /// # Errors
@@ -207,10 +120,12 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             })
             .and_then(|()| at_capacity.validate(one_new_token_per_sequence_shape))
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::DeltaRuleInputs {
-                    arguments: Box::new(arguments),
-                    geometry_index,
-                });
+                self.launches.push(KernelLaunchListEntry::Unsplit(
+                    UnsplitKernelLaunchListEntry::DeltaRuleInputs {
+                        arguments: Box::new(arguments),
+                        geometry_index,
+                    },
+                ));
             })
     }
 
@@ -232,6 +147,160 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                 Ok,
             )
     }
+
+    fn push_embedding_lookup(
+        &mut self,
+        launch: EmbeddingLookupLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            ..
+        } = ListedGeometry::found_or_appended(
+            &mut self.embedding_lookup_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+
+        launch
+            .resolve(&self.step_capacity)
+            .validate()
+            .map_err(CudaKernelsError::EmbeddingLookupLaunchInvalidAtStepCapacity)
+            .map(|()| {
+                self.launches.push(KernelLaunchListEntry::EmbeddingLookup {
+                    launch: Box::new(launch),
+                    geometry_index,
+                });
+            })
+    }
+
+    fn push_unsplit(
+        &mut self,
+        launch: UnsplitKernelLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            geometry: LaunchGeometry { fixed_shape, .. },
+        } = ListedGeometry::found_or_appended(
+            &mut self.unsplit_launch_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+
+        let resolved_launch = launch.resolve(&self.step_capacity);
+
+        resolved_launch
+            .validate(fixed_shape)
+            .and_then(|()| self.unsplit_entry(launch, &resolved_launch, geometry_index))
+            .map(|entry| self.launches.push(KernelLaunchListEntry::Unsplit(entry)))
+    }
+
+    fn unsplit_entry(
+        &mut self,
+        launch: UnsplitKernelLaunch<TCountExpression>,
+        resolved_launch: &UnsplitKernelLaunch,
+        geometry_index: usize,
+    ) -> Result<UnsplitKernelLaunchListEntry<TCountExpression>, CudaKernelsError> {
+        match (launch, resolved_launch) {
+            (
+                UnsplitKernelLaunch::LinearRows(arguments),
+                UnsplitKernelLaunch::LinearRows(resolved_arguments),
+            ) => resolved_arguments
+                .tensor_maps_if_wide_enough_for_large_calls(|layout| {
+                    self.found_or_encoded_tensor_map(layout)
+                })
+                .map(|tensor_maps| UnsplitKernelLaunchListEntry::LinearRows {
+                    arguments: Box::new(arguments),
+                    tensor_maps: tensor_maps.map(Box::new),
+                    geometry_index,
+                }),
+            (
+                UnsplitKernelLaunch::SplitOutputLinearRows(arguments),
+                UnsplitKernelLaunch::SplitOutputLinearRows(resolved_arguments),
+            ) => resolved_arguments
+                .tensor_maps_if_wide_enough_for_large_calls(|layout| {
+                    self.found_or_encoded_tensor_map(layout)
+                })
+                .map(
+                    |tensor_maps| UnsplitKernelLaunchListEntry::SplitOutputLinearRows {
+                        arguments: Box::new(arguments),
+                        tensor_maps: tensor_maps.map(Box::new),
+                        geometry_index,
+                    },
+                ),
+            (
+                UnsplitKernelLaunch::Nvfp4LinearRows(arguments),
+                UnsplitKernelLaunch::Nvfp4LinearRows(resolved_arguments),
+            ) => resolved_arguments
+                .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
+                .map(
+                    |tensor_maps| UnsplitKernelLaunchListEntry::Nvfp4LinearRows {
+                        arguments: Box::new(arguments),
+                        tensor_maps: tensor_maps.map(Box::new),
+                        geometry_index,
+                    },
+                ),
+            (
+                UnsplitKernelLaunch::Fp8E4m3LinearRows(arguments),
+                UnsplitKernelLaunch::Fp8E4m3LinearRows(resolved_arguments),
+            ) => resolved_arguments
+                .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
+                .map(
+                    |tensor_maps| UnsplitKernelLaunchListEntry::Fp8E4m3LinearRows {
+                        arguments: Box::new(arguments),
+                        tensor_maps: Box::new(tensor_maps),
+                        geometry_index,
+                    },
+                ),
+            (
+                UnsplitKernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments),
+                UnsplitKernelLaunch::Fp8E4m3SplitOutputLinearRows(resolved_arguments),
+            ) => resolved_arguments
+                .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
+                .map(
+                    |tensor_maps| UnsplitKernelLaunchListEntry::Fp8E4m3SplitOutputLinearRows {
+                        arguments: Box::new(arguments),
+                        tensor_maps: Box::new(tensor_maps),
+                        geometry_index,
+                    },
+                ),
+            (
+                UnsplitKernelLaunch::PairedFp8E4m3AndBf16Projections(arguments),
+                UnsplitKernelLaunch::PairedFp8E4m3AndBf16Projections(resolved_arguments),
+            ) => resolved_arguments
+                .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
+                .map(
+                    |tensor_maps| UnsplitKernelLaunchListEntry::PairedFp8E4m3AndBf16Projections {
+                        arguments: Box::new(arguments),
+                        tensor_maps: Box::new(tensor_maps),
+                        geometry_index,
+                    },
+                ),
+            (launch, _) => Ok(UnsplitKernelLaunchListEntry::Single {
+                launch: Box::new(launch),
+                geometry_index,
+            }),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -241,9 +310,10 @@ mod tests {
     use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
     use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
     use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+    use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
+    use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 
     use super::KernelLaunchListBuilder;
-    use crate::gather_embedding_rows::GatherEmbeddingRows;
     use crate::kernel_launch::KernelLaunch;
 
     fn builder() -> KernelLaunchListBuilder<ForwardPassCountExpression> {
@@ -266,14 +336,16 @@ mod tests {
             byte_count: 64,
         };
 
-        KernelLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
-            embedding_rows: region,
-            embedding_row_count: ForwardPassCountExpression::Fixed(NonZeroU32::new(4).unwrap()),
-            column_count: NonZeroU32::new(column_count).unwrap(),
-            token_ids: region,
-            token_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
-            gathered_rows: region,
-        })
+        KernelLaunch::EmbeddingLookup(EmbeddingLookupLaunch::GatherEmbeddingRows(
+            GatherEmbeddingRows {
+                embedding_rows: region,
+                embedding_row_count: ForwardPassCountExpression::Fixed(NonZeroU32::new(4).unwrap()),
+                column_count: NonZeroU32::new(column_count).unwrap(),
+                token_ids: region,
+                token_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
+                gathered_rows: region,
+            },
+        ))
     }
 
     #[test]
@@ -283,7 +355,7 @@ mod tests {
         builder.push(embedding_gather(0, 3)).unwrap();
         builder.push(embedding_gather(4_096, 3)).unwrap();
 
-        assert_eq!(builder.launch_geometries.len(), 1);
+        assert_eq!(builder.embedding_lookup_geometries.len(), 1);
     }
 
     #[test]
@@ -293,6 +365,6 @@ mod tests {
         builder.push(embedding_gather(0, 3)).unwrap();
         builder.push(embedding_gather(0, 4)).unwrap();
 
-        assert_eq!(builder.launch_geometries.len(), 2);
+        assert_eq!(builder.embedding_lookup_geometries.len(), 2);
     }
 }
