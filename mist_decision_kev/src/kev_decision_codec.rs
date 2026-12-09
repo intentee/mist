@@ -7,7 +7,7 @@ use mist_decision::decision_rendering_with_memoized_tokenization::DecisionRender
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 

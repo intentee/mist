@@ -1,5 +1,5 @@
-use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
-use mist_decoder_layout::decoder_layout_dimension_operands::DecoderLayoutDimensionOperands;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension_operands::DecoderLayoutDimensionOperands;
 
 use crate::qwen3_architecture_error::Qwen3ArchitectureError;
 

@@ -79,9 +79,9 @@ impl ChatPrompt {
 
 #[cfg(test)]
 mod tests {
-    use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
     use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
     use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
+    use mist_tokenizer_fixtures::tiny_tokenizer_path::tiny_tokenizer_path;
 
     use super::ChatPrompt;
     use crate::chat_marker::ChatMarker;

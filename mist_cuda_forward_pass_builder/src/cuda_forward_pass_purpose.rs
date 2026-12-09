@@ -1,5 +1,5 @@
-use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
-use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
+use mist_cuda_arena_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
+use mist_cuda_arena_layout::cuda_layout_scope::CudaLayoutScope;
 
 use crate::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
 

@@ -1,0 +1,23 @@
+[package]
+name = "mist_transformer_decoder_tensor_inventory"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_dense_float_dtype = { workspace = true }
+mist_dtype = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
+mist_dtype_f32 = { workspace = true }
+mist_dtype_f8_e4m3 = { workspace = true }
+mist_dtype_u8 = { workspace = true }
+mist_nvfp4_row_bytes = { workspace = true }
+mist_tensor_schema = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

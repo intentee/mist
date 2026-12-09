@@ -1,16 +1,16 @@
 use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 
+use mist_cuda_arena_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
-use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
-use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
+use mist_transformer_decoder_tensor_inventory::embedding_layout::EmbeddingLayout;
 
 use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
 

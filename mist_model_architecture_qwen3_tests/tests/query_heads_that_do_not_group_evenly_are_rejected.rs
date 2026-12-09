@@ -1,8 +1,8 @@
-use mist_decoder_layout::decoder_layout_error::DecoderLayoutError;
 use mist_model_architecture_qwen3::qwen3_architecture::Qwen3Architecture;
 use mist_model_architecture_qwen3::qwen3_architecture_error::Qwen3ArchitectureError;
 use mist_model_architecture_qwen3::qwen3_attention::Qwen3Attention;
 use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_architecture;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_error::DecoderLayoutError;
 
 #[test]
 fn query_heads_that_do_not_group_evenly_are_rejected() {

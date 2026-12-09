@@ -1,4 +1,4 @@
-use mist_inference_engine::generated_token::GeneratedToken;
+use mist_continuous_batching_engine::generated_token::GeneratedToken;
 
 pub struct SplitChatOutput {
     pub reasoning: String,

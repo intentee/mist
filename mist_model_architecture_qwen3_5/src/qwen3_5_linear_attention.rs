@@ -1,9 +1,9 @@
-use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
-use mist_decoder_layout::decoder_layout_dimension_operands::DecoderLayoutDimensionOperands;
-use mist_decoder_layout::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
-use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
-use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
-use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension_operands::DecoderLayoutDimensionOperands;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
+use mist_transformer_decoder_tensor_inventory::delta_rule_heads_layout::DeltaRuleHeadsLayout;
+use mist_transformer_decoder_tensor_inventory::projection_input_width::ProjectionInputWidth;
+use mist_transformer_decoder_tensor_inventory::projection_shape::ProjectionShape;
 
 use crate::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
 use crate::qwen3_5_delta_net_shapes::Qwen3_5DeltaNetShapes;

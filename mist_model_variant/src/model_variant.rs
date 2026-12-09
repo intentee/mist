@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_model_architecture::model_architecture::ModelArchitecture;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 
 pub trait ModelVariant: Debug + Send + Sync {
     fn architecture(&self) -> &dyn ModelArchitecture;

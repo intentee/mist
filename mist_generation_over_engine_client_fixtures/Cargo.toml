@@ -1,0 +1,24 @@
+[package]
+name = "mist_generation_over_engine_client_fixtures"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_backend_reference = { workspace = true }
+mist_end_of_generation_token_ids = { workspace = true }
+mist_engine_client = { workspace = true }
+mist_generation_over_engine_client = { workspace = true }
+mist_json_object_constraint = { workspace = true }
+mist_token_byte_table = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

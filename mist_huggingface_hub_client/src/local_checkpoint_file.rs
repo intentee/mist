@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalCheckpointFile {

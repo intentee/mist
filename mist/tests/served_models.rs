@@ -2,12 +2,12 @@ use std::net::SocketAddr;
 
 use serde_json::json;
 
-use mist_cuda_model_server_tests::most_probable_option_indices::most_probable_option_indices;
-use mist_cuda_model_server_tests::served_model::ServedModel;
-use mist_cuda_model_server_tests::support_ticket_decision_request::support_ticket_decision_request;
+use mist_cuda_catalogued_model_http_server_tests::most_probable_option_indices::most_probable_option_indices;
+use mist_cuda_catalogued_model_http_server_tests::served_model::ServedModel;
+use mist_cuda_catalogued_model_http_server_tests::support_ticket_decision_request::support_ticket_decision_request;
+use mist_end_to_end_check_macro::model_trial;
 use mist_http_test_client::http_test_client_error::HttpTestClientError;
 use mist_http_test_client::socket_json_response::SocketJsonResponse;
-use mist_model_trials_macros::model_trial;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_clef_flash::clef_flash::ClefFlash;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;

@@ -12,18 +12,18 @@ doctest = false
 
 [dependencies]
 mist_backend = { workspace = true }
-mist_decoder_layout = { workspace = true }
 mist_model_architecture = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_serving_capacity_plan = { workspace = true }
 mist_tensor_schema = { workspace = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 mist_device_profile = { workspace = true }
+mist_device_profile_rtx_5090 = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
-mist_device_profile_rtx_5090 = { workspace = true }
 mist_model_variant_clef_flash = { workspace = true }
 mist_model_variant_decision2_eos_0_8b = { workspace = true }
 mist_model_variant_decision2_kai_0_6b = { workspace = true }

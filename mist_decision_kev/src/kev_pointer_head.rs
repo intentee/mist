@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mist_affine_map::affine_map::AffineMap;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_f64_affine_layer::affine_map::AffineMap;
+use mist_f64_vector_math::dot_product::dot_product;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_torch_checkpoint::pickle_dict_entry::PickleDictEntry;
 use mist_torch_checkpoint::pickle_value::PickleValue;
 use mist_torch_checkpoint::torch_checkpoint::TorchCheckpoint;
 use mist_torch_checkpoint::torch_tensor::TorchTensor;
-use mist_vector_operations::dot_product::dot_product;
 
 use crate::kev_error::KevError;
 use crate::kev_pointer_head_layout::KevPointerHeadLayout;

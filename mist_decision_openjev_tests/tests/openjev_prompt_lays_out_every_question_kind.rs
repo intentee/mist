@@ -4,12 +4,12 @@ use mist_decision::decision_question::DecisionQuestion;
 use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision_openjev_tests::tiny_openjev_decision_engine::tiny_openjev_decision_engine;
-use mist_decision_rows::decision_row::DecisionRow;
-use mist_decision_rows::decision_row_readout::DecisionRowReadout;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenized_decision_request::decision_row::DecisionRow;
+use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
+use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
 fn chat_tokens(tokenizer: &ModelTokenizer, content: &str) -> Vec<u32> {
     let marker = |token: &str| tokenizer.token_id(token).unwrap();

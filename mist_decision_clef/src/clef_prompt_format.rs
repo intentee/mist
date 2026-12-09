@@ -7,9 +7,9 @@ use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision::validated_questions::ValidatedQuestions;
-use mist_decision_rows::decision_row_readout::DecisionRowReadout;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_decision_rows::whole_decision_row::WholeDecisionRow;
+use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
+use mist_tokenized_decision_request::whole_decision_row::WholeDecisionRow;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::text_piece::TextPiece;
@@ -428,9 +428,9 @@ impl ClefPromptFormat {
 
 #[cfg(test)]
 mod tests {
-    use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
     use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
     use mist_tokenizer::tokenizer_error::TokenizerError;
+    use mist_tokenizer_fixtures::tiny_tokenizer_path::tiny_tokenizer_path;
 
     use super::ClefPromptFormat;
     use crate::clef_error::ClefError;

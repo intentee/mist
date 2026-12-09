@@ -1,7 +1,7 @@
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
+use mist_transformer_decoder_tensor_inventory::embedding_layout::EmbeddingLayout;
 
 use crate::activation_store_requests::ActivationStoreRequests;
 use crate::cuda_activation_store::CudaActivationStore;

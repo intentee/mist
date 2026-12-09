@@ -1,9 +1,9 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-use mist_cuda_kernel_family::constants::THREADS_PER_WARP;
-use mist_cuda_kernel_family::grid_and_block_dimensions::GridAndBlockDimensions;
-use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
+use mist_cuda_cubin_kernel_launcher::grid_and_block_dimensions::GridAndBlockDimensions;
+use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::ATTENTION_TILING;

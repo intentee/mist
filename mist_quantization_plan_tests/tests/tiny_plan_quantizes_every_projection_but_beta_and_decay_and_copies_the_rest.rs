@@ -1,7 +1,3 @@
-use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
-use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
-use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
-use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
 use mist_quantization_plan::kv_cache_scales::KvCacheScales;
 use mist_quantization_plan::projections_reading_one_input::ProjectionsReadingOneInput;
@@ -10,6 +6,10 @@ use mist_quantization_plan::quantized_projection::QuantizedProjection;
 use mist_quantization_plan::quantized_projection_target::QuantizedProjectionTarget;
 use mist_quantization_plan_tests::tiny_unquantized_qwen3_5_architecture::tiny_unquantized_qwen3_5_architecture;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
+use mist_transformer_decoder_tensor_inventory::decoder_layer_layout::DecoderLayerLayout;
+use mist_transformer_decoder_tensor_inventory::decoder_stack_layout::DecoderStackLayout;
+use mist_transformer_decoder_tensor_inventory::hybrid_stack_layout::HybridStackLayout;
+use mist_transformer_decoder_tensor_inventory::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 
 fn target_formats(
     ProjectionsReadingOneInput { projections, .. }: &ProjectionsReadingOneInput,

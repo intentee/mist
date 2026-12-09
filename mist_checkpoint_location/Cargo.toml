@@ -9,17 +9,17 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_checkpoint_file_paths = { workspace = true }
+mist_checkpoint_provenance_declaration = { workspace = true }
 mist_huggingface_cache_lookup = { workspace = true }
-mist_huggingface_checkpoint_pin = { workspace = true }
 mist_huggingface_hub_client = { workspace = true }
-mist_model_checkpoint = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true }
+mist_resolved_checkpoint_files = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 mist_huggingface_download = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
-mist_model_variant_qwen3_5_0_8b_tests = { workspace = true }
+mist_single_file_huggingface_pin_fixture = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

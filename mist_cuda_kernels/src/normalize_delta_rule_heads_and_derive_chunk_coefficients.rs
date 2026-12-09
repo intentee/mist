@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
 

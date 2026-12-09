@@ -11,13 +11,13 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_decoder_layout = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
+mist_temporary_file_fixture = { workspace = true }
 mist_tensor_schema = { workspace = true }
-mist_written_temporary_file = { workspace = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }

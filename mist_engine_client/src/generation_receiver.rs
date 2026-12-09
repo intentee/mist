@@ -1,9 +1,9 @@
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::oneshot;
 
-use mist_inference_engine::generation_id::GenerationId;
-use mist_inference_engine::generation_outcome::GenerationOutcome;
-use mist_inference_engine::output_token::OutputToken;
+use mist_continuous_batching_engine::generation_id::GenerationId;
+use mist_continuous_batching_engine::generation_outcome::GenerationOutcome;
+use mist_continuous_batching_engine::output_token::OutputToken;
 
 #[derive(Debug)]
 pub struct GenerationReceiver<TTokenConstraintError> {

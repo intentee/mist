@@ -1,9 +1,9 @@
-use mist_decision_rows::decision_row::DecisionRow;
-use mist_decision_rows::decision_row_readout::DecisionRowReadout;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_engine_client::engine_client_error::EngineClientError;
 use mist_engine_thread::engine_thread_error::EngineThreadError;
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
+use mist_tokenized_decision_request::decision_row::DecisionRow;
+use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 
 #[tokio::test]
 async fn decision_rows_submitted_after_the_engine_stopped_are_rejected() {

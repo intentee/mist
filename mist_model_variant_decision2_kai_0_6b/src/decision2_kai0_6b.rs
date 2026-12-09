@@ -1,20 +1,20 @@
 use std::num::NonZeroU16;
 
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_decision_decision2::decision2_head_layout::Decision2HeadLayout;
 use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
 use mist_decision_decision2::decision2_prompt_format::Decision2PromptFormat;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
-use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3::qwen3_architecture::Qwen3Architecture;
 use mist_model_architecture_qwen3::qwen3_attention::Qwen3Attention;
 use mist_model_architecture_qwen3::qwen3_checkpoint_weight_dtypes::Qwen3CheckpointWeightDtypes;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
 
 #[derive(Clone, Debug)]

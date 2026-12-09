@@ -6,8 +6,8 @@ use mist_cuda_kernels::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_dtype::dtype::Dtype;
+use mist_f64_transformer::dense_matrix::DenseMatrix;
 use mist_mma_reference::bf16_mma_dot_product::bf16_mma_dot_product;
-use mist_reference_transformer::dense_matrix::DenseMatrix;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;

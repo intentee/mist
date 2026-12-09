@@ -1,0 +1,33 @@
+[package]
+name = "mist_http_load_generator"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "mist_http_load_generator"
+path = "src/main.rs"
+
+[[test]]
+name = "mist_http_load_generator"
+path = "tests/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+futures-util = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+mist_split_mix64 = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt-multi-thread"] }
+
+[lints]
+workspace = true

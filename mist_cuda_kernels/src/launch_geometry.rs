@@ -1,4 +1,4 @@
-use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;

@@ -4,7 +4,7 @@ use axum::Router;
 
 use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_engine_client::engine_client::EngineClient;
-use mist_generation_gateway::generation_gateway::GenerationGateway;
+use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
 use mist_http_native::native_status_api::NativeStatusApi;
 use mist_http_native_generation::native_generation_api::NativeGenerationApi;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;

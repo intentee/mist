@@ -3,12 +3,12 @@ use std::collections::BTreeSet;
 
 use tempfile::TempDir;
 
-use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
-use mist_decoder_layout::rms_norm_weight_form::RmsNormWeightForm;
+use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
+use mist_transformer_decoder_tensor_inventory::rms_norm_weight_form::RmsNormWeightForm;
 use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 use mist_weight_upload_encoder_tests::written_checkpoint::written_checkpoint;
 use mist_weight_upload_encoder_tests::written_tensor::WrittenTensor;

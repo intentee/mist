@@ -10,9 +10,9 @@ use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_reference_transformer::convolution_history::ConvolutionHistory;
-use mist_reference_transformer::depthwise_causal_convolution::DepthwiseCausalConvolution;
-use mist_reference_transformer::silu::silu;
+use mist_f64_transformer::convolution_history::ConvolutionHistory;
+use mist_f64_transformer::depthwise_causal_convolution::DepthwiseCausalConvolution;
+use mist_f64_transformer::silu::silu;
 
 use crate::bf16_rounding::Bf16Rounding;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;

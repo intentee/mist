@@ -11,55 +11,55 @@ doctest = false
 [features]
 cuda = [
   "dep:mist_allowed_token_id_set",
+  "dep:mist_argmax_slice_reduction",
   "dep:mist_backend",
+  "dep:mist_cuda_arena_layout",
+  "dep:mist_cuda_decision_head_launch_plan",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_forward_pass_builder",
-  "dep:mist_cuda_hidden_state_readout_launches",
   "dep:mist_cuda_kernels",
-  "dep:mist_cuda_memory_layout",
-  "dep:mist_cuda_step_plan",
-  "dep:mist_decoder_layout",
+  "dep:mist_cuda_step_metadata_builder",
   "dep:mist_dense_float_dtype",
   "dep:mist_device_profile",
   "dep:mist_dtype",
   "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
-  "dep:mist_highest_vocabulary_logit_row",
   "dep:mist_model_variant",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_sampler",
+  "dep:mist_transformer_decoder_tensor_inventory",
   "dep:mist_weight_upload_encoder",
   "dep:thiserror",
+  "mist_cuda_decision_head_launch_plan/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_forward_pass_builder/cuda",
-  "mist_cuda_hidden_state_readout_launches/cuda",
   "mist_cuda_kernels/cuda",
-  "mist_cuda_step_plan/cuda",
+  "mist_cuda_step_metadata_builder/cuda",
 ]
 
 [dependencies]
 mist_allowed_token_id_set = { workspace = true, optional = true }
+mist_argmax_slice_reduction = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
+mist_cuda_arena_layout = { workspace = true, optional = true }
+mist_cuda_decision_head_launch_plan = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_forward_pass_builder = { workspace = true, optional = true }
-mist_cuda_hidden_state_readout_launches = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
-mist_cuda_memory_layout = { workspace = true, optional = true }
-mist_cuda_step_plan = { workspace = true, optional = true }
-mist_decoder_layout = { workspace = true, optional = true }
+mist_cuda_step_metadata_builder = { workspace = true, optional = true }
 mist_dense_float_dtype = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
-mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true, optional = true }
 mist_weight_upload_encoder = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

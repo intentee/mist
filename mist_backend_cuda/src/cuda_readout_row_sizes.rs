@@ -1,4 +1,4 @@
-use mist_decoder_layout::embedding_layout::EmbeddingLayout;
+use mist_transformer_decoder_tensor_inventory::embedding_layout::EmbeddingLayout;
 
 use crate::cuda_backend_error::CudaBackendError;
 

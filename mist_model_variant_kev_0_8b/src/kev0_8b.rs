@@ -2,18 +2,18 @@ use std::num::NonZeroU16;
 use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_decision_kev::kev_backbone::KevBackbone;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
-use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
-use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
+use mist_lora_adapter_declaration::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 

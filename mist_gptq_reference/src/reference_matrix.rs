@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::num::NonZeroUsize;
 
-use mist_gptq::constants::CHOLESKY_BLOCK_COLUMNS;
+use mist_gptq_hessian_conditioning::constants::CHOLESKY_BLOCK_COLUMNS;
 
 use crate::reference_gptq_error::ReferenceGptqError;
 

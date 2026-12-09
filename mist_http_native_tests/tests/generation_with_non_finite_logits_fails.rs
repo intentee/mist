@@ -1,9 +1,9 @@
 use serde_json::json;
 
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
+use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_http_native_tests::tiny_native_api_router::tiny_native_api_router_for;
 use mist_http_test_client::json_response::JsonResponse;
-use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 
 #[tokio::test]
 async fn generation_with_non_finite_logits_fails() {

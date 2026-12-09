@@ -1,15 +1,15 @@
 use std::num::NonZeroU16;
 use std::num::NonZeroUsize;
 
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_decision_clef::clef_head_layout::ClefHeadLayout;
 use mist_decision_clef::clef_model_variant::ClefModelVariant;
-use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
-use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -24,9 +24,9 @@ use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5Projecti
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 use mist_model_architecture_qwen3_5::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
 
 #[derive(Clone, Debug)]
 pub struct ClefFlash {

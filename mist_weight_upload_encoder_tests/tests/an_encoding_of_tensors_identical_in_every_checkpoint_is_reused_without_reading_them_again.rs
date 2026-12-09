@@ -4,7 +4,7 @@ use std::fs;
 
 use tempfile::TempDir;
 
-use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
+use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;

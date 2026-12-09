@@ -1,10 +1,10 @@
 use serde_json::json;
 
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
+use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_http_openai_tests::tiny_openai_api_router::tiny_openai_api_router_for;
 use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::event_stream_response::EventStreamResponse;
-use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 
 #[tokio::test]
 async fn streamed_completion_of_a_failing_generation_ends_with_an_error() {

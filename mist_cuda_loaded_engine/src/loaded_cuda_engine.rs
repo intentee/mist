@@ -6,15 +6,15 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::planned_cuda_backend::PlannedCudaBackend;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
+use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer_json_file::tokenizer_json::TokenizerJson;
 use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 use crate::loaded_cuda_engine_error::LoadedCudaEngineError;

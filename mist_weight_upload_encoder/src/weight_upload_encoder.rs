@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use mist_cuda_memory_layout::tensor_row_ranges::TensorRowRanges;
-use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
+use mist_cuda_arena_layout::tensor_row_ranges::TensorRowRanges;
+use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
@@ -106,7 +106,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::collections::BTreeSet;
 
-    use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
+    use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
     use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
     use super::WeightUploadEncoder;

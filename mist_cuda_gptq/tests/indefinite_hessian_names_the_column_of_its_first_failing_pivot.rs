@@ -5,7 +5,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gptq::cuda_gptq_error::CudaGptqError;
 use mist_cuda_gptq::cuda_gptq_solver::CudaGptqSolver;
 use mist_cuda_gptq::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
-use mist_gptq::gptq_problem::GptqProblem;
+use mist_gptq_hessian_conditioning::gptq_problem::GptqProblem;
 
 #[test]
 fn indefinite_hessian_names_the_column_of_its_first_failing_pivot() {

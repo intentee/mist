@@ -5,7 +5,7 @@ use axum::response::Response;
 use thiserror::Error;
 
 use mist_backend::backend::Backend;
-use mist_decision_gateway::decision_gateway_error::DecisionGatewayError;
+use mist_decision_over_engine_client::decision_gateway_error::DecisionGatewayError;
 use mist_error_chain_message::error_chain_message::error_chain_message;
 use mist_http_native::native_error_response::NativeErrorResponse;
 

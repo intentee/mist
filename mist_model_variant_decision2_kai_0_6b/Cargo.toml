@@ -9,13 +9,13 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_dense_float_dtype = { workspace = true }
+mist_checkpoint_provenance_declaration = { workspace = true }
 mist_decision_decision2 = { workspace = true }
+mist_dense_float_dtype = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
 mist_dtype_f32 = { workspace = true }
-mist_huggingface_checkpoint_pin = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true }
 mist_model_architecture = { workspace = true }
-mist_model_checkpoint = { workspace = true }
 mist_model_architecture_qwen3 = { workspace = true }
 mist_model_variant = { workspace = true }
 

@@ -14,20 +14,20 @@ doctest = false
 mist_allowed_token_id_set = { workspace = true }
 mist_backend = { workspace = true }
 mist_backend_reference = { workspace = true }
-mist_decision_rows = { workspace = true }
+mist_continuous_batching_engine = { workspace = true }
 mist_engine_thread = { workspace = true }
-mist_inference_engine = { workspace = true }
+mist_f64_transformer = { workspace = true }
+mist_f64_transformer_qwen3_5_loader = { workspace = true }
+mist_f64_transformer_qwen3_loader = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_model_architecture_qwen3_tests = { workspace = true }
-mist_reference_model_qwen3 = { workspace = true }
-mist_reference_model_qwen3_5 = { workspace = true }
-mist_reference_transformer = { workspace = true }
 mist_serving_capacity_plan = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
 mist_token_byte_table = { workspace = true }
-mist_token_byte_table_tests = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
 mist_token_sampler_greedy = { workspace = true }
+mist_tokenized_decision_request = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

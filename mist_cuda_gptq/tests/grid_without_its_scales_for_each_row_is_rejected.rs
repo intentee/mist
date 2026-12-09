@@ -5,7 +5,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gptq::cuda_gptq_error::CudaGptqError;
 use mist_cuda_gptq::cuda_gptq_solver::CudaGptqSolver;
 use mist_cuda_gptq::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
-use mist_gptq::gptq_problem::GptqProblem;
+use mist_gptq_hessian_conditioning::gptq_problem::GptqProblem;
 use mist_weight_quantization_grid::weight_element_format::WeightElementFormat;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 use mist_weight_quantization_grid::weight_rows::WeightRows;

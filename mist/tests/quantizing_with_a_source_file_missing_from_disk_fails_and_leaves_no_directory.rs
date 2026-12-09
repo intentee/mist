@@ -3,17 +3,17 @@ use std::sync::atomic::AtomicBool;
 
 use tempfile::TempDir;
 
-use mist_checkpoint_file_paths::checkpoint_file_path::CheckpointFilePath;
-use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
+use mist_atomic_directory_creation::staged_directory_error::StagedDirectoryError;
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer::CudaCheckpointQuantizer;
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
 use mist_cuda_checkpoint_quantizer::measured_quantized_checkpoint::MeasuredQuantizedCheckpoint;
 use mist_cuda_checkpoint_quantizer::quantizable_model::QuantizableModel;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
-use mist_model_trials_macros::model_trial;
+use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
+use mist_end_to_end_check_macro::model_trial;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
-use mist_staged_directory::staged_directory_error::StagedDirectoryError;
+use mist_resolved_checkpoint_files::checkpoint_file_path::CheckpointFilePath;
+use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
 use mist_supported_models::supported_model::SupportedModel;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 

@@ -1,8 +1,8 @@
 use thiserror::Error;
 
-use mist_chat_output::chat_output_error::ChatOutputError;
+use mist_chat_output_splitter::chat_output_error::ChatOutputError;
 use mist_engine_thread_tests::tiny_engine_thread_error::TinyEngineThreadError;
-use mist_generation_gateway_tests::tiny_generation_gateway_error::TinyGenerationGatewayError;
+use mist_generation_over_engine_client_fixtures::tiny_generation_gateway_error::TinyGenerationGatewayError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
 #[derive(Debug, Error)]

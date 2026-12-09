@@ -1,4 +1,4 @@
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RenderedRound<TPendingRound> {

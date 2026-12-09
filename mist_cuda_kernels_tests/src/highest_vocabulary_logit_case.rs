@@ -1,11 +1,11 @@
 use std::num::NonZeroU32;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
 

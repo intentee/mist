@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use mist_inference_engine::finish_reason::FinishReason;
+use mist_continuous_batching_engine::finish_reason::FinishReason;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

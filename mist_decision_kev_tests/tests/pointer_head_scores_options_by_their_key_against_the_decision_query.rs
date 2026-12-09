@@ -6,7 +6,7 @@ use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_decision_kev_tests::kev_pointer_head_entry::KevPointerHeadEntry;
 use mist_decision_kev_tests::kev_pointer_head_tensor::KevPointerHeadTensor;
 use mist_decision_kev_tests::written_kev_pointer_head::WrittenKevPointerHead;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 /// The layout of the head this test writes: the record directory `head` that `UncompressedZipEntry::torch_checkpoint` names and the published Kev heads declare (`Kev0_8b`), hidden and pointer widths of 2, the chosen small shape of its `q` and `k` tensors, and its one extra entry `lora`, which the published Kev heads also ignore.
 const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {

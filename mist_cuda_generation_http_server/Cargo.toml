@@ -1,0 +1,74 @@
+[package]
+name = "mist_cuda_generation_http_server"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:futures-util",
+  "dep:mist_backend_cuda",
+  "dep:mist_chat_output_splitter",
+  "dep:mist_chat_prompt",
+  "dep:mist_chat_prompt_qwen",
+  "dep:mist_continuous_batching_engine",
+  "dep:mist_cuda_arena_layout",
+  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_loaded_engine",
+  "dep:mist_cuda_warmed_up_engine_thread",
+  "dep:mist_device_profile",
+  "dep:mist_end_of_generation_token_ids",
+  "dep:mist_engine_thread",
+  "dep:mist_generation_over_engine_client",
+  "dep:mist_http_native_generation",
+  "dep:mist_http_node_lifecycle",
+  "dep:mist_http_openai",
+  "dep:mist_json_object_constraint",
+  "dep:mist_model_architecture",
+  "dep:mist_model_variant",
+  "dep:mist_safetensors_checkpoint",
+  "dep:mist_token_constraint_llguidance",
+  "dep:mist_token_sampler_greedy",
+  "dep:mist_tokenizer",
+  "dep:mist_transformer_decoder_tensor_inventory",
+  "dep:thiserror",
+  "mist_backend_cuda/cuda",
+  "mist_cuda_kernels/cuda",
+  "mist_cuda_loaded_engine/cuda",
+  "mist_cuda_warmed_up_engine_thread/cuda",
+]
+
+[dependencies]
+futures-util = { workspace = true, optional = true }
+mist_backend_cuda = { workspace = true, optional = true }
+mist_chat_output_splitter = { workspace = true, optional = true }
+mist_chat_prompt = { workspace = true, optional = true }
+mist_chat_prompt_qwen = { workspace = true, optional = true }
+mist_continuous_batching_engine = { workspace = true, optional = true }
+mist_cuda_arena_layout = { workspace = true, optional = true }
+mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_loaded_engine = { workspace = true, optional = true }
+mist_cuda_warmed_up_engine_thread = { workspace = true, optional = true }
+mist_device_profile = { workspace = true, optional = true }
+mist_end_of_generation_token_ids = { workspace = true, optional = true }
+mist_engine_thread = { workspace = true, optional = true }
+mist_generation_over_engine_client = { workspace = true, optional = true }
+mist_http_native_generation = { workspace = true, optional = true }
+mist_http_node_lifecycle = { workspace = true, optional = true }
+mist_http_openai = { workspace = true, optional = true }
+mist_json_object_constraint = { workspace = true, optional = true }
+mist_model_architecture = { workspace = true, optional = true }
+mist_model_variant = { workspace = true, optional = true }
+mist_safetensors_checkpoint = { workspace = true, optional = true }
+mist_token_constraint_llguidance = { workspace = true, optional = true }
+mist_token_sampler_greedy = { workspace = true, optional = true }
+mist_tokenizer = { workspace = true, optional = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true

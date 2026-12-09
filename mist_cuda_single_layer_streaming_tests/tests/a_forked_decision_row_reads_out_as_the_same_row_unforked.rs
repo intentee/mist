@@ -1,7 +1,7 @@
 use mist_cuda_single_layer_streaming_tests::tiny_streamed_readouts::tiny_streamed_readouts;
-use mist_decision_rows::decision_row::DecisionRow;
-use mist_decision_rows::decision_row_readout::DecisionRowReadout;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_tokenized_decision_request::decision_row::DecisionRow;
+use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 
 #[test]
 fn a_forked_decision_row_reads_out_as_the_same_row_unforked() {

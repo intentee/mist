@@ -1,0 +1,50 @@
+[package]
+name = "mist_end_to_end_check_harness"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:futures-util",
+  "dep:mist_checkpoint_provenance_declaration",
+  "dep:mist_cli_machine_readable_status_lines",
+  "dep:mist_cuda_catalogued_model_http_server_tests",
+  "dep:mist_cuda_checkpoint_quantizer",
+  "dep:mist_quantization_fidelity",
+  "dep:rustix",
+  "dep:tempfile",
+  "dep:tokio",
+  "mist_cli_machine_readable_status_lines/cuda",
+  "mist_cuda_catalogued_model_http_server_tests/cuda",
+  "mist_cuda_checkpoint_quantizer/cuda",
+]
+
+[dependencies]
+futures-util = { workspace = true, optional = true, features = ["std"] }
+inventory = { workspace = true }
+mist_checkpoint_location = { workspace = true }
+mist_checkpoint_provenance_declaration = { workspace = true, optional = true }
+mist_cli_machine_readable_status_lines = { workspace = true, optional = true }
+mist_cuda_catalogued_model_http_server_tests = { workspace = true, optional = true }
+mist_cuda_checkpoint_quantizer = { workspace = true, optional = true }
+mist_huggingface_download = { workspace = true }
+mist_huggingface_hub_client = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true }
+mist_quantization_fidelity = { workspace = true, optional = true }
+mist_resolved_checkpoint_files = { workspace = true }
+mist_supported_models = { workspace = true }
+mist_tokenizer = { workspace = true }
+rustix = { workspace = true, optional = true, features = ["process", "std"] }
+tempfile = { workspace = true, optional = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, optional = true, features = ["io-util", "process", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

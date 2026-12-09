@@ -1,12 +1,12 @@
-use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
-use mist_decoder_layout::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
-use mist_decoder_layout::layout_with_schema_entries::LayoutWithSchemaEntries;
-use mist_decoder_layout::mlp_layout::MlpLayout;
-use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
-use mist_decoder_layout::projection_layout::ProjectionLayout;
-use mist_decoder_layout::projection_shape::ProjectionShape;
-use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
+use mist_transformer_decoder_tensor_inventory::layout_with_schema_entries::LayoutWithSchemaEntries;
+use mist_transformer_decoder_tensor_inventory::mlp_layout::MlpLayout;
+use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
+use mist_transformer_decoder_tensor_inventory::projection_input_width::ProjectionInputWidth;
+use mist_transformer_decoder_tensor_inventory::projection_layout::ProjectionLayout;
+use mist_transformer_decoder_tensor_inventory::projection_shape::ProjectionShape;
+use mist_transformer_decoder_tensor_inventory::swiglu_mlp_layout::SwigluMlpLayout;
 
 use crate::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
 use crate::qwen3_5_layer_modules::Qwen3_5LayerModules;

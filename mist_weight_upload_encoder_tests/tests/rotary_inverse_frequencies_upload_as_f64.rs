@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
-use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
-use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
+use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+use mist_transformer_decoder_tensor_inventory::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 #[test]

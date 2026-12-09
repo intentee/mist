@@ -1,22 +1,22 @@
 use std::iter;
 use std::num::NonZeroU32;
 
-use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
-use mist_decoder_layout::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
-use mist_decoder_layout::expert_projection_widths::ExpertProjectionWidths;
-use mist_decoder_layout::layout_with_schema_entries::LayoutWithSchemaEntries;
-use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
-use mist_decoder_layout::mlp_layout::MlpLayout;
-use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
-use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
-use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
-use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-use mist_decoder_layout::projection_format::ProjectionFormat;
-use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
-use mist_decoder_layout::projection_layout::ProjectionLayout;
-use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
+use mist_transformer_decoder_tensor_inventory::expert_projection_widths::ExpertProjectionWidths;
+use mist_transformer_decoder_tensor_inventory::layout_with_schema_entries::LayoutWithSchemaEntries;
+use mist_transformer_decoder_tensor_inventory::mixture_of_experts_layout::MixtureOfExpertsLayout;
+use mist_transformer_decoder_tensor_inventory::mlp_layout::MlpLayout;
+use mist_transformer_decoder_tensor_inventory::nvfp4_projection_weights::Nvfp4ProjectionWeights;
+use mist_transformer_decoder_tensor_inventory::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
+use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
+use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
+use mist_transformer_decoder_tensor_inventory::projection_input_width::ProjectionInputWidth;
+use mist_transformer_decoder_tensor_inventory::projection_layout::ProjectionLayout;
+use mist_transformer_decoder_tensor_inventory::swiglu_mlp_layout::SwigluMlpLayout;
 
 use crate::constants::EXPERTS_MODULE_PATH;
 use crate::constants::ROUTER_MODULE_PATH;

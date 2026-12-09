@@ -1,0 +1,59 @@
+[package]
+name = "mist_cuda_catalogued_model_http_server_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_backend_cuda_tests",
+  "dep:mist_cuda_catalogued_model_http_server",
+  "dep:mist_cuda_opened_device_with_kernels",
+  "dep:mist_cuda_primary_context_leak_check",
+  "dep:mist_decision_clef_tests",
+  "dep:mist_model_architecture_qwen3_5",
+  "dep:mist_resolved_checkpoint_files",
+  "dep:mist_supported_devices",
+  "dep:mist_supported_models",
+  "dep:mist_tokenizer",
+  "dep:serde_json",
+  "dep:thiserror",
+  "dep:tokio",
+  "mist_backend_cuda_tests/cuda",
+  "mist_cuda_catalogued_model_http_server/cuda",
+  "mist_cuda_opened_device_with_kernels/cuda",
+  "mist_cuda_primary_context_leak_check/cuda",
+]
+
+[dependencies]
+mist_backend_cuda_tests = { workspace = true, optional = true }
+mist_cuda_catalogued_model_http_server = { workspace = true, optional = true }
+mist_cuda_opened_device_with_kernels = { workspace = true, optional = true }
+mist_cuda_primary_context_leak_check = { workspace = true, optional = true }
+mist_decision_clef_tests = { workspace = true, optional = true }
+mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
+mist_resolved_checkpoint_files = { workspace = true, optional = true }
+mist_supported_devices = { workspace = true, optional = true }
+mist_supported_models = { workspace = true, optional = true }
+mist_tokenizer = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "sync"] }
+
+[dev-dependencies]
+mist_http_test_client = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
+
+[[test]]
+name = "mist_cuda_catalogued_model_http_server_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

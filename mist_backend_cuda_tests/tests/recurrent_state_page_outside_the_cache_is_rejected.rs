@@ -6,9 +6,9 @@ use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_backend_cuda_tests::tiny_kv_page_count::tiny_kv_page_count;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
-use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
+use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_step_metadata_builder::cuda_step_plan_error::CudaStepPlanError;
 
 #[test]
 fn recurrent_state_page_outside_the_cache_is_rejected() {

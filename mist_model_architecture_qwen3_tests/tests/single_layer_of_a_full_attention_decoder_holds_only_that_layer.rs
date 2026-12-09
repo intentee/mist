@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_architecture;
+use mist_transformer_decoder_tensor_inventory::decoder_stack_layout::DecoderStackLayout;
 
 #[test]
 fn single_layer_of_a_full_attention_decoder_holds_only_that_layer() {

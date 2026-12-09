@@ -3,7 +3,7 @@ use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision_decision2_tests::tiny_decision2_prompt_encoder::tiny_decision2_prompt_encoder;
 use mist_decision_decision2_tests::tiny_decision2_prompt_format::tiny_decision2_prompt_format;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 
 fn rendered_yes_or_no(

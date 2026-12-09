@@ -29,9 +29,9 @@ mod tokenizer;
 use std::path::Path;
 use std::process::ExitCode;
 
+use mist_end_to_end_check_harness::model_trial::ModelTrial;
+use mist_end_to_end_check_harness::model_trials_harness::ModelTrialsHarness;
 use mist_error_chain_message::error_chain_message::error_chain_message;
-use mist_model_trials::model_trial::ModelTrial;
-use mist_model_trials::model_trials_harness::ModelTrialsHarness;
 use mist_supported_models::supported_models::SupportedModels;
 
 fn main() -> ExitCode {

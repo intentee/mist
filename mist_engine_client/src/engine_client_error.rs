@@ -2,7 +2,7 @@ use thiserror::Error;
 use tokio::sync::oneshot::error::RecvError;
 
 use mist_backend::backend::Backend;
-use mist_inference_engine::inference_engine_error::InferenceEngineError;
+use mist_continuous_batching_engine::inference_engine_error::InferenceEngineError;
 
 #[derive(Debug, Error)]
 pub enum EngineClientError<TBackend: Backend<Error: 'static>> {

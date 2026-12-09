@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
-use mist_gptq::constants::CHOLESKY_BLOCK_COLUMNS;
+use mist_gptq_hessian_conditioning::constants::CHOLESKY_BLOCK_COLUMNS;
 
 use crate::gptq_kernel_build_script_error::GptqKernelBuildScriptError;
 

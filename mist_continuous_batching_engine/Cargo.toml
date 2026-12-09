@@ -1,0 +1,37 @@
+[package]
+name = "mist_continuous_batching_engine"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_admission_controller = { workspace = true }
+mist_allowed_token_id_set = { workspace = true }
+mist_backend = { workspace = true }
+mist_kv_memory = { workspace = true }
+mist_prefix_cache = { workspace = true }
+mist_sequence_memory_reservations = { workspace = true }
+mist_serving_capacity_plan = { workspace = true }
+mist_step_scheduler = { workspace = true }
+mist_token_constraint = { workspace = true }
+mist_token_sampler = { workspace = true }
+mist_tokenized_decision_request = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_backend_reference = { workspace = true }
+mist_end_of_generation_token_ids = { workspace = true }
+mist_f64_transformer_qwen3_5_loader = { workspace = true }
+mist_serving_capacity_plan_tests = { workspace = true }
+mist_token_byte_table = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true }
+mist_token_sampler_greedy = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
+
+[lints]
+workspace = true

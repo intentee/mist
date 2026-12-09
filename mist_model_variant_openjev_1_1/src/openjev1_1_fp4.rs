@@ -1,11 +1,10 @@
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_decision_openjev::openjev_calibration::OpenJevCalibration;
 use mist_decision_openjev::openjev_model_variant::OpenJevModelVariant;
-use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
-use mist_decoder_layout::projection_format::ProjectionFormat;
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
-use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_kv_cache_format::Qwen3_5KvCacheFormat;
@@ -13,10 +12,11 @@ use mist_model_architecture_qwen3_5::qwen3_5_mlp::Qwen3_5Mlp;
 use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_qwen3_8_27b::constants::QWEN3_8_27B_MLP_INTERMEDIATE_SIZE;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
+use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
 
 #[derive(Clone, Copy, Debug)]
 pub struct OpenJev1_1Fp4 {

@@ -13,7 +13,7 @@ use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
-use mist_reference_transformer::reference_transformer::ReferenceTransformer;
+use mist_f64_transformer::reference_transformer::ReferenceTransformer;
 use mist_token_sampler::highest_logit::HighestLogit;
 
 use crate::kv_cell_location::KvCellLocation;
@@ -538,9 +538,9 @@ mod tests {
     use mist_backend::scheduled_sequence::ScheduledSequence;
     use mist_backend::sequence_pages_source::SequencePagesSource;
     use mist_backend::sequence_readout::SequenceReadout;
-    use mist_reference_model_qwen3::qwen3_reference_model::Qwen3ReferenceModel;
-    use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
-    use mist_reference_transformer::reference_transformer::ReferenceTransformer;
+    use mist_f64_transformer::reference_transformer::ReferenceTransformer;
+    use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model::Qwen3_5ReferenceModel;
+    use mist_f64_transformer_qwen3_loader::qwen3_reference_model::Qwen3ReferenceModel;
 
     use super::ReferenceBackend;
     use crate::reference_backend_error::ReferenceBackendError;

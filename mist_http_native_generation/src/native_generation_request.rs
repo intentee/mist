@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 
 use serde::Deserialize;
 
-use mist_generation_gateway::generation_specification::GenerationSpecification;
+use mist_generation_over_engine_client::generation_specification::GenerationSpecification;
 
 use crate::native_log_probabilities::NativeLogProbabilities;
 use crate::native_output_constraint::NativeOutputConstraint;

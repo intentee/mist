@@ -1,8 +1,8 @@
 use std::ffi::CStr;
 
-use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
-use mist_cuda_kernel_family::dynamic_shared_memory_sizing::DynamicSharedMemorySizing;
-use mist_cuda_kernel_family::embedded_kernel_cubin::EmbeddedKernelCubin;
+use mist_cuda_cubin_kernel_launcher::cuda_kernel_family::CudaKernelFamily;
+use mist_cuda_cubin_kernel_launcher::dynamic_shared_memory_sizing::DynamicSharedMemorySizing;
+use mist_cuda_cubin_kernel_launcher::embedded_kernel_cubin::EmbeddedKernelCubin;
 
 include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
 
@@ -348,7 +348,7 @@ impl CudaKernelFamily for CudaKernel {
 
 #[cfg(test)]
 mod tests {
-    use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
+    use mist_cuda_cubin_kernel_launcher::cuda_kernel_family::CudaKernelFamily;
 
     use super::CudaKernel;
 

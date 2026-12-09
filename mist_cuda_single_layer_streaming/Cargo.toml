@@ -13,19 +13,19 @@ cuda = [
   "dep:mist_allowed_token_id_set",
   "dep:mist_backend",
   "dep:mist_backend_cuda",
+  "dep:mist_continuous_batching_engine",
+  "dep:mist_cuda_arena_layout",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_forward_pass_builder",
   "dep:mist_cuda_kernels",
-  "dep:mist_cuda_memory_layout",
-  "dep:mist_decision_rows",
-  "dep:mist_decoder_layout",
   "dep:mist_dense_float_dtype",
-  "dep:mist_inference_engine",
   "dep:mist_model_variant",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_constraint_llguidance",
+  "dep:mist_tokenized_decision_request",
+  "dep:mist_transformer_decoder_tensor_inventory",
   "dep:mist_weight_upload_encoder",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
@@ -38,19 +38,19 @@ cuda = [
 mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
+mist_continuous_batching_engine = { workspace = true, optional = true }
+mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
-mist_cuda_memory_layout = { workspace = true, optional = true }
-mist_decision_rows = { workspace = true, optional = true }
-mist_decoder_layout = { workspace = true, optional = true }
 mist_dense_float_dtype = { workspace = true, optional = true }
-mist_inference_engine = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_constraint_llguidance = { workspace = true, optional = true }
+mist_tokenized_decision_request = { workspace = true, optional = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true, optional = true }
 mist_weight_upload_encoder = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

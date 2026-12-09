@@ -5,7 +5,7 @@ use mist_model_architecture::model_architecture_error::ModelArchitectureError;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_shard_quantization_tests::cuda_shard_quantization_tests_error::CudaShardQuantizationTestsError;
+use mist_cuda_layer_by_layer_quantization_tests::cuda_shard_quantization_tests_error::CudaShardQuantizationTestsError;
 use mist_cuda_single_layer_streaming::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
 
 #[derive(Debug, Error)]

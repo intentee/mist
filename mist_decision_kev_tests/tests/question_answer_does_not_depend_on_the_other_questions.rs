@@ -1,6 +1,6 @@
 use mist_decision::question_scores::QuestionScores;
 use mist_decision_kev_tests::tiny_kev_decision_engine::tiny_kev_decision_engine;
-use mist_decision_tests::question_isolation_requests::QuestionIsolationRequests;
+use mist_decision_request_fixtures::question_isolation_requests::QuestionIsolationRequests;
 
 #[test]
 fn question_answer_does_not_depend_on_the_other_questions() {

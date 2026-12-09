@@ -1,8 +1,8 @@
 use std::ffi::c_void;
 
+use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
+use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernel_family::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
-use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
 use crate::cholesky_block::CholeskyBlock;

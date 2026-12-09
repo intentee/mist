@@ -9,9 +9,9 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_chat_dialect_qwen = { workspace = true }
+mist_checkpoint_provenance_declaration = { workspace = true }
 mist_model_architecture = { workspace = true }
-mist_model_checkpoint = { workspace = true }
+mist_qwen_chat_template_variant = { workspace = true }
 
 [lints]
 workspace = true

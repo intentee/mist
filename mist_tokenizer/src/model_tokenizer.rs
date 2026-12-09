@@ -4,7 +4,7 @@ use tokenizers::NormalizedString;
 use tokenizers::Normalizer;
 use tokenizers::Tokenizer;
 
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer_json_file::tokenizer_json::TokenizerJson;
 
 use crate::tokenizer_error::TokenizerError;
 
@@ -132,8 +132,8 @@ mod tests {
 
     use serde_json::json;
 
-    use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
-    use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+    use mist_tokenizer_fixtures::tiny_tokenizer_path::tiny_tokenizer_path;
+    use mist_tokenizer_json_file::tokenizer_json::TokenizerJson;
 
     use super::ModelTokenizer;
     use crate::tokenizer_error::TokenizerError;

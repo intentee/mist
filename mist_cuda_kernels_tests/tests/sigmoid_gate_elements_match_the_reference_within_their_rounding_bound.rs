@@ -4,7 +4,7 @@ use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels_tests::element_pair_case::ElementPairCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
-use mist_vector_operations::sigmoid::sigmoid;
+use mist_f64_vector_math::sigmoid::sigmoid;
 
 #[test]
 fn sigmoid_gate_elements_match_the_reference_within_their_rounding_bound() {

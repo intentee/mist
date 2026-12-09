@@ -1,10 +1,10 @@
-use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
-use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
-use mist_decoder_layout::decoder_layout_dimension_operands::DecoderLayoutDimensionOperands;
-use mist_decoder_layout::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
-use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
-use mist_decoder_layout::projection_shape::ProjectionShape;
-use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
+use mist_transformer_decoder_tensor_inventory::attention_heads_layout::AttentionHeadsLayout;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension_operands::DecoderLayoutDimensionOperands;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
+use mist_transformer_decoder_tensor_inventory::projection_input_width::ProjectionInputWidth;
+use mist_transformer_decoder_tensor_inventory::projection_shape::ProjectionShape;
+use mist_transformer_decoder_tensor_inventory::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 
 use crate::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
 use crate::qwen3_5_attention_shapes::Qwen3_5AttentionShapes;

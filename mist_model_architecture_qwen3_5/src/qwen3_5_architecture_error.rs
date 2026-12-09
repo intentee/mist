@@ -2,8 +2,8 @@ use std::num::NonZeroU32;
 
 use thiserror::Error;
 
-use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
-use mist_decoder_layout::decoder_layout_error::DecoderLayoutError;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_error::DecoderLayoutError;
 
 use crate::qwen3_5_quantity::Qwen3_5Quantity;
 

@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_arena_layout::cuda_step_capacity::CudaStepCapacity;
 use mist_cuda_kernels::attend_heads::AttendHeads;
-use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
-use mist_cuda_step_plan::host_step_capacity::HostStepCapacity;
+use mist_cuda_step_metadata_builder::host_step_capacity::HostStepCapacity;
 
 use crate::constants::MAX_BATCH_ROWS;
 use crate::constants::STEP_TOKEN_BUDGET;

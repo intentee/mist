@@ -3,9 +3,9 @@ use thiserror::Error;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
 
 use mist_decision_clef::clef_error::ClefError;
+use mist_decision_head_program_reference::reference_readout_program_error::ReferenceReadoutProgramError;
 use mist_engine_thread_tests::tiny_engine_thread_error::TinyEngineThreadError;
-use mist_readout_program_reference::reference_readout_program_error::ReferenceReadoutProgramError;
-use mist_reference_model_qwen3_5::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
+use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;

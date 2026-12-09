@@ -7,9 +7,9 @@ use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
-use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
+use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_step_metadata_builder::cuda_step_plan_error::CudaStepPlanError;
 
 #[test]
 fn final_hidden_state_offset_past_the_new_tokens_is_rejected() {

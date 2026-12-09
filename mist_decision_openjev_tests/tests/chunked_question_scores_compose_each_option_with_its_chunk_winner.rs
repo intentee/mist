@@ -7,7 +7,7 @@ use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_openjev_tests::more_choice_options_than_letters::more_choice_options_than_letters;
 use mist_decision_openjev_tests::tiny_openjev_decision_engine::tiny_openjev_decision_engine;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 #[test]
 fn chunked_question_scores_compose_each_option_with_its_chunk_winner() {

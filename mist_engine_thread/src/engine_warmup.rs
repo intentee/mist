@@ -1,5 +1,5 @@
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_inference_engine::generation_request::GenerationRequest;
+use mist_continuous_batching_engine::generation_request::GenerationRequest;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 
 pub enum EngineWarmup<TTokenConstraint> {
     DecisionRows(DecisionRowsRequest),

@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;

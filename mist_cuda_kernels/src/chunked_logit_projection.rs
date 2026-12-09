@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::VOCABULARY_LOGIT_ROWS_KERNEL;

@@ -1,6 +1,6 @@
 use mist_backend_cuda_tests::rtx5090_planned_cuda_backend::rtx5090_planned_cuda_backend;
-use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 

@@ -1,15 +1,13 @@
 use std::num::NonZeroUsize;
 
-use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
-use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
-use mist_decoder_layout::projection_format::ProjectionFormat;
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
-use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -24,10 +22,12 @@ use mist_model_architecture_qwen3_5::qwen3_5_mlp::Qwen3_5Mlp;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
 use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::end_of_generation_token_texts::EndOfGenerationTokenTexts;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_model_variant::model_variant::ModelVariant;
+use mist_qwen_chat_template_variant::qwen_chat_dialect::QwenChatDialect;
+use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Qwen3_6_35bA3b {

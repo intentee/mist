@@ -6,10 +6,10 @@ use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_reference_transformer::reference_token_routing::ReferenceTokenRouting;
+use mist_f64_transformer::reference_token_routing::ReferenceTokenRouting;
+use mist_f64_vector_math::sigmoid::sigmoid;
 use mist_split_mix64::split_mix64::SplitMix64;
 use mist_synthetic_safetensors_shard::synthetic_value_source::SyntheticValueSource;
-use mist_vector_operations::sigmoid::sigmoid;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;

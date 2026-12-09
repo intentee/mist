@@ -1,0 +1,21 @@
+[package]
+name = "mist_tokenizer_fixtures"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_end_of_generation_token_ids = { workspace = true }
+mist_model_architecture_qwen3_5 = { workspace = true }
+mist_model_architecture_qwen3_5_tests = { workspace = true }
+mist_token_byte_table = { workspace = true }
+mist_tokenizer_json_file = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

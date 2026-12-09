@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
+use mist_cuda_arena_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 
 use crate::constants::TINY_CALIBRATION_TOKEN_IDS;

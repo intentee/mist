@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use mist_vector_operations::softmax::softmax;
+use mist_f64_vector_math::softmax::softmax;
 
 use crate::decision_error::DecisionError;
 use crate::option_score::OptionScore;

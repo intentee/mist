@@ -3,11 +3,11 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
-use mist_cuda_kernel_family::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;

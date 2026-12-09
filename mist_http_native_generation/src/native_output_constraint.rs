@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use mist_generation_gateway::output_format::OutputFormat;
+use mist_generation_over_engine_client::output_format::OutputFormat;
 use mist_token_constraint::output_grammar::OutputGrammar;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]

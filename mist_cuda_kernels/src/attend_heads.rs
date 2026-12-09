@@ -1,10 +1,10 @@
 use std::num::NonZeroU32;
 
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
+use mist_cuda_cubin_kernel_launcher::grid_and_block_dimensions::GridAndBlockDimensions;
+use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernel_family::grid_and_block_dimensions::GridAndBlockDimensions;
-use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::attention_kernel_choice::AttentionKernelChoice;
 use crate::attention_key_splits::AttentionKeySplits;

@@ -1,8 +1,8 @@
-use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_huggingface_hub_client::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
 use mist_huggingface_hub_client::huggingface_hub_and_cache::HuggingFaceHubAndCache;
 use mist_huggingface_hub_client::huggingface_hub_client::HuggingFaceHubClient;
 use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
+use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
 
 use crate::huggingface_download_error::HuggingFaceDownloadError;
 
@@ -41,7 +41,7 @@ impl HuggingFaceDownloader {
 mod tests {
     use mist_huggingface_hub_client::huggingface_hub_client_error::HuggingFaceHubClientError;
     use mist_huggingface_hub_client::pinned_checkpoint_file_reference::PinnedCheckpointFileReference;
-    use mist_model_variant_qwen3_5_0_8b_tests::qwen3_5_0_8b_pin_restricted_to_file::qwen3_5_0_8b_pin_restricted_to_file;
+    use mist_single_file_huggingface_pin_fixture::qwen3_5_0_8b_pin_restricted_to_file::qwen3_5_0_8b_pin_restricted_to_file;
 
     use super::HuggingFaceDownloader;
     use crate::huggingface_download_error::HuggingFaceDownloadError;

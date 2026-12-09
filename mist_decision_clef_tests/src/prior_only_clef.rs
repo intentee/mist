@@ -3,15 +3,15 @@ use std::slice;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
 use mist_decision_clef::clef_joint_head::ClefJointHead;
 use mist_decision_clef::clef_output_embeddings::ClefOutputEmbeddings;
-use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_decision_head_program_reference::reference_readout_program::ReferenceReadoutProgram;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
-use mist_readout_program_reference::reference_readout_program::ReferenceReadoutProgram;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::explicit_tensor::ExplicitTensor;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
-use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
+use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 
 use crate::tiny_clef_error::TinyClefError;
 use crate::tiny_clef_head_layout::tiny_clef_head_layout;

@@ -14,8 +14,8 @@ doctest = false
 mist_dtype = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
-mist_nvfp4_reference = { workspace = true }
 mist_nvfp4_row_bytes = { workspace = true }
+mist_nvfp4_seeded_operand_fixtures = { workspace = true }
 thiserror = { workspace = true }
 
 [[test]]

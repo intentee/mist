@@ -3,9 +3,9 @@ use std::iter;
 
 use serde::Serialize;
 
-use mist_inference_engine::generated_token::GeneratedToken;
-use mist_inference_engine::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
-use mist_inference_engine::log_probability_request::LogProbabilityRequest;
+use mist_continuous_batching_engine::generated_token::GeneratedToken;
+use mist_continuous_batching_engine::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
+use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
 use mist_token_sampler::token_log_probability::TokenLogProbability;
 
 use crate::included_token_log_probabilities::IncludedTokenLogProbabilities;

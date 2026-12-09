@@ -11,7 +11,7 @@ use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
-use mist_reference_transformer::scaled_dot_product_attention::ScaledDotProductAttention;
+use mist_f64_transformer::scaled_dot_product_attention::ScaledDotProductAttention;
 
 use crate::attend_heads_case_dimensions::AttendHeadsCaseDimensions;
 use crate::attend_heads_case_key_split_buffers::AttendHeadsCaseKeySplitBuffers;

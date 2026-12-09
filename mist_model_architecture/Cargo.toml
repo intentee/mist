@@ -9,9 +9,9 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_decoder_layout = { workspace = true }
 mist_model_architecture_qwen3 = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

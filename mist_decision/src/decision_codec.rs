@@ -1,6 +1,6 @@
 use std::error::Error;
 
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 use crate::decision_progress::DecisionProgress;
 use crate::decision_request::DecisionRequest;

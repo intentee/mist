@@ -1,16 +1,16 @@
 use std::num::NonZeroU16;
 use std::num::NonZeroU32;
 
+use mist_decision_head_program_ir::readout_affine::ReadoutAffine;
+use mist_decision_head_program_ir::readout_bias::ReadoutBias;
+use mist_decision_head_program_ir::readout_instruction::ReadoutInstruction;
+use mist_decision_head_program_ir::readout_layer_norm::ReadoutLayerNorm;
+use mist_decision_head_program_ir::readout_operation::ReadoutOperation;
+use mist_decision_head_program_ir::readout_plane::ReadoutPlane;
+use mist_decision_head_program_ir::readout_plane_disposition::ReadoutPlaneDisposition;
+use mist_decision_head_program_ir::readout_program::ReadoutProgram;
+use mist_decision_head_program_ir::readout_tensor_rows::ReadoutTensorRows;
 use mist_dtype::dtype::Dtype;
-use mist_readout_program::readout_affine::ReadoutAffine;
-use mist_readout_program::readout_bias::ReadoutBias;
-use mist_readout_program::readout_instruction::ReadoutInstruction;
-use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
-use mist_readout_program::readout_operation::ReadoutOperation;
-use mist_readout_program::readout_plane::ReadoutPlane;
-use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
-use mist_readout_program::readout_program::ReadoutProgram;
-use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;

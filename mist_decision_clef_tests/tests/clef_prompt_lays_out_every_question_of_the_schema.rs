@@ -2,11 +2,11 @@ use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_clef_tests::request_with_every_question_kind::request_with_every_question_kind;
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
-use mist_decision_rows::decision_row::DecisionRow;
-use mist_decision_rows::decision_row_readout::DecisionRowReadout;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenized_decision_request::decision_row::DecisionRow;
+use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
+use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
 #[test]
 fn clef_prompt_lays_out_every_question_of_the_schema() {

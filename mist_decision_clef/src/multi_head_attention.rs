@@ -1,6 +1,6 @@
-use mist_affine_map::affine_map::AffineMap;
-use mist_vector_operations::dot_product::dot_product;
-use mist_vector_operations::softmax::softmax;
+use mist_f64_affine_layer::affine_map::AffineMap;
+use mist_f64_vector_math::dot_product::dot_product;
+use mist_f64_vector_math::softmax::softmax;
 
 pub struct MultiHeadAttention {
     pub query_projection: AffineMap,
@@ -69,7 +69,7 @@ impl MultiHeadAttention {
 mod tests {
     use std::num::NonZeroUsize;
 
-    use mist_affine_map::affine_map::AffineMap;
+    use mist_f64_affine_layer::affine_map::AffineMap;
 
     use super::MultiHeadAttention;
 

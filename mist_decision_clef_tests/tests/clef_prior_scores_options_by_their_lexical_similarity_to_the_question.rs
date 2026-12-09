@@ -8,11 +8,11 @@ use mist_decision::rendered_round::RenderedRound;
 use mist_decision_clef::clef_question_spans::ClefQuestionSpans;
 use mist_decision_clef::token_span::TokenSpan;
 use mist_decision_clef_tests::prior_only_clef::PriorOnlyClef;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
-use mist_vector_operations::dot_product::dot_product;
-use mist_vector_operations::elementwise_sum::elementwise_sum;
-use mist_vector_operations::l2_normalized::l2_normalized;
-use mist_vector_operations::layer_norm::LayerNorm;
+use mist_f64_vector_math::dot_product::dot_product;
+use mist_f64_vector_math::elementwise_sum::elementwise_sum;
+use mist_f64_vector_math::l2_normalized::l2_normalized;
+use mist_f64_vector_math::layer_norm::LayerNorm;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 fn mean_of_copies(vector: &[f64], count: usize) -> Vec<f64> {
     (1..count)

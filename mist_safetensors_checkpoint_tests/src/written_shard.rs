@@ -8,9 +8,9 @@ use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntr
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
+use mist_temporary_file_fixture::written_temporary_file::WrittenTemporaryFile;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
-use mist_written_temporary_file::written_temporary_file::WrittenTemporaryFile;
 
 use crate::explicit_tensor::ExplicitTensor;
 use crate::tiny_architecture_shard_contents::tiny_architecture_shard_contents;

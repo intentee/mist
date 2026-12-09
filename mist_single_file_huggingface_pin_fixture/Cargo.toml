@@ -1,0 +1,17 @@
+[package]
+name = "mist_single_file_huggingface_pin_fixture"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_huggingface_pinned_repository = { workspace = true }
+mist_model_variant_qwen3_5_0_8b = { workspace = true }
+
+[lints]
+workspace = true

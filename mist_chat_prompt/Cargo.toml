@@ -14,7 +14,7 @@ mist_tool_call = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_token_byte_table_tests = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
 
 [lints]
 workspace = true

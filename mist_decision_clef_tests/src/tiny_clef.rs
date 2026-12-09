@@ -1,8 +1,8 @@
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_decision_clef::clef_head_layout::ClefHeadLayout;
 use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_serving_capacity_plan_tests::tiny_byte_level_backend_profile::tiny_byte_level_backend_profile;
 use mist_serving_capacity_plan_tests::tiny_byte_level_capacity_plan::tiny_byte_level_capacity_plan;

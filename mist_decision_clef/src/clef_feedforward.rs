@@ -1,5 +1,5 @@
-use mist_affine_map::affine_map::AffineMap;
-use mist_vector_operations::exact_gelu::exact_gelu;
+use mist_f64_affine_layer::affine_map::AffineMap;
+use mist_f64_vector_math::exact_gelu::exact_gelu;
 
 pub struct ClefFeedforward {
     pub input: AffineMap,

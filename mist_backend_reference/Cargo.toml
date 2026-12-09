@@ -12,14 +12,14 @@ doctest = false
 [dependencies]
 mist_allowed_token_id_set = { workspace = true }
 mist_backend = { workspace = true }
-mist_readout_program_reference = { workspace = true }
-mist_reference_transformer = { workspace = true }
+mist_decision_head_program_reference = { workspace = true }
+mist_f64_transformer = { workspace = true }
 mist_token_sampler = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_reference_model_qwen3 = { workspace = true }
-mist_reference_model_qwen3_5 = { workspace = true }
+mist_f64_transformer_qwen3_5_loader = { workspace = true }
+mist_f64_transformer_qwen3_loader = { workspace = true }
 
 [lints]
 workspace = true

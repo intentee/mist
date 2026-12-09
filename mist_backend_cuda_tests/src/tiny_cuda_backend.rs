@@ -7,12 +7,11 @@ use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
+use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -20,6 +19,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 use crate::constants::TINY_MAX_CONTEXT_TOKENS;

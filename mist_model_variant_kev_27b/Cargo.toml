@@ -9,16 +9,16 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_checkpoint_provenance_declaration = { workspace = true }
 mist_decision_kev = { workspace = true }
-mist_decoder_layout = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
-mist_huggingface_checkpoint_pin = { workspace = true }
-mist_kev_suites_pin = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true }
+mist_kev_suites_pinned_dataset = { workspace = true }
 mist_model_architecture = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
-mist_model_checkpoint = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_model_variant_qwen3_8_27b = { workspace = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true }
 
 [lints]
 workspace = true

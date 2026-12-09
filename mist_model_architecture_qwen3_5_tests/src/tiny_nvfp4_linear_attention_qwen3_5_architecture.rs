@@ -1,9 +1,9 @@
-use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
-use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
+use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
 
 use crate::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 

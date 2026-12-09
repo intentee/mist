@@ -2,18 +2,18 @@ use std::num::NonZeroU64;
 
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
+use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_arena_layout::cuda_step_capacity::CudaStepCapacity;
+use mist_cuda_arena_layout::cuda_token_granularity::CudaTokenGranularity;
+use mist_cuda_arena_layout::unplaced_kv_page_pool::UnplacedKvPagePool;
+use mist_cuda_arena_layout::unplaced_layer_key_or_value_slice_of_every_kv_page::UnplacedLayerKeyOrValueSliceOfEveryKvPage;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
-use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
-use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
-use mist_cuda_memory_layout::cuda_token_granularity::CudaTokenGranularity;
-use mist_cuda_memory_layout::unplaced_kv_page_pool::UnplacedKvPagePool;
-use mist_cuda_memory_layout::unplaced_layer_key_or_value_slice_of_every_kv_page::UnplacedLayerKeyOrValueSliceOfEveryKvPage;
-use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_transformer_decoder_tensor_inventory::decoder_layout::DecoderLayout;
 
 use crate::constants::MAX_BATCH_ROWS;
 use crate::constants::STEP_TOKEN_BUDGET;

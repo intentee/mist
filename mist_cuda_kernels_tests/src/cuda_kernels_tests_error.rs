@@ -2,7 +2,7 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
-use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
+use mist_argmax_slice_reduction::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
 use mist_nvfp4_token_quantization::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;

@@ -3,19 +3,19 @@ use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_shard_quantization_tests::constants::TINY_QUANTIZATION_MEMORY_BUDGET_BYTES;
-use mist_cuda_shard_quantization_tests::tiny_quantization_source::TinyQuantizationSource;
-use mist_cuda_shard_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
+use mist_cuda_layer_by_layer_quantization_tests::constants::TINY_QUANTIZATION_MEMORY_BUDGET_BYTES;
+use mist_cuda_layer_by_layer_quantization_tests::tiny_quantization_source::TinyQuantizationSource;
+use mist_cuda_layer_by_layer_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_cuda_single_layer_streaming::cuda_single_layer_pass::CudaSingleLayerPass;
 use mist_cuda_single_layer_streaming::cuda_single_layer_requests::CudaSingleLayerRequests;
 use mist_cuda_single_layer_streaming::cuda_single_layer_runner::CudaSingleLayerRunner;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 
 use crate::cuda_single_layer_streaming_tests_error::CudaSingleLayerStreamingTestsError;
 

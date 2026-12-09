@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernel_family::constants::THREADS_PER_WARP;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;

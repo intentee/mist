@@ -7,9 +7,9 @@ use mist_cuda_gptq_kernels::cuda_gptq_kernels::CudaGptqKernels;
 use mist_cuda_gptq_kernels::sweep_gptq_column_block::SweepGptqColumnBlock;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_gptq::act_order_column_major_weights::ActOrderColumnMajorWeights;
-use mist_gptq::constants::GPTQ_BLOCK_COLUMNS;
-use mist_gptq::gptq_problem::GptqProblem;
+use mist_gptq_hessian_conditioning::act_order_column_major_weights::ActOrderColumnMajorWeights;
+use mist_gptq_hessian_conditioning::constants::GPTQ_BLOCK_COLUMNS;
+use mist_gptq_hessian_conditioning::gptq_problem::GptqProblem;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 
 use crate::cuda_gptq_error::CudaGptqError;

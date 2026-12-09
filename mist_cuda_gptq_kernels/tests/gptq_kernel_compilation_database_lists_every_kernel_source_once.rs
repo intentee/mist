@@ -2,9 +2,9 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use mist_cuda_cubin_kernel_launcher::cuda_kernel_family::CudaKernelFamily;
 use mist_cuda_gptq_kernels::constants::GPTQ_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_gptq_kernels::gptq_kernel::GptqKernel;
-use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
 
 #[test]
 fn gptq_kernel_compilation_database_lists_every_kernel_source_once() {

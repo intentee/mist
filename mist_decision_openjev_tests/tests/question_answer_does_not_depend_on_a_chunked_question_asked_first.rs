@@ -3,7 +3,7 @@ use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision_openjev_tests::more_choice_options_than_letters::more_choice_options_than_letters;
 use mist_decision_openjev_tests::tiny_openjev_decision_engine::tiny_openjev_decision_engine;
-use mist_decision_tests::question_isolation_requests::QuestionIsolationRequests;
+use mist_decision_request_fixtures::question_isolation_requests::QuestionIsolationRequests;
 
 #[test]
 fn question_answer_does_not_depend_on_a_chunked_question_asked_first() {

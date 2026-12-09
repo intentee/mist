@@ -1,6 +1,6 @@
-use mist_model_trials::loading_mist_serve_process::LoadingMistServeProcess;
-use mist_model_trials::mist_serve_process::MistServeProcess;
-use mist_model_trials_macros::model_trial;
+use mist_end_to_end_check_harness::loading_mist_serve_process::LoadingMistServeProcess;
+use mist_end_to_end_check_harness::mist_serve_process::MistServeProcess;
+use mist_end_to_end_check_macro::model_trial;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = MistServeProcess)]

@@ -10,8 +10,8 @@ use mist_cuda_gptq_kernels::factor_cholesky_diagonal_block::FactorCholeskyDiagon
 use mist_cuda_gptq_kernels::round_doubles_to_floats::RoundDoublesToFloats;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_gptq::constants::CHOLESKY_BLOCK_COLUMNS;
-use mist_gptq::gptq_problem::GptqProblem;
+use mist_gptq_hessian_conditioning::constants::CHOLESKY_BLOCK_COLUMNS;
+use mist_gptq_hessian_conditioning::gptq_problem::GptqProblem;
 
 use crate::constants::NO_FAILED_PIVOT_ROW;
 use crate::cuda_factored_hessian::CudaFactoredHessian;

@@ -13,9 +13,9 @@ use axum::response::Response;
 use axum::routing::get;
 
 use mist_backend::backend::Backend;
+use mist_continuous_batching_engine::engine_occupancy::EngineOccupancy;
 use mist_engine_client::engine_client::EngineClient;
 use mist_engine_client::engine_readiness::EngineReadiness;
-use mist_inference_engine::engine_occupancy::EngineOccupancy;
 use mist_kv_memory::kv_memory_occupancy::KvMemoryOccupancy;
 use mist_serving_capacity_plan::capacity_plan_json::CapacityPlanJson;
 use mist_token_constraint::token_constraint::TokenConstraint;

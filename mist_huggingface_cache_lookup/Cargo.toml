@@ -9,13 +9,13 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_huggingface_checkpoint_pin = { workspace = true }
 mist_huggingface_hub_client = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_model_variant_qwen3_5_0_8b_tests = { workspace = true }
 mist_huggingface_download = { workspace = true }
+mist_single_file_huggingface_pin_fixture = { workspace = true }
 
 [lints]
 workspace = true

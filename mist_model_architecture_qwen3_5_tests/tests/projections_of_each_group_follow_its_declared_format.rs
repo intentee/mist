@@ -1,5 +1,5 @@
-use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
+use mist_transformer_decoder_tensor_inventory::projection_layout::ProjectionLayout;
 
 #[test]
 fn projections_of_each_group_follow_its_declared_format() {

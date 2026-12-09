@@ -1,8 +1,8 @@
 use serde_json::Value;
 
-use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenizer_json_file::tokenizer_json::TokenizerJson;
 
 use crate::tiny_openjev_error::TinyOpenJevError;
 

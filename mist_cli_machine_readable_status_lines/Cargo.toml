@@ -1,0 +1,20 @@
+[package]
+name = "mist_cli_machine_readable_status_lines"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:thiserror",
+]
+
+[dependencies]
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true

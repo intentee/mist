@@ -10,10 +10,10 @@ use serde_json::json;
 use thiserror::Error;
 
 use mist_backend::backend::Backend;
-use mist_chat_output::chat_output_error::ChatOutputError;
+use mist_chat_output_splitter::chat_output_error::ChatOutputError;
 use mist_chat_prompt::chat_prompt_error::ChatPromptError;
 use mist_error_chain_message::error_chain_message::error_chain_message;
-use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
+use mist_generation_over_engine_client::generation_gateway_error::GenerationGatewayError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_tool_call::tool_error::ToolError;
 use mist_tool_call_format_qwen_xml::qwen_xml_tool_call_error::QwenXmlToolCallError;

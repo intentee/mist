@@ -15,16 +15,16 @@ mist_decision = { workspace = true }
 mist_decision_openjev = { workspace = true }
 mist_engine_thread_tests = { workspace = true }
 mist_model_variant_openjev_1_1 = { workspace = true }
-mist_tiny_decision_engine_fixture = { workspace = true }
-mist_token_byte_table_tests = { workspace = true }
+mist_synchronous_decision_test_driver = { workspace = true }
 mist_tokenizer = { workspace = true }
-mist_tokenizer_json = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
+mist_tokenizer_json_file = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_decision_rows = { workspace = true }
-mist_decision_tests = { workspace = true }
+mist_decision_request_fixtures = { workspace = true }
+mist_tokenized_decision_request = { workspace = true }
 
 [[test]]
 name = "mist_decision_openjev_tests"

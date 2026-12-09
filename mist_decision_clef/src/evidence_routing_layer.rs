@@ -1,5 +1,5 @@
-use mist_vector_operations::elementwise_sum::elementwise_sum;
-use mist_vector_operations::layer_norm::LayerNorm;
+use mist_f64_vector_math::elementwise_sum::elementwise_sum;
+use mist_f64_vector_math::layer_norm::LayerNorm;
 
 use crate::clef_attention_keys_and_values::ClefAttentionKeysAndValues;
 use crate::clef_feedforward::ClefFeedforward;

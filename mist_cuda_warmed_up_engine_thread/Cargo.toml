@@ -1,0 +1,44 @@
+[package]
+name = "mist_cuda_warmed_up_engine_thread"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:axum",
+  "dep:futures-util",
+  "dep:mist_backend",
+  "dep:mist_backend_cuda",
+  "dep:mist_continuous_batching_engine",
+  "dep:mist_cuda_loaded_engine",
+  "dep:mist_engine_thread",
+  "dep:mist_http_native",
+  "dep:mist_serving_capacity_plan",
+  "dep:mist_token_byte_table",
+  "dep:mist_token_constraint_llguidance",
+  "dep:thiserror",
+  "mist_backend_cuda/cuda",
+  "mist_cuda_loaded_engine/cuda",
+]
+
+[dependencies]
+axum = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+mist_backend = { workspace = true, optional = true }
+mist_backend_cuda = { workspace = true, optional = true }
+mist_continuous_batching_engine = { workspace = true, optional = true }
+mist_cuda_loaded_engine = { workspace = true, optional = true }
+mist_engine_thread = { workspace = true, optional = true }
+mist_http_native = { workspace = true, optional = true }
+mist_serving_capacity_plan = { workspace = true, optional = true }
+mist_token_byte_table = { workspace = true, optional = true }
+mist_token_constraint_llguidance = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true

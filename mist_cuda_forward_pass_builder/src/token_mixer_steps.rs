@@ -1,4 +1,4 @@
-use mist_cuda_memory_layout::projection_input_quantization::ProjectionInputQuantization;
+use mist_cuda_arena_layout::projection_input_quantization::ProjectionInputQuantization;
 
 use crate::cuda_forward_pass_builder_error::CudaForwardPassBuilderError;
 use crate::projection_input::ProjectionInput;

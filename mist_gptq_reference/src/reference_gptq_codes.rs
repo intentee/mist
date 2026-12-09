@@ -1,6 +1,6 @@
-use mist_gptq::act_order_column_major_weights::ActOrderColumnMajorWeights;
-use mist_gptq::constants::GPTQ_BLOCK_COLUMNS;
-use mist_gptq::gptq_problem::GptqProblem;
+use mist_gptq_hessian_conditioning::act_order_column_major_weights::ActOrderColumnMajorWeights;
+use mist_gptq_hessian_conditioning::constants::GPTQ_BLOCK_COLUMNS;
+use mist_gptq_hessian_conditioning::gptq_problem::GptqProblem;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 
 use crate::reference_gptq_error::ReferenceGptqError;
@@ -152,7 +152,7 @@ mod tests {
     use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
     use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
     use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
-    use mist_gptq::gptq_problem::GptqProblem;
+    use mist_gptq_hessian_conditioning::gptq_problem::GptqProblem;
     use mist_weight_quantization_grid::weight_rows::WeightRows;
 
     use super::reference_gptq_codes;

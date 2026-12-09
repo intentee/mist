@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
+use mist_tokenizer_json_file::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum TokenizerError {

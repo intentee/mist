@@ -2,15 +2,15 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::num::NonZeroUsize;
 
-use mist_affine_map::affine_map::AffineMap;
-use mist_readout_program::readout_program::ReadoutProgram;
+use mist_decision_head_program_ir::readout_program::ReadoutProgram;
+use mist_f64_affine_layer::affine_map::AffineMap;
+use mist_f64_vector_math::dot_product::dot_product;
+use mist_f64_vector_math::elementwise_sum::elementwise_sum;
+use mist_f64_vector_math::l2_normalized::l2_normalized;
+use mist_f64_vector_math::layer_norm::LayerNorm;
+use mist_f64_vector_math::sigmoid::sigmoid;
+use mist_f64_vector_math::softmax::softmax;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
-use mist_vector_operations::dot_product::dot_product;
-use mist_vector_operations::elementwise_sum::elementwise_sum;
-use mist_vector_operations::l2_normalized::l2_normalized;
-use mist_vector_operations::layer_norm::LayerNorm;
-use mist_vector_operations::sigmoid::sigmoid;
-use mist_vector_operations::softmax::softmax;
 
 use crate::clef_affine_parameter::ClefAffineParameter;
 use crate::clef_error::ClefError;

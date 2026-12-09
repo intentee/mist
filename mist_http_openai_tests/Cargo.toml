@@ -12,24 +12,24 @@ doctest = false
 
 [dependencies]
 mist_backend_reference = { workspace = true }
-mist_chat_dialect_qwen = { workspace = true }
-mist_chat_output = { workspace = true }
+mist_chat_output_splitter = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen = { workspace = true }
 mist_engine_thread = { workspace = true }
 mist_engine_thread_tests = { workspace = true }
-mist_generation_gateway = { workspace = true }
-mist_generation_gateway_tests = { workspace = true }
+mist_generation_over_engine_client = { workspace = true }
+mist_generation_over_engine_client_fixtures = { workspace = true }
 mist_http_openai = { workspace = true }
 mist_http_test_client = { workspace = true }
+mist_qwen_chat_template_variant = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
-mist_token_byte_table_tests = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
 mist_tokenizer = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_reference_model_qwen3_5 = { workspace = true }
+mist_f64_transformer_qwen3_5_loader = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 

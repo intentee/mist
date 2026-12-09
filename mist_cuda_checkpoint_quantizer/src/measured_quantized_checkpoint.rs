@@ -1,5 +1,5 @@
-use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_quantization_fidelity::quantization_fidelity::QuantizationFidelity;
+use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
 
 #[derive(Debug)]
 pub struct MeasuredQuantizedCheckpoint {

@@ -1,5 +1,3 @@
-use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
-use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -11,6 +9,8 @@ use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpP
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
+use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
 
 use crate::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 

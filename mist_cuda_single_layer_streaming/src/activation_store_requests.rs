@@ -1,5 +1,5 @@
-use mist_decision_rows::decision_row::DecisionRow;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_tokenized_decision_request::decision_row::DecisionRow;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 
 use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
 

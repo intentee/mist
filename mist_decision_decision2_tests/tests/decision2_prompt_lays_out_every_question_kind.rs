@@ -4,12 +4,12 @@ use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision_decision2::decision2_prompt_encoder::Decision2PromptEncoder;
 use mist_decision_decision2_tests::tiny_decision2_prompt_format::tiny_decision2_prompt_format;
-use mist_decision_rows::decision_row::DecisionRow;
-use mist_decision_rows::decision_row_readout::DecisionRowReadout;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenized_decision_request::decision_row::DecisionRow;
+use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
+use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
 /// The published decision suffix, repeated so the test pins its wording: verbatim from `segments` in `decision2/_vendor/dev2model/decision_model.py` of `vllm-sr/Decision-2.0-Eos-0.8B@52cad37e` (line 67).
 const SUFFIX: &str =

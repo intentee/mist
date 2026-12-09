@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
@@ -7,7 +8,6 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
-use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 
 #[test]
 fn logit_chunk_rows_outside_the_input_rows_are_rejected() {

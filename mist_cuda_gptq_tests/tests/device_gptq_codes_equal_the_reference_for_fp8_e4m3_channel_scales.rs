@@ -5,7 +5,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gptq::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
 use mist_cuda_gptq_tests::device_gptq_codes::device_gptq_codes;
 use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
-use mist_gptq::gptq_problem::GptqProblem;
+use mist_gptq_hessian_conditioning::gptq_problem::GptqProblem;
 use mist_gptq_reference::correlated_gptq_case::CorrelatedGptqCase;
 use mist_gptq_reference::reference_gptq_codes::reference_gptq_codes;
 use mist_weight_quantization_grid::weight_rows::WeightRows;

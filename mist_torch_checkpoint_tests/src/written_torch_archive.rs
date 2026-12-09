@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use tempfile::TempDir;
 
-use mist_written_temporary_file::written_temporary_file::WrittenTemporaryFile;
+use mist_temporary_file_fixture::written_temporary_file::WrittenTemporaryFile;
 
 use crate::torch_archive_fixture_error::TorchArchiveFixtureError;
 use crate::uncompressed_zip_bytes::UncompressedZipBytes;

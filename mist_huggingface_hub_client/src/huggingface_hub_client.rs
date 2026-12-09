@@ -4,9 +4,9 @@ use hf_hub::HFError;
 use hf_hub::HFRepositorySync;
 use hf_hub::repository::RepoType;
 
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
-use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
 
 use crate::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
 use crate::huggingface_hub_and_cache::HuggingFaceHubAndCache;
@@ -127,10 +127,10 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-    use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-    use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
-    use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
+    use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+    use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+    use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
+    use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
 
     use super::HuggingFaceHubClient;
     use crate::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;

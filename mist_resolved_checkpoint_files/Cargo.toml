@@ -1,0 +1,16 @@
+[package]
+name = "mist_resolved_checkpoint_files"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_huggingface_pinned_repository = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

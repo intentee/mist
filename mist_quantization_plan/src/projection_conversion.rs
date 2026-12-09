@@ -1,7 +1,7 @@
-use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-use mist_decoder_layout::projection_layout::ProjectionLayout;
-use mist_decoder_layout::projection_weights::ProjectionWeights;
-use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
+use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
+use mist_transformer_decoder_tensor_inventory::projection_layout::ProjectionLayout;
+use mist_transformer_decoder_tensor_inventory::projection_weights::ProjectionWeights;
+use mist_transformer_decoder_tensor_inventory::unquantized_projection_weights::UnquantizedProjectionWeights;
 
 use crate::quantization_plan_error::QuantizationPlanError;
 use crate::quantized_projection::QuantizedProjection;

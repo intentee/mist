@@ -11,9 +11,9 @@ doctest = false
 [dependencies]
 axum = { workspace = true, features = ["json"] }
 mist_backend = { workspace = true }
+mist_continuous_batching_engine = { workspace = true }
 mist_engine_client = { workspace = true }
 mist_error_chain_message = { workspace = true }
-mist_inference_engine = { workspace = true }
 mist_kv_memory = { workspace = true }
 mist_serving_capacity_plan = { workspace = true }
 mist_token_constraint = { workspace = true }

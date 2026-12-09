@@ -1,8 +1,6 @@
 use serde_json::Map;
 use serde_json::Value;
 
-use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
-use mist_chat_dialect_qwen::qwen_retained_history_reasoning::QwenRetainedHistoryReasoning;
 use mist_chat_prompt::chat_marker::ChatMarker;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt::ChatPrompt;
@@ -10,6 +8,8 @@ use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
+use mist_qwen_chat_template_variant::qwen_chat_dialect::QwenChatDialect;
+use mist_qwen_chat_template_variant::qwen_retained_history_reasoning::QwenRetainedHistoryReasoning;
 use mist_tool_call::tool_call::ToolCall;
 use mist_tool_call::tool_declaration::ToolDeclaration;
 
@@ -334,11 +334,11 @@ impl QwenChatPromptRenderer {
 
 #[cfg(test)]
 mod tests {
-    use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
     use mist_chat_prompt::chat_message::ChatMessage;
     use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
     use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
     use mist_chat_prompt::thinking_mode::ThinkingMode;
+    use mist_qwen_chat_template_variant::qwen_chat_dialect::QwenChatDialect;
 
     use super::QwenChatPromptRenderer;
     use crate::qwen_chat_prompt_renderer_error::QwenChatPromptRendererError;

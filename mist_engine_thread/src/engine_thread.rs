@@ -6,9 +6,9 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 
 use mist_backend::backend::Backend;
+use mist_continuous_batching_engine::inference_engine::InferenceEngine;
 use mist_engine_client::engine_client::EngineClient;
 use mist_engine_client::engine_readiness::EngineReadiness;
-use mist_inference_engine::inference_engine::InferenceEngine;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::engine_loop::EngineLoop;

@@ -1,4 +1,4 @@
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 
 use crate::validated_requests_of_validation_context::ValidatedRequestsOfValidationContext;
 

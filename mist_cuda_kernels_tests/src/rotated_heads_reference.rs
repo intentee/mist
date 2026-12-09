@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_reference_transformer::rotary_position_embedding::RotaryPositionEmbedding;
+use mist_f64_transformer::rotary_position_embedding::RotaryPositionEmbedding;
 use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;

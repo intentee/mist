@@ -1,9 +1,9 @@
 use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
-use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-use mist_decoder_layout::projection_weights::ProjectionWeights;
-use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
-use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
+use mist_lora_adapter_declaration::lora_adapted_decoder::LoraAdaptedDecoder;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
+use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
+use mist_transformer_decoder_tensor_inventory::projection_weights::ProjectionWeights;
+use mist_transformer_decoder_tensor_inventory::unquantized_projection_weights::UnquantizedProjectionWeights;
 
 #[test]
 fn kev_backbone_layout_adapts_every_projection_of_the_published_backbone() {

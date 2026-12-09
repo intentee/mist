@@ -5,16 +5,19 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
+use mist_atomic_directory_creation::staged_directory::StagedDirectory;
+use mist_atomic_directory_creation::staged_file_copy::StagedFileCopy;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
-use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
-use mist_cuda_device_release_check::device_release_verified_after::device_release_verified_after;
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
+use mist_checkpoint_provenance_declaration::quantized_model_checkpoint::QuantizedModelCheckpoint;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
-use mist_cuda_shard_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
-use mist_cuda_shard_quantization::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
-use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization;
+use mist_cuda_layer_by_layer_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
+use mist_cuda_layer_by_layer_quantization::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
+use mist_cuda_layer_by_layer_quantization::cuda_shard_quantization::CudaShardQuantization;
+use mist_cuda_opened_device_with_kernels::cuda_serving_device::CudaServingDevice;
+use mist_cuda_primary_context_leak_check::device_release_verified_after::device_release_verified_after;
 use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
 use mist_decision::decision_rendering_with_memoized_tokenization::DecisionRenderingWithMemoizedTokenization;
@@ -25,23 +28,20 @@ use mist_decision_decision2::decision2_decision_codec::Decision2DecisionCodec;
 use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
 use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_kev_suite_records::expressible_labelled_requests_in_file::expressible_labelled_requests_in_file;
-use mist_kev_suite_records::labelled_decision_request::LabelledDecisionRequest;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
-use mist_model_checkpoint::quantized_model_checkpoint::QuantizedModelCheckpoint;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_kev_suites_record_parser::expressible_labelled_requests_in_file::expressible_labelled_requests_in_file;
+use mist_kev_suites_record_parser::labelled_decision_request::LabelledDecisionRequest;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_quantization_fidelity::accuracy_difference_interval::AccuracyDifferenceInterval;
 use mist_quantization_fidelity::compared_record::ComparedRecord;
 use mist_quantization_fidelity::quantization_fidelity::QuantizationFidelity;
 use mist_quantization_plan::quantization_plan::QuantizationPlan;
+use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
-use mist_staged_directory::staged_directory::StagedDirectory;
-use mist_staged_directory::staged_file_copy::StagedFileCopy;
 use mist_supported_devices::supported_devices::SupportedDevices;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
@@ -774,10 +774,10 @@ impl CudaCheckpointQuantizer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
-    use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
-    use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-    use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+    use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+    use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+    use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
+    use mist_resolved_checkpoint_files::checkpoint_file_paths_error::CheckpointFilePathsError;
 
     use super::CudaCheckpointQuantizer;
     use crate::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;

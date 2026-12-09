@@ -10,8 +10,8 @@ use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_engine_thread_tests::tiny_engine_thread_error::TinyEngineThreadError;
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
+use mist_synchronous_decision_test_driver::tiny_decision_engine::TinyDecisionEngine;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
-use mist_tiny_decision_engine_fixture::tiny_decision_engine::TinyDecisionEngine;
 
 use crate::tiny_decision2_error::TinyDecision2Error;
 use crate::tiny_decision2_prompt_encoder::tiny_decision2_prompt_encoder;

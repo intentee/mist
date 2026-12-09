@@ -4,9 +4,9 @@ use std::num::NonZeroU32;
 
 use tempfile::TempDir;
 
-use mist_cuda_memory_layout::device_weight_format::DeviceWeightFormat;
-use mist_cuda_memory_layout::row_range::RowRange;
-use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
+use mist_cuda_arena_layout::device_weight_format::DeviceWeightFormat;
+use mist_cuda_arena_layout::row_range::RowRange;
+use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;

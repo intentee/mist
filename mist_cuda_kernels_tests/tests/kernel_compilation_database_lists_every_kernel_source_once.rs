@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
+use mist_cuda_cubin_kernel_launcher::cuda_kernel_family::CudaKernelFamily;
 use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
 

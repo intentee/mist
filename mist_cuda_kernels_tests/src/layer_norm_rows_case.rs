@@ -4,7 +4,7 @@ use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::layer_norm_rows::LayerNormRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_vector_operations::layer_norm::LayerNorm;
+use mist_f64_vector_math::layer_norm::LayerNorm;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;

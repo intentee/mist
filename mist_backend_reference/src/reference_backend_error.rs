@@ -2,8 +2,8 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
-use mist_readout_program_reference::reference_readout_program_error::ReferenceReadoutProgramError;
-use mist_reference_transformer::reference_transformer_error::ReferenceTransformerError;
+use mist_decision_head_program_reference::reference_readout_program_error::ReferenceReadoutProgramError;
+use mist_f64_transformer::reference_transformer_error::ReferenceTransformerError;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 
 #[derive(Debug, Error)]

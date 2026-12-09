@@ -4,10 +4,10 @@ use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision_kev::kev_error::KevError;
 use mist_decision_kev_tests::tiny_kev_prompt::tiny_kev_prompt;
-use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 use mist_tokenizer::tokenizer_error::TokenizerError;
+use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
 #[test]
 fn state_spelling_a_control_token_is_rejected() {

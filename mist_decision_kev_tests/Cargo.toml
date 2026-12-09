@@ -15,25 +15,25 @@ mist_decision = { workspace = true }
 mist_decision_kev = { workspace = true }
 mist_dtype_f32 = { workspace = true }
 mist_engine_thread_tests = { workspace = true }
-mist_lora_adapter = { workspace = true }
+mist_f64_transformer_qwen3_5_loader = { workspace = true }
+mist_lora_adapter_declaration = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
-mist_reference_model_qwen3_5 = { workspace = true }
 mist_safetensors_checkpoint_tests = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
+mist_synchronous_decision_test_driver = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
-mist_tiny_decision_engine_fixture = { workspace = true }
-mist_token_byte_table_tests = { workspace = true }
 mist_tokenizer = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
 mist_torch_checkpoint_tests = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_decoder_layout = { workspace = true }
-mist_decision_rows = { workspace = true }
-mist_decision_tests = { workspace = true }
+mist_decision_request_fixtures = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_variant_kev_0_8b = { workspace = true }
+mist_tokenized_decision_request = { workspace = true }
 mist_torch_checkpoint = { workspace = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true }
 
 [[test]]
 name = "mist_decision_kev_tests"

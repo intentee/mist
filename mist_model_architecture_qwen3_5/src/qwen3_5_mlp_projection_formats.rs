@@ -1,4 +1,4 @@
-use mist_decoder_layout::projection_format::ProjectionFormat;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen3_5MlpProjectionFormats {

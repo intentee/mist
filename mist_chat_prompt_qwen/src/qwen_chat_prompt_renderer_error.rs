@@ -1,7 +1,7 @@
 use thiserror::Error;
 
-use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
+use mist_qwen_chat_template_variant::qwen_chat_dialect::QwenChatDialect;
 
 #[derive(Debug, Error)]
 pub enum QwenChatPromptRendererError {

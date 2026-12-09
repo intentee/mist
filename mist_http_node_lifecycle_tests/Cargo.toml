@@ -1,0 +1,35 @@
+[package]
+name = "mist_http_node_lifecycle_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_backend_reference = { workspace = true }
+mist_engine_thread = { workspace = true }
+mist_generation_over_engine_client_fixtures = { workspace = true }
+mist_http_native_tests = { workspace = true }
+mist_http_node_lifecycle = { workspace = true }
+mist_http_openai_tests = { workspace = true }
+mist_serving_capacity_plan = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_engine_thread_tests = { workspace = true }
+mist_http_test_client = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync"] }
+
+[[test]]
+name = "mist_http_node_lifecycle_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

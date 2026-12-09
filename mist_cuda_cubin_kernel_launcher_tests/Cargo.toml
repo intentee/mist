@@ -1,0 +1,34 @@
+[package]
+name = "mist_cuda_cubin_kernel_launcher_tests"
+autotests = false
+build = "build/main.rs"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = ["dep:mist_cuda_cubin_kernel_launcher", "mist_cuda_cubin_kernel_launcher/cuda"]
+
+[dependencies]
+mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
+
+[build-dependencies]
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_cuda_driver_api = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+mist_cuda_build = { workspace = true }
+
+[[test]]
+name = "mist_cuda_cubin_kernel_launcher_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

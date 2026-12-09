@@ -1,5 +1,5 @@
 use mist_decision_decision2_tests::tiny_decision2_engine::tiny_decision2_engine;
-use mist_decision_tests::question_isolation_requests::QuestionIsolationRequests;
+use mist_decision_request_fixtures::question_isolation_requests::QuestionIsolationRequests;
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 
 #[test]

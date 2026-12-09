@@ -1,7 +1,7 @@
-use mist_decoder_layout::layout_with_schema_entries::LayoutWithSchemaEntries;
-use mist_decoder_layout::mlp_layout::MlpLayout;
-use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
+use mist_transformer_decoder_tensor_inventory::layout_with_schema_entries::LayoutWithSchemaEntries;
+use mist_transformer_decoder_tensor_inventory::mlp_layout::MlpLayout;
+use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
+use mist_transformer_decoder_tensor_inventory::projection_input_width::ProjectionInputWidth;
 
 use crate::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
 use crate::qwen3_5_layer_modules::Qwen3_5LayerModules;

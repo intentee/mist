@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
-use mist_generation_gateway::generation_gateway::GenerationGateway;
+use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
-use mist_token_byte_table_tests::tiny_end_of_generation_token_ids::tiny_end_of_generation_token_ids;
-use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
+use mist_tokenizer_fixtures::tiny_end_of_generation_token_ids::tiny_end_of_generation_token_ids;
+use mist_tokenizer_fixtures::tiny_tokenizer_path::tiny_tokenizer_path;
 
 use crate::fixture_openai_api::fixture_openai_api;
 use crate::tiny_openai_api_router_error::TinyOpenAiApiRouterError;

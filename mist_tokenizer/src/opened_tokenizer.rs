@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer_json_file::tokenizer_json::TokenizerJson;
 
 use crate::model_tokenizer::ModelTokenizer;
 use crate::tokenizer_error::TokenizerError;

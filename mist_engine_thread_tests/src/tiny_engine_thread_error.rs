@@ -2,12 +2,12 @@ use thiserror::Error;
 
 use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_backend_reference::reference_backend_error::ReferenceBackendError;
+use mist_continuous_batching_engine::inference_engine_error::InferenceEngineError;
 use mist_engine_thread::engine_thread_error::EngineThreadError;
-use mist_inference_engine::inference_engine_error::InferenceEngineError;
-use mist_reference_model_qwen3::qwen3_reference_model_error::Qwen3ReferenceModelError;
-use mist_reference_model_qwen3_5::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
-use mist_token_byte_table_tests::tiny_token_byte_table_error::TinyTokenByteTableError;
+use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
+use mist_f64_transformer_qwen3_loader::qwen3_reference_model_error::Qwen3ReferenceModelError;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
+use mist_tokenizer_fixtures::tiny_token_byte_table_error::TinyTokenByteTableError;
 
 #[derive(Debug, Error)]
 pub enum TinyEngineThreadError {

@@ -11,7 +11,7 @@ use mist_decision_decision2::decision2_score_bias::Decision2ScoreBias;
 use mist_decision_decision2_tests::explicit_decision2_head::explicit_decision2_head;
 use mist_decision_decision2_tests::tiny_decision2_prompt_encoder::tiny_decision2_prompt_encoder;
 use mist_decision_decision2_tests::tiny_decision2_prompt_format::tiny_decision2_prompt_format;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 #[test]
 fn score_bias_shifts_the_logits_of_score_questions_with_its_level_count() {

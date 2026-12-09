@@ -1,4 +1,4 @@
-use mist_affine_map::affine_map::AffineMap;
+use mist_f64_affine_layer::affine_map::AffineMap;
 
 use crate::multi_head_attention::MultiHeadAttention;
 

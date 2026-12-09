@@ -2,7 +2,7 @@ use thiserror::Error;
 
 use mist_decision_kev::kev_error::KevError;
 use mist_engine_thread_tests::tiny_engine_thread_error::TinyEngineThreadError;
-use mist_reference_model_qwen3_5::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
+use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 use mist_tokenizer::tokenizer_error::TokenizerError;

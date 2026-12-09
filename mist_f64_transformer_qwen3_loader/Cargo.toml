@@ -1,0 +1,21 @@
+[package]
+name = "mist_f64_transformer_qwen3_loader"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_f64_transformer = { workspace = true }
+mist_model_architecture_qwen3 = { workspace = true }
+mist_model_architecture_qwen3_tests = { workspace = true }
+mist_tensor_schema = { workspace = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

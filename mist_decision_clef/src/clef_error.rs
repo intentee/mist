@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use mist_chat_prompt::chat_prompt_error::ChatPromptError;
 use mist_decision::decision_error::DecisionError;
-use mist_readout_program::readout_program_error::ReadoutProgramError;
+use mist_decision_head_program_ir::readout_program_error::ReadoutProgramError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 

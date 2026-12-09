@@ -1,4 +1,4 @@
-use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
+use mist_qwen_chat_template_variant::qwen_chat_dialect::QwenChatDialect;
 
 use crate::end_of_generation_token_texts::EndOfGenerationTokenTexts;
 use crate::model_variant::ModelVariant;

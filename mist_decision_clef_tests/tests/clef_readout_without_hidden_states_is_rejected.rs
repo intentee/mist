@@ -5,7 +5,7 @@ use mist_decision::decision_request::DecisionRequest;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_clef::clef_error::ClefError;
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 #[test]
 fn clef_readout_without_hidden_states_is_rejected() {

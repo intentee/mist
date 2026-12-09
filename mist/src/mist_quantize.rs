@@ -13,12 +13,12 @@ use tokio::signal::unix::Signal;
 use tokio::signal::unix::SignalKind;
 use tokio::sync::Notify;
 
-use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
-use mist_command_announcement::mist_command_announcement::MistCommandAnnouncement;
+use mist_cli_machine_readable_status_lines::mist_command_announcement::MistCommandAnnouncement;
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer::CudaCheckpointQuantizer;
 use mist_cuda_checkpoint_quantizer::quantizable_model::QuantizableModel;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
 use mist_supported_models::supported_models::SupportedModels;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;

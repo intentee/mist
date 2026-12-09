@@ -3,7 +3,7 @@ use std::slice;
 use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_decision2::decision2_score_bias::Decision2ScoreBias;
 use mist_decision_decision2_tests::tiny_decision2_prompt_format::tiny_decision2_prompt_format;
-use mist_written_temporary_file::written_temporary_file::WrittenTemporaryFile;
+use mist_temporary_file_fixture::written_temporary_file::WrittenTemporaryFile;
 
 #[test]
 fn score_bias_level_count_declared_twice_is_rejected() {

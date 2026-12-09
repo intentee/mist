@@ -13,69 +13,69 @@ doctest = false
 [features]
 cuda = [
   "dep:mist_allowed_token_id_set",
+  "dep:mist_argmax_slice_reduction",
   "dep:mist_attention_query_tile",
+  "dep:mist_cuda_cubin_kernel_launcher",
+  "dep:mist_cuda_cubin_kernel_launcher_tests",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_gptq_kernels",
   "dep:mist_cuda_kernels",
-  "dep:mist_cuda_kernel_family",
-  "dep:mist_cuda_kernel_family_tests",
   "dep:mist_delta_rule_token_gate",
   "dep:mist_dtype",
   "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
   "dep:mist_dtype_f8_e4m3",
+  "dep:mist_f64_transformer",
+  "dep:mist_f64_vector_math",
   "dep:mist_fp8_e4m3_token_quantization",
-  "dep:mist_highest_vocabulary_logit_row",
   "dep:mist_mma_reference",
-  "dep:mist_nvfp4_reference",
   "dep:mist_nvfp4_row_bytes",
+  "dep:mist_nvfp4_seeded_operand_fixtures",
   "dep:mist_nvfp4_token_quantization",
-  "dep:mist_reference_transformer",
   "dep:mist_rotary_inverse_frequencies",
   "dep:mist_segment_chunk",
   "dep:mist_split_mix64",
   "dep:mist_synthetic_safetensors_shard",
   "dep:mist_token_sampler",
-  "dep:mist_vector_operations",
   "dep:serde_json",
   "dep:thiserror",
   "mist_attention_query_tile/cuda",
+  "mist_cuda_cubin_kernel_launcher/cuda",
+  "mist_cuda_cubin_kernel_launcher_tests/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_gptq_kernels/cuda",
   "mist_cuda_kernels/cuda",
-  "mist_cuda_kernel_family/cuda",
-  "mist_cuda_kernel_family_tests/cuda",
   "mist_segment_chunk/cuda",
 ]
 
 [dependencies]
 mist_allowed_token_id_set = { workspace = true, optional = true }
+mist_argmax_slice_reduction = { workspace = true, optional = true }
 mist_attention_query_tile = { workspace = true, optional = true }
+mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
+mist_cuda_cubin_kernel_launcher_tests = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_gptq_kernels = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
-mist_cuda_kernel_family = { workspace = true, optional = true }
-mist_cuda_kernel_family_tests = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
 mist_dtype_f8_e4m3 = { workspace = true, optional = true }
+mist_f64_transformer = { workspace = true, optional = true }
+mist_f64_vector_math = { workspace = true, optional = true }
 mist_fp8_e4m3_token_quantization = { workspace = true, optional = true }
-mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_mma_reference = { workspace = true, optional = true }
-mist_nvfp4_reference = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }
+mist_nvfp4_seeded_operand_fixtures = { workspace = true, optional = true }
 mist_nvfp4_token_quantization = { workspace = true, optional = true }
-mist_reference_transformer = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }
 mist_segment_chunk = { workspace = true, optional = true }
 mist_split_mix64 = { workspace = true, optional = true }
 mist_synthetic_safetensors_shard = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
-mist_vector_operations = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

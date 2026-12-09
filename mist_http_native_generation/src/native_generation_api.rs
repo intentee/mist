@@ -8,9 +8,9 @@ use axum::extract::rejection::JsonRejection;
 use axum::routing::post;
 
 use mist_backend::backend::Backend;
-use mist_generation_gateway::completed_generation::CompletedGeneration;
-use mist_generation_gateway::generation_gateway::GenerationGateway;
-use mist_inference_engine::generation_ending::GenerationEnding;
+use mist_continuous_batching_engine::generation_ending::GenerationEnding;
+use mist_generation_over_engine_client::completed_generation::CompletedGeneration;
+use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
 use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
 

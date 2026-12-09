@@ -12,12 +12,12 @@ doctest = false
 axum = { workspace = true, features = ["json"] }
 futures-util = { workspace = true }
 mist_backend = { workspace = true }
-mist_chat_output = { workspace = true }
+mist_chat_output_splitter = { workspace = true }
 mist_chat_prompt = { workspace = true }
+mist_continuous_batching_engine = { workspace = true }
 mist_error_chain_message = { workspace = true }
-mist_generation_gateway = { workspace = true }
+mist_generation_over_engine_client = { workspace = true }
 mist_incremental_text_decoder = { workspace = true }
-mist_inference_engine = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_constraint = { workspace = true }
 mist_token_sampler = { workspace = true }

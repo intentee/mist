@@ -12,19 +12,19 @@ doctest = false
 
 [features]
 cuda = [
+  "dep:mist_cuda_cubin_kernel_launcher",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
-  "dep:mist_cuda_kernel_family",
   "dep:mist_weight_quantization_grid",
   "dep:thiserror",
+  "mist_cuda_cubin_kernel_launcher/cuda",
   "mist_cuda_driver_api/cuda",
-  "mist_cuda_kernel_family/cuda",
 ]
 
 [dependencies]
+mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
-mist_cuda_kernel_family = { workspace = true, optional = true }
 mist_weight_quantization_grid = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
@@ -36,7 +36,7 @@ serde_json = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.build-dependencies]
 mist_cuda_build = { workspace = true }
-mist_gptq = { workspace = true }
+mist_gptq_hessian_conditioning = { workspace = true }
 
 [[test]]
 name = "mist_cuda_gptq_kernels"

@@ -1,7 +1,7 @@
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
+use mist_checkpoint_provenance_declaration::quantized_model_checkpoint::QuantizedModelCheckpoint;
 use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
-use mist_model_checkpoint::quantized_model_checkpoint::QuantizedModelCheckpoint;
 use mist_supported_models::supported_model::SupportedModel;
 
 use crate::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;

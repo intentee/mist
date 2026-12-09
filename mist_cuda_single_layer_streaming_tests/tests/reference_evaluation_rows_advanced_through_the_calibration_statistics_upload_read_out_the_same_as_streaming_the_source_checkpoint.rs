@@ -1,10 +1,10 @@
 use std::sync::atomic::AtomicBool;
 
-use mist_cuda_shard_quantization_tests::tiny_calibration_requests::tiny_calibration_requests;
-use mist_cuda_shard_quantization_tests::tiny_evaluation_requests::tiny_evaluation_requests;
-use mist_cuda_shard_quantization_tests::tiny_quantization_source::TinyQuantizationSource;
-use mist_cuda_shard_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
-use mist_cuda_shard_quantization_tests::tiny_quantized_shard::TinyQuantizedShard;
+use mist_cuda_layer_by_layer_quantization_tests::tiny_calibration_requests::tiny_calibration_requests;
+use mist_cuda_layer_by_layer_quantization_tests::tiny_evaluation_requests::tiny_evaluation_requests;
+use mist_cuda_layer_by_layer_quantization_tests::tiny_quantization_source::TinyQuantizationSource;
+use mist_cuda_layer_by_layer_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
+use mist_cuda_layer_by_layer_quantization_tests::tiny_quantized_shard::TinyQuantizedShard;
 use mist_cuda_single_layer_streaming_tests::tiny_streamed_readouts::tiny_streamed_readouts_of_checkpoint;
 
 #[test]

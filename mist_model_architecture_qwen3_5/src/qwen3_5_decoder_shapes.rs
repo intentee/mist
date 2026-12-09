@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
+use mist_transformer_decoder_tensor_inventory::projection_input_width::ProjectionInputWidth;
 
 use crate::qwen3_5_attention_shapes::Qwen3_5AttentionShapes;
 use crate::qwen3_5_delta_net_shapes::Qwen3_5DeltaNetShapes;

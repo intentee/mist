@@ -6,7 +6,7 @@ use thiserror::Error;
 
 use mist_backend::backend::Backend;
 use mist_error_chain_message::error_chain_message::error_chain_message;
-use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
+use mist_generation_over_engine_client::generation_gateway_error::GenerationGatewayError;
 
 use mist_http_native::native_error_response::NativeErrorResponse;
 

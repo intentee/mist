@@ -1,0 +1,14 @@
+[package]
+name = "mist_huggingface_pinned_repository"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+
+[lints]
+workspace = true

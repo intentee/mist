@@ -2,13 +2,12 @@ use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_kev::kev_backbone::KevBackbone;
 use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
-use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
+use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
+use mist_end_to_end_check_macro::model_trial;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_lora_adapter_declaration::lora_adapted_decoder::LoraAdaptedDecoder;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture::model_architecture_error::ModelArchitectureError;
-use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
-use mist_model_trials_macros::model_trial;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_clef_flash::clef_flash::ClefFlash;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;
@@ -21,6 +20,7 @@ use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 
 fn tensor_schemas_of(
     architecture: &dyn ModelArchitecture,

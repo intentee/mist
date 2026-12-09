@@ -9,15 +9,15 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_affine_map = { workspace = true }
 mist_decision = { workspace = true }
-mist_decision_rows = { workspace = true }
 mist_dtype = { workspace = true }
+mist_f64_affine_layer = { workspace = true }
+mist_f64_vector_math = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
 mist_tensor_schema = { workspace = true }
+mist_tokenized_decision_request = { workspace = true }
 mist_tokenizer = { workspace = true }
-mist_vector_operations = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror = { workspace = true }

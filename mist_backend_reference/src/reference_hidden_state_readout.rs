@@ -1,4 +1,4 @@
-use mist_readout_program_reference::reference_readout_program::ReferenceReadoutProgram;
+use mist_decision_head_program_reference::reference_readout_program::ReferenceReadoutProgram;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReferenceHiddenStateReadout {

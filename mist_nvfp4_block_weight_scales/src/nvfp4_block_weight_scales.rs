@@ -1,11 +1,11 @@
 use std::num::NonZeroUsize;
 
-use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_nvfp4_token_quantization::largest_e2m1_magnitude::largest_e2m1_magnitude;
 use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
+use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_weight_quantization_grid::weight_element_format::WeightElementFormat;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 use mist_weight_quantization_grid::weight_rows::WeightRows;
@@ -136,10 +136,10 @@ impl Nvfp4BlockWeightScales {
 mod tests {
     use std::num::NonZeroUsize;
 
-    use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
     use mist_dtype::dtype::Dtype;
     use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
     use mist_dtype_f32::f32_dtype::F32Dtype;
+    use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
     use mist_weight_quantization_grid::quantized_weight::QuantizedWeight;
     use mist_weight_quantization_grid::weight_rows::WeightRows;
 

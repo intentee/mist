@@ -1,7 +1,7 @@
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_kev_suite_records::expressible_labelled_requests_in_file::expressible_labelled_requests_in_file;
-use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
-use mist_model_trials_macros::model_trial;
+use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
+use mist_end_to_end_check_macro::model_trial;
+use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+use mist_kev_suites_record_parser::expressible_labelled_requests_in_file::expressible_labelled_requests_in_file;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
 
 #[model_trial(models = [Decision2Eos0_8bNvfp4], fixture = Checkpoint)]

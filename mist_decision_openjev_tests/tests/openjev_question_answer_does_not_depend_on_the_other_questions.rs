@@ -1,5 +1,5 @@
 use mist_decision_openjev_tests::tiny_openjev_decision_engine::tiny_openjev_decision_engine;
-use mist_decision_tests::question_isolation_requests::QuestionIsolationRequests;
+use mist_decision_request_fixtures::question_isolation_requests::QuestionIsolationRequests;
 
 #[test]
 fn openjev_question_answer_does_not_depend_on_the_other_questions() {

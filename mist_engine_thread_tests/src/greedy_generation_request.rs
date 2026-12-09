@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 
-use mist_inference_engine::generation_request::GenerationRequest;
-use mist_inference_engine::log_probability_request::LogProbabilityRequest;
-use mist_inference_engine::output_constraint::OutputConstraint;
+use mist_continuous_batching_engine::generation_request::GenerationRequest;
+use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
+use mist_continuous_batching_engine::output_constraint::OutputConstraint;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
 

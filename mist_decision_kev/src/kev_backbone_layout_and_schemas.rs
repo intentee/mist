@@ -1,9 +1,9 @@
-use mist_decoder_layout::decoder_layout::DecoderLayout;
-use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
+use mist_lora_adapter_declaration::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
+use mist_transformer_decoder_tensor_inventory::decoder_layout::DecoderLayout;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
 
 use crate::kev_error::KevError;
 

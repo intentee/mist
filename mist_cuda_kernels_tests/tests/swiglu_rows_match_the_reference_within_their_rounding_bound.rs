@@ -9,7 +9,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
-use mist_reference_transformer::silu::silu;
+use mist_f64_transformer::silu::silu;
 
 #[test]
 fn swiglu_rows_match_the_reference_within_their_rounding_bound() {

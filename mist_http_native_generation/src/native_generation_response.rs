@@ -1,7 +1,7 @@
 use serde::Serialize;
 
-use mist_inference_engine::finish_reason::FinishReason;
-use mist_inference_engine::generated_token::GeneratedToken;
+use mist_continuous_batching_engine::finish_reason::FinishReason;
+use mist_continuous_batching_engine::generated_token::GeneratedToken;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct NativeGenerationResponse {

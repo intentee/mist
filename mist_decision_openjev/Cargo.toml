@@ -9,12 +9,12 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_chat_dialect_qwen = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen = { workspace = true }
 mist_decision = { workspace = true }
-mist_decision_rows = { workspace = true }
 mist_model_variant = { workspace = true }
+mist_qwen_chat_template_variant = { workspace = true }
+mist_tokenized_decision_request = { workspace = true }
 mist_tokenizer = { workspace = true }
 thiserror = { workspace = true }
 

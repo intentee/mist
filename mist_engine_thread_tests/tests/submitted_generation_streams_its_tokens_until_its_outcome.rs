@@ -1,9 +1,9 @@
 use std::num::NonZeroUsize;
 
+use mist_continuous_batching_engine::generation_ending::GenerationEnding;
+use mist_continuous_batching_engine::generation_outcome::GenerationOutcome;
 use mist_engine_thread_tests::greedy_generation_request::greedy_generation_request;
 use mist_engine_thread_tests::tiny_engine_thread::tiny_engine_thread;
-use mist_inference_engine::generation_ending::GenerationEnding;
-use mist_inference_engine::generation_outcome::GenerationOutcome;
 
 #[tokio::test]
 async fn submitted_generation_streams_its_tokens_until_its_outcome() {

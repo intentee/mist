@@ -3,15 +3,15 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-use mist_checkpoint_file_paths::checkpoint_file_path::CheckpointFilePath;
-use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
+use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_huggingface_cache_lookup::huggingface_cache_lookup::HuggingFaceCacheLookup;
 use mist_huggingface_cache_lookup::huggingface_cache_lookup_error::HuggingFaceCacheLookupError;
-use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_huggingface_hub_client::local_checkpoint_file::LocalCheckpointFile;
 use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
-use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
+use mist_resolved_checkpoint_files::checkpoint_file_path::CheckpointFilePath;
+use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
 
 use crate::checkpoint_location_error::CheckpointLocationError;
 
@@ -124,17 +124,17 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use mist_checkpoint_file_paths::checkpoint_file_path::CheckpointFilePath;
-    use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
-    use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-    use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-    use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
-    use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
+    use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
+    use mist_checkpoint_provenance_declaration::quantized_model_checkpoint::QuantizedModelCheckpoint;
     use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
+    use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+    use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
+    use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
+    use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
     use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
-    use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
-    use mist_model_checkpoint::quantized_model_checkpoint::QuantizedModelCheckpoint;
-    use mist_model_variant_qwen3_5_0_8b_tests::qwen3_5_0_8b_pin_restricted_to_file::qwen3_5_0_8b_pin_restricted_to_file;
+    use mist_resolved_checkpoint_files::checkpoint_file_path::CheckpointFilePath;
+    use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
+    use mist_single_file_huggingface_pin_fixture::qwen3_5_0_8b_pin_restricted_to_file::qwen3_5_0_8b_pin_restricted_to_file;
 
     use super::CheckpointLocation;
     use crate::checkpoint_location_error::CheckpointLocationError;

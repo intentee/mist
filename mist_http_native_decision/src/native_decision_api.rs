@@ -9,7 +9,7 @@ use axum::routing::post;
 use mist_backend::backend::Backend;
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::decision_request::DecisionRequest;
-use mist_decision_gateway::decision_gateway::DecisionGateway;
+use mist_decision_over_engine_client::decision_gateway::DecisionGateway;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::native_decision_api_error::NativeDecisionApiError;

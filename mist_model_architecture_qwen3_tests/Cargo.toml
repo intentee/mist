@@ -15,7 +15,7 @@ mist_model_architecture_qwen3 = { workspace = true }
 mist_model_variant_decision2_kai_0_6b = { workspace = true }
 
 [dev-dependencies]
-mist_decoder_layout = { workspace = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true }
 
 [[test]]
 name = "mist_model_architecture_qwen3_tests"

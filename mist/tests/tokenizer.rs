@@ -1,6 +1,6 @@
 use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
-use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
-use mist_model_trials_macros::model_trial;
+use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
+use mist_end_to_end_check_macro::model_trial;
 use mist_model_variant::end_of_generation_token_texts::EndOfGenerationTokenTexts;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;

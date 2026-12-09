@@ -11,10 +11,10 @@ doctest = false
 [dependencies]
 axum = { workspace = true, features = ["json"] }
 mist_backend = { workspace = true }
+mist_continuous_batching_engine = { workspace = true }
 mist_error_chain_message = { workspace = true }
-mist_generation_gateway = { workspace = true }
+mist_generation_over_engine_client = { workspace = true }
 mist_http_native = { workspace = true }
-mist_inference_engine = { workspace = true }
 mist_token_constraint = { workspace = true }
 mist_token_sampler_top_k_top_p = { workspace = true }
 serde = { workspace = true }

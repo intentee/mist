@@ -1,6 +1,6 @@
 use mist_decision_decision2::decision2_prompt_encoder::Decision2PromptEncoder;
-use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
+use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
 use crate::tiny_decision2_error::TinyDecision2Error;
 

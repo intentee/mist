@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend_profile::BackendProfile;
+use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
-use mist_cuda_step_plan::cuda_sequence_slots::CudaSequenceSlots;
-use mist_cuda_step_plan::delta_rule_chunking::DeltaRuleChunking;
-use mist_decoder_layout::map_tensor_names::MapTensorNames;
+use mist_cuda_step_metadata_builder::cuda_sequence_slots::CudaSequenceSlots;
+use mist_cuda_step_metadata_builder::delta_rule_chunking::DeltaRuleChunking;
+use mist_transformer_decoder_tensor_inventory::map_tensor_names::MapTensorNames;
 
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;

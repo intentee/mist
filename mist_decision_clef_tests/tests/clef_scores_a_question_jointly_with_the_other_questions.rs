@@ -1,5 +1,5 @@
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
-use mist_decision_tests::question_isolation_requests::QuestionIsolationRequests;
+use mist_decision_request_fixtures::question_isolation_requests::QuestionIsolationRequests;
 
 #[test]
 fn clef_scores_a_question_jointly_with_the_other_questions() {

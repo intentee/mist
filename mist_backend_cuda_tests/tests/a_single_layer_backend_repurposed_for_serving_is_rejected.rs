@@ -8,11 +8,11 @@ use mist_backend_cuda_tests::constants::TINY_MAX_CONTEXT_TOKENS;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_backend_cuda_tests::tiny_single_layer_backend::tiny_single_layer_backend;
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
+use mist_cuda_arena_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
+use mist_cuda_arena_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
-use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 

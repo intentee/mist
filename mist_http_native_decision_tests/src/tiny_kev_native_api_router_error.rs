@@ -1,7 +1,7 @@
 use thiserror::Error;
 
-use mist_decision_gateway_tests::tiny_decision_gateway_error::TinyDecisionGatewayError;
 use mist_decision_kev_tests::tiny_kev_error::TinyKevError;
+use mist_decision_over_engine_client_tests::tiny_decision_gateway_error::TinyDecisionGatewayError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 
 #[derive(Debug, Error)]

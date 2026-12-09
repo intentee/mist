@@ -1,5 +1,5 @@
-use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
-use mist_model_trials_macros::model_trial;
+use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
+use mist_end_to_end_check_macro::model_trial;
 use mist_model_variant_clef_flash::clef_flash::ClefFlash;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;

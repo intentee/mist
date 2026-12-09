@@ -4,10 +4,10 @@ use std::io;
 use thiserror::Error;
 
 use mist_backend::backend::Backend;
-use mist_inference_engine::decision_id::DecisionId;
-use mist_inference_engine::generation_failure::GenerationFailure;
-use mist_inference_engine::generation_id::GenerationId;
-use mist_inference_engine::inference_engine_error::InferenceEngineError;
+use mist_continuous_batching_engine::decision_id::DecisionId;
+use mist_continuous_batching_engine::generation_failure::GenerationFailure;
+use mist_continuous_batching_engine::generation_id::GenerationId;
+use mist_continuous_batching_engine::inference_engine_error::InferenceEngineError;
 
 #[derive(Debug, Error)]
 pub enum EngineThreadError<TBackend: Backend<Error: 'static>, TTokenConstraintError> {

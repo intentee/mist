@@ -1,13 +1,10 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
-use mist_cuda_memory_layout::device_weight_format::DeviceWeightFormat;
-use mist_cuda_memory_layout::row_range::RowRange;
-use mist_cuda_memory_layout::tensor_row_ranges::TensorRowRanges;
-use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
-use mist_decoder_layout::nvfp4_projection_tensor_names::Nvfp4ProjectionTensorNames;
-use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
-use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
+use mist_cuda_arena_layout::device_weight_format::DeviceWeightFormat;
+use mist_cuda_arena_layout::row_range::RowRange;
+use mist_cuda_arena_layout::tensor_row_ranges::TensorRowRanges;
+use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
@@ -15,6 +12,9 @@ use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFr
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+use mist_transformer_decoder_tensor_inventory::nvfp4_projection_tensor_names::Nvfp4ProjectionTensorNames;
+use mist_transformer_decoder_tensor_inventory::nvfp4_projection_weights::Nvfp4ProjectionWeights;
+use mist_transformer_decoder_tensor_inventory::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 
 use crate::weight_upload_encoder_error::WeightUploadEncoderError;
 

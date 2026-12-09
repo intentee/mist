@@ -1,14 +1,14 @@
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
-use mist_affine_map::affine_map::AffineMap;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_f64_affine_layer::affine_map::AffineMap;
+use mist_f64_vector_math::dot_product::dot_product;
+use mist_f64_vector_math::exact_gelu::exact_gelu;
+use mist_f64_vector_math::layer_norm::LayerNorm;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
-use mist_vector_operations::dot_product::dot_product;
-use mist_vector_operations::exact_gelu::exact_gelu;
-use mist_vector_operations::layer_norm::LayerNorm;
+use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 use crate::constants::DECISION2_HEAD_TENSORS;
 use crate::decision2_error::Decision2Error;

@@ -1,0 +1,32 @@
+[package]
+name = "mist_cuda_primary_context_leak_check_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_primary_context_leak_check",
+  "dep:thiserror",
+  "mist_cuda_driver_api/cuda",
+  "mist_cuda_primary_context_leak_check/cuda",
+]
+
+[dependencies]
+mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_primary_context_leak_check = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[[test]]
+name = "mist_cuda_primary_context_leak_check_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

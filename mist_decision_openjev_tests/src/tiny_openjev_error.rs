@@ -3,7 +3,7 @@ use thiserror::Error;
 use mist_decision_openjev::openjev_error::OpenJevError;
 use mist_engine_thread_tests::tiny_engine_thread_error::TinyEngineThreadError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
-use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
+use mist_tokenizer_json_file::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum TinyOpenJevError {

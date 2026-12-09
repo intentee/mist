@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use mist_cuda_kernel_family::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
+use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 
 use crate::gptq_buffer_argument::GptqBufferArgument;
 use crate::gptq_kernel::GptqKernel;

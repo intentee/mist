@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use mist_inference_engine::log_probability_request::LogProbabilityRequest;
+use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]

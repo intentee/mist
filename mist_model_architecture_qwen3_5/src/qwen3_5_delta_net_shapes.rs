@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
-use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_transformer_decoder_tensor_inventory::delta_rule_heads_layout::DeltaRuleHeadsLayout;
+use mist_transformer_decoder_tensor_inventory::projection_shape::ProjectionShape;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qwen3_5DeltaNetShapes {

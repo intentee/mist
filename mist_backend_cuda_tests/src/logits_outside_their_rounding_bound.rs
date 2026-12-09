@@ -1,15 +1,15 @@
 use mist_backend::backend::Backend;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
+use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
-use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_decoder_layout::decoder_layout::DecoderLayout;
-use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_decoder_layout::embedding_layout::EmbeddingLayout;
-use mist_decoder_layout::lm_head_layout::LmHeadLayout;
+use mist_f64_transformer::reference_tensor_values::ReferenceTensorValues;
 use mist_model_architecture::model_architecture::ModelArchitecture;
-use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
+use mist_transformer_decoder_tensor_inventory::decoder_layout::DecoderLayout;
+use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_transformer_decoder_tensor_inventory::embedding_layout::EmbeddingLayout;
+use mist_transformer_decoder_tensor_inventory::lm_head_layout::LmHeadLayout;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::prefill_sequence::prefill_sequence;

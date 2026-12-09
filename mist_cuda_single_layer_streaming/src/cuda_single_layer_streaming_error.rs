@@ -4,9 +4,9 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_continuous_batching_engine::inference_engine_error::InferenceEngineError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 

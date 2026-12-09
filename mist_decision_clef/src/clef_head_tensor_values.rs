@@ -2,19 +2,19 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::ops::Range;
 
-use mist_affine_map::affine_map::AffineMap;
-use mist_readout_program::readout_affine::ReadoutAffine;
-use mist_readout_program::readout_bias::ReadoutBias;
-use mist_readout_program::readout_instruction::ReadoutInstruction;
-use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
-use mist_readout_program::readout_operation::ReadoutOperation;
-use mist_readout_program::readout_program::ReadoutProgram;
-use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
+use mist_decision_head_program_ir::readout_affine::ReadoutAffine;
+use mist_decision_head_program_ir::readout_bias::ReadoutBias;
+use mist_decision_head_program_ir::readout_instruction::ReadoutInstruction;
+use mist_decision_head_program_ir::readout_layer_norm::ReadoutLayerNorm;
+use mist_decision_head_program_ir::readout_operation::ReadoutOperation;
+use mist_decision_head_program_ir::readout_program::ReadoutProgram;
+use mist_decision_head_program_ir::readout_tensor_rows::ReadoutTensorRows;
+use mist_f64_affine_layer::affine_map::AffineMap;
+use mist_f64_vector_math::layer_norm::LayerNorm;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
-use mist_vector_operations::layer_norm::LayerNorm;
 
 use crate::clef_affine_parameter::ClefAffineParameter;
 use crate::clef_attention_parameter::ClefAttentionParameter;

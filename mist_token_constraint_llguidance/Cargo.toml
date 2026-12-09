@@ -10,8 +10,8 @@ doctest = false
 
 [dependencies]
 llguidance = { workspace = true }
-mist_end_of_generation_token_ids = { workspace = true }
 mist_allowed_token_id_set = { workspace = true }
+mist_end_of_generation_token_ids = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_constraint = { workspace = true }
 thiserror = { workspace = true }

@@ -1,4 +1,4 @@
-use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_transformer_decoder_tensor_inventory::projection_shape::ProjectionShape;
 
 use crate::quantized_projection_target::QuantizedProjectionTarget;
 

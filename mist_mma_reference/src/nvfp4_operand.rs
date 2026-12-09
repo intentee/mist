@@ -2,8 +2,8 @@ use std::num::NonZeroUsize;
 
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
-use mist_nvfp4_reference::packed_e2m1_values::packed_e2m1_values;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+use mist_nvfp4_seeded_operand_fixtures::packed_e2m1_values::packed_e2m1_values;
 
 use crate::constants::BLOCK_SCALED_FUSED_SUM_FRACTION_BITS;
 use crate::constants::BLOCK_SCALED_ZERO_TERM_ALIGNMENT_EXPONENT;

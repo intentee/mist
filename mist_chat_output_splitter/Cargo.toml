@@ -1,0 +1,17 @@
+[package]
+name = "mist_chat_output_splitter"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_chat_prompt = { workspace = true }
+mist_incremental_text_decoder = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

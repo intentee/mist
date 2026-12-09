@@ -1,12 +1,12 @@
-use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
-use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
-use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-use mist_decoder_layout::projection_format::ProjectionFormat;
-use mist_decoder_layout::projection_layout::ProjectionLayout;
-use mist_decoder_layout::projection_weights::ProjectionWeights;
-use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 use mist_dtype::dtype::Dtype;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
+use mist_transformer_decoder_tensor_inventory::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
+use mist_transformer_decoder_tensor_inventory::nvfp4_projection_weights::Nvfp4ProjectionWeights;
+use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
+use mist_transformer_decoder_tensor_inventory::projection_layout::ProjectionLayout;
+use mist_transformer_decoder_tensor_inventory::projection_weights::ProjectionWeights;
+use mist_transformer_decoder_tensor_inventory::unquantized_projection_weights::UnquantizedProjectionWeights;
 
 use crate::constants::UNQUANTIZED_PROJECTION_PARAMETER_NAME;
 use crate::qwen3_5_architecture_error::Qwen3_5ArchitectureError;

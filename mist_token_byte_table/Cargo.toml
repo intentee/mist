@@ -11,7 +11,7 @@ doctest = false
 [dependencies]
 llguidance = { workspace = true }
 mist_allowed_token_id_set = { workspace = true }
-mist_tokenizer_json = { workspace = true }
+mist_tokenizer_json_file = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

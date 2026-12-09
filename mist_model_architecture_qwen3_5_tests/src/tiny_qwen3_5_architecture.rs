@@ -1,4 +1,3 @@
-use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
@@ -9,6 +8,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpP
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
 
 use crate::tiny_qwen3_5_vision_encoder::tiny_qwen3_5_vision_encoder;
 

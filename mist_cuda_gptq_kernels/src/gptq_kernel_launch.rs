@@ -1,5 +1,5 @@
-use mist_cuda_kernel_family::grid_and_block_dimensions::GridAndBlockDimensions;
-use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::grid_and_block_dimensions::GridAndBlockDimensions;
+use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
 use crate::cholesky_block::CholeskyBlock;

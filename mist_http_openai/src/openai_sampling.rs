@@ -3,7 +3,7 @@ use std::error::Error;
 use std::num::NonZeroU32;
 
 use mist_backend::backend::Backend;
-use mist_generation_gateway::token_sampling::TokenSampling;
+use mist_generation_over_engine_client::token_sampling::TokenSampling;
 use mist_token_sampler_top_k_top_p::top_k_top_p_parameters::TopKTopPParameters;
 
 use crate::openai_api_error::OpenAiApiError;

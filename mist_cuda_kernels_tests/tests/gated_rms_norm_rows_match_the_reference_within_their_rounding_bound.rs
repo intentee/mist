@@ -8,8 +8,8 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
-use mist_reference_transformer::gated_rms_norm::GatedRmsNorm;
-use mist_reference_transformer::rms_norm::RmsNorm;
+use mist_f64_transformer::gated_rms_norm::GatedRmsNorm;
+use mist_f64_transformer::rms_norm::RmsNorm;
 
 #[test]
 fn gated_rms_norm_rows_match_the_reference_within_their_rounding_bound() {

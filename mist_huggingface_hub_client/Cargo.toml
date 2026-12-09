@@ -10,7 +10,7 @@ doctest = false
 
 [dependencies]
 hf-hub = { workspace = true }
-mist_huggingface_checkpoint_pin = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

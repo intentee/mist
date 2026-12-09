@@ -1,7 +1,7 @@
 use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_engine_thread::engine_thread::EngineThread;
 use mist_engine_thread_tests::tiny_engine_thread::tiny_engine_thread;
-use mist_generation_gateway_tests::tiny_generation_gateway::tiny_generation_gateway;
+use mist_generation_over_engine_client_fixtures::tiny_generation_gateway::tiny_generation_gateway;
 use mist_http_test_client::router_and_engine_thread::RouterAndEngineThread;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
