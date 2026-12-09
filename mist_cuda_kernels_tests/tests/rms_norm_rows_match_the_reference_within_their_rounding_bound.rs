@@ -8,12 +8,12 @@ use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
 
 #[test]
 fn rms_norm_rows_match_the_reference_within_their_rounding_bound() {
-    let column_count: u32 = 1500;
+    let column_count: u32 = 1496;
     let case = RmsNormRowsCase {
-        input_rows: (0_u16..4500)
+        input_rows: (0_u16..4488)
             .map(|index| f32::from(index.wrapping_mul(7919) % 2001) / 1000.0 - 1.0)
             .collect(),
-        scale: (0_u16..1500)
+        scale: (0_u16..1496)
             .map(|index| 1.0 + f32::from(index % 7) / 8.0)
             .collect(),
         epsilon: 2.0_f32.powi(-20),

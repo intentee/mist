@@ -71,9 +71,9 @@ pub enum KernelBuildScriptError {
     Bf16ElementsPerVectorLoadNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
-        "the most columns per thread of the add-and-RMS-norm kernels cannot be written for the library"
+        "the most vectors per thread of the RMS-norm kernels cannot be written for the library"
     )]
-    AddRmsNormMaxColumnsPerThreadNotWritten(#[source] std::io::Error),
+    RmsNormMaxVectorsPerThreadNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
         "the most vectors per thread of the FP8 E4M3 token quantization kernel cannot be written for the library"

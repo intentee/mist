@@ -9,7 +9,7 @@ use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
 #[test]
 fn add_rms_norm_rows_sums_match_the_reference_within_their_rounding_bound() {
     let case =
-        AddRmsNormRowsCase::seeded(NonZeroU32::new(3).unwrap(), NonZeroU32::new(1500).unwrap())
+        AddRmsNormRowsCase::seeded(NonZeroU32::new(3).unwrap(), NonZeroU32::new(1496).unwrap())
             .unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let tolerance = RoundingErrorBound {

@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
@@ -10,6 +11,7 @@
 #include "fp8_e4m3_token_quantization.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
+#include "rms_norm_vectors.cuh"
 #include "thread_strides.cuh"
 #include "widening.cuh"
 
@@ -20,22 +22,27 @@ struct RowReductionScratch {
     mist::BlockReductionScratch<float> warp_absolute_maxima;
 };
 
-template <std::uint32_t ColumnsPerThread>
+template <std::uint32_t VectorsPerThread>
 __device__ void add_rms_norm_and_quantize_fp8_e4m3_row(
     const mist::AddRmsNormRowsOperands& operands,
     RowReductionScratch& scratch,
     __nv_fp8_e4m3* const code_rows,
     float* const token_scales)
 {
+    using CodeVector = __nv_fp8_e4m3[mist::rms_norm_columns_per_vector];
+
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * operands.column_count;
-    const mist::ThreadNormalizedColumns<ColumnsPerThread> columns =
-        mist::add_rms_norm_row_of_block<ColumnsPerThread>(operands, scratch.warp_sums_of_squares);
+    const mist::ThreadNormalizedVectors<VectorsPerThread> vectors =
+        mist::add_rms_norm_row_of_block<VectorsPerThread>(operands, scratch.warp_sums_of_squares);
     float absolute_maximum = 0.0F;
 
 #pragma unroll
-    for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
-        if (mist::thread_item_at_stride(stride) < operands.column_count) {
-            absolute_maximum = fmaxf(absolute_maximum, fabsf(mist::widened(columns.values[stride])));
+    for (std::uint32_t stride = 0; stride < VectorsPerThread; ++stride) {
+        if (mist::rms_norm_first_column_at_stride(stride) < operands.column_count) {
+#pragma unroll
+            for (const __nv_bfloat16 value : vectors.values[stride]) {
+                absolute_maximum = fmaxf(absolute_maximum, fabsf(mist::widened(value)));
+            }
         }
     }
 
@@ -46,12 +53,19 @@ __device__ void add_rms_norm_and_quantize_fp8_e4m3_row(
     }
 
 #pragma unroll
-    for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
-        const std::uint32_t column = mist::thread_item_at_stride(stride);
+    for (std::uint32_t stride = 0; stride < VectorsPerThread; ++stride) {
+        const std::uint32_t first_column = mist::rms_norm_first_column_at_stride(stride);
 
-        if (column < operands.column_count) {
-            code_rows[row_offset + column] =
-                mist::fp8_e4m3_token_code(mist::widened(columns.values[stride]), token_scale);
+        if (first_column < operands.column_count) {
+            CodeVector codes;
+
+#pragma unroll
+            for (std::uint32_t element = 0; element < mist::rms_norm_columns_per_vector; ++element) {
+                codes[element] = mist::fp8_e4m3_token_code(mist::widened(vectors.values[stride][element]), token_scale);
+            }
+
+            std::memcpy(
+                __builtin_assume_aligned(code_rows + row_offset + first_column, sizeof(CodeVector)), &codes, sizeof(CodeVector));
         }
     }
 }
@@ -78,8 +92,9 @@ extern "C" __global__ void add_rms_norm_and_quantize_fp8_e4m3_rows(
     const mist::AddRmsNormRowsOperands operands {
         residual_rows, branch_rows, norm_scale, epsilon, column_count, sum_rows, normalized_rows};
 
-    mist::dispatch_on_strides_per_thread<mist::add_rms_norm_max_columns_per_thread>(column_count, [&](const auto columns_per_thread) {
-        add_rms_norm_and_quantize_fp8_e4m3_row<decltype(columns_per_thread)::value>(
-            operands, scratch, code_rows, token_scales);
-    });
+    mist::dispatch_on_strides_per_thread<mist::rms_norm_max_vectors_per_thread>(
+        column_count / mist::rms_norm_columns_per_vector, [&](const auto vectors_per_thread) {
+            add_rms_norm_and_quantize_fp8_e4m3_row<decltype(vectors_per_thread)::value>(
+                operands, scratch, code_rows, token_scales);
+        });
 }

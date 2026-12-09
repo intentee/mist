@@ -6,6 +6,7 @@ use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::combine_expert_outputs::CombineExpertOutputs;
+use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK;
@@ -228,9 +229,13 @@ impl KernelLaunch {
                 ..
             })
             | Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
-            | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
-            | Self::LayerNormRows(LayerNormRows { column_count, .. })
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
+                FixedLaunchShape::block_per_row_in_whole_warps(
+                    column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_LOAD),
+                )
+            }
+            Self::F32LayerNormRows(LayerNormRows { column_count, .. })
+            | Self::LayerNormRows(LayerNormRows { column_count, .. }) => {
                 FixedLaunchShape::block_per_row_in_whole_warps(*column_count)
             }
             Self::GatedRmsNormRows(_) => {
@@ -370,7 +375,9 @@ impl KernelLaunch {
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         match self {
             Self::AddRmsNormAndQuantizeRows(arguments) => arguments.validate(),
-            Self::AddRmsNormRows(arguments) => arguments.validate(),
+            Self::AddRmsNormRows(arguments) => {
+                arguments.validate_for_kernel(CudaKernel::AddRmsNormRows)
+            }
             Self::AttendHeads(arguments) => arguments.validate(),
             Self::CombineExpertOutputs(arguments) => arguments.validate(),
             Self::DeriveRotaryCosinesAndSines(arguments) => arguments.validate(),

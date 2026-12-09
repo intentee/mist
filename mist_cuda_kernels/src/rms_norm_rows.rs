@@ -5,8 +5,11 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::rms_norm_vector_operand::RmsNormVectorOperand;
+use crate::rms_norm_vector_rows::RmsNormVectorRows;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,30 +59,54 @@ impl RmsNormRows {
         let rows_byte_count =
             checked_region_byte_count(&[token_count.get(), column_count.get()], size_of::<u16>());
 
-        BufferRequirement {
-            argument: KernelBufferArgument::RmsNormRowsInputRows,
-            allocation: input_rows,
-            required_byte_count: rows_byte_count,
+        RmsNormVectorRows {
+            kernel: CudaKernel::RmsNormRows,
+            column_count,
+            operands: &[
+                RmsNormVectorOperand {
+                    argument: KernelBufferArgument::RmsNormRowsInputRows,
+                    rows: input_rows,
+                    element_byte_count: size_of::<u16>(),
+                },
+                RmsNormVectorOperand {
+                    argument: KernelBufferArgument::RmsNormRowsScale,
+                    rows: scale,
+                    element_byte_count: size_of::<f32>(),
+                },
+                RmsNormVectorOperand {
+                    argument: KernelBufferArgument::RmsNormRowsOutputRows,
+                    rows: output_rows,
+                    element_byte_count: size_of::<u16>(),
+                },
+            ],
         }
-        .ensure_satisfied()
+        .validate()
         .and_then(|()| {
             BufferRequirement {
-                argument: KernelBufferArgument::RmsNormRowsScale,
-                allocation: scale,
-                required_byte_count: checked_region_byte_count(
-                    &[column_count.get()],
-                    size_of::<f32>(),
-                ),
-            }
-            .ensure_satisfied()
-        })
-        .and_then(|()| {
-            BufferRequirement {
-                argument: KernelBufferArgument::RmsNormRowsOutputRows,
-                allocation: output_rows,
+                argument: KernelBufferArgument::RmsNormRowsInputRows,
+                allocation: input_rows,
                 required_byte_count: rows_byte_count,
             }
             .ensure_satisfied()
+            .and_then(|()| {
+                BufferRequirement {
+                    argument: KernelBufferArgument::RmsNormRowsScale,
+                    allocation: scale,
+                    required_byte_count: checked_region_byte_count(
+                        &[column_count.get()],
+                        size_of::<f32>(),
+                    ),
+                }
+                .ensure_satisfied()
+            })
+            .and_then(|()| {
+                BufferRequirement {
+                    argument: KernelBufferArgument::RmsNormRowsOutputRows,
+                    allocation: output_rows,
+                    required_byte_count: rows_byte_count,
+                }
+                .ensure_satisfied()
+            })
         })
     }
 }

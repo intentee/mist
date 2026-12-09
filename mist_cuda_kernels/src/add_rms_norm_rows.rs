@@ -4,11 +4,12 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD;
-use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::rms_norm_vector_operand::RmsNormVectorOperand;
+use crate::rms_norm_vector_rows::RmsNormVectorRows;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,7 +52,7 @@ impl<TCount: CountExpression> AddRmsNormRows<TCount> {
 }
 
 impl AddRmsNormRows {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate_for_kernel(&self, kernel: CudaKernel) -> Result<(), CudaKernelsError> {
         let &Self {
             residual_rows,
             branch_rows,
@@ -64,51 +65,68 @@ impl AddRmsNormRows {
         } = self;
         let rows_byte_count =
             checked_region_byte_count(&[token_count.get(), column_count.get()], size_of::<u16>());
-        let max_column_count =
-            MAX_THREADS_PER_BLOCK.saturating_mul(ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD);
+        let bf16_operand = |argument, rows| RmsNormVectorOperand {
+            argument,
+            rows,
+            element_byte_count: size_of::<u16>(),
+        };
 
-        (column_count.get() <= max_column_count)
-            .then_some(())
-            .ok_or_else(
-                || CudaKernelsError::AddRmsNormRowsColumnsPastBlockCapacity {
-                    column_count: column_count.get(),
-                    max_column_count,
+        RmsNormVectorRows {
+            kernel,
+            column_count,
+            operands: &[
+                bf16_operand(
+                    KernelBufferArgument::AddRmsNormRowsResidualRows,
+                    residual_rows,
+                ),
+                bf16_operand(KernelBufferArgument::AddRmsNormRowsBranchRows, branch_rows),
+                bf16_operand(KernelBufferArgument::AddRmsNormRowsSumRows, sum_rows),
+                RmsNormVectorOperand {
+                    argument: KernelBufferArgument::AddRmsNormRowsScale,
+                    rows: scale,
+                    element_byte_count: size_of::<f32>(),
                 },
-            )
-            .and_then(|()| {
-                [
-                    BufferRequirement {
-                        argument: KernelBufferArgument::AddRmsNormRowsResidualRows,
-                        allocation: residual_rows,
-                        required_byte_count: rows_byte_count,
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::AddRmsNormRowsBranchRows,
-                        allocation: branch_rows,
-                        required_byte_count: rows_byte_count,
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::AddRmsNormRowsSumRows,
-                        allocation: sum_rows,
-                        required_byte_count: rows_byte_count,
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::AddRmsNormRowsScale,
-                        allocation: scale,
-                        required_byte_count: checked_region_byte_count(
-                            &[column_count.get()],
-                            size_of::<f32>(),
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::AddRmsNormRowsNormalizedRows,
-                        allocation: normalized_rows,
-                        required_byte_count: rows_byte_count,
-                    },
-                ]
-                .into_iter()
-                .try_for_each(BufferRequirement::ensure_satisfied)
-            })
+                bf16_operand(
+                    KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                    normalized_rows,
+                ),
+            ],
+        }
+        .validate()
+        .and_then(|()| {
+            [
+                BufferRequirement {
+                    argument: KernelBufferArgument::AddRmsNormRowsResidualRows,
+                    allocation: residual_rows,
+                    required_byte_count: rows_byte_count,
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::AddRmsNormRowsBranchRows,
+                    allocation: branch_rows,
+                    required_byte_count: rows_byte_count,
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::AddRmsNormRowsSumRows,
+                    allocation: sum_rows,
+                    required_byte_count: rows_byte_count,
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::AddRmsNormRowsScale,
+                    allocation: scale,
+                    required_byte_count: checked_region_byte_count(
+                        &[column_count.get()],
+                        size_of::<f32>(),
+                    ),
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                    allocation: normalized_rows,
+                    required_byte_count: rows_byte_count,
+                },
+            ]
+            .into_iter()
+            .try_for_each(BufferRequirement::ensure_satisfied)
+        })
     }
 }
 

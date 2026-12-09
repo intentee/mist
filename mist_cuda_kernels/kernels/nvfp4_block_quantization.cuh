@@ -94,18 +94,6 @@ __device__ inline void quantize_nvfp4_block(
     quantize_nvfp4_block_values(inputs, input_global_scale, packed_block_codes, block_scale_code);
 }
 
-__device__ inline float nvfp4_block_absolute_maximum_of_half_warp(const float lane_value)
-{
-    float absolute_maximum = fmaxf(0.0F, fabsf(lane_value));
-
-#pragma unroll
-    for (int lane_offset = static_cast<int>(nvfp4_elements_per_block / 2); lane_offset > 0; lane_offset /= 2) {
-        absolute_maximum = fmaxf(absolute_maximum, __shfl_xor_sync(full_warp_mask, absolute_maximum, lane_offset));
-    }
-
-    return absolute_maximum;
-}
-
 }
 
 #endif

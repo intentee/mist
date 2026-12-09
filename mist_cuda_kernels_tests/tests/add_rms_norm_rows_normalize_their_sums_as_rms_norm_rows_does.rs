@@ -8,7 +8,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 #[test]
 fn add_rms_norm_rows_normalize_their_sums_as_rms_norm_rows_does() {
     let case =
-        AddRmsNormRowsCase::seeded(NonZeroU32::new(3).unwrap(), NonZeroU32::new(1500).unwrap())
+        AddRmsNormRowsCase::seeded(NonZeroU32::new(3).unwrap(), NonZeroU32::new(1496).unwrap())
             .unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {

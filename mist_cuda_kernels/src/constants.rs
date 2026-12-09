@@ -43,10 +43,10 @@ pub(crate) const COLUMN_GRAM_KERNEL_SHAPES: ColumnGramKernelShapes =
 /// The build script's `MAX_THREADS_PER_BLOCK` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
-/// The build script's `ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD: c_uint = include!(concat!(
+/// The build script's `RMS_NORM_MAX_VECTORS_PER_THREAD` (`build/kernel_cubins.rs`), whose doc states its source.
+pub(crate) const RMS_NORM_MAX_VECTORS_PER_THREAD: c_uint = include!(concat!(
     env!("OUT_DIR"),
-    "/add_rms_norm_max_columns_per_thread.rs"
+    "/rms_norm_max_vectors_per_thread.rs"
 ));
 /// The build script's `FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: c_uint =

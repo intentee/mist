@@ -8,7 +8,7 @@ use mist_cuda_kernels_tests::rms_norm_rows_case::RmsNormRowsCase;
 #[test]
 fn rms_norm_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
     let row = |offset: u16| -> Vec<f32> {
-        (0_u16..1500)
+        (0_u16..1496)
             .map(|index| {
                 f32::from(index.wrapping_add(offset).wrapping_mul(7919) % 2001) / 1000.0 - 1.0
             })
@@ -16,12 +16,12 @@ fn rms_norm_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
     };
     let case_of = |input_rows: Vec<f32>, row_count: u32| RmsNormRowsCase {
         input_rows,
-        scale: (0_u16..1500)
+        scale: (0_u16..1496)
             .map(|index| 1.0 + f32::from(index % 7) / 8.0)
             .collect(),
         epsilon: 2.0_f32.powi(-20),
         row_count: NonZeroU32::new(row_count).unwrap(),
-        column_count: NonZeroU32::new(1500).unwrap(),
+        column_count: NonZeroU32::new(1496).unwrap(),
     };
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
@@ -34,7 +34,7 @@ fn rms_norm_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
 
     assert_eq!(
         among_others
-            .get(1500..3000)
+            .get(1496..2992)
             .unwrap()
             .iter()
             .map(|value| value.to_bits())
