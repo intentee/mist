@@ -16,7 +16,7 @@
 
 namespace {
 
-static_assert(sizeof(uint4) == MIST_PROJECTION_TILE_VECTOR_LOAD_BYTES);
+static_assert(sizeof(uint4) == MIST_VECTOR_ACCESS_BYTES);
 
 constexpr std::uint32_t max_input_vectors_per_thread = MIST_FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD;
 constexpr std::uint32_t bf16_elements_per_vector_load = sizeof(uint4) / sizeof(__nv_bfloat16);

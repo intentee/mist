@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
 use crate::attention_kernel_choice::AttentionKernelChoice;
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::ATTENTION_TILING;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -42,19 +42,20 @@ impl KvCacheElement {
                 key_scale,
                 value_scale,
             }) => [
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: key_scale_argument,
                     allocation: key_scale,
                     required_byte_count: Some(size_of::<f32>()),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: value_scale_argument,
                     allocation: value_scale,
                     required_byte_count: Some(size_of::<f32>()),
                 },
             ]
             .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied),
+            .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+            .map_err(CudaKernelsError::BufferArgumentRejected),
         }
     }
 

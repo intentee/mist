@@ -9,6 +9,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
+use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -216,8 +217,8 @@ pub enum CudaKernelsError {
         "listed delta-rule input launches name geometry {geometry_index}, which the round's planned launches do not hold"
     )]
     DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index: usize },
-    #[error("the {buffer:?} buffer needs a byte count that overflows usize")]
-    KernelBufferRequiredByteCountOverflow { buffer: KernelBufferArgument },
+    #[error("a buffer argument of a kernel launch cannot be used")]
+    BufferArgumentRejected(#[source] KernelBufferArgumentCheckError<KernelBufferArgument>),
     #[error("the {argument:?} of {kernel:?} is not aligned to {alignment_bytes} bytes")]
     RmsNormArgumentNotVectorAligned {
         kernel: CudaKernel,
@@ -246,14 +247,6 @@ pub enum CudaKernelsError {
     AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
         norm_column_count: NonZeroU32,
         row_bytes_column_count: NonZeroU32,
-    },
-    #[error(
-        "the {buffer:?} buffer needs {required_byte_count} bytes, but its allocation holds {allocation_byte_count}"
-    )]
-    KernelBufferTooSmall {
-        buffer: KernelBufferArgument,
-        required_byte_count: usize,
-        allocation_byte_count: usize,
     },
     #[error(
         "swiglu_and_quantize_nvfp4_grouped_rows loads whole vectors and stores whole code vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"

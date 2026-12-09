@@ -4,8 +4,8 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::COLUMN_GRAM_KERNEL_SHAPES;
 use crate::constants::F64_ALIGNMENT_BYTES;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -78,7 +78,7 @@ impl AccumulateUpperTriangleOfColumnGram {
             })
             .and_then(|()| {
                 [
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::AccumulateUpperTriangleOfColumnGramRows,
                         allocation: rows,
                         required_byte_count: checked_region_byte_count(
@@ -86,7 +86,7 @@ impl AccumulateUpperTriangleOfColumnGram {
                             size_of::<u16>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::AccumulateUpperTriangleOfColumnGramGram,
                         allocation: gram,
                         required_byte_count: checked_region_byte_count(
@@ -96,7 +96,8 @@ impl AccumulateUpperTriangleOfColumnGram {
                     },
                 ]
                 .into_iter()
-                .try_for_each(BufferRequirement::ensure_satisfied)
+                .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 }

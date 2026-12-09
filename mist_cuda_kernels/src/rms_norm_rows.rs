@@ -4,8 +4,8 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -82,14 +82,15 @@ impl RmsNormRows {
         }
         .validate()
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::RmsNormRowsInputRows,
                 allocation: input_rows,
                 required_byte_count: rows_byte_count,
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::RmsNormRowsScale,
                     allocation: scale,
                     required_byte_count: checked_region_byte_count(
@@ -98,14 +99,16 @@ impl RmsNormRows {
                     ),
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::RmsNormRowsOutputRows,
                     allocation: output_rows,
                     required_byte_count: rows_byte_count,
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
         })
     }

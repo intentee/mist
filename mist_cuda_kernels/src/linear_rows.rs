@@ -8,8 +8,8 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::BF16_ELEMENT_BYTES;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
@@ -186,7 +186,7 @@ impl LinearRows {
         })
         .and_then(|()| {
             [
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: input_rows_argument,
                     allocation: input_rows,
                     required_byte_count: checked_region_byte_count(
@@ -194,7 +194,7 @@ impl LinearRows {
                         input_element_bytes,
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: weight_argument,
                     allocation: weight,
                     required_byte_count: checked_region_byte_count(
@@ -202,7 +202,7 @@ impl LinearRows {
                         weight_element_bytes,
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: output_rows_argument,
                     allocation: output_rows,
                     required_byte_count: checked_region_byte_count(
@@ -212,7 +212,8 @@ impl LinearRows {
                 },
             ]
             .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied)
+            .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 }

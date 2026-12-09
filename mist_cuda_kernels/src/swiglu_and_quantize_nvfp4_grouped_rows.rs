@@ -10,10 +10,11 @@ use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::buffer_start_sixteen_byte_alignment_check::BufferStartSixteenByteAlignmentCheck;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -136,7 +137,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                 })
             })
             .and_then(|()| {
-                iter::once(BufferRequirement {
+                iter::once(BufferArgumentRequiredBytes {
                     argument:
                         KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsExpertDownInputGlobalScales,
                     allocation: expert_down_input_global_scales,
@@ -154,7 +155,8 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                         KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsTileCount,
                     ],
                 ))
-                .try_for_each(BufferRequirement::ensure_satisfied)
+                .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+.map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 
@@ -177,23 +179,23 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                 up.admits_vector_loads(size_of::<u16>())
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
-                            argument: KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows,
-                        },
-                    )
+                    CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
+                        argument: KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows,
+                    },
+                )
             })
             .and_then(|()| {
-                quantized_rows
-                    .packed_code_rows
-                    .device_pointer
-                    .is_multiple_of(u64::from(PROJECTION_TILE.vector_load_bytes))
-                    .then_some(())
-                    .ok_or(
-                        CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
-                            argument:
-                                KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsPackedCodeRows,
-                        },
-                    )
+                BufferStartSixteenByteAlignmentCheck {
+                    buffer: quantized_rows.packed_code_rows,
+                }
+                .starts_on_sixteen_byte_boundary()
+                .then_some(())
+                .ok_or(
+                    CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
+                        argument:
+                            KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsPackedCodeRows,
+                    },
+                )
             })
     }
 }

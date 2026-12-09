@@ -6,8 +6,8 @@ use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
@@ -84,20 +84,22 @@ impl WriteKvCells {
                     )
             })
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::WriteKvCellsNewKeys,
                     allocation: new_keys,
                     required_byte_count: new_byte_count,
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::WriteKvCellsNewValues,
                     allocation: new_values,
                     required_byte_count: new_byte_count,
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 token_key_ranges.ensure_buffers_satisfied(
@@ -108,20 +110,22 @@ impl WriteKvCells {
                 )
             })
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::WriteKvCellsKeyCells,
                     allocation: key_cells,
                     required_byte_count: slot_byte_count,
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::WriteKvCellsValueCells,
                     allocation: value_cells,
                     required_byte_count: slot_byte_count,
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 kv_cells.element.ensure_scale_buffers(

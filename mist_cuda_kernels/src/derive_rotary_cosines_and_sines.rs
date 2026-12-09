@@ -7,8 +7,8 @@ use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -81,7 +81,7 @@ impl DeriveRotaryCosinesAndSines {
             )
             .and_then(|()| {
                 [
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesPositions,
                         allocation: positions,
                         required_byte_count: checked_region_byte_count(
@@ -89,7 +89,7 @@ impl DeriveRotaryCosinesAndSines {
                             size_of::<u32>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument:
                             KernelBufferArgument::DeriveRotaryCosinesAndSinesInverseFrequencies,
                         allocation: inverse_frequencies,
@@ -98,19 +98,20 @@ impl DeriveRotaryCosinesAndSines {
                             size_of::<f64>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesRotaryCosines,
                         allocation: rotary_cosines,
                         required_byte_count: table_byte_count,
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesRotarySines,
                         allocation: rotary_sines,
                         required_byte_count: table_byte_count,
                     },
                 ]
                 .into_iter()
-                .try_for_each(BufferRequirement::ensure_satisfied)
+                .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 }

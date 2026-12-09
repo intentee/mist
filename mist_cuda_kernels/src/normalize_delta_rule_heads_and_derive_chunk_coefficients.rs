@@ -9,14 +9,14 @@ use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY;
-use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
@@ -145,24 +145,25 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             checked_region_byte_count(&[sequence_count.get()], size_of::<u32>());
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceTokenStarts,
                 allocation: token_starts,
                 required_byte_count: sequence_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceTokenCounts,
                 allocation: token_counts,
                 required_byte_count: sequence_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceSlots,
                 allocation: sequence_slots,
                 required_byte_count: sequence_byte_count,
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+.map_err(CudaKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             chunks.ensure_region_holds_chunk_count(
                 KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSegmentChunks,
@@ -183,8 +184,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             key_dimension,
             ..
         } = self.states;
-        let floats_per_vector =
-            usize::from(PROJECTION_TILE.vector_load_bytes).div_euclid(size_of::<f32>());
+        let floats_per_vector = usize::from(VECTOR_ACCESS_BYTES).div_euclid(size_of::<f32>());
         let [value_head_count, query_key_head_count, key_dimension] = [
             value_head_count.get(),
             query_key_head_count.get(),
@@ -202,7 +202,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             .and_then(|()| {
                 checked_region_byte_count(&[key_dimension], size_of::<f32>())
                     .is_some_and(|byte_count| {
-                        byte_count.is_multiple_of(usize::from(PROJECTION_TILE.vector_load_bytes))
+                        byte_count.is_multiple_of(usize::from(VECTOR_ACCESS_BYTES))
                     })
                     .then_some(())
                     .ok_or(
@@ -297,7 +297,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             })
             .and_then(|()| {
                 [
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsTokenGates,
                         allocation: token_gates,
                         required_byte_count: checked_region_byte_count(
@@ -305,7 +305,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                             size_of::<DeltaRuleTokenGate>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument:
                             KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsTokenPositions,
                         allocation: token_positions,
@@ -314,13 +314,13 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                             size_of::<u32>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument:
                             KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsNormalizedQueries,
                         allocation: normalized_queries,
                         required_byte_count: normalized_byte_count,
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument:
                             KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsNormalizedKeys,
                         allocation: normalized_keys,
@@ -338,7 +338,8 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                         KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysSinceChunkStart,
                     ],
                 ))
-                .try_for_each(BufferRequirement::ensure_satisfied)
+                .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+.map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 }

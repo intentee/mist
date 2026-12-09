@@ -4,8 +4,8 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
@@ -52,7 +52,7 @@ impl TokenKeyRanges {
         } = self;
         let token_byte_count = checked_region_byte_count(&[token_count.get()], size_of::<u32>());
 
-        BufferRequirement {
+        BufferArgumentRequiredBytes {
             argument: page_table_argument,
             allocation: page_table,
             required_byte_count: checked_region_byte_count(
@@ -61,21 +61,24 @@ impl TokenKeyRanges {
             ),
         }
         .ensure_satisfied()
+        .map_err(CudaKernelsError::BufferArgumentRejected)
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: token_page_table_offsets_argument,
                 allocation: token_page_table_offsets,
                 required_byte_count: token_byte_count,
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: token_positions_argument,
                 allocation: token_positions,
                 required_byte_count: token_byte_count,
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 }

@@ -4,8 +4,8 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -95,22 +95,22 @@ impl AddRmsNormRows {
         .validate()
         .and_then(|()| {
             [
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::AddRmsNormRowsResidualRows,
                     allocation: residual_rows,
                     required_byte_count: rows_byte_count,
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::AddRmsNormRowsBranchRows,
                     allocation: branch_rows,
                     required_byte_count: rows_byte_count,
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::AddRmsNormRowsSumRows,
                     allocation: sum_rows,
                     required_byte_count: rows_byte_count,
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::AddRmsNormRowsScale,
                     allocation: scale,
                     required_byte_count: checked_region_byte_count(
@@ -118,14 +118,15 @@ impl AddRmsNormRows {
                         size_of::<f32>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::AddRmsNormRowsNormalizedRows,
                     allocation: normalized_rows,
                     required_byte_count: rows_byte_count,
                 },
             ]
             .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied)
+            .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 }

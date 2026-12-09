@@ -9,14 +9,15 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_driver_api::cuda_tensor_map_swizzle::CudaTensorMapSwizzle;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::PROJECTION_TILE;
 use crate::constants::TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::mma_operand_start_alignment::MmaOperandStartAlignment;
 use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::nvfp4_operand_tensor_maps::Nvfp4OperandTensorMaps;
@@ -196,24 +197,26 @@ impl Nvfp4LinearRows {
                 .ensure_within_grid_limit()
             })
             .and_then(|()| {
-                PROJECTION_TILE.ensure_mma_operands_vector_aligned(
+                MmaOperandStartAlignment {
                     kernel,
-                    &[
+                    operands: [
                         self.input_rows.packed_code_rows,
                         self.input_rows.block_scale_rows,
                         self.weight.packed_rows,
                         self.weight.block_scale_rows,
                     ],
-                )
+                }
+                .ensure_starts_on_sixteen_byte_boundaries()
             })
             .and_then(|()| {
                 self.buffer_requirements()
                     .into_iter()
-                    .try_for_each(BufferRequirement::ensure_satisfied)
+                    .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+                    .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 
-    fn buffer_requirements(&self) -> [BufferRequirement; 6] {
+    fn buffer_requirements(&self) -> [BufferArgumentRequiredBytes<KernelBufferArgument>; 6] {
         let &Self {
             input_rows:
                 Nvfp4QuantizedRows {
@@ -236,7 +239,7 @@ impl Nvfp4LinearRows {
         let block_scale_byte_count = input_row_bytes.block_scale_byte_count();
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::Nvfp4LinearRowsPackedInputRows,
                 allocation: packed_code_rows,
                 required_byte_count: checked_region_byte_count(
@@ -244,7 +247,7 @@ impl Nvfp4LinearRows {
                     size_of::<u8>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::Nvfp4LinearRowsInputBlockScaleRows,
                 allocation: input_block_scale_rows,
                 required_byte_count: checked_region_byte_count(
@@ -252,7 +255,7 @@ impl Nvfp4LinearRows {
                     size_of::<u8>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::Nvfp4LinearRowsPackedWeightRows,
                 allocation: packed_rows,
                 required_byte_count: checked_region_byte_count(
@@ -260,7 +263,7 @@ impl Nvfp4LinearRows {
                     size_of::<u8>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::Nvfp4LinearRowsBlockScaleRows,
                 allocation: block_scale_rows,
                 required_byte_count: checked_region_byte_count(
@@ -268,7 +271,7 @@ impl Nvfp4LinearRows {
                     size_of::<u8>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::Nvfp4LinearRowsAccumulatorScales,
                 allocation: accumulator_scales,
                 required_byte_count: checked_region_byte_count(
@@ -278,7 +281,7 @@ impl Nvfp4LinearRows {
                     size_of::<f32>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::Nvfp4LinearRowsOutputRows,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(

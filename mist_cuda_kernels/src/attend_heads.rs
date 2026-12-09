@@ -11,11 +11,11 @@ use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
 use crate::attention_kernel_choice::AttentionKernelChoice;
 use crate::attention_key_splits::AttentionKeySplits;
 use crate::attention_tiling::AttentionTiling;
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::ATTENTION_TILING;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -230,14 +230,15 @@ impl AttendHeads {
         );
         let slot_byte_count = kv_cells.required_cell_byte_count();
 
-        BufferRequirement {
+        BufferArgumentRequiredBytes {
             argument: KernelBufferArgument::AttendHeadsQueries,
             allocation: queries,
             required_byte_count: query_byte_count,
         }
         .ensure_satisfied()
+        .map_err(CudaKernelsError::BufferArgumentRejected)
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::AttendHeadsQueryTiles,
                 allocation: query_tiles,
                 required_byte_count: checked_region_byte_count(
@@ -246,30 +247,34 @@ impl AttendHeads {
                 ),
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::AttendHeadsOutput,
                 allocation: output,
                 required_byte_count: query_byte_count,
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::AttendHeadsKeyCells,
                 allocation: key_cells,
                 required_byte_count: slot_byte_count,
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::AttendHeadsValueCells,
                 allocation: value_cells,
                 required_byte_count: slot_byte_count,
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
             token_key_ranges.ensure_buffers_satisfied(

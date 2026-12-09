@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBufferArguments;
 use crate::mid_segment_snapshot_saves_parameter::MidSegmentSnapshotSavesParameter;
@@ -43,17 +43,17 @@ impl MidSegmentSnapshotSaves {
         let sequence_byte_count = checked_region_byte_count(&[sequence_count], size_of::<u32>());
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: sequence_snapshot_starts,
                 allocation: self.sequence_snapshot_starts,
                 required_byte_count: sequence_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: sequence_snapshot_counts,
                 allocation: self.sequence_snapshot_counts,
                 required_byte_count: sequence_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: snapshot_token_counts_in_segment,
                 allocation: self.snapshot_token_counts_in_segment,
                 required_byte_count: checked_region_byte_count(
@@ -61,7 +61,7 @@ impl MidSegmentSnapshotSaves {
                     size_of::<u32>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: fragment_addresses,
                 allocation: self.fragment_addresses,
                 required_byte_count: checked_region_byte_count(
@@ -71,7 +71,8 @@ impl MidSegmentSnapshotSaves {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+        .map_err(CudaKernelsError::BufferArgumentRejected)
     }
 }
 

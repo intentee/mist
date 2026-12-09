@@ -3,11 +3,11 @@ use std::num::NonZeroU32;
 use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 
 use crate::add_rms_norm_rows::AddRmsNormRows;
-use crate::buffer_requirement::BufferRequirement;
-use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
@@ -51,7 +51,7 @@ impl AddRmsNormAndQuantizeRows {
                 },
             quantization,
         } = self;
-        let fp8_e4m3_code_bytes_per_vector = BF16_ELEMENTS_PER_VECTOR_LOAD.get();
+        let fp8_e4m3_code_bytes_per_vector = BF16_ELEMENTS_PER_VECTOR_ACCESS.get();
 
         norm.validate_for_kernel(self.kernel())
             .and_then(|()| match quantization {
@@ -69,7 +69,7 @@ impl AddRmsNormAndQuantizeRows {
                     })
                     .and_then(|()| {
                         [
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
                     allocation: code_rows,
                     required_byte_count: checked_region_byte_count(
@@ -77,7 +77,7 @@ impl AddRmsNormAndQuantizeRows {
                         size_of::<u8>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3TokenScales,
                     allocation: token_scales,
                     required_byte_count: checked_region_byte_count(
@@ -87,7 +87,8 @@ impl AddRmsNormAndQuantizeRows {
                 },
             ]
             .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied)
+            .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+.map_err(CudaKernelsError::BufferArgumentRejected)
                     }),
                 NormalizedRowsQuantization::Nvfp4 {
                     input_global_scale,
@@ -119,12 +120,13 @@ impl AddRmsNormAndQuantizeRows {
                             let argument =
                             KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale;
 
-                            BufferRequirement {
+                            BufferArgumentRequiredBytes {
                                 argument,
                                 allocation: input_global_scale,
                                 required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
                             }
                             .ensure_satisfied()
+                            .map_err(CudaKernelsError::BufferArgumentRejected)
                         })
                 }
             })

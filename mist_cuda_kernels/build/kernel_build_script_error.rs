@@ -64,8 +64,6 @@ pub enum KernelBuildScriptError {
     )]
     MmaChainSegmentCountNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
-    #[error("the BF16 elements per vector load of the kernels cannot be written for the library")]
-    Bf16ElementsPerVectorLoadNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
         "the most vectors per thread of the RMS-norm kernels cannot be written for the library"

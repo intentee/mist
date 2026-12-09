@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
@@ -32,7 +32,7 @@ impl DeltaRuleChunkCoefficients {
             decays_to_chunk_end_argument,
             decays_since_chunk_start_argument,
         ]: [KernelBufferArgument; 4],
-    ) -> [BufferRequirement; 4] {
+    ) -> [BufferArgumentRequiredBytes<KernelBufferArgument>; 4] {
         let &Self {
             residual_weights,
             query_coefficients,
@@ -49,22 +49,22 @@ impl DeltaRuleChunkCoefficients {
         );
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: residual_weights_argument,
                 allocation: residual_weights,
                 required_byte_count: row_score_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: query_scores_argument,
                 allocation: query_coefficients,
                 required_byte_count: row_score_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: decays_to_chunk_end_argument,
                 allocation: decays_to_chunk_end,
                 required_byte_count: row_score_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: decays_since_chunk_start_argument,
                 allocation: decays_since_chunk_start,
                 required_byte_count: checked_region_byte_count(

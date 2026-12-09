@@ -22,6 +22,7 @@
 #include <cute/numeric/int.hpp>
 
 #include "kernel_arguments.cuh"
+#include "lesser.cuh"
 #include "linear_dot_row_tiles.cuh"
 #include "multiprocessor_occupancy.cuh"
 #include "reductions.cuh"

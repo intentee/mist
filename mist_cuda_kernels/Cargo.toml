@@ -18,6 +18,7 @@ cuda = [
   "dep:mist_cuda_cubin_kernel_launcher",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_kernel_buffer_argument_checks",
   "dep:mist_delta_rule_token_gate",
   "dep:mist_nvfp4_activation_quantization",
   "dep:mist_nvfp4_row_bytes",
@@ -35,6 +36,7 @@ mist_batch_dimension_expressions = { workspace = true, optional = true }
 mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_kernel_buffer_argument_checks = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }
 mist_nvfp4_activation_quantization = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }
@@ -47,6 +49,7 @@ thiserror = { workspace = true }
 [target.'cfg(target_os = "linux")'.build-dependencies]
 mist_cuda_build = { workspace = true }
 mist_cuda_cubin_kernel_launcher = { workspace = true }
+mist_cuda_kernel_buffer_argument_checks = { workspace = true }
 mist_dtype_f4_e2m1 = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
 mist_fp8_e4m3_token_quantization = { workspace = true }

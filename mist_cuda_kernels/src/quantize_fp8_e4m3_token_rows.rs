@@ -6,11 +6,11 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
+use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 
-use crate::buffer_requirement::BufferRequirement;
-use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
 use crate::constants::FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD;
-use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -45,7 +45,7 @@ impl<TCount: CountExpression> QuantizeFp8E4m3TokenRows<TCount> {
 impl QuantizeFp8E4m3TokenRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
         FixedLaunchShape::block_per_row_in_whole_warps(
-            self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_LOAD),
+            self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_ACCESS),
         )
     }
 
@@ -67,7 +67,7 @@ impl QuantizeFp8E4m3TokenRows {
         } = self;
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
                 allocation: input_rows,
                 required_byte_count: checked_region_byte_count(
@@ -75,7 +75,7 @@ impl QuantizeFp8E4m3TokenRows {
                     size_of::<u16>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsCodeRows,
                 allocation: code_rows,
                 required_byte_count: checked_region_byte_count(
@@ -83,7 +83,7 @@ impl QuantizeFp8E4m3TokenRows {
                     size_of::<u8>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsTokenScales,
                 allocation: token_scales,
                 required_byte_count: checked_region_byte_count(
@@ -93,7 +93,8 @@ impl QuantizeFp8E4m3TokenRows {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+        .map_err(CudaKernelsError::BufferArgumentRejected)
     }
 
     fn ensure_vector_loads(&self) -> Result<(), CudaKernelsError> {
@@ -105,20 +106,20 @@ impl QuantizeFp8E4m3TokenRows {
         } = self;
         let max_column_count = MAX_THREADS_PER_BLOCK
             .saturating_mul(FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD)
-            .saturating_mul(BF16_ELEMENTS_PER_VECTOR_LOAD.get());
-        let fp8_e4m3_code_bytes_per_vector = u64::from(BF16_ELEMENTS_PER_VECTOR_LOAD.get());
+            .saturating_mul(BF16_ELEMENTS_PER_VECTOR_ACCESS.get());
+        let fp8_e4m3_code_bytes_per_vector = u64::from(BF16_ELEMENTS_PER_VECTOR_ACCESS.get());
         let argument_not_vector_aligned = |argument| {
             CudaKernelsError::QuantizeFp8E4m3TokenRowsArgumentNotVectorAligned { argument }
         };
 
         column_count
             .get()
-            .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_LOAD.get())
+            .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_ACCESS.get())
             .then_some(())
             .ok_or_else(
                 || CudaKernelsError::QuantizeFp8E4m3TokenRowsColumnCountNotWholeVectors {
                     column_count: column_count.get(),
-                    columns_per_vector: BF16_ELEMENTS_PER_VECTOR_LOAD.get(),
+                    columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
                 },
             )
             .and_then(|()| {
@@ -132,14 +133,18 @@ impl QuantizeFp8E4m3TokenRows {
                     })
             })
             .and_then(|()| {
-                PROJECTION_TILE
-                    .admits_vector_loads(input_rows, column_count, size_of::<u16>())
-                    .then_some(())
-                    .ok_or_else(|| {
-                        argument_not_vector_aligned(
-                            KernelBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
-                        )
-                    })
+                RowBufferSixteenByteAccessCheck {
+                    rows: input_rows,
+                    row_element_count: column_count,
+                    element_byte_count: size_of::<u16>(),
+                }
+                .admits_sixteen_byte_access()
+                .then_some(())
+                .ok_or_else(|| {
+                    argument_not_vector_aligned(
+                        KernelBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
+                    )
+                })
             })
             .and_then(|()| {
                 code_rows

@@ -4,8 +4,8 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
@@ -63,7 +63,7 @@ impl CombineExpertOutputs {
         ];
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CombineExpertOutputsTokenExpertRoutingWeights,
                 allocation: token_expert_routing_weights,
                 required_byte_count: checked_region_byte_count(
@@ -71,7 +71,7 @@ impl CombineExpertOutputs {
                     size_of::<f32>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CombineExpertOutputsAssignmentGroupedRowIndices,
                 allocation: assignment_grouped_row_indices,
                 required_byte_count: checked_region_byte_count(
@@ -79,7 +79,7 @@ impl CombineExpertOutputs {
                     size_of::<u32>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CombineExpertOutputsExpertOutputRows,
                 allocation: expert_output_rows,
                 required_byte_count: checked_region_byte_count(
@@ -87,7 +87,7 @@ impl CombineExpertOutputs {
                     size_of::<u16>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CombineExpertOutputsOutputRows,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
@@ -97,7 +97,8 @@ impl CombineExpertOutputs {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+        .map_err(CudaKernelsError::BufferArgumentRejected)
     }
 }
 

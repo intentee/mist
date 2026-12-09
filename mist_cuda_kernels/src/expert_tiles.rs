@@ -3,8 +3,8 @@ use std::ffi::c_uint;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,7 +25,7 @@ impl ExpertTiles {
             tile_row_counts_argument,
             tile_count_argument,
         ]: [KernelBufferArgument; 4],
-    ) -> [BufferRequirement; 4] {
+    ) -> [BufferArgumentRequiredBytes<KernelBufferArgument>; 4] {
         let Self {
             experts,
             first_rows,
@@ -35,22 +35,22 @@ impl ExpertTiles {
         let tile_array_byte_count = checked_region_byte_count(&[max_tile_count], size_of::<u32>());
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: tile_experts_argument,
                 allocation: experts,
                 required_byte_count: tile_array_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: tile_first_rows_argument,
                 allocation: first_rows,
                 required_byte_count: tile_array_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: tile_row_counts_argument,
                 allocation: row_counts,
                 required_byte_count: tile_array_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: tile_count_argument,
                 allocation: count,
                 required_byte_count: Some(size_of::<u32>()),

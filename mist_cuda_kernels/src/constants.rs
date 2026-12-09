@@ -281,11 +281,6 @@ pub(crate) const VOCABULARY_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKern
 /// The build script's `MMA_CHAIN_SEGMENT_COUNT` (`build/kernel_cubins.rs`), whose doc states its source.
 pub const MMA_CHAIN_SEGMENT_COUNT: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/mma_chain_segment_count.rs"));
-/// The build script's `PROJECTION_TILE_VECTOR_LOAD_BYTES` (`build/kernel_cubins.rs`, whose doc states its source) over the two bytes of a BF16.
-pub(crate) const BF16_ELEMENTS_PER_VECTOR_LOAD: NonZeroU32 = include!(concat!(
-    env!("OUT_DIR"),
-    "/bf16_elements_per_vector_load.rs"
-));
 /// The alignment of the f64 values a kernel loads and stores: CUDA accesses an 8-byte word only at an address that is a multiple of its size (CUDA C++ Programming Guide, "Device Memory Accesses"), and a misaligned one fails the kernel.
 pub(crate) const F64_ALIGNMENT_BYTES: u64 = 8;
 /// The clang compile commands of the kernels, which the build script writes (`build/kernel_cubins.rs`).

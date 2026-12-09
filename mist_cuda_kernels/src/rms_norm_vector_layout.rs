@@ -1,9 +1,10 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
+use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
+use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
+use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 
-use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
-use crate::constants::PROJECTION_TILE;
 use crate::constants::RMS_NORM_MAX_VECTORS_PER_THREAD;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -24,16 +25,16 @@ impl RmsNormVectorLayout<'_> {
         } = self;
         let max_column_count = MAX_THREADS_PER_BLOCK
             .saturating_mul(RMS_NORM_MAX_VECTORS_PER_THREAD)
-            .saturating_mul(BF16_ELEMENTS_PER_VECTOR_LOAD.get());
+            .saturating_mul(BF16_ELEMENTS_PER_VECTOR_ACCESS.get());
 
         column_count
             .get()
-            .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_LOAD.get())
+            .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_ACCESS.get())
             .then_some(())
             .ok_or_else(|| CudaKernelsError::RmsNormColumnCountNotWholeVectors {
                 kernel,
                 column_count: column_count.get(),
-                columns_per_vector: BF16_ELEMENTS_PER_VECTOR_LOAD.get(),
+                columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
             })
             .and_then(|()| {
                 (column_count.get() <= max_column_count)
@@ -53,18 +54,19 @@ impl RmsNormVectorLayout<'_> {
                              element_byte_count,
                              ..
                          }| {
-                            !PROJECTION_TILE.admits_vector_loads(
-                                region,
-                                column_count,
+                            !RowBufferSixteenByteAccessCheck {
+                                rows: region,
+                                row_element_count: column_count,
                                 element_byte_count,
-                            )
+                            }
+                            .admits_sixteen_byte_access()
                         },
                     )
                     .map_or(Ok(()), |&RmsNormVectorOperand { argument, .. }| {
                         Err(CudaKernelsError::RmsNormArgumentNotVectorAligned {
                             kernel,
                             argument,
-                            alignment_bytes: u32::from(PROJECTION_TILE.vector_load_bytes),
+                            alignment_bytes: u32::from(VECTOR_ACCESS_BYTES),
                         })
                     })
             })

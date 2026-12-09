@@ -6,8 +6,8 @@ use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
 use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES;
@@ -149,7 +149,7 @@ impl Fp8E4m3SplitOutputLinearRows {
         let output_column_count = output_segments.output_column_count();
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: input_code_rows_argument,
                 allocation: input_code_rows,
                 required_byte_count: checked_region_byte_count(
@@ -157,7 +157,7 @@ impl Fp8E4m3SplitOutputLinearRows {
                     size_of::<u8>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: token_scales_argument,
                 allocation: token_scales,
                 required_byte_count: checked_region_byte_count(
@@ -165,7 +165,7 @@ impl Fp8E4m3SplitOutputLinearRows {
                     size_of::<f32>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: weight_code_rows_argument,
                 allocation: weight_code_rows,
                 required_byte_count: checked_region_byte_count(
@@ -173,7 +173,7 @@ impl Fp8E4m3SplitOutputLinearRows {
                     size_of::<u8>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: output_channel_scales_argument,
                 allocation: output_channel_scales,
                 required_byte_count: checked_region_byte_count(
@@ -187,7 +187,7 @@ impl Fp8E4m3SplitOutputLinearRows {
             |&ProjectionOutputSegment {
                  output_column_count: segment_column_count,
                  output_rows,
-             }| BufferRequirement {
+             }| BufferArgumentRequiredBytes {
                 argument: output_segment_rows_argument,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
@@ -196,7 +196,8 @@ impl Fp8E4m3SplitOutputLinearRows {
                 ),
             },
         ))
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+        .map_err(CudaKernelsError::BufferArgumentRejected)
     }
 }
 

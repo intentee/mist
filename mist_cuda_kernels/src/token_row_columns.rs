@@ -3,9 +3,10 @@ use std::num::NonZeroU32;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
+use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 
-use crate::buffer_requirement::BufferRequirement;
-use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
@@ -24,11 +25,15 @@ impl TokenRowColumns {
             first_column,
         } = self;
 
-        PROJECTION_TILE.admits_vector_loads(rows, row_column_count, element_byte_count)
+        RowBufferSixteenByteAccessCheck {
+            rows,
+            row_element_count: row_column_count,
+            element_byte_count,
+        }
+        .admits_sixteen_byte_access()
             && checked_region_byte_count(&[first_column], element_byte_count).is_some_and(
                 |first_column_byte_offset| {
-                    first_column_byte_offset
-                        .is_multiple_of(usize::from(PROJECTION_TILE.vector_load_bytes))
+                    first_column_byte_offset.is_multiple_of(usize::from(VECTOR_ACCESS_BYTES))
                 },
             )
     }
@@ -55,7 +60,7 @@ impl TokenRowColumns {
                 row_column_count,
             })
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument,
                     allocation: rows,
                     required_byte_count: checked_region_byte_count(
@@ -64,6 +69,7 @@ impl TokenRowColumns {
                     ),
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 }

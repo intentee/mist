@@ -5,8 +5,8 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
@@ -34,7 +34,7 @@ impl AffineRows {
         let &Self { projection, bias } = self;
 
         projection.validate_affine_rows(fixed_shape).and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::F32AffineRowsBias,
                 allocation: bias,
                 required_byte_count: checked_region_byte_count(
@@ -43,6 +43,7 @@ impl AffineRows {
                 ),
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 }

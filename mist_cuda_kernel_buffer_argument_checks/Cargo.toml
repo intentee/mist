@@ -1,0 +1,21 @@
+[package]
+name = "mist_cuda_kernel_buffer_argument_checks"
+autotests = false
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[[test]]
+name = "mist_cuda_kernel_buffer_argument_checks"
+path = "tests/main.rs"
+
+[dependencies]
+mist_cuda_device_region = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

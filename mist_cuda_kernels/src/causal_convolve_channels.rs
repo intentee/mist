@@ -6,9 +6,9 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::CONVOLUTION_MAX_KERNEL_SIZE;
 use crate::constants::CONVOLUTION_TOKEN_CHUNK_TOKENS;
 use crate::convolution_states::ConvolutionStates;
@@ -104,17 +104,17 @@ impl CausalConvolveChannels {
         let sequence_byte_count = checked_region_byte_count(&[sequence_count], size_of::<u32>());
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CausalConvolveChannelsInputs,
                 allocation: inputs,
                 required_byte_count: activation_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CausalConvolveChannelsOutputs,
                 allocation: outputs,
                 required_byte_count: activation_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CausalConvolveChannelsChannelKernels,
                 allocation: channel_kernels,
                 required_byte_count: checked_region_byte_count(
@@ -122,24 +122,25 @@ impl CausalConvolveChannels {
                     size_of::<f32>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CausalConvolveChannelsSequenceTokenStarts,
                 allocation: token_starts,
                 required_byte_count: sequence_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CausalConvolveChannelsSequenceTokenCounts,
                 allocation: token_counts,
                 required_byte_count: sequence_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::CausalConvolveChannelsSequenceSlots,
                 allocation: sequence_slots,
                 required_byte_count: sequence_byte_count,
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+.map_err(CudaKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             token_chunks.ensure_region_holds_chunk_count(
                 KernelBufferArgument::CausalConvolveChannelsSegmentChunks,

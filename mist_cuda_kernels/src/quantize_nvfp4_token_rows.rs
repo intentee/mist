@@ -5,10 +5,10 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -80,12 +80,13 @@ impl QuantizeNvfp4TokenRows {
             KernelBufferArgument::QuantizeNvfp4TokenRowsBlockScaleRows,
         ])
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::QuantizeNvfp4TokenRowsInputGlobalScale,
                 allocation: input_global_scale,
                 required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 }

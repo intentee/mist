@@ -8,9 +8,9 @@ use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 use crate::constants::DELTA_RULE_LARGEST_STAGED_COPY_BYTES;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
@@ -208,24 +208,25 @@ impl GatedDeltaRuleHeads {
             checked_region_byte_count(&[sequence_count.get()], size_of::<u32>());
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceTokenStarts,
                 allocation: token_starts,
                 required_byte_count: sequence_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceTokenCounts,
                 allocation: token_counts,
                 required_byte_count: sequence_byte_count,
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceSlots,
                 allocation: sequence_slots,
                 required_byte_count: sequence_byte_count,
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+.map_err(CudaKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             states.validate_fragments([
                 KernelBufferArgument::GatedDeltaRuleHeadsStateFragmentAddresses,
@@ -292,17 +293,17 @@ impl GatedDeltaRuleHeads {
             )
             .and_then(|()| {
                 [
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::GatedDeltaRuleHeadsQueries,
                         allocation: queries,
                         required_byte_count: query_key_byte_count,
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::GatedDeltaRuleHeadsKeys,
                         allocation: keys,
                         required_byte_count: query_key_byte_count,
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::GatedDeltaRuleHeadsOutputs,
                         allocation: outputs,
                         required_byte_count: checked_region_byte_count(
@@ -314,7 +315,7 @@ impl GatedDeltaRuleHeads {
                             size_of::<u16>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::GatedDeltaRuleHeadsTokenGates,
                         allocation: token_gates,
                         required_byte_count: checked_region_byte_count(
@@ -322,7 +323,7 @@ impl GatedDeltaRuleHeads {
                             size_of::<DeltaRuleTokenGate>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::GatedDeltaRuleHeadsTokenPositions,
                         allocation: token_positions,
                         required_byte_count: checked_region_byte_count(
@@ -342,7 +343,8 @@ impl GatedDeltaRuleHeads {
                         KernelBufferArgument::GatedDeltaRuleHeadsDecaysSinceChunkStart,
                     ],
                 ))
-                .try_for_each(BufferRequirement::ensure_satisfied)
+                .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 

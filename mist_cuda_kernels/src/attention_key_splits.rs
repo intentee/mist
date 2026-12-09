@@ -4,8 +4,8 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::ATTENTION_TILING;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -78,7 +78,7 @@ impl AttentionKeySplits {
             )
             .and_then(|()| {
                 [
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::AttendHeadsKeySplitPartialWeightedValues,
                         allocation: partial_weighted_values,
                         required_byte_count: checked_region_byte_count(
@@ -90,17 +90,17 @@ impl AttentionKeySplits {
                             size_of::<f32>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::AttendHeadsKeySplitPartialScoreMaxima,
                         allocation: partial_score_maxima,
                         required_byte_count: record_head_byte_count,
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::AttendHeadsKeySplitPartialWeightSums,
                         allocation: partial_weight_sums,
                         required_byte_count: record_head_byte_count,
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::AttendHeadsKeySplitFoldCounters,
                         allocation: fold_counters,
                         required_byte_count: checked_region_byte_count(
@@ -116,7 +116,7 @@ impl AttentionKeySplits {
                             size_of::<u32>(),
                         ),
                     },
-                    BufferRequirement {
+                    BufferArgumentRequiredBytes {
                         argument: KernelBufferArgument::AttendHeadsTokenKeySplitOffsets,
                         allocation: token_key_split_offsets,
                         required_byte_count: checked_region_byte_count(
@@ -126,7 +126,8 @@ impl AttentionKeySplits {
                     },
                 ]
                 .into_iter()
-                .try_for_each(BufferRequirement::ensure_satisfied)
+                .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 }

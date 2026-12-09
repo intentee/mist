@@ -7,10 +7,10 @@ use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::LINEAR_ROWS_KERNEL;
-use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -82,8 +82,18 @@ impl LowRankUpdatedLinearRows {
 
         match linear_rows.row_tiling(LINEAR_ROWS_KERNEL) {
             RowTiling::Available { column_block_count }
-                if PROJECTION_TILE.admits_vector_loads(low_rank_rows, rank, size_of::<f32>())
-                    && PROJECTION_TILE.admits_vector_loads(up_weight, rank, size_of::<f32>()) =>
+                if RowBufferSixteenByteAccessCheck {
+                    rows: low_rank_rows,
+                    row_element_count: rank,
+                    element_byte_count: size_of::<f32>(),
+                }
+                .admits_sixteen_byte_access()
+                    && RowBufferSixteenByteAccessCheck {
+                        rows: up_weight,
+                        row_element_count: rank,
+                        element_byte_count: size_of::<f32>(),
+                    }
+                    .admits_sixteen_byte_access() =>
             {
                 RowTiling::Available { column_block_count }
             }
@@ -128,7 +138,7 @@ impl LowRankUpdatedLinearRows {
         .ensure_within_grid_limit()
         .and_then(|()| {
             [
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::LowRankUpdatedLinearRowsInputRows,
                     allocation: input_rows,
                     required_byte_count: checked_region_byte_count(
@@ -136,7 +146,7 @@ impl LowRankUpdatedLinearRows {
                         size_of::<u16>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::LowRankUpdatedLinearRowsWeight,
                     allocation: weight,
                     required_byte_count: checked_region_byte_count(
@@ -144,7 +154,7 @@ impl LowRankUpdatedLinearRows {
                         size_of::<u16>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::LowRankUpdatedLinearRowsLowRankRows,
                     allocation: low_rank_rows,
                     required_byte_count: checked_region_byte_count(
@@ -152,7 +162,7 @@ impl LowRankUpdatedLinearRows {
                         size_of::<f32>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::LowRankUpdatedLinearRowsUpWeight,
                     allocation: up_weight,
                     required_byte_count: checked_region_byte_count(
@@ -160,7 +170,7 @@ impl LowRankUpdatedLinearRows {
                         size_of::<f32>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::LowRankUpdatedLinearRowsOutputRows,
                     allocation: output_rows,
                     required_byte_count: checked_region_byte_count(
@@ -170,7 +180,8 @@ impl LowRankUpdatedLinearRows {
                 },
             ]
             .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied)
+            .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 }

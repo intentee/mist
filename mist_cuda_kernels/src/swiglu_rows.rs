@@ -6,10 +6,10 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
+use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 
-use crate::buffer_requirement::BufferRequirement;
-use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
-use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::token_row_columns::TokenRowColumns;
@@ -47,7 +47,7 @@ impl<TCount: CountExpression> SwigluRows<TCount> {
 impl<TCount> SwigluRows<TCount> {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
         FixedLaunchShape::blocks_of_one_warp_per_scheduler(
-            self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_LOAD),
+            self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_ACCESS),
         )
     }
 }
@@ -93,7 +93,7 @@ impl SwigluRows {
             )
         })
         .and_then(|()| {
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::SwigluRowsOutputRows,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
@@ -102,6 +102,7 @@ impl SwigluRows {
                 ),
             }
             .ensure_satisfied()
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 
@@ -118,11 +119,11 @@ impl SwigluRows {
 
         column_count
             .get()
-            .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_LOAD.get())
+            .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_ACCESS.get())
             .then_some(())
             .ok_or_else(|| CudaKernelsError::SwigluRowsColumnCountNotWholeVectors {
                 column_count: column_count.get(),
-                columns_per_vector: BF16_ELEMENTS_PER_VECTOR_LOAD.get(),
+                columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
             })
             .and_then(|()| {
                 gate.admits_vector_loads(size_of::<u16>())
@@ -139,12 +140,16 @@ impl SwigluRows {
                     })
             })
             .and_then(|()| {
-                PROJECTION_TILE
-                    .admits_vector_loads(output_rows, column_count, size_of::<u16>())
-                    .then_some(())
-                    .ok_or_else(|| {
-                        argument_not_vector_aligned(KernelBufferArgument::SwigluRowsOutputRows)
-                    })
+                RowBufferSixteenByteAccessCheck {
+                    rows: output_rows,
+                    row_element_count: column_count,
+                    element_byte_count: size_of::<u16>(),
+                }
+                .admits_sixteen_byte_access()
+                .then_some(())
+                .ok_or_else(|| {
+                    argument_not_vector_aligned(KernelBufferArgument::SwigluRowsOutputRows)
+                })
             })
     }
 }

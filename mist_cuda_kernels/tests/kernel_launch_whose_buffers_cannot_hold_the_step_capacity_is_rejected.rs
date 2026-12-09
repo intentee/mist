@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
@@ -38,10 +39,12 @@ fn kernel_launch_whose_buffers_cannot_hold_the_step_capacity_is_rejected() {
                 byte_count: 17,
             },
         })),
-        Err(CudaKernelsError::KernelBufferTooSmall {
-            buffer: KernelBufferArgument::GatherEmbeddingRowsGatheredRows,
-            required_byte_count: 18,
-            allocation_byte_count: 17
-        })
+        Err(CudaKernelsError::BufferArgumentRejected(
+            KernelBufferArgumentCheckError::BufferTooSmall {
+                argument: KernelBufferArgument::GatherEmbeddingRowsGatheredRows,
+                required_byte_count: 18,
+                allocation_byte_count: 17
+            }
+        ))
     ));
 }

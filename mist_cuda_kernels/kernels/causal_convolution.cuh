@@ -8,7 +8,7 @@
 #include "activations.cuh"
 #include "mid_segment_snapshot_saves.cuh"
 #include "kernel_arguments.cuh"
-#include "linear_dot_row_tiles.cuh"
+#include "lesser.cuh"
 
 namespace mist {
 

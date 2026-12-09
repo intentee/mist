@@ -6,8 +6,8 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
@@ -74,7 +74,7 @@ impl HighestVocabularyLogitRows {
         let [row_count, logit_row_width] = [row_count.get(), logit_row_width.get()];
 
         [
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::HighestVocabularyLogitRowsLogitRows,
                 allocation: logit_rows,
                 required_byte_count: checked_region_byte_count(
@@ -82,7 +82,7 @@ impl HighestVocabularyLogitRows {
                     size_of::<f32>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::HighestVocabularyLogitRowsVocabularyTokenBits,
                 allocation: vocabulary_token_bits,
                 required_byte_count: checked_region_byte_count(
@@ -90,7 +90,7 @@ impl HighestVocabularyLogitRows {
                     size_of::<u32>(),
                 ),
             },
-            BufferRequirement {
+            BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::HighestVocabularyLogitRowsHighestLogits,
                 allocation: highest_logits,
                 required_byte_count: checked_region_byte_count(
@@ -100,7 +100,8 @@ impl HighestVocabularyLogitRows {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+        .map_err(CudaKernelsError::BufferArgumentRejected)
     }
 }
 

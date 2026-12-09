@@ -11,7 +11,7 @@
 
 namespace {
 
-static_assert(sizeof(uint4) == MIST_PROJECTION_TILE_VECTOR_LOAD_BYTES);
+static_assert(sizeof(uint4) == MIST_VECTOR_ACCESS_BYTES);
 
 constexpr std::uint32_t bf16_elements_per_vector_load = sizeof(uint4) / sizeof(__nv_bfloat16);
 

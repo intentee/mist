@@ -7,8 +7,8 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -142,7 +142,7 @@ impl Fp8E4m3LinearRows {
         })
         .and_then(|()| {
             [
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: input_rows_argument,
                     allocation: input_code_rows,
                     required_byte_count: checked_region_byte_count(
@@ -150,7 +150,7 @@ impl Fp8E4m3LinearRows {
                         input_element_bytes,
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::Fp8E4m3LinearRowsTokenScales,
                     allocation: token_scales,
                     required_byte_count: checked_region_byte_count(
@@ -158,7 +158,7 @@ impl Fp8E4m3LinearRows {
                         size_of::<f32>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: weight_argument,
                     allocation: weight_code_rows,
                     required_byte_count: checked_region_byte_count(
@@ -166,7 +166,7 @@ impl Fp8E4m3LinearRows {
                         weight_element_bytes,
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::Fp8E4m3LinearRowsOutputChannelScales,
                     allocation: output_channel_scales,
                     required_byte_count: checked_region_byte_count(
@@ -174,7 +174,7 @@ impl Fp8E4m3LinearRows {
                         size_of::<f32>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: output_rows_argument,
                     allocation: output_rows,
                     required_byte_count: checked_region_byte_count(
@@ -184,7 +184,8 @@ impl Fp8E4m3LinearRows {
                 },
             ]
             .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied)
+            .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 }

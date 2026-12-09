@@ -7,8 +7,8 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::constants::BF16_ELEMENT_BYTES;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
@@ -140,7 +140,7 @@ impl SplitOutputLinearRows {
         })
         .and_then(|()| {
             [
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::SplitOutputLinearRowsInputRows,
                     allocation: input_rows,
                     required_byte_count: checked_region_byte_count(
@@ -148,7 +148,7 @@ impl SplitOutputLinearRows {
                         size_of::<u16>(),
                     ),
                 },
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::SplitOutputLinearRowsWeight,
                     allocation: weight,
                     required_byte_count: checked_region_byte_count(
@@ -162,7 +162,7 @@ impl SplitOutputLinearRows {
                 |&ProjectionOutputSegment {
                      output_column_count,
                      output_rows,
-                 }| BufferRequirement {
+                 }| BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::SplitOutputLinearRowsOutputSegmentRows,
                     allocation: output_rows,
                     required_byte_count: checked_region_byte_count(
@@ -171,7 +171,8 @@ impl SplitOutputLinearRows {
                     ),
                 },
             ))
-            .try_for_each(BufferRequirement::ensure_satisfied)
+            .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
     }
 }

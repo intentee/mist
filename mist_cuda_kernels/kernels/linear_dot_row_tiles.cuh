@@ -9,6 +9,7 @@
 #include <cuda_pipeline.h>
 
 #include "kernel_arguments.cuh"
+#include "lesser.cuh"
 #include "linear_dot.cuh"
 #include "reductions.cuh"
 
@@ -65,7 +66,7 @@ struct WarpReduceScatter<Count, 0U> {
     }
 };
 
-static_assert(sizeof(uint4) == MIST_PROJECTION_TILE_VECTOR_LOAD_BYTES);
+static_assert(sizeof(uint4) == MIST_VECTOR_ACCESS_BYTES);
 
 struct ProjectionTile {
     std::uint32_t first_row;
@@ -108,11 +109,6 @@ template <typename Input, typename WeightRows, std::uint32_t ChunkInputColumns>
 struct ProjectionTileStaging {
     ProjectionChunkStaging<Input, WeightRows, ChunkInputColumns> chunk_buffers[projection_tile_staged_chunks];
 };
-
-__device__ inline std::uint32_t lesser(const std::uint32_t left, const std::uint32_t right)
-{
-    return left < right ? left : right;
-}
 
 __device__ inline ProjectionTile projection_tile(
     const std::uint32_t row_count,

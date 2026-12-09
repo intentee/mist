@@ -21,8 +21,6 @@ mod attention_tiling;
 #[cfg(feature = "cuda")]
 mod binary_elementwise_arguments;
 #[cfg(feature = "cuda")]
-mod buffer_requirement;
-#[cfg(feature = "cuda")]
 pub mod calibration_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod causal_convolve_channels;
@@ -132,6 +130,8 @@ mod mid_segment_snapshot_saves_parameter;
 mod mixture_of_experts_limits;
 #[cfg(feature = "cuda")]
 pub mod mma_large_call_row_grid_tiles;
+#[cfg(feature = "cuda")]
+mod mma_operand_start_alignment;
 #[cfg(feature = "cuda")]
 pub mod mma_row_grid_tile;
 #[cfg(feature = "cuda")]

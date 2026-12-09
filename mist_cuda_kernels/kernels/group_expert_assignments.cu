@@ -5,7 +5,7 @@
 #include <device_atomic_functions.h>
 
 #include "kernel_arguments.cuh"
-#include "linear_dot_row_tiles.cuh"
+#include "lesser.cuh"
 #include "mixture_of_experts.cuh"
 #include "reductions.cuh"
 

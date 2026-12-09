@@ -5,11 +5,11 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::buffer_start_sixteen_byte_alignment_check::BufferStartSixteenByteAlignmentCheck;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::buffer_requirement::BufferRequirement;
-use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -102,12 +102,13 @@ impl SwigluAndQuantizeNvfp4Rows {
                 })
             })
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsInputGlobalScale,
                     allocation: input_global_scale,
                     required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 
@@ -136,17 +137,16 @@ impl SwigluAndQuantizeNvfp4Rows {
                     )
             })
             .and_then(|()| {
-                quantized_rows
-                    .packed_code_rows
-                    .device_pointer
-                    .is_multiple_of(u64::from(PROJECTION_TILE.vector_load_bytes))
-                    .then_some(())
-                    .ok_or(
-                        CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
-                            argument:
-                                KernelBufferArgument::SwigluAndQuantizeNvfp4RowsPackedCodeRows,
-                        },
-                    )
+                BufferStartSixteenByteAlignmentCheck {
+                    buffer: quantized_rows.packed_code_rows,
+                }
+                .starts_on_sixteen_byte_boundary()
+                .then_some(())
+                .ok_or(
+                    CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
+                        argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsPackedCodeRows,
+                    },
+                )
             })
     }
 }

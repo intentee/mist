@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
@@ -39,7 +39,7 @@ impl RecurrentStateFragments {
                 fragments_per_sequence_slot,
             })
             .and_then(|()| {
-                BufferRequirement {
+                BufferArgumentRequiredBytes {
                     argument,
                     allocation: addresses,
                     required_byte_count: checked_region_byte_count(
@@ -48,6 +48,7 @@ impl RecurrentStateFragments {
                     ),
                 }
                 .ensure_satisfied()
+                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 }

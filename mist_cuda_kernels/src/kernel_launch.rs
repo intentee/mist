@@ -4,6 +4,7 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
+use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
 
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
@@ -11,7 +12,6 @@ use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::combine_expert_outputs::CombineExpertOutputs;
-use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK;
@@ -223,7 +223,7 @@ impl KernelLaunch {
             | Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
                 FixedLaunchShape::block_per_row_in_whole_warps(
-                    column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_LOAD),
+                    column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_ACCESS),
                 )
             }
             Self::F32LayerNormRows(LayerNormRows { column_count, .. })

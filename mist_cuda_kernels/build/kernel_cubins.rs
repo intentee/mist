@@ -8,6 +8,7 @@ use mist_cuda_build::macro_definition::MacroDefinition;
 use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
 use mist_cuda_cubin_kernel_launcher::constants::RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK;
 use mist_cuda_cubin_kernel_launcher::constants::SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR;
+use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
 use mist_dtype_f4_e2m1::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
@@ -22,8 +23,6 @@ const PROJECTION_TILE_WARPS: u32 = 4;
 const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
 /// Input columns of one staged row-tile chunk: 128-column chunks keep every row-tile kernel within the 48 KiB of static shared memory, two 256-column chunks measured the same and four 64-column chunks slower (commit `491b1c4`; TODO.md, "Two 128-column chunks fit every row-tile kernel").
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
-/// Bytes of one vector load, a `uint4`: scalar staging measured 2–5× slower than 16-byte vector loads (commit `025dd4c`; TODO.md, "256-column chunks staged with 16-byte vector loads").
-const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 /// Output columns of one MMA fragment: the M extent, held by the weight operand A, of the instructions the tiles run, `SM80_16x8x16_F32BF16BF16F32_TN`, `SM120_16x8x32_TN` and `SM120_16x8x64_TN_VS` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp` and `mma_traits_sm120.hpp`).
 const MMA_OUTPUT_COLUMNS_PER_WARP: u32 = 16;
 /// Activation rows of one MMA fragment: the N extent, held by the input operand B, of `SM80_16x8x16_F32BF16BF16F32_TN`, `SM120_16x8x32_TN` and `SM120_16x8x64_TN_VS` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp` and `mma_traits_sm120.hpp`).
@@ -501,15 +500,15 @@ impl KernelCubins {
                 value: i64::from(PROJECTION_TILE_CHUNK_INPUT_COLUMNS),
             },
             MacroDefinition {
-                name: "MIST_PROJECTION_TILE_VECTOR_LOAD_BYTES".to_owned(),
-                value: i64::from(PROJECTION_TILE_VECTOR_LOAD_BYTES),
+                name: "MIST_VECTOR_ACCESS_BYTES".to_owned(),
+                value: i64::from(VECTOR_ACCESS_BYTES),
             },
         ]
     }
 
     fn projection_tile_expression() -> String {
         format!(
-            "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile_staged_by_tma: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_row_grid_chunk_input_column_bytes: {MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES}, nvfp4_expert_tile_mma_warps: {NVFP4_EXPERT_TILE_MMA_WARPS}, nvfp4_expert_tile_rows: {}, nvfp4_expert_tile_warps_with_staging: {} }}",
+            "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile_staged_by_tma: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_row_grid_chunk_input_column_bytes: {MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES}, nvfp4_expert_tile_mma_warps: {NVFP4_EXPERT_TILE_MMA_WARPS}, nvfp4_expert_tile_rows: {}, nvfp4_expert_tile_warps_with_staging: {} }}",
             MMA_ACTIVATION_ROWS_PER_FRAGMENT,
             MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
             MMA_ACTIVATION_ROWS_PER_FRAGMENT
@@ -613,22 +612,10 @@ impl KernelCubins {
 
     fn write_generated_rust_constants_of_row_kernels(&self) -> Result<(), KernelBuildScriptError> {
         fs::write(
-            self.out_dir.join("bf16_elements_per_vector_load.rs"),
-            format!(
-                "NonZeroU32::MIN.saturating_add({})",
-                PROJECTION_TILE_VECTOR_LOAD_BYTES
-                    .div_euclid(u16::BITS.div_euclid(u8::BITS))
-                    .saturating_sub(1)
-            ),
+            self.out_dir.join("rms_norm_max_vectors_per_thread.rs"),
+            format!("{RMS_NORM_MAX_VECTORS_PER_THREAD}"),
         )
-        .map_err(KernelBuildScriptError::Bf16ElementsPerVectorLoadNotWritten)
-        .and_then(|()| {
-            fs::write(
-                self.out_dir.join("rms_norm_max_vectors_per_thread.rs"),
-                format!("{RMS_NORM_MAX_VECTORS_PER_THREAD}"),
-            )
-            .map_err(KernelBuildScriptError::RmsNormMaxVectorsPerThreadNotWritten)
-        })
+        .map_err(KernelBuildScriptError::RmsNormMaxVectorsPerThreadNotWritten)
         .and_then(|()| {
             fs::write(
                 self.out_dir

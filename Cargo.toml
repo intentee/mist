@@ -37,6 +37,7 @@ members = [
   "mist_cuda_gptq",
   "mist_cuda_gptq_kernels",
   "mist_cuda_gptq_tests",
+  "mist_cuda_kernel_buffer_argument_checks",
   "mist_cuda_kernels",
   "mist_cuda_kernels_tests",
   "mist_cuda_layer_by_layer_quantization",
@@ -231,6 +232,7 @@ mist_cuda_forward_pass_builder = { path = "mist_cuda_forward_pass_builder" }
 mist_cuda_generation_http_server = { path = "mist_cuda_generation_http_server" }
 mist_cuda_gptq = { path = "mist_cuda_gptq" }
 mist_cuda_gptq_kernels = { path = "mist_cuda_gptq_kernels" }
+mist_cuda_kernel_buffer_argument_checks = { path = "mist_cuda_kernel_buffer_argument_checks" }
 mist_cuda_kernels = { path = "mist_cuda_kernels" }
 mist_cuda_kernels_tests = { path = "mist_cuda_kernels_tests" }
 mist_cuda_layer_by_layer_quantization = { path = "mist_cuda_layer_by_layer_quantization" }

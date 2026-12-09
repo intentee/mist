@@ -14,6 +14,7 @@
 #include <cute/arch/mma_sm120.hpp>
 
 #include "kernel_arguments.cuh"
+#include "lesser.cuh"
 #include "linear_dot_row_tiles.cuh"
 #include "mma_projection_tile.cuh"
 #include "nvfp4.cuh"
