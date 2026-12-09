@@ -1,5 +1,6 @@
 [package]
 name = "mist_torch_checkpoint"
+autotests = false
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true
@@ -10,6 +11,13 @@ doctest = false
 
 [dependencies]
 thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_torch_checkpoint_fixtures = { workspace = true }
+
+[[test]]
+name = "mist_torch_checkpoint"
+path = "tests/main.rs"
 
 [lints]
 workspace = true

@@ -1,7 +1,7 @@
-use mist_torch_checkpoint_tests::pickle_bytes::PickleBytes;
-use mist_torch_checkpoint_tests::torch_archive_fixture_error::TorchArchiveFixtureError;
-use mist_torch_checkpoint_tests::uncompressed_zip_entry::UncompressedZipEntry;
-use mist_torch_checkpoint_tests::written_torch_archive::WrittenTorchArchive;
+use mist_torch_checkpoint_fixtures::pickle_bytes::PickleBytes;
+use mist_torch_checkpoint_fixtures::torch_archive_fixture_error::TorchArchiveFixtureError;
+use mist_torch_checkpoint_fixtures::uncompressed_zip_entry::UncompressedZipEntry;
+use mist_torch_checkpoint_fixtures::written_torch_archive::WrittenTorchArchive;
 
 use crate::kev_pointer_head_entry::KevPointerHeadEntry;
 use crate::kev_pointer_head_tensor::KevPointerHeadTensor;

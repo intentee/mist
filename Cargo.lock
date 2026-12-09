@@ -2835,7 +2835,7 @@ dependencies = [
  "mist_tokenizer",
  "mist_tokenizer_fixtures",
  "mist_torch_checkpoint",
- "mist_torch_checkpoint_tests",
+ "mist_torch_checkpoint_fixtures",
  "mist_transformer_decoder_tensor_inventory",
  "thiserror",
 ]
@@ -4148,15 +4148,15 @@ dependencies = [
 name = "mist_torch_checkpoint"
 version = "0.1.0"
 dependencies = [
+ "mist_torch_checkpoint_fixtures",
  "thiserror",
 ]
 
 [[package]]
-name = "mist_torch_checkpoint_tests"
+name = "mist_torch_checkpoint_fixtures"
 version = "0.1.0"
 dependencies = [
  "mist_temporary_file_fixture",
- "mist_torch_checkpoint",
  "tempfile",
  "thiserror",
 ]

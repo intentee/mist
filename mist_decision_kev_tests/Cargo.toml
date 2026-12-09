@@ -24,7 +24,7 @@ mist_synchronous_decision_test_driver = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
 mist_tokenizer = { workspace = true }
 mist_tokenizer_fixtures = { workspace = true }
-mist_torch_checkpoint_tests = { workspace = true }
+mist_torch_checkpoint_fixtures = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

@@ -6,7 +6,7 @@ use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model_error::Qwen3_5R
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
-use mist_torch_checkpoint_tests::torch_archive_fixture_error::TorchArchiveFixtureError;
+use mist_torch_checkpoint_fixtures::torch_archive_fixture_error::TorchArchiveFixtureError;
 
 #[derive(Debug, Error)]
 pub enum TinyKevError {

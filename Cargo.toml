@@ -170,7 +170,7 @@ members = [
   "mist_tool_call",
   "mist_tool_call_format_qwen_xml",
   "mist_torch_checkpoint",
-  "mist_torch_checkpoint_tests",
+  "mist_torch_checkpoint_fixtures",
   "mist_transformer_decoder_tensor_inventory",
   "mist_weight_quantization_grid",
   "mist_weight_upload_encoder",
@@ -353,7 +353,7 @@ mist_tokenizer_json_file = { path = "mist_tokenizer_json_file" }
 mist_tool_call = { path = "mist_tool_call" }
 mist_tool_call_format_qwen_xml = { path = "mist_tool_call_format_qwen_xml" }
 mist_torch_checkpoint = { path = "mist_torch_checkpoint" }
-mist_torch_checkpoint_tests = { path = "mist_torch_checkpoint_tests" }
+mist_torch_checkpoint_fixtures = { path = "mist_torch_checkpoint_fixtures" }
 mist_transformer_decoder_tensor_inventory = { path = "mist_transformer_decoder_tensor_inventory" }
 mist_weight_quantization_grid = { path = "mist_weight_quantization_grid" }
 mist_weight_upload_encoder = { path = "mist_weight_upload_encoder" }
@@ -463,7 +463,7 @@ test_crates = [
   "mist_temporary_file_fixture",
   "mist_token_constraint_llguidance_tests",
   "mist_tokenizer_fixtures",
-  "mist_torch_checkpoint_tests",
+  "mist_torch_checkpoint_fixtures",
   "mist_weight_upload_encoder_tests",
 ]
 

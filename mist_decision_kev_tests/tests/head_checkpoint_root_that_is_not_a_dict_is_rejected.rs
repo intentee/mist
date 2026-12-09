@@ -4,9 +4,9 @@ use std::num::NonZeroUsize;
 use mist_decision_kev::kev_error::KevError;
 use mist_decision_kev::kev_pointer_head::KevPointerHead;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
-use mist_torch_checkpoint_tests::pickle_bytes::PickleBytes;
-use mist_torch_checkpoint_tests::uncompressed_zip_entry::UncompressedZipEntry;
-use mist_torch_checkpoint_tests::written_torch_archive::WrittenTorchArchive;
+use mist_torch_checkpoint_fixtures::pickle_bytes::PickleBytes;
+use mist_torch_checkpoint_fixtures::uncompressed_zip_entry::UncompressedZipEntry;
+use mist_torch_checkpoint_fixtures::written_torch_archive::WrittenTorchArchive;
 
 #[test]
 fn head_checkpoint_root_that_is_not_a_dict_is_rejected() {
