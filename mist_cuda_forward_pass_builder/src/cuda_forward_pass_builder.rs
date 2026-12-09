@@ -55,9 +55,6 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::attend_heads::AttendHeads;
-use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
-use mist_cuda_kernels::attention_key_splits::AttentionKeySplits;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
@@ -70,7 +67,6 @@ use mist_cuda_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
-use mist_cuda_kernels::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
@@ -81,12 +77,9 @@ use mist_cuda_kernels::group_expert_assignments::GroupExpertAssignments;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
-use mist_cuda_kernels::kv_cache_element::KvCacheElement;
-use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
-use mist_cuda_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
@@ -100,20 +93,28 @@ use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_cuda_kernels::segment_chunks::SegmentChunks;
-use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
-use mist_cuda_kernels::static_kv_cache_scales::StaticKvCacheScales;
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
-use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
-use mist_cuda_kernels::write_kv_cells::WriteKvCells;
 use mist_cuda_normalization_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_normalization_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_normalization_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_normalization_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
 use mist_cuda_normalization_kernels::rms_norm_rows::RmsNormRows;
+use mist_cuda_paged_attention_kernels::attend_heads::AttendHeads;
+use mist_cuda_paged_attention_kernels::attention_head_normalization::AttentionHeadNormalization;
+use mist_cuda_paged_attention_kernels::attention_key_splits::AttentionKeySplits;
+use mist_cuda_paged_attention_kernels::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
+use mist_cuda_paged_attention_kernels::kv_cache_element::KvCacheElement;
+use mist_cuda_paged_attention_kernels::kv_cells::KvCells;
+use mist_cuda_paged_attention_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
+use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
+use mist_cuda_paged_attention_kernels::sigmoid_gate_elements::SigmoidGateElements;
+use mist_cuda_paged_attention_kernels::static_kv_cache_scales::StaticKvCacheScales;
+use mist_cuda_paged_attention_kernels::token_key_ranges::TokenKeyRanges;
+use mist_cuda_paged_attention_kernels::write_kv_cells::WriteKvCells;
 use mist_cuda_quantization_calibration_kernels::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use mist_cuda_quantization_calibration_kernels::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
@@ -527,8 +528,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
     ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
 
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines {
+        self.push_launch(KernelLaunch::PagedAttention(
+            PagedAttentionLaunch::DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines {
                 positions: workspace.metadata.token_positions,
                 inverse_frequencies: *rotary_inverse_frequencies,
                 token_count: ROUND_TOKENS,
@@ -536,7 +537,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                 rotary_cosines: workspace.attention.rotary_cosines,
                 rotary_sines: workspace.attention.rotary_sines,
             }),
-        )))
+        ))
     }
 
     fn ensure_fp8_e4m3_token_rows(
@@ -779,14 +780,14 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                 )
                 .and_then(|()| self.attend(layout, weights, cache, attention_shape))
                 .and_then(|()| {
-                    self.push_launch(KernelLaunch::Unsplit(Box::new(
-                        UnsplitKernelLaunch::SigmoidGateElements(SigmoidGateElements {
+                    self.push_launch(KernelLaunch::PagedAttention(
+                        PagedAttentionLaunch::SigmoidGateElements(SigmoidGateElements {
                             values: attention.attended,
                             gates: attention.gates,
                             element_count: attention_shape.query_elements,
                             output: attention.gated,
                         }),
-                    )))
+                    ))
                 })
                 .and_then(|()| {
                     self.record_input_statistics(
@@ -881,8 +882,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             ..
         } = &self.memory.attention;
 
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::NormalizeAndRotateAttentionHeads(
+        self.push_launch(KernelLaunch::PagedAttention(
+            PagedAttentionLaunch::NormalizeAndRotateAttentionHeads(
                 NormalizeAndRotateAttentionHeads {
                     query_heads: AttentionHeadNormalization {
                         input_rows: attention.queries,
@@ -905,7 +906,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                     rotated_pair_count,
                 },
             ),
-        )))
+        ))
     }
 
     fn normalize_residual_stream<'region>(
@@ -2647,18 +2648,18 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             token_positions: metadata.token_positions,
         };
 
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::WriteKvCells(WriteKvCells {
+        self.push_launch(KernelLaunch::PagedAttention(
+            PagedAttentionLaunch::WriteKvCells(WriteKvCells {
                 new_keys: attention.normalized_keys,
                 new_values: attention.values,
                 token_count: ROUND_TOKENS,
                 kv_cells,
                 token_key_ranges,
             }),
-        )))
+        ))
         .and_then(|()| {
-            self.push_launch(KernelLaunch::Unsplit(Box::new(
-                UnsplitKernelLaunch::AttendHeads(AttendHeads {
+            self.push_launch(KernelLaunch::PagedAttention(
+                PagedAttentionLaunch::AttendHeads(AttendHeads {
                     queries: attention.normalized_queries,
                     query_head_count: *query_head_count,
                     token_count: ROUND_TOKENS,
@@ -2679,7 +2680,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                     },
                     output: attention.attended,
                 }),
-            )))
+            ))
         })
     }
 }

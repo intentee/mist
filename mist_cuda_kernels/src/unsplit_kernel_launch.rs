@@ -6,7 +6,6 @@ use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::affine_rows::AffineRows;
-use crate::attend_heads::AttendHeads;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
@@ -14,30 +13,23 @@ use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::ROUTER_LOGIT_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::group_expert_assignments::GroupExpertAssignments;
-use crate::kv_cells::KvCells;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
-use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::projection_launch_shape::ProjectionLaunchShape;
 use crate::route_tokens::RouteTokens;
-use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
-use crate::write_kv_cells::WriteKvCells;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UnsplitKernelLaunch<TCount = NonZeroU32> {
-    AttendHeads(AttendHeads<TCount>),
     CombineExpertOutputs(CombineExpertOutputs<TCount>),
-    DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines<TCount>),
     F32AffineRows(AffineRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
     PairedFp8E4m3AndBf16Projections(PairedFp8E4m3AndBf16Projections<TCount>),
@@ -48,28 +40,19 @@ pub enum UnsplitKernelLaunch<TCount = NonZeroU32> {
     LinearRows(LinearRows<TCount>),
     LogitRows(LinearRows<TCount>),
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
-    NormalizeAndRotateAttentionHeads(NormalizeAndRotateAttentionHeads<TCount>),
     Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
     SwigluAndQuantizeNvfp4GroupedRows(SwigluAndQuantizeNvfp4GroupedRows<TCount>),
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
     RouteTokens(RouteTokens<TCount>),
-    SigmoidGateElements(SigmoidGateElements<TCount>),
-    WriteKvCells(WriteKvCells<TCount>),
 }
 
 impl<TCount: CountExpression> UnsplitKernelLaunch<TCount> {
     #[must_use]
     pub fn resolve(self, counts: &TCount::RoundCounts) -> UnsplitKernelLaunch {
         match self {
-            Self::AttendHeads(arguments) => {
-                UnsplitKernelLaunch::AttendHeads(arguments.resolve(counts))
-            }
             Self::CombineExpertOutputs(arguments) => {
                 UnsplitKernelLaunch::CombineExpertOutputs(arguments.resolve(counts))
-            }
-            Self::DeriveRotaryCosinesAndSines(arguments) => {
-                UnsplitKernelLaunch::DeriveRotaryCosinesAndSines(arguments.resolve(counts))
             }
             Self::F32AffineRows(arguments) => {
                 UnsplitKernelLaunch::F32AffineRows(arguments.resolve(counts))
@@ -99,9 +82,6 @@ impl<TCount: CountExpression> UnsplitKernelLaunch<TCount> {
             Self::LowRankUpdatedLinearRows(arguments) => {
                 UnsplitKernelLaunch::LowRankUpdatedLinearRows(arguments.resolve(counts))
             }
-            Self::NormalizeAndRotateAttentionHeads(arguments) => {
-                UnsplitKernelLaunch::NormalizeAndRotateAttentionHeads(arguments.resolve(counts))
-            }
             Self::Nvfp4ExpertLinearRows(arguments) => {
                 UnsplitKernelLaunch::Nvfp4ExpertLinearRows(arguments.resolve(counts))
             }
@@ -117,12 +97,6 @@ impl<TCount: CountExpression> UnsplitKernelLaunch<TCount> {
             Self::RouteTokens(arguments) => {
                 UnsplitKernelLaunch::RouteTokens(arguments.resolve(counts))
             }
-            Self::SigmoidGateElements(arguments) => {
-                UnsplitKernelLaunch::SigmoidGateElements(arguments.resolve(counts))
-            }
-            Self::WriteKvCells(arguments) => {
-                UnsplitKernelLaunch::WriteKvCells(arguments.resolve(counts))
-            }
         }
     }
 }
@@ -131,17 +105,10 @@ impl UnsplitKernelLaunch {
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
         match self {
             Self::RouteTokens(_) => FixedLaunchShape::single_warp_blocks(),
-            Self::GroupExpertAssignments(_) | Self::SigmoidGateElements(_) => {
-                FixedLaunchShape::elementwise()
-            }
+            Self::GroupExpertAssignments(_) => FixedLaunchShape::elementwise(),
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.fixed_launch_shape(),
             Self::LogitRows(projection) => projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KERNEL),
-            Self::AttendHeads(arguments) => arguments.fixed_launch_shape(),
-            Self::DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines {
-                rotated_pair_count,
-                ..
-            }) => FixedLaunchShape::grid(NonZeroU32::MIN, *rotated_pair_count),
             Self::F32AffineRows(AffineRows { projection, .. }) => {
                 projection.fixed_launch_shape(F32_AFFINE_ROWS_KERNEL)
             }
@@ -159,21 +126,11 @@ impl UnsplitKernelLaunch {
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.fixed_launch_shape(),
-            Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.fixed_launch_shape(),
             Self::GatedDeltaRuleHeads(arguments) => arguments.fixed_launch_shape(),
             Self::CombineExpertOutputs(CombineExpertOutputs { column_count, .. }) => {
                 FixedLaunchShape::block_per_row(*column_count)
             }
             Self::SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
-            Self::WriteKvCells(WriteKvCells {
-                kv_cells:
-                    KvCells {
-                        key_value_head_count,
-                        head_dimension,
-                        ..
-                    },
-                ..
-            }) => FixedLaunchShape::grid(*key_value_head_count, *head_dimension),
         }
     }
 
@@ -182,8 +139,6 @@ impl UnsplitKernelLaunch {
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch<CudaKernel> {
         match self {
-            Self::AttendHeads(arguments) => arguments.planned_launch(fixed_shape),
-            Self::DeriveRotaryCosinesAndSines(arguments) => arguments.planned_launch(fixed_shape),
             Self::CombineExpertOutputs(CombineExpertOutputs { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::CombineExpertOutputs, token_count.get())
             }
@@ -210,9 +165,6 @@ impl UnsplitKernelLaunch {
             }
             Self::GatedDeltaRuleHeads(arguments) => fixed_shape
                 .planned_launch(arguments.kernel(), arguments.sequences.sequence_count.get()),
-            Self::NormalizeAndRotateAttentionHeads(arguments) => {
-                arguments.planned_launch(fixed_shape)
-            }
             Self::LinearRows(projection) => {
                 projection.planned_launch(LINEAR_ROWS_KERNEL, fixed_shape)
             }
@@ -222,13 +174,6 @@ impl UnsplitKernelLaunch {
                 arguments.planned_launch(fixed_shape)
             }
             Self::SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
-            Self::SigmoidGateElements(SigmoidGateElements { element_count, .. }) => fixed_shape
-                .planned_elementwise_launch(CudaKernel::SigmoidGateElements, *element_count),
-            Self::WriteKvCells(WriteKvCells {
-                token_count,
-                kv_cells: KvCells { element, .. },
-                ..
-            }) => fixed_shape.planned_launch(element.write_kernel(), token_count.get()),
         }
     }
 
@@ -237,9 +182,7 @@ impl UnsplitKernelLaunch {
     /// Returns the [`CudaKernelsError`] of arguments the kernel cannot be launched with.
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         match self {
-            Self::AttendHeads(arguments) => arguments.validate(),
             Self::CombineExpertOutputs(arguments) => arguments.validate(),
-            Self::DeriveRotaryCosinesAndSines(arguments) => arguments.validate(),
             Self::GroupExpertAssignments(arguments) => arguments.validate(),
             Self::LogitRows(arguments) => {
                 arguments.validate_projection(ROUTER_LOGIT_ROWS_KERNEL, fixed_shape)
@@ -256,12 +199,9 @@ impl UnsplitKernelLaunch {
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
-            Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.validate(),
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
-            Self::SigmoidGateElements(arguments) => arguments.validate(),
-            Self::WriteKvCells(arguments) => arguments.validate(),
         }
     }
 }
@@ -269,12 +209,8 @@ impl UnsplitKernelLaunch {
 impl<TCount> WithoutBuffers for UnsplitKernelLaunch<TCount> {
     fn without_buffers(self) -> Self {
         match self {
-            Self::AttendHeads(attend_heads) => Self::AttendHeads(attend_heads.without_buffers()),
             Self::CombineExpertOutputs(combine_expert_outputs) => {
                 Self::CombineExpertOutputs(combine_expert_outputs.without_buffers())
-            }
-            Self::DeriveRotaryCosinesAndSines(derive_rotary_cosines_and_sines) => {
-                Self::DeriveRotaryCosinesAndSines(derive_rotary_cosines_and_sines.without_buffers())
             }
             Self::F32AffineRows(f32_affine_rows) => {
                 Self::F32AffineRows(f32_affine_rows.without_buffers())
@@ -306,11 +242,6 @@ impl<TCount> WithoutBuffers for UnsplitKernelLaunch<TCount> {
             Self::LowRankUpdatedLinearRows(low_rank_updated_linear_rows) => {
                 Self::LowRankUpdatedLinearRows(low_rank_updated_linear_rows.without_buffers())
             }
-            Self::NormalizeAndRotateAttentionHeads(normalize_and_rotate_attention_heads) => {
-                Self::NormalizeAndRotateAttentionHeads(
-                    normalize_and_rotate_attention_heads.without_buffers(),
-                )
-            }
             Self::Nvfp4ExpertLinearRows(nvfp4_expert_linear_rows) => {
                 Self::Nvfp4ExpertLinearRows(nvfp4_expert_linear_rows.without_buffers())
             }
@@ -326,12 +257,6 @@ impl<TCount> WithoutBuffers for UnsplitKernelLaunch<TCount> {
                 Self::SplitOutputLinearRows(split_output_linear_rows.without_buffers())
             }
             Self::RouteTokens(route_tokens) => Self::RouteTokens(route_tokens.without_buffers()),
-            Self::SigmoidGateElements(sigmoid_gate_elements) => {
-                Self::SigmoidGateElements(sigmoid_gate_elements.without_buffers())
-            }
-            Self::WriteKvCells(write_kv_cells) => {
-                Self::WriteKvCells(write_kv_cells.without_buffers())
-            }
         }
     }
 }

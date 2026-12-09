@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
@@ -40,7 +40,7 @@ impl ElementPairCase {
             &CudaDeviceAllocation,
             NonZeroU32,
             &CudaDeviceAllocation,
-        ) -> Result<(), CudaKernelsError>,
+        ) -> Result<(), PagedAttentionKernelsError>,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let first_bytes = Bf16Dtype.encode_from_f32(&self.first);
 
@@ -57,7 +57,7 @@ impl ElementPairCase {
                                 .allocated(first_bytes.len())
                                 .and_then(|output| {
                                     launch(&first, &second, element_count, &output)
-                                        .map_err(CudaKernelsTestsError::KernelNotRun)
+                                        .map_err(CudaKernelsTestsError::PagedAttentionKernelNotRun)
                                         .and_then(|()| {
                                             case_device_memory.downloaded(&output, &Bf16Dtype)
                                         })

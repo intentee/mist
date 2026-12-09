@@ -1,9 +1,9 @@
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels_tests::element_pair_case::ElementPairCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_cuda_paged_attention_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_f64_vector_math::sigmoid::sigmoid;
 
 #[test]
@@ -32,12 +32,15 @@ fn sigmoid_gate_elements_match_the_reference_within_their_rounding_bound() {
         .kernel_output_elements(
             KernelCaseDeviceMemory { device },
             |values, gates, element_count, output| {
-                kernels.sigmoid_gate_elements(SigmoidGateElements {
-                    values: **values,
-                    gates: **gates,
-                    element_count,
-                    output: **output,
-                })
+                kernels.paged_attention().sigmoid_gate_elements(
+                    kernels.device(),
+                    SigmoidGateElements {
+                        values: **values,
+                        gates: **gates,
+                        element_count,
+                        output: **output,
+                    },
+                )
             },
         )
         .unwrap();

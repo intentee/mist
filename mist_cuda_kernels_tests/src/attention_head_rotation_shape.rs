@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
-use mist_cuda_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
+use mist_cuda_paged_attention_kernels::attention_head_normalization::AttentionHeadNormalization;
+use mist_cuda_paged_attention_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AttentionHeadRotationShape {

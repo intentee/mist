@@ -45,9 +45,6 @@ pub enum KernelBuildScriptError {
     #[error("the longest convolution kernel cannot be written for the library")]
     ConvolutionMaxKernelSizeNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
-    #[error("the tiling of the attention kernels cannot be written for the library")]
-    AttentionTilingNotWritten(#[source] std::io::Error),
-    #[cfg(target_os = "linux")]
     #[error("the mixture-of-experts limits of the kernels cannot be written for the library")]
     MixtureOfExpertsLimitsNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]

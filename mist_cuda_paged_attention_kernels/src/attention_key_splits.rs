@@ -7,8 +7,8 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
 use crate::constants::ATTENTION_TILING;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AttentionKeySplits<TCount = NonZeroU32> {
@@ -53,7 +53,7 @@ impl AttentionKeySplits {
         query_head_count: NonZeroU32,
         key_value_head_count: NonZeroU32,
         head_dimension: NonZeroU32,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), PagedAttentionKernelsError> {
         let &Self {
             partial_weighted_values,
             partial_score_maxima,
@@ -71,7 +71,7 @@ impl AttentionKeySplits {
         (key_split_thread_blocks_per_token <= record_capacity)
             .then_some(())
             .ok_or(
-                CudaKernelsError::AttendHeadsKeySplitThreadBlocksPerTokenPastRecordCapacity {
+                PagedAttentionKernelsError::AttendHeadsKeySplitThreadBlocksPerTokenPastRecordCapacity {
                     key_split_thread_blocks_per_token,
                     record_capacity,
                 },
@@ -79,7 +79,7 @@ impl AttentionKeySplits {
             .and_then(|()| {
                 [
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::AttendHeadsKeySplitPartialWeightedValues,
+                        argument: PagedAttentionBufferArgument::AttendHeadsKeySplitPartialWeightedValues,
                         allocation: partial_weighted_values,
                         required_byte_count: checked_region_byte_count(
                             &[
@@ -91,17 +91,17 @@ impl AttentionKeySplits {
                         ),
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::AttendHeadsKeySplitPartialScoreMaxima,
+                        argument: PagedAttentionBufferArgument::AttendHeadsKeySplitPartialScoreMaxima,
                         allocation: partial_score_maxima,
                         required_byte_count: record_head_byte_count,
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::AttendHeadsKeySplitPartialWeightSums,
+                        argument: PagedAttentionBufferArgument::AttendHeadsKeySplitPartialWeightSums,
                         allocation: partial_weight_sums,
                         required_byte_count: record_head_byte_count,
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::AttendHeadsKeySplitFoldCounters,
+                        argument: PagedAttentionBufferArgument::AttendHeadsKeySplitFoldCounters,
                         allocation: fold_counters,
                         required_byte_count: checked_region_byte_count(
                             &[
@@ -117,7 +117,7 @@ impl AttentionKeySplits {
                         ),
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::AttendHeadsTokenKeySplitOffsets,
+                        argument: PagedAttentionBufferArgument::AttendHeadsTokenKeySplitOffsets,
                         allocation: token_key_split_offsets,
                         required_byte_count: checked_region_byte_count(
                             &[token_count.get()],
@@ -127,7 +127,7 @@ impl AttentionKeySplits {
                 ]
                 .into_iter()
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
             })
     }
 }

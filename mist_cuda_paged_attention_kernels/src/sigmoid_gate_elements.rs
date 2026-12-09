@@ -5,8 +5,8 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::binary_elementwise_arguments::BinaryElementwiseArguments;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SigmoidGateElements<TCount = NonZeroU32> {
@@ -52,11 +52,11 @@ impl SigmoidGateElements {
         }
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), PagedAttentionKernelsError> {
         self.binary_elementwise_arguments().validate([
-            KernelBufferArgument::SigmoidGateElementsValues,
-            KernelBufferArgument::SigmoidGateElementsGates,
-            KernelBufferArgument::SigmoidGateElementsOutput,
+            PagedAttentionBufferArgument::SigmoidGateElementsValues,
+            PagedAttentionBufferArgument::SigmoidGateElementsGates,
+            PagedAttentionBufferArgument::SigmoidGateElementsOutput,
         ])
     }
 }

@@ -6,8 +6,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TokenKeyRanges<TCount = NonZeroU32> {
@@ -40,10 +40,10 @@ impl TokenKeyRanges {
     pub(crate) fn ensure_buffers_satisfied(
         &self,
         token_count: NonZeroU32,
-        page_table_argument: KernelBufferArgument,
-        token_page_table_offsets_argument: KernelBufferArgument,
-        token_positions_argument: KernelBufferArgument,
-    ) -> Result<(), CudaKernelsError> {
+        page_table_argument: PagedAttentionBufferArgument,
+        token_page_table_offsets_argument: PagedAttentionBufferArgument,
+        token_positions_argument: PagedAttentionBufferArgument,
+    ) -> Result<(), PagedAttentionKernelsError> {
         let &Self {
             page_table,
             page_table_entry_count,
@@ -61,7 +61,7 @@ impl TokenKeyRanges {
             ),
         }
         .ensure_satisfied()
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             BufferArgumentRequiredBytes {
                 argument: token_page_table_offsets_argument,
@@ -69,7 +69,7 @@ impl TokenKeyRanges {
                 required_byte_count: token_byte_count,
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
             BufferArgumentRequiredBytes {
@@ -78,7 +78,7 @@ impl TokenKeyRanges {
                 required_byte_count: token_byte_count,
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
         })
     }
 }

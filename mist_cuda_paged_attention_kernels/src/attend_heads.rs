@@ -17,10 +17,10 @@ use crate::attention_kernel_choice::AttentionKernelChoice;
 use crate::attention_key_splits::AttentionKeySplits;
 use crate::attention_tiling::AttentionTiling;
 use crate::constants::ATTENTION_TILING;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernel::PagedAttentionKernel;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 use crate::token_key_ranges::TokenKeyRanges;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -132,7 +132,7 @@ impl AttendHeads {
         FixedLaunchShape {
             threads_per_block, ..
         }: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<PagedAttentionKernel> {
         let &Self {
             query_head_count,
             token_count,
@@ -195,11 +195,11 @@ impl AttendHeads {
         }
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), PagedAttentionKernelsError> {
         self.ensure_shape().and_then(|()| self.ensure_buffers())
     }
 
-    fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_buffers(&self) -> Result<(), PagedAttentionKernelsError> {
         let &Self {
             queries,
             query_head_count,
@@ -231,15 +231,15 @@ impl AttendHeads {
         let slot_byte_count = kv_cells.required_cell_byte_count();
 
         BufferArgumentRequiredBytes {
-            argument: KernelBufferArgument::AttendHeadsQueries,
+            argument: PagedAttentionBufferArgument::AttendHeadsQueries,
             allocation: queries,
             required_byte_count: query_byte_count,
         }
         .ensure_satisfied()
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::AttendHeadsQueryTiles,
+                argument: PagedAttentionBufferArgument::AttendHeadsQueryTiles,
                 allocation: query_tiles,
                 required_byte_count: checked_region_byte_count(
                     &[query_tile_count.get()],
@@ -247,47 +247,47 @@ impl AttendHeads {
                 ),
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::AttendHeadsOutput,
+                argument: PagedAttentionBufferArgument::AttendHeadsOutput,
                 allocation: output,
                 required_byte_count: query_byte_count,
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::AttendHeadsKeyCells,
+                argument: PagedAttentionBufferArgument::AttendHeadsKeyCells,
                 allocation: key_cells,
                 required_byte_count: slot_byte_count,
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::AttendHeadsValueCells,
+                argument: PagedAttentionBufferArgument::AttendHeadsValueCells,
                 allocation: value_cells,
                 required_byte_count: slot_byte_count,
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
             token_key_ranges.ensure_buffers_satisfied(
                 token_count,
-                KernelBufferArgument::AttendHeadsPageTable,
-                KernelBufferArgument::AttendHeadsTokenPageTableOffsets,
-                KernelBufferArgument::AttendHeadsTokenPositions,
+                PagedAttentionBufferArgument::AttendHeadsPageTable,
+                PagedAttentionBufferArgument::AttendHeadsTokenPageTableOffsets,
+                PagedAttentionBufferArgument::AttendHeadsTokenPositions,
             )
         })
         .and_then(|()| {
             kv_cells.element.ensure_scale_buffers(
-                KernelBufferArgument::AttendHeadsKeyScale,
-                KernelBufferArgument::AttendHeadsValueScale,
+                PagedAttentionBufferArgument::AttendHeadsKeyScale,
+                PagedAttentionBufferArgument::AttendHeadsValueScale,
             )
         })
         .and_then(|()| {
@@ -300,7 +300,7 @@ impl AttendHeads {
         })
     }
 
-    fn ensure_shape(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_shape(&self) -> Result<(), PagedAttentionKernelsError> {
         let &Self {
             query_head_count,
             kv_cells:
@@ -326,7 +326,7 @@ impl AttendHeads {
         (head_dimension <= max_head_dimension)
             .then_some(())
             .ok_or(
-                CudaKernelsError::AttendHeadsHeadDimensionPastStagedMaximum {
+                PagedAttentionKernelsError::AttendHeadsHeadDimensionPastStagedMaximum {
                     head_dimension,
                     max_head_dimension,
                 },
@@ -336,7 +336,7 @@ impl AttendHeads {
                     .is_multiple_of(ATTENTION_TILING.head_dimension_granularity())
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::AttendHeadsHeadDimensionNotMultipleOfWarpColumnTiles {
+                        PagedAttentionKernelsError::AttendHeadsHeadDimensionNotMultipleOfWarpColumnTiles {
                             head_dimension,
                             warps,
                             mma_columns,
@@ -350,7 +350,7 @@ impl AttendHeads {
                     .is_multiple_of(key_value_head_number)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::AttendHeadsQueryHeadsNotGroupedByKeyValueHeads {
+                        PagedAttentionKernelsError::AttendHeadsQueryHeadsNotGroupedByKeyValueHeads {
                             query_head_count: query_head_number,
                             key_value_head_count: key_value_head_number,
                         },
@@ -367,7 +367,7 @@ impl AttendHeads {
                 (key_value_head_number.saturating_mul(row_blocks_per_query_tile_and_key_value_head)
                     <= MAX_GRID_BLOCK_COUNT_Y)
                     .then_some(())
-                    .ok_or(CudaKernelsError::AttendHeadsRowBlocksPastGridLimit {
+                    .ok_or(PagedAttentionKernelsError::AttendHeadsRowBlocksPastGridLimit {
                         key_value_head_count: key_value_head_number,
                         row_blocks_per_query_tile_and_key_value_head,
                         max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,

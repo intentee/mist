@@ -7,12 +7,14 @@ use mist_cuda_gptq_kernels::constants::GPTQ_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_logit_argmax_kernels::constants::LOGIT_ARGMAX_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_normalization_kernels::constants::NORMALIZATION_KERNEL_CLANG_COMPILATION_DATABASE;
+use mist_cuda_paged_attention_kernels::constants::PAGED_ATTENTION_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_quantization_calibration_kernels::constants::QUANTIZATION_CALIBRATION_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_swiglu_kernels::constants::SWIGLU_KERNEL_CLANG_COMPILATION_DATABASE;
 
 fn main() -> Result<(), serde_json::Error> {
     [
         KERNEL_CLANG_COMPILATION_DATABASE,
+        PAGED_ATTENTION_KERNEL_CLANG_COMPILATION_DATABASE,
         QUANTIZATION_CALIBRATION_KERNEL_CLANG_COMPILATION_DATABASE,
         LOGIT_ARGMAX_KERNEL_CLANG_COMPILATION_DATABASE,
         SWIGLU_KERNEL_CLANG_COMPILATION_DATABASE,

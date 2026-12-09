@@ -4,6 +4,7 @@ use mist_batch_dimension_expressions::round_counts::RoundCounts;
 use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
@@ -27,6 +28,8 @@ pub struct KernelLaunchList<TCountExpression: CountExpression> {
     pub(crate) swiglu_geometries: Vec<LaunchGeometry<SwigluLaunch<TCountExpression>>>,
     pub(crate) quantization_calibration_geometries:
         Vec<LaunchGeometry<QuantizationCalibrationLaunch<TCountExpression>>>,
+    pub(crate) paged_attention_geometries:
+        Vec<LaunchGeometry<PagedAttentionLaunch<TCountExpression>>>,
     pub(crate) unsplit_launch_geometries:
         Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     pub(crate) launches: Vec<KernelLaunchListEntry<TCountExpression>>,
@@ -74,6 +77,11 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
                         .collect(),
                     quantization_calibrations: self
                         .quantization_calibration_geometries
+                        .iter()
+                        .map(|geometry| geometry.round_planned_launch(&round_counts))
+                        .collect(),
+                    paged_attentions: self
+                        .paged_attention_geometries
                         .iter()
                         .map(|geometry| geometry.round_planned_launch(&round_counts))
                         .collect(),

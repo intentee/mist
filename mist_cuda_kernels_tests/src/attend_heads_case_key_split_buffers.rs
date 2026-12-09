@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::attend_heads::AttendHeads;
-use mist_cuda_kernels::attention_key_splits::AttentionKeySplits;
+use mist_cuda_paged_attention_kernels::attend_heads::AttendHeads;
+use mist_cuda_paged_attention_kernels::attention_key_splits::AttentionKeySplits;
 
 use crate::attend_heads_case_key_splitting::AttendHeadsCaseKeySplitting;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;

@@ -21,6 +21,7 @@ cuda = [
   "dep:mist_cuda_embedding_lookup_kernels",
   "dep:mist_cuda_forward_pass_builder",
   "dep:mist_cuda_kernels",
+  "dep:mist_cuda_paged_attention_kernels",
   "dep:mist_cuda_step_metadata_builder",
   "dep:mist_dense_float_dtype",
   "dep:mist_device_profile",
@@ -40,6 +41,7 @@ cuda = [
   "mist_cuda_embedding_lookup_kernels/cuda",
   "mist_cuda_forward_pass_builder/cuda",
   "mist_cuda_kernels/cuda",
+  "mist_cuda_paged_attention_kernels/cuda",
   "mist_cuda_step_metadata_builder/cuda",
 ]
 
@@ -55,6 +57,7 @@ mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }
 mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_cuda_step_metadata_builder = { workspace = true, optional = true }
 mist_dense_float_dtype = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }

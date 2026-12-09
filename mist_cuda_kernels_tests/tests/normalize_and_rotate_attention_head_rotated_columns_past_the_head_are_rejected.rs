@@ -2,8 +2,8 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::attention_head_rotation_shape::AttentionHeadRotationShape;
+use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
 
 #[test]
 fn normalize_and_rotate_attention_head_rotated_columns_past_the_head_are_rejected() {
@@ -11,17 +11,20 @@ fn normalize_and_rotate_attention_head_rotated_columns_past_the_head_are_rejecte
     let allocation = kernels.device().allocate_memory(8).unwrap();
 
     assert!(matches!(
-        kernels.normalize_and_rotate_attention_heads(
-            AttentionHeadRotationShape {
-                query_heads: NonZeroU32::new(1).unwrap(),
-                key_value_heads: NonZeroU32::new(1).unwrap(),
-                head_columns: NonZeroU32::new(63).unwrap(),
-                rotated_pairs: NonZeroU32::new(32).unwrap(),
-            }
-            .with_every_buffer_in(*allocation)
-        ),
+        kernels
+            .paged_attention()
+            .normalize_and_rotate_attention_heads(
+                kernels.device(),
+                AttentionHeadRotationShape {
+                    query_heads: NonZeroU32::new(1).unwrap(),
+                    key_value_heads: NonZeroU32::new(1).unwrap(),
+                    head_columns: NonZeroU32::new(63).unwrap(),
+                    rotated_pairs: NonZeroU32::new(32).unwrap(),
+                }
+                .with_every_buffer_in(*allocation)
+            ),
         Err(
-            CudaKernelsError::NormalizeAndRotateAttentionHeadsRotatedColumnsPastHead {
+            PagedAttentionKernelsError::NormalizeAndRotateAttentionHeadsRotatedColumnsPastHead {
                 rotated_pair_count: 32,
                 head_column_count: 63
             }

@@ -8,9 +8,9 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 use crate::token_key_ranges::TokenKeyRanges;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,7 +44,7 @@ impl<TCount: CountExpression> WriteKvCells<TCount> {
 }
 
 impl WriteKvCells {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), PagedAttentionKernelsError> {
         let &Self {
             new_keys,
             new_values,
@@ -69,15 +69,17 @@ impl WriteKvCells {
 
         (head_dimension <= MAX_THREADS_PER_BLOCK)
             .then_some(())
-            .ok_or(CudaKernelsError::WriteKvCellsHeadDimensionPastBlockLimit {
-                head_dimension,
-                max_threads_per_block: MAX_THREADS_PER_BLOCK,
-            })
+            .ok_or(
+                PagedAttentionKernelsError::WriteKvCellsHeadDimensionPastBlockLimit {
+                    head_dimension,
+                    max_threads_per_block: MAX_THREADS_PER_BLOCK,
+                },
+            )
             .and_then(|()| {
                 (key_value_head_count <= MAX_GRID_BLOCK_COUNT_Y)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::WriteKvCellsKeyValueHeadCountPastGridLimit {
+                        PagedAttentionKernelsError::WriteKvCellsKeyValueHeadCountPastGridLimit {
                             key_value_head_count,
                             max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
                         },
@@ -85,52 +87,52 @@ impl WriteKvCells {
             })
             .and_then(|()| {
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::WriteKvCellsNewKeys,
+                    argument: PagedAttentionBufferArgument::WriteKvCellsNewKeys,
                     allocation: new_keys,
                     required_byte_count: new_byte_count,
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::WriteKvCellsNewValues,
+                    argument: PagedAttentionBufferArgument::WriteKvCellsNewValues,
                     allocation: new_values,
                     required_byte_count: new_byte_count,
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 token_key_ranges.ensure_buffers_satisfied(
                     token_count,
-                    KernelBufferArgument::WriteKvCellsPageTable,
-                    KernelBufferArgument::WriteKvCellsTokenPageTableOffsets,
-                    KernelBufferArgument::WriteKvCellsTokenPositions,
+                    PagedAttentionBufferArgument::WriteKvCellsPageTable,
+                    PagedAttentionBufferArgument::WriteKvCellsTokenPageTableOffsets,
+                    PagedAttentionBufferArgument::WriteKvCellsTokenPositions,
                 )
             })
             .and_then(|()| {
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::WriteKvCellsKeyCells,
+                    argument: PagedAttentionBufferArgument::WriteKvCellsKeyCells,
                     allocation: key_cells,
                     required_byte_count: slot_byte_count,
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::WriteKvCellsValueCells,
+                    argument: PagedAttentionBufferArgument::WriteKvCellsValueCells,
                     allocation: value_cells,
                     required_byte_count: slot_byte_count,
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 kv_cells.element.ensure_scale_buffers(
-                    KernelBufferArgument::WriteKvCellsKeyScale,
-                    KernelBufferArgument::WriteKvCellsValueScale,
+                    PagedAttentionBufferArgument::WriteKvCellsKeyScale,
+                    PagedAttentionBufferArgument::WriteKvCellsValueScale,
                 )
             })
     }

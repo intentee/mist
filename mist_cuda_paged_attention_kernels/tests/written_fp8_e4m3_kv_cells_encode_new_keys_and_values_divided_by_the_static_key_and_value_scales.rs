@@ -1,18 +1,18 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::kv_cache_element::KvCacheElement;
-use mist_cuda_kernels::kv_cells::KvCells;
-use mist_cuda_kernels::static_kv_cache_scales::StaticKvCacheScales;
-use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
-use mist_cuda_kernels::write_kv_cells::WriteKvCells;
+use mist_cuda_paged_attention_kernels::kv_cache_element::KvCacheElement;
+use mist_cuda_paged_attention_kernels::kv_cells::KvCells;
+use mist_cuda_paged_attention_kernels::paged_attention_kernels::PagedAttentionKernels;
+use mist_cuda_paged_attention_kernels::static_kv_cache_scales::StaticKvCacheScales;
+use mist_cuda_paged_attention_kernels::token_key_ranges::TokenKeyRanges;
+use mist_cuda_paged_attention_kernels::write_kv_cells::WriteKvCells;
 
 #[test]
 fn written_fp8_e4m3_kv_cells_encode_new_keys_and_values_divided_by_the_static_key_and_value_scales()
 {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let device = kernels.device();
+    let device = CudaDevice::open(0).unwrap();
+    let kernels = PagedAttentionKernels::load(&device).unwrap();
     let bf16_bytes = |values: [f32; 8]| -> Vec<u8> {
         values
             .into_iter()
@@ -53,30 +53,33 @@ fn written_fp8_e4m3_kv_cells_encode_new_keys_and_values_divided_by_the_static_ke
     let mut cells = [0_u8; 32];
 
     kernels
-        .write_kv_cells(WriteKvCells {
-            new_keys: *new_keys,
-            new_values: *new_values,
-            token_count: NonZeroU32::new(2).unwrap(),
-            kv_cells: KvCells {
-                key_cells: *key_cells,
-                value_cells: *value_cells,
-                kv_page_count: NonZeroU32::new(2).unwrap(),
-                elements_per_kv_page: NonZeroU32::new(8).unwrap(),
-                tokens_per_page: NonZeroU32::new(2).unwrap(),
-                key_value_head_count: NonZeroU32::new(2).unwrap(),
-                head_dimension: NonZeroU32::new(2).unwrap(),
-                element: KvCacheElement::Fp8E4m3(StaticKvCacheScales {
-                    key_scale: *key_scale,
-                    value_scale: *value_scale,
-                }),
+        .write_kv_cells(
+            &device,
+            WriteKvCells {
+                new_keys: *new_keys,
+                new_values: *new_values,
+                token_count: NonZeroU32::new(2).unwrap(),
+                kv_cells: KvCells {
+                    key_cells: *key_cells,
+                    value_cells: *value_cells,
+                    kv_page_count: NonZeroU32::new(2).unwrap(),
+                    elements_per_kv_page: NonZeroU32::new(8).unwrap(),
+                    tokens_per_page: NonZeroU32::new(2).unwrap(),
+                    key_value_head_count: NonZeroU32::new(2).unwrap(),
+                    head_dimension: NonZeroU32::new(2).unwrap(),
+                    element: KvCacheElement::Fp8E4m3(StaticKvCacheScales {
+                        key_scale: *key_scale,
+                        value_scale: *value_scale,
+                    }),
+                },
+                token_key_ranges: TokenKeyRanges {
+                    page_table: *page_table,
+                    page_table_entry_count: NonZeroU32::new(2).unwrap(),
+                    token_page_table_offsets: *token_page_table_offsets,
+                    token_positions: *token_positions,
+                },
             },
-            token_key_ranges: TokenKeyRanges {
-                page_table: *page_table,
-                page_table_entry_count: NonZeroU32::new(2).unwrap(),
-                token_page_table_offsets: *token_page_table_offsets,
-                token_positions: *token_positions,
-            },
-        })
+        )
         .unwrap();
     device
         .copy_from_device(&key_cells, 0, &mut cells[..16])

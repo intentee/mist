@@ -1,10 +1,10 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
-use mist_cuda_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
+use mist_cuda_paged_attention_kernels::attention_head_normalization::AttentionHeadNormalization;
+use mist_cuda_paged_attention_kernels::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
+use mist_cuda_paged_attention_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
@@ -54,7 +54,9 @@ impl NormalizeAndRotateAttentionHeadsCase {
                             Self::uploaded_head_rows(&self.key_heads, case_device_memory).and_then(
                                 |keys| {
                                     kernels
+                                        .paged_attention()
                                         .normalize_and_rotate_attention_heads(
+                                            kernels.device(),
                                             NormalizeAndRotateAttentionHeads {
                                                 query_heads: Self::head_normalization(
                                                     &self.query_heads,
@@ -71,7 +73,7 @@ impl NormalizeAndRotateAttentionHeadsCase {
                                                 rotated_pair_count: self.rotated_pair_count,
                                             },
                                         )
-                                        .map_err(CudaKernelsTestsError::KernelNotRun)
+                                        .map_err(CudaKernelsTestsError::PagedAttentionKernelNotRun)
                                         .and_then(|()| {
                                             case_device_memory
                                                 .downloaded(&queries.output, &Bf16Dtype)
@@ -185,7 +187,9 @@ impl NormalizeAndRotateAttentionHeadsCase {
                                                     .allocated(table_byte_count)
                                                     .and_then(|sines| {
                                                         kernels
+                                                            .paged_attention()
                                                             .derive_rotary_cosines_and_sines(
+                                                                kernels.device(),
                                                                 DeriveRotaryCosinesAndSines {
                                                                     positions: *positions,
                                                                     inverse_frequencies:
@@ -198,7 +202,7 @@ impl NormalizeAndRotateAttentionHeadsCase {
                                                                 },
                                                             )
                                                             .map_err(
-                                                                CudaKernelsTestsError::KernelNotRun,
+                                                                CudaKernelsTestsError::PagedAttentionKernelNotRun,
                                                             )
                                                             .map(|()| RotaryCosinesAndSines {
                                                                 cosines,

@@ -5,6 +5,7 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
@@ -32,6 +33,7 @@ pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     swiglu_geometries: Vec<LaunchGeometry<SwigluLaunch<TCountExpression>>>,
     quantization_calibration_geometries:
         Vec<LaunchGeometry<QuantizationCalibrationLaunch<TCountExpression>>>,
+    paged_attention_geometries: Vec<LaunchGeometry<PagedAttentionLaunch<TCountExpression>>>,
     unsplit_launch_geometries: Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     launches: Vec<KernelLaunchListEntry<TCountExpression>>,
     listed_tensor_maps: Vec<ListedTensorMap>,
@@ -48,6 +50,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             normalization_geometries: Vec::new(),
             swiglu_geometries: Vec::new(),
             quantization_calibration_geometries: Vec::new(),
+            paged_attention_geometries: Vec::new(),
             unsplit_launch_geometries: Vec::new(),
             launches: Vec::new(),
             listed_tensor_maps: Vec::new(),
@@ -64,6 +67,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             normalization_geometries,
             swiglu_geometries,
             quantization_calibration_geometries,
+            paged_attention_geometries,
             unsplit_launch_geometries,
             launches,
             ..
@@ -77,6 +81,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             normalization_geometries,
             swiglu_geometries,
             quantization_calibration_geometries,
+            paged_attention_geometries,
             unsplit_launch_geometries,
             launches,
         }
@@ -96,6 +101,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             KernelLaunch::QuantizationCalibration(launch) => {
                 self.push_quantization_calibration(launch)
             }
+            KernelLaunch::PagedAttention(launch) => self.push_paged_attention(launch),
             KernelLaunch::Unsplit(launch) => self.push_unsplit(*launch),
         }
     }
@@ -278,6 +284,41 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             .map_err(CudaKernelsError::NormalizationLaunchInvalidAtStepCapacity)
             .map(|()| {
                 self.launches.push(KernelLaunchListEntry::Normalization {
+                    launch: Box::new(launch),
+                    geometry_index,
+                });
+            })
+    }
+
+    fn push_paged_attention(
+        &mut self,
+        launch: PagedAttentionLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            ..
+        } = ListedGeometry::found_or_appended(
+            &mut self.paged_attention_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+
+        launch
+            .resolve(&self.step_capacity)
+            .validate()
+            .map_err(CudaKernelsError::PagedAttentionLaunchInvalidAtStepCapacity)
+            .map(|()| {
+                self.launches.push(KernelLaunchListEntry::PagedAttention {
                     launch: Box::new(launch),
                     geometry_index,
                 });

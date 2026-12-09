@@ -1,18 +1,6 @@
 #[cfg(feature = "cuda")]
 pub mod affine_rows;
 #[cfg(feature = "cuda")]
-pub mod attend_heads;
-#[cfg(feature = "cuda")]
-pub mod attention_head_normalization;
-#[cfg(feature = "cuda")]
-mod attention_kernel_choice;
-#[cfg(feature = "cuda")]
-pub mod attention_key_splits;
-#[cfg(feature = "cuda")]
-mod attention_tiling;
-#[cfg(feature = "cuda")]
-mod binary_elementwise_arguments;
-#[cfg(feature = "cuda")]
 pub mod causal_convolve_channels;
 #[cfg(feature = "cuda")]
 pub mod chunked_logit_projection;
@@ -51,8 +39,6 @@ pub mod derive_delta_rule_inputs;
 #[cfg(feature = "cuda")]
 pub mod derive_delta_rule_token_gates;
 #[cfg(feature = "cuda")]
-pub mod derive_rotary_cosines_and_sines;
-#[cfg(feature = "cuda")]
 pub mod expert_routing;
 #[cfg(feature = "cuda")]
 pub mod expert_tiles;
@@ -78,10 +64,6 @@ pub mod kernel_launch_list;
 pub mod kernel_launch_list_builder;
 #[cfg(feature = "cuda")]
 mod kernel_launch_list_entry;
-#[cfg(feature = "cuda")]
-pub mod kv_cache_element;
-#[cfg(feature = "cuda")]
-pub mod kv_cells;
 #[cfg(feature = "cuda")]
 mod launch_geometry;
 #[cfg(feature = "cuda")]
@@ -110,8 +92,6 @@ mod mma_operand_start_alignment;
 pub mod mma_row_grid_tile;
 #[cfg(feature = "cuda")]
 mod mma_tall_tiles_call_rows;
-#[cfg(feature = "cuda")]
-pub mod normalize_and_rotate_attention_heads;
 #[cfg(feature = "cuda")]
 pub mod normalize_delta_rule_heads_and_derive_chunk_coefficients;
 #[cfg(feature = "cuda")]
@@ -163,13 +143,9 @@ mod row_grid_operand_tensor_maps;
 #[cfg(feature = "cuda")]
 pub mod segment_chunks;
 #[cfg(feature = "cuda")]
-pub mod sigmoid_gate_elements;
-#[cfg(feature = "cuda")]
 pub mod slotted_sequences;
 #[cfg(feature = "cuda")]
 pub mod split_output_linear_rows;
-#[cfg(feature = "cuda")]
-pub mod static_kv_cache_scales;
 #[cfg(feature = "cuda")]
 pub mod swiglu_and_quantize_nvfp4_grouped_rows;
 #[cfg(feature = "cuda")]
@@ -179,10 +155,6 @@ pub mod tensor_map_global_rows;
 #[cfg(feature = "cuda")]
 pub mod tensor_map_layout;
 #[cfg(feature = "cuda")]
-pub mod token_key_ranges;
-#[cfg(feature = "cuda")]
 pub mod unsplit_kernel_launch;
 #[cfg(feature = "cuda")]
 mod unsplit_kernel_launch_list_entry;
-#[cfg(feature = "cuda")]
-pub mod write_kv_cells;

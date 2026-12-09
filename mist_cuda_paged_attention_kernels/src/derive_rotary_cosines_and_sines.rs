@@ -9,9 +9,9 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernel::PagedAttentionKernel;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeriveRotaryCosinesAndSines<TCount = NonZeroU32> {
@@ -50,14 +50,14 @@ impl DeriveRotaryCosinesAndSines {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<PagedAttentionKernel> {
         fixed_shape.planned_launch(
-            CudaKernel::DeriveRotaryCosinesAndSines,
+            PagedAttentionKernel::DeriveRotaryCosinesAndSines,
             self.token_count.get(),
         )
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), PagedAttentionKernelsError> {
         let &Self {
             positions,
             inverse_frequencies,
@@ -74,7 +74,7 @@ impl DeriveRotaryCosinesAndSines {
         (rotated_pair_count <= MAX_THREADS_PER_BLOCK)
             .then_some(())
             .ok_or(
-                CudaKernelsError::DeriveRotaryCosinesAndSinesRotatedPairsPastBlockLimit {
+                PagedAttentionKernelsError::DeriveRotaryCosinesAndSinesRotatedPairsPastBlockLimit {
                     rotated_pair_count,
                     max_threads_per_block: MAX_THREADS_PER_BLOCK,
                 },
@@ -82,7 +82,7 @@ impl DeriveRotaryCosinesAndSines {
             .and_then(|()| {
                 [
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesPositions,
+                        argument: PagedAttentionBufferArgument::DeriveRotaryCosinesAndSinesPositions,
                         allocation: positions,
                         required_byte_count: checked_region_byte_count(
                             &[token_count],
@@ -91,7 +91,7 @@ impl DeriveRotaryCosinesAndSines {
                     },
                     BufferArgumentRequiredBytes {
                         argument:
-                            KernelBufferArgument::DeriveRotaryCosinesAndSinesInverseFrequencies,
+                            PagedAttentionBufferArgument::DeriveRotaryCosinesAndSinesInverseFrequencies,
                         allocation: inverse_frequencies,
                         required_byte_count: checked_region_byte_count(
                             &[rotated_pair_count],
@@ -99,19 +99,19 @@ impl DeriveRotaryCosinesAndSines {
                         ),
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesRotaryCosines,
+                        argument: PagedAttentionBufferArgument::DeriveRotaryCosinesAndSinesRotaryCosines,
                         allocation: rotary_cosines,
                         required_byte_count: table_byte_count,
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesRotarySines,
+                        argument: PagedAttentionBufferArgument::DeriveRotaryCosinesAndSinesRotarySines,
                         allocation: rotary_sines,
                         required_byte_count: table_byte_count,
                     },
                 ]
                 .into_iter()
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
             })
     }
 }

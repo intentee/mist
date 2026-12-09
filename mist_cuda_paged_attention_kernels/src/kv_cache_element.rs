@@ -5,9 +5,9 @@ use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::Buf
 
 use crate::attention_kernel_choice::AttentionKernelChoice;
 use crate::constants::ATTENTION_TILING;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernel::PagedAttentionKernel;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 use crate::static_kv_cache_scales::StaticKvCacheScales;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,10 +17,10 @@ pub enum KvCacheElement {
 }
 
 impl KvCacheElement {
-    pub(crate) const fn decode_round_attention_kernel(self) -> CudaKernel {
+    pub(crate) const fn decode_round_attention_kernel(self) -> PagedAttentionKernel {
         match self {
-            Self::Bf16 => CudaKernel::AttendHeadsOverBf16KvCells,
-            Self::Fp8E4m3(_) => CudaKernel::AttendHeadsOverFp8E4m3KvCells,
+            Self::Bf16 => PagedAttentionKernel::AttendHeadsOverBf16KvCells,
+            Self::Fp8E4m3(_) => PagedAttentionKernel::AttendHeadsOverFp8E4m3KvCells,
         }
     }
 
@@ -33,9 +33,9 @@ impl KvCacheElement {
 
     pub(crate) fn ensure_scale_buffers(
         self,
-        key_scale_argument: KernelBufferArgument,
-        value_scale_argument: KernelBufferArgument,
-    ) -> Result<(), CudaKernelsError> {
+        key_scale_argument: PagedAttentionBufferArgument,
+        value_scale_argument: PagedAttentionBufferArgument,
+    ) -> Result<(), PagedAttentionKernelsError> {
         match self {
             Self::Bf16 => Ok(()),
             Self::Fp8E4m3(StaticKvCacheScales {
@@ -55,18 +55,18 @@ impl KvCacheElement {
             ]
             .into_iter()
             .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-            .map_err(CudaKernelsError::BufferArgumentRejected),
+            .map_err(PagedAttentionKernelsError::BufferArgumentRejected),
         }
     }
 
     pub(crate) const fn multi_token_tile_round_attention_kernel(self) -> AttentionKernelChoice {
         match self {
             Self::Bf16 => AttentionKernelChoice {
-                kernel: CudaKernel::AttendHeadsOverBf16KvCellsInRowBlockPairs,
+                kernel: PagedAttentionKernel::AttendHeadsOverBf16KvCellsInRowBlockPairs,
                 row_blocks_per_thread_block: ATTENTION_TILING.row_blocks_per_paired_thread_block,
             },
             Self::Fp8E4m3(_) => AttentionKernelChoice {
-                kernel: CudaKernel::AttendHeadsOverFp8E4m3KvCells,
+                kernel: PagedAttentionKernel::AttendHeadsOverFp8E4m3KvCells,
                 row_blocks_per_thread_block: NonZeroU32::MIN,
             },
         }
@@ -82,10 +82,10 @@ impl KvCacheElement {
         }
     }
 
-    pub(crate) const fn write_kernel(self) -> CudaKernel {
+    pub(crate) const fn write_kernel(self) -> PagedAttentionKernel {
         match self {
-            Self::Bf16 => CudaKernel::WriteBf16KvCells,
-            Self::Fp8E4m3(_) => CudaKernel::WriteFp8E4m3KvCells,
+            Self::Bf16 => PagedAttentionKernel::WriteBf16KvCells,
+            Self::Fp8E4m3(_) => PagedAttentionKernel::WriteFp8E4m3KvCells,
         }
     }
 }

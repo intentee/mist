@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
+use mist_cuda_build::constants::VENDORED_CUTLASS_INCLUDE_DIRECTORY;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
@@ -86,22 +87,6 @@ const DELTA_RULE_MAX_KEY_DIMENSION: u32 = 128;
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
 /// The longest convolution kernel a channel thread holds in registers: the catalogue's longest, 4 taps, which every linear-attention variant declares (`mist_model_variant_qwen3_5_0_8b`, `mist_model_variant_qwen3_6_35b_a3b`, `mist_model_variant_qwen3_8_27b`, `mist_model_variant_clef_flash`).
 const CONVOLUTION_MAX_KERNEL_SIZE: u32 = 4;
-/// Keys of one attention key tile, folded at absolute positions, as chosen with tensor-core attention (commit `9c56d4f`; TODO.md, "keys are folded in 64-key tiles at absolute positions").
-const ATTENTION_KEY_TILE_KEYS: u32 = 64;
-/// Keys of one attention key split: 512 cost 1% of prefill against 256 for half its workspace, and 1,024 was slower (TODO.md, "Split size sweep on the 0.8B").
-const ATTENTION_KEY_SPLIT_KEYS: u32 = 512;
-/// The most tokens of one attention query tile, cut at positions that are multiples of 16 so a tile never spans two key tiles (commit `9c56d4f`; TODO.md, "cuts a segment where positions are multiples of 16").
-const ATTENTION_QUERY_TILE_MAX_TOKENS: u32 = 16;
-/// The largest head dimension attention holds, the catalogue's largest (TODO.md, "head dimensions up to 256, the catalogue's largest").
-const ATTENTION_MAX_HEAD_DIMENSION: u32 = 256;
-/// Warps of one attention block, as chosen with tensor-core attention (commit `9c56d4f`; TODO.md, "A block of 4 warps attends a row block of up to 16 rows").
-const ATTENTION_WARPS: u32 = 4;
-/// Query row blocks of a paired attention thread block, which attends both over each staged key and value tile; a BF16 cache's rounds with a multi-token query tile use it: 272 against 355 µs per call for one row block on the 0.8B's 1,856-token prefill step, while an FP8 cache keeps one, a pair measuring 823 against 772 µs on the 27B (TODO.md, "Attention row-block pairs").
-const ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK: u32 = 2;
-/// Rows of one attention MMA: the M extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
-const ATTENTION_MMA_ROWS: u32 = 16;
-/// Columns of one attention MMA: the N extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
-const ATTENTION_MMA_COLUMNS: u32 = 8;
 /// Output segments of a split-output projection: the four pieces of a fused input projection, a delta-net layer's q|k|v, z, beta and decay (commit `6b9d801`) or a gated attention layer's queries, gates, keys and values (TODO.md, "one split-output projection with four output segments").
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 /// Rows a rows-kernel warp projects from one weight fetch: 8-row groups measured slower at one request (TODO.md, "rows kernels project row groups of 4 per warp" and "8-row groups in the one-row kernels").
@@ -113,13 +98,10 @@ const MAX_EXPERT_COUNT: u32 = 1_024;
 /// The most experts routed per token: one per lane of a 32-thread warp, as `kernels/mixture_of_experts.cuh` asserts.
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 49] = [
-    "attend_heads_over_bf16_kv_cells",
-    "attend_heads_over_fp8_e4m3_kv_cells",
+const KERNEL_NAMES: [&str; 41] = [
     "combine_expert_outputs",
     "convolve_channels_and_derive_token_gates",
     "derive_delta_rule_inputs_of_one_new_token_per_sequence",
-    "derive_rotary_cosines_and_sines",
     "f32_affine_row_tiles",
     "f32_affine_rows",
     "f32_weight_logit_row_tiles",
@@ -143,7 +125,6 @@ const KERNEL_NAMES: [&str; 49] = [
     "logit_mma_tall_tiles",
     "low_rank_updated_linear_row_tiles",
     "low_rank_updated_linear_rows",
-    "normalize_and_rotate_attention_heads",
     "normalize_delta_rule_heads_and_derive_chunk_coefficients",
     "nvfp4_expert_linear_mma_tiles",
     "nvfp4_expert_linear_mma_tiles_gathering_token_rows",
@@ -157,11 +138,7 @@ const KERNEL_NAMES: [&str; 49] = [
     "split_output_linear_mma_short_tiles",
     "split_output_linear_mma_row_grid_tiles",
     "split_output_linear_mma_tall_tiles",
-    "sigmoid_gate_elements",
     "swiglu_and_quantize_nvfp4_grouped_rows",
-    "write_bf16_kv_cells",
-    "write_fp8_e4m3_kv_cells",
-    "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
     "nvfp4_linear_mma_row_grid_tiles_staged_by_tma",
 ];
 
@@ -183,12 +160,7 @@ impl KernelCubins {
 
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
-            system_include_directories: vec![
-                PathBuf::from("..")
-                    .join("vendor")
-                    .join("cutlass")
-                    .join("include"),
-            ],
+            system_include_directories: vec![PathBuf::from(VENDORED_CUTLASS_INCLUDE_DIRECTORY)],
             macro_definitions: Self::all_kernel_macro_definitions(),
         }
         .build(cuda_toolkit, &self.out_dir)
@@ -198,49 +170,11 @@ impl KernelCubins {
 
     fn all_kernel_macro_definitions() -> Vec<MacroDefinition> {
         [
-            Self::attention_macro_definitions(),
             Self::projection_macro_definitions(),
             Self::delta_rule_macro_definitions(),
             Self::mma_tile_macro_definitions(),
         ]
         .concat()
-    }
-
-    fn attention_macro_definitions() -> Vec<MacroDefinition> {
-        vec![
-            MacroDefinition {
-                name: "MIST_ATTENTION_KEY_TILE_KEYS".to_owned(),
-                value: i64::from(ATTENTION_KEY_TILE_KEYS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_KEY_SPLIT_KEYS".to_owned(),
-                value: i64::from(ATTENTION_KEY_SPLIT_KEYS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_QUERY_TILE_MAX_TOKENS".to_owned(),
-                value: i64::from(ATTENTION_QUERY_TILE_MAX_TOKENS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_MAX_HEAD_DIMENSION".to_owned(),
-                value: i64::from(ATTENTION_MAX_HEAD_DIMENSION),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_WARPS".to_owned(),
-                value: i64::from(ATTENTION_WARPS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK".to_owned(),
-                value: i64::from(ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_MMA_ROWS".to_owned(),
-                value: i64::from(ATTENTION_MMA_ROWS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_MMA_COLUMNS".to_owned(),
-                value: i64::from(ATTENTION_MMA_COLUMNS),
-            },
-        ]
     }
 
     fn delta_rule_macro_definitions() -> Vec<MacroDefinition> {
@@ -554,7 +488,8 @@ impl KernelCubins {
         })
         .and_then(|()| {
             fs::write(
-                self.out_dir.join("delta_rule_bf16_per_smallest_staged_copy.rs"),
+                self.out_dir
+                    .join("delta_rule_bf16_per_smallest_staged_copy.rs"),
                 format!("{DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY}"),
             )
             .map_err(KernelBuildScriptError::DeltaRuleBf16PerSmallestStagedCopyNotWritten)
@@ -576,8 +511,7 @@ impl KernelCubins {
         })
         .and_then(|()| {
             fs::write(
-                self.out_dir
-                    .join("delta_rule_max_key_dimension.rs"),
+                self.out_dir.join("delta_rule_max_key_dimension.rs"),
                 format!("{DELTA_RULE_MAX_KEY_DIMENSION}"),
             )
             .map_err(KernelBuildScriptError::DeltaRuleMaxKeyDimensionNotWritten)
@@ -605,17 +539,6 @@ impl KernelCubins {
                 format!("{CONVOLUTION_MAX_KERNEL_SIZE}"),
             )
             .map_err(KernelBuildScriptError::ConvolutionMaxKernelSizeNotWritten)
-        })
-        .and_then(|()| {
-            fs::write(
-                self.out_dir.join("attention_tiling.rs"),
-                format!(
-                    "AttentionTiling {{ key_split_keys: NonZeroU32::MIN.saturating_add({}), query_tile_max_tokens: {ATTENTION_QUERY_TILE_MAX_TOKENS}, max_head_dimension: {ATTENTION_MAX_HEAD_DIMENSION}, warps: {ATTENTION_WARPS}, mma_rows: {ATTENTION_MMA_ROWS}, mma_columns: {ATTENTION_MMA_COLUMNS}, row_blocks_per_paired_thread_block: NonZeroU32::MIN.saturating_add({}) }}",
-                    ATTENTION_KEY_SPLIT_KEYS.saturating_sub(1),
-                    ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK.saturating_sub(1),
-                ),
-            )
-            .map_err(KernelBuildScriptError::AttentionTilingNotWritten)
         })
     }
 }

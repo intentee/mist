@@ -1,7 +1,6 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-use crate::attention_tiling::AttentionTiling;
 use crate::cuda_kernel::CudaKernel;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -33,9 +32,6 @@ const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
     };
 /// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024 (TODO.md, "Convolution channel blocks of 128 threads").
 pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
-/// The build script's `ATTENTION_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
-pub(crate) const ATTENTION_TILING: AttentionTiling =
-    include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));
 /// Bytes of one BF16 element, the 16-bit `__nv_bfloat16` of CUDA 13.2's `cuda_bf16.h`.
 pub(crate) const BF16_ELEMENT_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add(1);
 /// The alignment of a tensor map's row stride, which must be a multiple of 16 bytes (`globalStrides` of `cuTensorMapEncodeTiled` in CUDA 13.2's `cuda.h`).

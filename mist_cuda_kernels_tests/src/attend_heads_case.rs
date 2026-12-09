@@ -2,12 +2,12 @@ use std::num::NonZeroU32;
 
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::kv_cache_element::KvCacheElement;
-use mist_cuda_kernels::kv_cells::KvCells;
-use mist_cuda_kernels::static_kv_cache_scales::StaticKvCacheScales;
-use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
+use mist_cuda_paged_attention_kernels::attend_heads::AttendHeads;
+use mist_cuda_paged_attention_kernels::kv_cache_element::KvCacheElement;
+use mist_cuda_paged_attention_kernels::kv_cells::KvCells;
+use mist_cuda_paged_attention_kernels::static_kv_cache_scales::StaticKvCacheScales;
+use mist_cuda_paged_attention_kernels::token_key_ranges::TokenKeyRanges;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
@@ -157,43 +157,47 @@ impl AttendHeadsCase {
         ]: [&CudaDeviceAllocation; 8],
     ) -> Result<(), CudaKernelsTestsError> {
         kernels
-            .attend_heads(&AttendHeads {
-                queries: **queries,
-                query_head_count: self.query_head_count,
-                token_count: self.token_count,
-                query_tiles: **query_tiles,
-                query_tile_count: u32::try_from(self.query_tiles.len())
-                    .ok()
-                    .and_then(NonZeroU32::new)
-                    .ok_or(CudaKernelsTestsError::QueryTileCountNotNonZeroU32)?,
-                kv_cells: KvCells {
-                    key_cells: **key_cells,
-                    value_cells: **value_cells,
-                    kv_page_count: NonZeroU32::new(
-                        self.cell_count.get().div_ceil(self.tokens_per_page.get()),
-                    )
-                    .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
-                    elements_per_kv_page: self
-                        .tokens_per_page
-                        .checked_mul(self.key_value_head_count)
-                        .and_then(|page_cells| page_cells.checked_mul(self.head_dimension))
+            .paged_attention()
+            .attend_heads(
+                kernels.device(),
+                &AttendHeads {
+                    queries: **queries,
+                    query_head_count: self.query_head_count,
+                    token_count: self.token_count,
+                    query_tiles: **query_tiles,
+                    query_tile_count: u32::try_from(self.query_tiles.len())
+                        .ok()
+                        .and_then(NonZeroU32::new)
+                        .ok_or(CudaKernelsTestsError::QueryTileCountNotNonZeroU32)?,
+                    kv_cells: KvCells {
+                        key_cells: **key_cells,
+                        value_cells: **value_cells,
+                        kv_page_count: NonZeroU32::new(
+                            self.cell_count.get().div_ceil(self.tokens_per_page.get()),
+                        )
                         .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
-                    tokens_per_page: self.tokens_per_page,
-                    key_value_head_count: self.key_value_head_count,
-                    head_dimension: self.head_dimension,
-                    element,
+                        elements_per_kv_page: self
+                            .tokens_per_page
+                            .checked_mul(self.key_value_head_count)
+                            .and_then(|page_cells| page_cells.checked_mul(self.head_dimension))
+                            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
+                        tokens_per_page: self.tokens_per_page,
+                        key_value_head_count: self.key_value_head_count,
+                        head_dimension: self.head_dimension,
+                        element,
+                    },
+                    token_key_ranges: TokenKeyRanges {
+                        page_table: **page_table,
+                        page_table_entry_count: self.page_table_entry_count,
+                        token_page_table_offsets: **token_page_table_offsets,
+                        token_positions: **token_positions,
+                    },
+                    scale: self.scale,
+                    key_splits: key_split_buffers.key_splits(),
+                    output: **output,
                 },
-                token_key_ranges: TokenKeyRanges {
-                    page_table: **page_table,
-                    page_table_entry_count: self.page_table_entry_count,
-                    token_page_table_offsets: **token_page_table_offsets,
-                    token_positions: **token_positions,
-                },
-                scale: self.scale,
-                key_splits: key_split_buffers.key_splits(),
-                output: **output,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)
+            )
+            .map_err(CudaKernelsTestsError::PagedAttentionKernelNotRun)
     }
 
     fn fp8_e4m3_codes(cells: &[f32], scale: f32) -> Vec<u8> {

@@ -1,25 +1,22 @@
 use std::ffi::c_void;
-use std::num::NonZeroU32;
 use std::ptr;
 
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels::ActivationQuantizationKernels;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
-use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels::LogitArgmaxKernels;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
+use mist_cuda_paged_attention_kernels::paged_attention_kernels::PagedAttentionKernels;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels::QuantizationCalibrationKernels;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_cuda_swiglu_kernels::swiglu_kernels::SwigluKernels;
 
 use crate::affine_rows::AffineRows;
-use crate::attend_heads::AttendHeads;
-use crate::attention_key_splits::AttentionKeySplits;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::convolution_states::ConvolutionStates;
@@ -34,7 +31,6 @@ use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
-use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
@@ -42,10 +38,8 @@ use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::group_expert_assignments::GroupExpertAssignments;
-use crate::kv_cells::KvCells;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
-use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
@@ -60,14 +54,11 @@ use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::route_tokens::RouteTokens;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::segment_chunks::SegmentChunks;
-use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use crate::tensor_map_layout::TensorMapLayout;
-use crate::token_key_ranges::TokenKeyRanges;
 use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
-use crate::write_kv_cells::WriteKvCells;
 
 macro_rules! with_loaded_kernel_families {
     ($device:expr, $loaded:expr, []) => {
@@ -88,6 +79,7 @@ pub struct CudaKernels {
     kernels: LoadedCudaKernelFamily<CudaKernel>,
     logit_argmax: LogitArgmaxKernels,
     normalization: NormalizationKernels,
+    paged_attention: PagedAttentionKernels,
     quantization_calibration: QuantizationCalibrationKernels,
     swiglu: SwigluKernels,
 }
@@ -106,6 +98,7 @@ impl CudaKernels {
                 kernels,
                 logit_argmax,
                 normalization,
+                paged_attention,
                 quantization_calibration,
                 swiglu,
             },
@@ -117,6 +110,7 @@ impl CudaKernels {
                 swiglu: SwigluKernels => CudaKernelsError::SwigluKernelsNotLoaded,
                 logit_argmax: LogitArgmaxKernels => CudaKernelsError::LogitArgmaxKernelsNotLoaded,
                 quantization_calibration: QuantizationCalibrationKernels => CudaKernelsError::QuantizationCalibrationKernelsNotLoaded,
+                paged_attention: PagedAttentionKernels => CudaKernelsError::PagedAttentionKernelsNotLoaded,
             ]
         )
     }
@@ -124,13 +118,6 @@ impl CudaKernels {
     #[must_use]
     pub const fn activation_quantization(&self) -> &ActivationQuantizationKernels {
         &self.activation_quantization
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of query heads that do not divide among the key-value heads, of a buffer too small for its tokens, slots or page table, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a page table entry or slot past its buffer.
-    pub fn attend_heads(&self, attend_heads: &AttendHeads) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::AttendHeads(*attend_heads))
     }
 
     /// # Errors
@@ -203,18 +190,6 @@ impl CudaKernels {
                 )
             })
             .and_then(|()| self.await_kernel(planned.kernel))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of rotated pairs past the block limit, of a buffer too small for its positions, frequencies, cosines or sines, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn derive_rotary_cosines_and_sines(
-        &self,
-        derive_rotary_cosines_and_sines: DeriveRotaryCosinesAndSines,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::DeriveRotaryCosinesAndSines(
-            derive_rotary_cosines_and_sines,
-        ))
     }
 
     #[must_use]
@@ -332,18 +307,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of head columns or rotated pairs past the launch limits, of rotated columns past a head, of head counts past u32, of a buffer too small for its heads, norm scales, positions or frequencies, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn normalize_and_rotate_attention_heads(
-        &self,
-        normalize_and_rotate_attention_heads: NormalizeAndRotateAttentionHeads,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::NormalizeAndRotateAttentionHeads(
-            normalize_and_rotate_attention_heads,
-        ))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences, chunk coefficients or states, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a sequence's tokens past their buffers or a sequence of more chunks than the launch holds.
     pub fn normalize_delta_rule_heads_and_derive_chunk_coefficients(
         &self,
@@ -388,6 +351,11 @@ impl CudaKernels {
         ))
     }
 
+    #[must_use]
+    pub const fn paged_attention(&self) -> &PagedAttentionKernels {
+        &self.paged_attention
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of unaligned operands, of a buffer too small for its code rows, scales, weights, output segments or BF16 output rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
@@ -410,18 +378,6 @@ impl CudaKernels {
     /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn route_tokens(&self, route_tokens: RouteTokens) -> Result<(), CudaKernelsError> {
         self.validate_then_launch_and_await(&UnsplitKernelLaunch::RouteTokens(route_tokens))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn sigmoid_gate_elements(
-        &self,
-        sigmoid_gate_elements: SigmoidGateElements,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::SigmoidGateElements(
-            sigmoid_gate_elements,
-        ))
     }
 
     /// # Errors
@@ -466,6 +422,7 @@ impl CudaKernels {
             kernels,
             logit_argmax,
             normalization,
+            paged_attention,
             quantization_calibration,
             swiglu,
             ..
@@ -493,17 +450,13 @@ impl CudaKernels {
             quantization_calibration
                 .unload(&device)
                 .map_err(CudaKernelsError::QuantizationCalibrationKernelsNotUnloaded),
+            paged_attention
+                .unload(&device)
+                .map_err(CudaKernelsError::PagedAttentionKernelsNotUnloaded),
         ]
         .into_iter()
         .fold(Ok(()), Result::and)
         .map(|()| device)
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its tokens or slots, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a token slot past the slots.
-    pub fn write_kv_cells(&self, write_kv_cells: WriteKvCells) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::WriteKvCells(write_kv_cells))
     }
 
     pub(crate) fn await_kernel(&self, kernel: CudaKernel) -> Result<(), CudaKernelsError> {
@@ -515,108 +468,6 @@ impl CudaKernels {
                     .synchronize()
                     .map_err(|source| CudaKernelsError::KernelNotCompleted { kernel, source })
             })
-    }
-
-    pub(crate) fn launch_attend_heads(
-        &self,
-        &AttendHeads {
-            queries,
-            query_head_count,
-            token_count,
-            query_tiles,
-            kv_cells:
-                KvCells {
-                    key_cells,
-                    value_cells,
-                    kv_page_count,
-                    elements_per_kv_page,
-                    tokens_per_page,
-                    key_value_head_count,
-                    head_dimension,
-                    element,
-                },
-            token_key_ranges:
-                TokenKeyRanges {
-                    page_table,
-                    page_table_entry_count,
-                    token_page_table_offsets,
-                    token_positions,
-                },
-            scale,
-            key_splits:
-                AttentionKeySplits {
-                    partial_weighted_values,
-                    partial_score_maxima,
-                    partial_weight_sums,
-                    fold_counters,
-                    token_key_split_offsets,
-                    key_split_thread_blocks_per_token,
-                    ..
-                },
-            output,
-            ..
-        }: &AttendHeads,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut queries_pointer = queries.device_pointer;
-        let mut key_cells_pointer = key_cells.device_pointer;
-        let mut value_cells_pointer = value_cells.device_pointer;
-        let mut page_table_pointer = page_table.device_pointer;
-        let mut page_table_entry_count_argument = page_table_entry_count.get();
-        let mut token_page_table_offsets_pointer = token_page_table_offsets.device_pointer;
-        let mut token_positions_pointer = token_positions.device_pointer;
-        let mut query_tiles_pointer = query_tiles.device_pointer;
-        let mut token_count_argument = token_count.get();
-        let mut tokens_per_page_argument = tokens_per_page.get();
-        let mut kv_page_count_argument = kv_page_count.get();
-        let mut elements_per_kv_page_argument = elements_per_kv_page.get();
-        let mut query_head_count_argument = query_head_count.get();
-        let mut key_value_head_count_argument = key_value_head_count.get();
-        let mut head_column_count_argument = head_dimension.get();
-        let mut scale_argument = scale;
-        let mut partial_weighted_values_pointer = partial_weighted_values.device_pointer;
-        let mut partial_score_maxima_pointer = partial_score_maxima.device_pointer;
-        let mut partial_weight_sums_pointer = partial_weight_sums.device_pointer;
-        let mut fold_counters_pointer = fold_counters.device_pointer;
-        let mut token_key_split_offsets_pointer = token_key_split_offsets.device_pointer;
-        let mut key_split_count_argument = key_split_thread_blocks_per_token.get();
-        let mut output_pointer = output.device_pointer;
-        let mut cache_scale_pointers = element.scale_device_pointers();
-        let mut kernel_parameters: Vec<*mut c_void> = vec![
-            (&raw mut queries_pointer).cast(),
-            (&raw mut key_cells_pointer).cast(),
-            (&raw mut value_cells_pointer).cast(),
-        ];
-
-        kernel_parameters.extend(
-            cache_scale_pointers
-                .iter_mut()
-                .map(|pointer| ptr::from_mut(pointer).cast::<c_void>()),
-        );
-        kernel_parameters.extend([
-            (&raw mut page_table_pointer).cast(),
-            (&raw mut page_table_entry_count_argument).cast(),
-            (&raw mut token_page_table_offsets_pointer).cast(),
-            (&raw mut token_positions_pointer).cast(),
-            (&raw mut query_tiles_pointer).cast(),
-            (&raw mut token_count_argument).cast(),
-            (&raw mut tokens_per_page_argument).cast(),
-            (&raw mut kv_page_count_argument).cast(),
-            (&raw mut elements_per_kv_page_argument).cast(),
-            (&raw mut query_head_count_argument).cast(),
-            (&raw mut key_value_head_count_argument).cast(),
-            (&raw mut head_column_count_argument).cast(),
-            (&raw mut scale_argument).cast(),
-            (&raw mut partial_weighted_values_pointer).cast(),
-            (&raw mut partial_score_maxima_pointer).cast(),
-            (&raw mut partial_weight_sums_pointer).cast(),
-            (&raw mut fold_counters_pointer).cast(),
-            (&raw mut token_key_split_offsets_pointer).cast(),
-            (&raw mut key_split_count_argument).cast(),
-            (&raw mut output_pointer).cast(),
-        ]);
-
-        self.launch(planned, &mut kernel_parameters)
     }
 
     pub(crate) fn launch_combine_expert_outputs(
@@ -865,36 +716,6 @@ impl CudaKernels {
                         .map(|value| ptr::from_mut(value).cast()),
                 )
                 .collect::<Vec<*mut c_void>>(),
-        )
-    }
-
-    pub(crate) fn launch_derive_rotary_cosines_and_sines(
-        &self,
-        DeriveRotaryCosinesAndSines {
-            positions,
-            inverse_frequencies,
-            rotated_pair_count,
-            rotary_cosines,
-            rotary_sines,
-            ..
-        }: DeriveRotaryCosinesAndSines,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut positions_pointer = positions.device_pointer;
-        let mut inverse_frequencies_pointer = inverse_frequencies.device_pointer;
-        let mut rotated_pair_count = rotated_pair_count.get();
-        let mut rotary_cosines_pointer = rotary_cosines.device_pointer;
-        let mut rotary_sines_pointer = rotary_sines.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut positions_pointer).cast(),
-                (&raw mut inverse_frequencies_pointer).cast(),
-                (&raw mut rotated_pair_count).cast(),
-                (&raw mut rotary_cosines_pointer).cast(),
-                (&raw mut rotary_sines_pointer).cast(),
-            ],
         )
     }
 
@@ -1278,14 +1099,8 @@ impl CudaKernels {
         planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         match *launch {
-            UnsplitKernelLaunch::AttendHeads(arguments) => {
-                self.launch_attend_heads(&arguments, planned)
-            }
             UnsplitKernelLaunch::CombineExpertOutputs(arguments) => {
                 self.launch_combine_expert_outputs(arguments, planned)
-            }
-            UnsplitKernelLaunch::DeriveRotaryCosinesAndSines(arguments) => {
-                self.launch_derive_rotary_cosines_and_sines(arguments, planned)
             }
             UnsplitKernelLaunch::F32AffineRows(arguments) => {
                 self.launch_f32_affine_rows(arguments, planned)
@@ -1315,9 +1130,6 @@ impl CudaKernels {
             UnsplitKernelLaunch::LowRankUpdatedLinearRows(arguments) => {
                 self.launch_low_rank_updated_linear_rows(arguments, planned)
             }
-            UnsplitKernelLaunch::NormalizeAndRotateAttentionHeads(arguments) => {
-                self.launch_normalize_and_rotate_attention_heads(arguments, planned)
-            }
             UnsplitKernelLaunch::Nvfp4ExpertLinearRows(arguments) => {
                 self.launch_nvfp4_expert_linear_rows(arguments, planned)
             }
@@ -1330,14 +1142,8 @@ impl CudaKernels {
             UnsplitKernelLaunch::RouteTokens(arguments) => {
                 self.launch_route_tokens(arguments, planned)
             }
-            UnsplitKernelLaunch::SigmoidGateElements(arguments) => {
-                self.launch_sigmoid_gate_elements(arguments, planned)
-            }
             UnsplitKernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
                 self.launch_swiglu_and_quantize_nvfp4_grouped_rows(arguments, planned)
-            }
-            UnsplitKernelLaunch::WriteKvCells(arguments) => {
-                self.launch_write_kv_cells(arguments, planned)
             }
         }
     }
@@ -1424,55 +1230,6 @@ impl CudaKernels {
                 (&raw mut rank_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_normalize_and_rotate_attention_heads(
-        &self,
-        NormalizeAndRotateAttentionHeads {
-            query_heads,
-            key_heads,
-            rotary_cosines,
-            rotary_sines,
-            head_column_count,
-            rotated_pair_count,
-            ..
-        }: NormalizeAndRotateAttentionHeads,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut query_input_rows_pointer = query_heads.input_rows.device_pointer;
-        let mut key_input_rows_pointer = key_heads.input_rows.device_pointer;
-        let mut query_scale_pointer = query_heads.scale.device_pointer;
-        let mut key_scale_pointer = key_heads.scale.device_pointer;
-        let mut query_epsilon = query_heads.epsilon;
-        let mut key_epsilon = key_heads.epsilon;
-        let mut rotary_cosines_pointer = rotary_cosines.device_pointer;
-        let mut rotary_sines_pointer = rotary_sines.device_pointer;
-        let mut query_head_count = query_heads.head_count.get();
-        let mut key_value_head_count = key_heads.head_count.get();
-        let mut head_column_count = head_column_count.get();
-        let mut rotated_pair_count = rotated_pair_count.get();
-        let mut query_output_rows_pointer = query_heads.output_rows.device_pointer;
-        let mut key_output_rows_pointer = key_heads.output_rows.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut query_input_rows_pointer).cast(),
-                (&raw mut key_input_rows_pointer).cast(),
-                (&raw mut query_scale_pointer).cast(),
-                (&raw mut key_scale_pointer).cast(),
-                (&raw mut query_epsilon).cast(),
-                (&raw mut key_epsilon).cast(),
-                (&raw mut rotary_cosines_pointer).cast(),
-                (&raw mut rotary_sines_pointer).cast(),
-                (&raw mut query_head_count).cast(),
-                (&raw mut key_value_head_count).cast(),
-                (&raw mut head_column_count).cast(),
-                (&raw mut rotated_pair_count).cast(),
-                (&raw mut query_output_rows_pointer).cast(),
-                (&raw mut key_output_rows_pointer).cast(),
             ],
         )
     }
@@ -1986,19 +1743,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_sigmoid_gate_elements(
-        &self,
-        SigmoidGateElements {
-            values,
-            gates,
-            element_count,
-            output,
-        }: SigmoidGateElements,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        self.launch_element_pair([values, gates, output], element_count, planned)
-    }
-
     pub(crate) fn launch_split_output_linear_rows(
         &self,
         SplitOutputLinearRows {
@@ -2119,67 +1863,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_write_kv_cells(
-        &self,
-        WriteKvCells {
-            new_keys,
-            new_values,
-            kv_cells:
-                KvCells {
-                    key_cells,
-                    value_cells,
-                    kv_page_count,
-                    elements_per_kv_page,
-                    tokens_per_page,
-                    element,
-                    ..
-                },
-            token_key_ranges:
-                TokenKeyRanges {
-                    page_table,
-                    page_table_entry_count,
-                    token_page_table_offsets,
-                    token_positions,
-                },
-            ..
-        }: WriteKvCells,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut new_keys_pointer = new_keys.device_pointer;
-        let mut new_values_pointer = new_values.device_pointer;
-        let mut page_table_pointer = page_table.device_pointer;
-        let mut page_table_entry_count_argument = page_table_entry_count.get();
-        let mut token_page_table_offsets_pointer = token_page_table_offsets.device_pointer;
-        let mut token_positions_pointer = token_positions.device_pointer;
-        let mut tokens_per_page_argument = tokens_per_page.get();
-        let mut kv_page_count_argument = kv_page_count.get();
-        let mut elements_per_kv_page_argument = elements_per_kv_page.get();
-        let mut key_cells_pointer = key_cells.device_pointer;
-        let mut value_cells_pointer = value_cells.device_pointer;
-        let mut cache_scale_pointers = element.scale_device_pointers();
-        let mut kernel_parameters: Vec<*mut c_void> = vec![
-            (&raw mut new_keys_pointer).cast(),
-            (&raw mut new_values_pointer).cast(),
-            (&raw mut page_table_pointer).cast(),
-            (&raw mut page_table_entry_count_argument).cast(),
-            (&raw mut token_page_table_offsets_pointer).cast(),
-            (&raw mut token_positions_pointer).cast(),
-            (&raw mut tokens_per_page_argument).cast(),
-            (&raw mut kv_page_count_argument).cast(),
-            (&raw mut elements_per_kv_page_argument).cast(),
-            (&raw mut key_cells_pointer).cast(),
-            (&raw mut value_cells_pointer).cast(),
-        ];
-
-        kernel_parameters.extend(
-            cache_scale_pointers
-                .iter_mut()
-                .map(|pointer| ptr::from_mut(pointer).cast::<c_void>()),
-        );
-
-        self.launch(planned, &mut kernel_parameters)
-    }
-
     fn launch(
         &self,
         planned: PlannedKernelLaunch<CudaKernel>,
@@ -2188,29 +1871,6 @@ impl CudaKernels {
         self.kernels
             .launch(&self.device, planned, kernel_parameters)
             .map_err(CudaKernelsError::KernelNotLaunched)
-    }
-
-    fn launch_element_pair(
-        &self,
-        [first, second, output]: [CudaDeviceRegion; 3],
-        element_count: NonZeroU32,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let element_count = element_count.get();
-        let mut first_pointer = first.device_pointer;
-        let mut second_pointer = second.device_pointer;
-        let mut element_count_argument = element_count;
-        let mut output_pointer = output.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut first_pointer).cast(),
-                (&raw mut second_pointer).cast(),
-                (&raw mut element_count_argument).cast(),
-                (&raw mut output_pointer).cast(),
-            ],
-        )
     }
 
     fn launch_fp8_e4m3_linear_rows_encoding_tensor_maps(

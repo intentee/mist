@@ -11,9 +11,9 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
 use crate::attention_head_normalization::AttentionHeadNormalization;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernel::PagedAttentionKernel;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NormalizeAndRotateAttentionHeads<TCount = NonZeroU32> {
@@ -66,18 +66,18 @@ impl NormalizeAndRotateAttentionHeads {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<PagedAttentionKernel> {
         fixed_shape.planned_launch(
-            CudaKernel::NormalizeAndRotateAttentionHeads,
+            PagedAttentionKernel::NormalizeAndRotateAttentionHeads,
             self.token_count.get(),
         )
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), PagedAttentionKernelsError> {
         self.ensure_shape().and_then(|()| self.ensure_buffers())
     }
 
-    fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_buffers(&self) -> Result<(), PagedAttentionKernelsError> {
         let &Self {
             query_heads,
             key_heads,
@@ -102,52 +102,59 @@ impl NormalizeAndRotateAttentionHeads {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsQueryInputRows,
+                argument:
+                    PagedAttentionBufferArgument::NormalizeAndRotateAttentionHeadsQueryInputRows,
                 allocation: query_heads.input_rows,
                 required_byte_count: head_rows_byte_count(query_heads.head_count),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsQueryOutputRows,
+                argument:
+                    PagedAttentionBufferArgument::NormalizeAndRotateAttentionHeadsQueryOutputRows,
                 allocation: query_heads.output_rows,
                 required_byte_count: head_rows_byte_count(query_heads.head_count),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsQueryNormScale,
+                argument:
+                    PagedAttentionBufferArgument::NormalizeAndRotateAttentionHeadsQueryNormScale,
                 allocation: query_heads.scale,
                 required_byte_count: scale_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsKeyInputRows,
+                argument:
+                    PagedAttentionBufferArgument::NormalizeAndRotateAttentionHeadsKeyInputRows,
                 allocation: key_heads.input_rows,
                 required_byte_count: head_rows_byte_count(key_heads.head_count),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsKeyOutputRows,
+                argument:
+                    PagedAttentionBufferArgument::NormalizeAndRotateAttentionHeadsKeyOutputRows,
                 allocation: key_heads.output_rows,
                 required_byte_count: head_rows_byte_count(key_heads.head_count),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsKeyNormScale,
+                argument:
+                    PagedAttentionBufferArgument::NormalizeAndRotateAttentionHeadsKeyNormScale,
                 allocation: key_heads.scale,
                 required_byte_count: scale_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsRotaryCosines,
+                argument:
+                    PagedAttentionBufferArgument::NormalizeAndRotateAttentionHeadsRotaryCosines,
                 allocation: rotary_cosines,
                 required_byte_count: rotary_table_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsRotarySines,
+                argument: PagedAttentionBufferArgument::NormalizeAndRotateAttentionHeadsRotarySines,
                 allocation: rotary_sines,
                 required_byte_count: rotary_table_byte_count,
             },
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
     }
 
-    fn ensure_shape(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_shape(&self) -> Result<(), PagedAttentionKernelsError> {
         let [
             query_head_count,
             key_value_head_count,
@@ -164,7 +171,7 @@ impl NormalizeAndRotateAttentionHeads {
         (head_column_count <= MAX_THREADS_PER_BLOCK)
             .then_some(())
             .ok_or(
-                CudaKernelsError::NormalizeAndRotateAttentionHeadsHeadColumnsPastBlockLimit {
+                PagedAttentionKernelsError::NormalizeAndRotateAttentionHeadsHeadColumnsPastBlockLimit {
                     head_column_count,
                     max_threads_per_block: MAX_THREADS_PER_BLOCK,
                 },
@@ -175,7 +182,7 @@ impl NormalizeAndRotateAttentionHeads {
                     .filter(|&rotated_column_count| rotated_column_count <= head_column_count)
                     .map(|_| ())
                     .ok_or(
-                        CudaKernelsError::NormalizeAndRotateAttentionHeadsRotatedColumnsPastHead {
+                        PagedAttentionKernelsError::NormalizeAndRotateAttentionHeadsRotatedColumnsPastHead {
                             rotated_pair_count,
                             head_column_count,
                         },
@@ -187,7 +194,7 @@ impl NormalizeAndRotateAttentionHeads {
                     .filter(|&head_count| head_count <= MAX_GRID_BLOCK_COUNT_Y)
                     .map(|_| ())
                     .ok_or(
-                        CudaKernelsError::NormalizeAndRotateAttentionHeadsHeadsPastGridLimit {
+                        PagedAttentionKernelsError::NormalizeAndRotateAttentionHeadsHeadsPastGridLimit {
                             query_head_count,
                             key_value_head_count,
                             max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,

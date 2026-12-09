@@ -1,16 +1,16 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::kv_cache_element::KvCacheElement;
-use mist_cuda_kernels::kv_cells::KvCells;
-use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
-use mist_cuda_kernels::write_kv_cells::WriteKvCells;
+use mist_cuda_paged_attention_kernels::kv_cache_element::KvCacheElement;
+use mist_cuda_paged_attention_kernels::kv_cells::KvCells;
+use mist_cuda_paged_attention_kernels::paged_attention_kernels::PagedAttentionKernels;
+use mist_cuda_paged_attention_kernels::token_key_ranges::TokenKeyRanges;
+use mist_cuda_paged_attention_kernels::write_kv_cells::WriteKvCells;
 
 #[test]
 fn written_kv_cells_hold_the_new_tokens() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let device = kernels.device();
+    let device = CudaDevice::open(0).unwrap();
+    let kernels = PagedAttentionKernels::load(&device).unwrap();
     let new_keys: Vec<u8> = (1_u16..=8).flat_map(u16::to_le_bytes).collect();
     let new_values: Vec<u8> = (101_u16..=108).flat_map(u16::to_le_bytes).collect();
     let page_table: Vec<u8> = [1_u32, 0].into_iter().flat_map(u32::to_le_bytes).collect();
@@ -54,27 +54,30 @@ fn written_kv_cells_hold_the_new_tokens() {
         .copy_to_device(&value_cells_allocation, 0, &[0; 32])
         .unwrap();
     kernels
-        .write_kv_cells(WriteKvCells {
-            new_keys: *new_keys_allocation,
-            new_values: *new_values_allocation,
-            token_count: NonZeroU32::new(2).unwrap(),
-            kv_cells: KvCells {
-                key_cells: *key_cells_allocation,
-                value_cells: *value_cells_allocation,
-                kv_page_count: NonZeroU32::new(2).unwrap(),
-                elements_per_kv_page: NonZeroU32::new(8).unwrap(),
-                tokens_per_page: NonZeroU32::new(2).unwrap(),
-                key_value_head_count: NonZeroU32::new(2).unwrap(),
-                head_dimension: NonZeroU32::new(2).unwrap(),
-                element: KvCacheElement::Bf16,
+        .write_kv_cells(
+            &device,
+            WriteKvCells {
+                new_keys: *new_keys_allocation,
+                new_values: *new_values_allocation,
+                token_count: NonZeroU32::new(2).unwrap(),
+                kv_cells: KvCells {
+                    key_cells: *key_cells_allocation,
+                    value_cells: *value_cells_allocation,
+                    kv_page_count: NonZeroU32::new(2).unwrap(),
+                    elements_per_kv_page: NonZeroU32::new(8).unwrap(),
+                    tokens_per_page: NonZeroU32::new(2).unwrap(),
+                    key_value_head_count: NonZeroU32::new(2).unwrap(),
+                    head_dimension: NonZeroU32::new(2).unwrap(),
+                    element: KvCacheElement::Bf16,
+                },
+                token_key_ranges: TokenKeyRanges {
+                    page_table: *page_table_allocation,
+                    page_table_entry_count: NonZeroU32::new(2).unwrap(),
+                    token_page_table_offsets: *token_page_table_offsets_allocation,
+                    token_positions: *token_positions_allocation,
+                },
             },
-            token_key_ranges: TokenKeyRanges {
-                page_table: *page_table_allocation,
-                page_table_entry_count: NonZeroU32::new(2).unwrap(),
-                token_page_table_offsets: *token_page_table_offsets_allocation,
-                token_positions: *token_positions_allocation,
-            },
-        })
+        )
         .unwrap();
     device
         .copy_from_device(&key_cells_allocation, 0, &mut slots[..32])

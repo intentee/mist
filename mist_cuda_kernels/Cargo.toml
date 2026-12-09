@@ -13,7 +13,6 @@ doctest = false
 [features]
 cuda = [
   "dep:mist_argmax_slice_reduction",
-  "dep:mist_attention_query_tile",
   "dep:mist_batch_dimension_expressions",
   "dep:mist_cuda_activation_quantization_kernels",
   "dep:mist_cuda_cubin_kernel_launcher",
@@ -23,6 +22,7 @@ cuda = [
   "dep:mist_cuda_kernel_buffer_argument_checks",
   "dep:mist_cuda_logit_argmax_kernels",
   "dep:mist_cuda_normalization_kernels",
+  "dep:mist_cuda_paged_attention_kernels",
   "dep:mist_cuda_quantization_calibration_kernels",
   "dep:mist_cuda_quantized_activation_row_formats",
   "dep:mist_cuda_swiglu_kernels",
@@ -39,6 +39,7 @@ cuda = [
   "mist_cuda_kernel_buffer_argument_checks/cuda",
   "mist_cuda_logit_argmax_kernels/cuda",
   "mist_cuda_normalization_kernels/cuda",
+  "mist_cuda_paged_attention_kernels/cuda",
   "mist_cuda_quantization_calibration_kernels/cuda",
   "mist_cuda_quantized_activation_row_formats/cuda",
   "mist_cuda_swiglu_kernels/cuda",
@@ -46,7 +47,6 @@ cuda = [
 
 [dependencies]
 mist_argmax_slice_reduction = { workspace = true, optional = true }
-mist_attention_query_tile = { workspace = true, optional = true }
 mist_batch_dimension_expressions = { workspace = true, optional = true }
 mist_cuda_activation_quantization_kernels = { workspace = true, optional = true }
 mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
@@ -56,6 +56,7 @@ mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }
 mist_cuda_kernel_buffer_argument_checks = { workspace = true, optional = true }
 mist_cuda_logit_argmax_kernels = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
+mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_cuda_quantization_calibration_kernels = { workspace = true, optional = true }
 mist_cuda_quantized_activation_row_formats = { workspace = true, optional = true }
 mist_cuda_swiglu_kernels = { workspace = true, optional = true }

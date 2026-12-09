@@ -8,6 +8,7 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
+use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
 use mist_nvfp4_activation_quantization::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
@@ -69,6 +70,8 @@ pub enum CudaKernelsTestsError {
     DeviceMemoryNotWritten(#[source] CudaDriverError),
     #[error("a kernel case cannot be run")]
     KernelNotRun(#[source] CudaKernelsError),
+    #[error("a paged attention launch of a kernel case cannot be run")]
+    PagedAttentionKernelNotRun(#[source] PagedAttentionKernelsError),
     #[error("a logit argmax of a kernel case cannot be run")]
     LogitArgmaxKernelNotRun(#[source] LogitArgmaxKernelsError),
     #[error("a SwiGLU of a kernel case cannot be run")]

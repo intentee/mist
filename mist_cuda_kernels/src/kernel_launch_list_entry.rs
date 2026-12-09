@@ -7,6 +7,8 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookup
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKernel;
+use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernel::QuantizationCalibrationKernel;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
@@ -19,6 +21,10 @@ use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
+    PagedAttention {
+        launch: Box<PagedAttentionLaunch<TCountExpression>>,
+        geometry_index: usize,
+    },
     QuantizationCalibration {
         launch: Box<QuantizationCalibrationLaunch<TCountExpression>>,
         geometry_index: usize,
@@ -99,6 +105,15 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 &round_planned_launches.quantization_calibrations,
                 *geometry_index,
             ),
+            Self::PagedAttention {
+                launch,
+                geometry_index,
+            } => Self::enqueue_paged_attention(
+                kernels,
+                &launch.resolve(round_counts),
+                &round_planned_launches.paged_attentions,
+                *geometry_index,
+            ),
             Self::Unsplit(entry) => entry.enqueue(kernels, round_counts, round_planned_launches),
         }
     }
@@ -166,6 +181,28 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                     .normalization()
                     .launch(kernels.device(), launch, planned, dependent_launch)
                     .map_err(CudaKernelsError::NormalizationKernelNotLaunched)
+            })
+    }
+
+    fn enqueue_paged_attention(
+        kernels: &CudaKernels,
+        launch: &PagedAttentionLaunch,
+        paged_attentions: &[PlannedKernelLaunch<PagedAttentionKernel>],
+        geometry_index: usize,
+    ) -> Result<(), CudaKernelsError> {
+        paged_attentions
+            .get(geometry_index)
+            .copied()
+            .ok_or(
+                CudaKernelsError::PagedAttentionGeometryNotInRoundPlannedLaunches {
+                    geometry_index,
+                },
+            )
+            .and_then(|planned| {
+                kernels
+                    .paged_attention()
+                    .launch(kernels.device(), launch, planned)
+                    .map_err(CudaKernelsError::PagedAttentionKernelNotLaunched)
             })
     }
 

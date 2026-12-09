@@ -7,6 +7,8 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookup
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKernel;
+use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernel::QuantizationCalibrationKernel;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
@@ -74,6 +76,17 @@ impl<TCountExpression: CountExpression>
         &self,
         round_counts: &TCountExpression::RoundCounts,
     ) -> PlannedKernelLaunch<QuantizationCalibrationKernel> {
+        self.launch_without_buffers
+            .resolve(round_counts)
+            .planned_launch(self.fixed_shape)
+    }
+}
+
+impl<TCountExpression: CountExpression> LaunchGeometry<PagedAttentionLaunch<TCountExpression>> {
+    pub fn round_planned_launch(
+        &self,
+        round_counts: &TCountExpression::RoundCounts,
+    ) -> PlannedKernelLaunch<PagedAttentionKernel> {
         self.launch_without_buffers
             .resolve(round_counts)
             .planned_launch(self.fixed_shape)

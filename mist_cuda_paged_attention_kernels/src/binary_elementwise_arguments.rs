@@ -4,8 +4,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::paged_attention_buffer_argument::PagedAttentionBufferArgument;
+use crate::paged_attention_kernels_error::PagedAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug)]
 pub struct BinaryElementwiseArguments {
@@ -18,8 +18,9 @@ pub struct BinaryElementwiseArguments {
 impl BinaryElementwiseArguments {
     pub(crate) fn validate(
         &self,
-        [first_input_argument, second_input_argument, output_argument]: [KernelBufferArgument; 3],
-    ) -> Result<(), CudaKernelsError> {
+        [first_input_argument, second_input_argument, output_argument]: [PagedAttentionBufferArgument;
+            3],
+    ) -> Result<(), PagedAttentionKernelsError> {
         let &Self {
             first_input,
             second_input,
@@ -47,6 +48,6 @@ impl BinaryElementwiseArguments {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(PagedAttentionKernelsError::BufferArgumentRejected)
     }
 }

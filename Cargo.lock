@@ -1927,6 +1927,7 @@ dependencies = [
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_forward_pass_builder",
  "mist_cuda_kernels",
+ "mist_cuda_paged_attention_kernels",
  "mist_cuda_step_metadata_builder",
  "mist_dense_float_dtype",
  "mist_device_profile",
@@ -2308,6 +2309,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
+ "mist_cuda_paged_attention_kernels",
  "mist_cuda_quantization_calibration_kernels",
  "mist_cuda_swiglu_kernels",
  "serde_json",
@@ -2424,6 +2426,7 @@ dependencies = [
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_cuda_kernels",
  "mist_cuda_normalization_kernels",
+ "mist_cuda_paged_attention_kernels",
  "mist_cuda_quantization_calibration_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_swiglu_kernels",
@@ -2521,7 +2524,6 @@ name = "mist_cuda_kernels"
 version = "0.1.0"
 dependencies = [
  "mist_argmax_slice_reduction",
- "mist_attention_query_tile",
  "mist_batch_dimension_expressions",
  "mist_cuda_activation_quantization_kernels",
  "mist_cuda_build",
@@ -2532,6 +2534,7 @@ dependencies = [
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
+ "mist_cuda_paged_attention_kernels",
  "mist_cuda_quantization_calibration_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_swiglu_kernels",
@@ -2558,6 +2561,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
+ "mist_cuda_paged_attention_kernels",
  "mist_cuda_quantization_calibration_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_swiglu_kernels",
@@ -2697,6 +2701,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_cuda_paged_attention_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_attention_query_tile",
+ "mist_batch_dimension_expressions",
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_cuda_primary_context_leak_check"
 version = "0.1.0"
 dependencies = [
@@ -2792,6 +2810,7 @@ dependencies = [
  "mist_cuda_arena_layout",
  "mist_cuda_device_region",
  "mist_cuda_kernels",
+ "mist_cuda_paged_attention_kernels",
  "mist_segment_chunk",
  "thiserror",
 ]

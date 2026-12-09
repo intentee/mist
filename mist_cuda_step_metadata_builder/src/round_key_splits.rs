@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernels::attend_heads::AttendHeads;
+use mist_cuda_paged_attention_kernels::attend_heads::AttendHeads;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RoundKeySplits {
