@@ -17,6 +17,9 @@ mist_model_variant_qwen3_5_0_8b = { workspace = true }
 mist_transformer_decoder_tensor_inventory = { workspace = true }
 
 [dev-dependencies]
+mist_safetensors_checkpoint = { workspace = true }
+mist_safetensors_checkpoint_tests = { workspace = true }
+mist_synthetic_safetensors_shard = { workspace = true }
 mist_tensor_schema = { workspace = true }
 
 [[test]]

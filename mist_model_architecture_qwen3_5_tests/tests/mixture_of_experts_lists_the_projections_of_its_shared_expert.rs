@@ -1,7 +1,7 @@
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_mixture_of_experts::Qwen3_5MixtureOfExperts;
 use mist_model_architecture_qwen3_5::qwen3_5_mlp::Qwen3_5Mlp;
-use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
+use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
 use mist_transformer_decoder_tensor_inventory::decoder_layer_layout::DecoderLayerLayout;
 use mist_transformer_decoder_tensor_inventory::decoder_stack_layout::DecoderStackLayout;
 use mist_transformer_decoder_tensor_inventory::hybrid_stack_layout::HybridStackLayout;

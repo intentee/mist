@@ -4,7 +4,7 @@ use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_contents;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
-use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
+use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
 
 #[test]
 fn mixture_of_experts_logits_are_identical_alone_and_batched_with_another() {

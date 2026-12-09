@@ -1966,7 +1966,6 @@ dependencies = [
  "mist_model_architecture",
  "mist_model_architecture_qwen3",
  "mist_model_architecture_qwen3_5",
- "mist_model_architecture_qwen3_5_moe_tests",
  "mist_model_architecture_qwen3_5_tests",
  "mist_model_architecture_qwen3_tests",
  "mist_model_variant",
@@ -2182,7 +2181,6 @@ dependencies = [
  "mist_dtype_f32",
  "mist_lora_adapter_declaration",
  "mist_model_architecture_qwen3_5",
- "mist_model_architecture_qwen3_5_moe_tests",
  "mist_model_architecture_qwen3_5_tests",
  "mist_model_architecture_qwen3_tests",
  "mist_transformer_decoder_tensor_inventory",
@@ -3562,25 +3560,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_model_architecture_qwen3_5_moe_tests"
-version = "0.1.0"
-dependencies = [
- "mist_model_architecture_qwen3_5",
- "mist_model_architecture_qwen3_5_tests",
- "mist_safetensors_checkpoint",
- "mist_safetensors_checkpoint_tests",
- "mist_synthetic_safetensors_shard",
- "mist_tensor_schema",
- "mist_transformer_decoder_tensor_inventory",
-]
-
-[[package]]
 name = "mist_model_architecture_qwen3_5_tests"
 version = "0.1.0"
 dependencies = [
  "mist_dtype_bf16",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant_qwen3_5_0_8b",
+ "mist_safetensors_checkpoint",
+ "mist_safetensors_checkpoint_tests",
+ "mist_synthetic_safetensors_shard",
  "mist_tensor_schema",
  "mist_transformer_decoder_tensor_inventory",
 ]
@@ -3827,7 +3815,6 @@ version = "0.1.0"
 dependencies = [
  "mist_dtype_f32",
  "mist_model_architecture_qwen3_5",
- "mist_model_architecture_qwen3_5_moe_tests",
  "mist_model_architecture_qwen3_5_tests",
  "mist_model_architecture_qwen3_tests",
  "mist_quantization_plan",

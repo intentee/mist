@@ -7,7 +7,7 @@ use mist_cuda_arena_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
+use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
 use mist_transformer_decoder_tensor_inventory::decoder_layer_layout::DecoderLayerLayout;
 use mist_transformer_decoder_tensor_inventory::decoder_stack_layout::DecoderStackLayout;
 use mist_transformer_decoder_tensor_inventory::hybrid_stack_layout::HybridStackLayout;

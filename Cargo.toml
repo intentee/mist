@@ -115,7 +115,6 @@ members = [
   "mist_model_architecture",
   "mist_model_architecture_qwen3",
   "mist_model_architecture_qwen3_5",
-  "mist_model_architecture_qwen3_5_moe_tests",
   "mist_model_architecture_qwen3_5_tests",
   "mist_model_architecture_qwen3_tests",
   "mist_model_variant",
@@ -300,7 +299,6 @@ mist_mma_reference = { path = "mist_mma_reference" }
 mist_model_architecture = { path = "mist_model_architecture" }
 mist_model_architecture_qwen3 = { path = "mist_model_architecture_qwen3" }
 mist_model_architecture_qwen3_5 = { path = "mist_model_architecture_qwen3_5" }
-mist_model_architecture_qwen3_5_moe_tests = { path = "mist_model_architecture_qwen3_5_moe_tests" }
 mist_model_architecture_qwen3_5_tests = { path = "mist_model_architecture_qwen3_5_tests" }
 mist_model_architecture_qwen3_tests = { path = "mist_model_architecture_qwen3_tests" }
 mist_model_variant = { path = "mist_model_variant" }
@@ -453,7 +451,6 @@ test_crates = [
   "mist_http_openai_tests",
   "mist_http_test_client",
   "mist_mma_reference",
-  "mist_model_architecture_qwen3_5_moe_tests",
   "mist_model_architecture_qwen3_5_tests",
   "mist_model_architecture_qwen3_tests",
   "mist_nvfp4_seeded_operand_fixtures",
