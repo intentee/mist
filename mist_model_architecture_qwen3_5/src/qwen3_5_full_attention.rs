@@ -53,18 +53,6 @@ impl Qwen3_5FullAttention {
                 .and_then(|query_and_gate_width| {
                     DecoderLayoutDimensionValue::non_zero_u32s([
                         DecoderLayoutDimensionValue {
-                            dimension: DecoderLayoutDimension::QueryAndGateWidth,
-                            value: query_and_gate_width,
-                        },
-                        DecoderLayoutDimensionValue {
-                            dimension: DecoderLayoutDimension::KeyOrValueWidth,
-                            value: key_or_value_width,
-                        },
-                        DecoderLayoutDimensionValue {
-                            dimension: DecoderLayoutDimension::QueryWidth,
-                            value: query_width,
-                        },
-                        DecoderLayoutDimensionValue {
                             dimension: DecoderLayoutDimension::QueryHeads,
                             value: self.query_heads,
                         },
@@ -80,18 +68,30 @@ impl Qwen3_5FullAttention {
                             dimension: DecoderLayoutDimension::RotatedDimensionsPerHead,
                             value: self.rotary_position_embedding.rotated_dimensions_per_head,
                         },
+                        DecoderLayoutDimensionValue {
+                            dimension: DecoderLayoutDimension::QueryAndGateWidth,
+                            value: query_and_gate_width,
+                        },
+                        DecoderLayoutDimensionValue {
+                            dimension: DecoderLayoutDimension::KeyOrValueWidth,
+                            value: key_or_value_width,
+                        },
+                        DecoderLayoutDimensionValue {
+                            dimension: DecoderLayoutDimension::QueryWidth,
+                            value: query_width,
+                        },
                     ])
                 })
             })
             .and_then(
                 |[
-                    query_and_gate_width,
-                    key_or_value_width,
-                    query_width,
                     query_head_count,
                     key_value_head_count,
                     head_dimension,
                     rotated_dimensions_per_head,
+                    query_and_gate_width,
+                    key_or_value_width,
+                    query_width,
                 ]| {
                     AttentionHeadsLayout::evenly_grouped(
                         query_head_count,

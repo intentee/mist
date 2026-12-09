@@ -31,6 +31,8 @@ use mist_model_variant::end_of_generation_token_texts::EndOfGenerationTokenTexts
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_model_variant::model_variant::ModelVariant;
 
+use crate::constants::QWEN3_8_27B_MLP_INTERMEDIATE_SIZE;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Qwen3_8_27b {
     pub architecture: Qwen3_5Architecture,
@@ -43,7 +45,7 @@ impl Default for Qwen3_8_27b {
             architecture: Qwen3_5Architecture {
                 hidden_size: 5_120,
                 mlp: Qwen3_5Mlp::Swiglu(Qwen3_5SwigluMlp {
-                    intermediate_size: 17_408,
+                    intermediate_size: QWEN3_8_27B_MLP_INTERMEDIATE_SIZE,
                     formats: Qwen3_5MlpProjectionFormats::ChangingAtLayer {
                         first_format: ProjectionFormat::Nvfp4(
                             Nvfp4WeightGlobalScaleForm::Bf16Scalar,

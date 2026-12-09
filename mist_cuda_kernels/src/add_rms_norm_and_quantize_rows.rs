@@ -112,8 +112,7 @@ impl AddRmsNormAndQuantizeRows {
                                 row_bytes,
                                 quantized_rows,
                             }
-                            .validate([
-                                KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                            .validate_quantized_rows([
                                 KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
                                 KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
                             ])

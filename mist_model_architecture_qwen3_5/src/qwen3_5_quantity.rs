@@ -8,7 +8,6 @@ pub enum Qwen3_5Quantity {
     KvCacheBytesPerToken,
     KvCacheElementsPerToken,
     LinearAttentionLayerCount,
-    MultiTokenPredictionFcInputWidth,
     RecurrentStateBytesPerLayer,
     RecurrentStateBytesPerSequence,
     VisionMergedPatchCount,

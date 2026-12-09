@@ -19,7 +19,7 @@ use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalSca
 #[test]
 fn nvfp4_rows_quantized_while_normalizing_equal_rows_quantized_after_normalizing() {
     let row_count = NonZeroU32::new(5).unwrap();
-    let column_count = NonZeroU32::new(1024).unwrap();
+    let column_count = NonZeroU32::new(1040).unwrap();
     let case = AddRmsNormRowsCase::seeded(row_count, column_count).unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {

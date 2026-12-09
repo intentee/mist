@@ -15,7 +15,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 #[test]
 fn fp8_e4m3_rows_quantized_while_normalizing_equal_rows_quantized_after_normalizing() {
     let row_count = NonZeroU32::new(5).unwrap();
-    let column_count = NonZeroU32::new(1024).unwrap();
+    let column_count = NonZeroU32::new(1040).unwrap();
     let case = AddRmsNormRowsCase::seeded(row_count, column_count).unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
@@ -27,7 +27,7 @@ fn fp8_e4m3_rows_quantized_while_normalizing_equal_rows_quantized_after_normaliz
             .unwrap()
     };
     let quantized_rows = || Fp8E4m3TokenRows {
-        code_rows: *case_device_memory.allocated(5 * 1024).unwrap(),
+        code_rows: *case_device_memory.allocated(5 * 1040).unwrap(),
         token_scales: *case_device_memory.allocated(5 * size_of::<f32>()).unwrap(),
     };
     let outputs_of = |AddRmsNormRows {

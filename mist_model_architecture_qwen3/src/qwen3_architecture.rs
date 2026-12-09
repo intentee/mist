@@ -263,14 +263,6 @@ impl Qwen3Architecture {
                                 value: self.intermediate_size,
                             },
                             DecoderLayoutDimensionValue {
-                                dimension: DecoderLayoutDimension::QueryWidth,
-                                value: query_width,
-                            },
-                            DecoderLayoutDimensionValue {
-                                dimension: DecoderLayoutDimension::KeyOrValueWidth,
-                                value: key_or_value_width,
-                            },
-                            DecoderLayoutDimensionValue {
                                 dimension: DecoderLayoutDimension::QueryHeads,
                                 value: attention.query_heads,
                             },
@@ -282,6 +274,14 @@ impl Qwen3Architecture {
                                 dimension: DecoderLayoutDimension::HeadDimension,
                                 value: attention.head_dimension,
                             },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::QueryWidth,
+                                value: query_width,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::KeyOrValueWidth,
+                                value: key_or_value_width,
+                            },
                         ])
                         .map_err(Qwen3ArchitectureError::DecoderLayoutInvalid)
                     })
@@ -291,11 +291,11 @@ impl Qwen3Architecture {
                     embedding_row_count,
                     hidden_width,
                     intermediate_width,
-                    query_width,
-                    key_or_value_width,
                     query_head_count,
                     key_value_head_count,
                     head_dimension,
+                    query_width,
+                    key_or_value_width,
                 ]| {
                     let hidden = ProjectionInputWidth::of_columns(hidden_width);
                     AttentionHeadsLayout::evenly_grouped(

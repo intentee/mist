@@ -51,6 +51,7 @@ use crate::qwen3_5_multi_token_prediction::Qwen3_5MultiTokenPrediction;
 use crate::qwen3_5_multi_token_prediction_tensor::Qwen3_5MultiTokenPredictionTensor;
 use crate::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use crate::qwen3_5_quantity::Qwen3_5Quantity;
+use crate::qwen3_5_recurrent_state_elements::Qwen3_5RecurrentStateElements;
 use crate::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
 use crate::qwen3_5_tensor_name::Qwen3_5TensorName;
 use crate::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
@@ -155,32 +156,34 @@ impl Qwen3_5Architecture {
         self.layer_count_of_kind(Qwen3_5LayerKind::LinearAttention)
             .and_then(|layers| {
                 linear
-                    .convolution_state_elements_per_sequence_per_layer()
-                    .and_then(|elements| {
-                        convolution_state.checked_storage_bytes(elements).ok_or(
-                            Qwen3_5ArchitectureError::QuantityPastU64 {
-                                quantity: Qwen3_5Quantity::ConvolutionStateBytesPerLayer,
-                            },
-                        )
-                    })
-                    .and_then(|convolution_bytes| {
-                        linear
-                            .delta_rule_state_elements_per_sequence_per_layer()
-                            .and_then(|elements| {
-                                delta_rule_state.checked_storage_bytes(elements).ok_or(
-                                    Qwen3_5ArchitectureError::QuantityPastU64 {
-                                        quantity: Qwen3_5Quantity::DeltaRuleStateBytesPerLayer,
-                                    },
-                                )
-                            })
-                            .and_then(|delta_rule_bytes| {
-                                convolution_bytes.checked_add(delta_rule_bytes).ok_or(
-                                    Qwen3_5ArchitectureError::QuantityPastU64 {
-                                        quantity: Qwen3_5Quantity::RecurrentStateBytesPerLayer,
-                                    },
-                                )
-                            })
-                    })
+                    .recurrent_state_elements_per_sequence_per_layer()
+                    .and_then(
+                        |Qwen3_5RecurrentStateElements {
+                             convolution_state: convolution_elements,
+                             delta_rule_state: delta_rule_elements,
+                         }| {
+                            convolution_state
+                                .checked_storage_bytes(convolution_elements)
+                                .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
+                                    quantity: Qwen3_5Quantity::ConvolutionStateBytesPerLayer,
+                                })
+                                .and_then(|convolution_bytes| {
+                                    delta_rule_state
+                                        .checked_storage_bytes(delta_rule_elements)
+                                        .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
+                                            quantity: Qwen3_5Quantity::DeltaRuleStateBytesPerLayer,
+                                        })
+                                        .and_then(|delta_rule_bytes| {
+                                            convolution_bytes.checked_add(delta_rule_bytes).ok_or(
+                                                Qwen3_5ArchitectureError::QuantityPastU64 {
+                                                    quantity:
+                                                        Qwen3_5Quantity::RecurrentStateBytesPerLayer,
+                                                },
+                                            )
+                                        })
+                                })
+                        },
+                    )
                     .and_then(|bytes_per_layer| {
                         layers.checked_mul(bytes_per_layer).ok_or(
                             Qwen3_5ArchitectureError::QuantityPastU64 {
@@ -782,7 +785,8 @@ impl Qwen3_5Architecture {
         Qwen3_5MultiTokenPrediction { layer_count }: Qwen3_5MultiTokenPrediction,
         dtype: &'static dyn Dtype,
     ) -> Result<TensorSchema, Qwen3_5ArchitectureError> {
-        let hidden = self.hidden_size;
+        let hidden = u64::from(shapes.hidden.columns().get());
+        let concatenated_width = hidden.saturating_mul(2);
         let multi_token_prediction_entry = |tensor, shape| {
             TensorSchemaEntry::new(
                 Qwen3_5TensorName::MultiTokenPrediction(tensor)
@@ -799,39 +803,32 @@ impl Qwen3_5Architecture {
             &|_layer_index, _tensor| ProjectionAdaptation::Unadapted,
         )
         .and_then(|layers| {
-            hidden
-                .checked_mul(2)
-                .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
-                    quantity: Qwen3_5Quantity::MultiTokenPredictionFcInputWidth,
-                })
-                .and_then(|concatenated_width| {
-                    self.vision_encoder_schema_entries(vision_encoder, dtype)
-                        .map(|vision| TensorSchema {
-                            entries: vision
-                                .into_iter()
-                                .chain([
-                                    multi_token_prediction_entry(
-                                        Qwen3_5MultiTokenPredictionTensor::Fc,
-                                        vec![hidden, concatenated_width],
-                                    ),
-                                    multi_token_prediction_entry(
-                                        Qwen3_5MultiTokenPredictionTensor::Norm,
-                                        vec![hidden],
-                                    ),
-                                    multi_token_prediction_entry(
-                                        Qwen3_5MultiTokenPredictionTensor::PreFcNormEmbedding,
-                                        vec![hidden],
-                                    ),
-                                    multi_token_prediction_entry(
-                                        Qwen3_5MultiTokenPredictionTensor::PreFcNormHidden,
-                                        vec![hidden],
-                                    ),
-                                ])
-                                .chain(layers.into_iter().flat_map(
-                                    |LayoutWithSchemaEntries { schema_entries, .. }| schema_entries,
-                                ))
-                                .collect(),
-                        })
+            self.vision_encoder_schema_entries(vision_encoder, dtype)
+                .map(|vision| TensorSchema {
+                    entries: vision
+                        .into_iter()
+                        .chain([
+                            multi_token_prediction_entry(
+                                Qwen3_5MultiTokenPredictionTensor::Fc,
+                                vec![hidden, concatenated_width],
+                            ),
+                            multi_token_prediction_entry(
+                                Qwen3_5MultiTokenPredictionTensor::Norm,
+                                vec![hidden],
+                            ),
+                            multi_token_prediction_entry(
+                                Qwen3_5MultiTokenPredictionTensor::PreFcNormEmbedding,
+                                vec![hidden],
+                            ),
+                            multi_token_prediction_entry(
+                                Qwen3_5MultiTokenPredictionTensor::PreFcNormHidden,
+                                vec![hidden],
+                            ),
+                        ])
+                        .chain(layers.into_iter().flat_map(
+                            |LayoutWithSchemaEntries { schema_entries, .. }| schema_entries,
+                        ))
+                        .collect(),
                 })
         })
     }

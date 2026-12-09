@@ -15,6 +15,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5Runtim
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
+use mist_model_variant_qwen3_8_27b::constants::QWEN3_8_27B_MLP_INTERMEDIATE_SIZE;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
 
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +31,7 @@ impl Default for OpenJev1_1Fp4 {
         Self {
             architecture: Qwen3_5Architecture {
                 mlp: Qwen3_5Mlp::Swiglu(Qwen3_5SwigluMlp {
-                    intermediate_size: 17_408,
+                    intermediate_size: QWEN3_8_27B_MLP_INTERMEDIATE_SIZE,
                     formats: Qwen3_5MlpProjectionFormats::ChangingAtLayer {
                         first_format: ProjectionFormat::Nvfp4(
                             Nvfp4WeightGlobalScaleForm::F32OneElement,

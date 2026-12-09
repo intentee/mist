@@ -32,21 +32,15 @@ impl Nvfp4RowQuantization {
             input_rows,
             row_count,
             row_bytes,
-            quantized_rows,
+            ..
         } = self;
         let column_count = row_bytes.columns();
 
-        Nvfp4RowBlocks::of_rows(row_count, row_bytes)
-            .and_then(|blocks| {
-                (PROJECTION_TILE.admits_vector_loads(input_rows, column_count, size_of::<u16>())
-                    && quantized_rows
-                        .packed_code_rows
-                        .device_pointer
-                        .is_multiple_of(u64::from(PROJECTION_TILE.vector_load_bytes)))
-                .then_some(blocks)
-                .ok_or(CudaKernelsError::Nvfp4QuantizationRowsNotVectorAligned)
-            })
-            .and_then(|blocks| {
+        PROJECTION_TILE
+            .admits_vector_loads(input_rows, column_count, size_of::<u16>())
+            .then_some(())
+            .ok_or(CudaKernelsError::Nvfp4QuantizationRowsNotVectorAligned)
+            .and_then(|()| {
                 BufferRequirement {
                     argument: input_rows_argument,
                     allocation: input_rows,
@@ -56,12 +50,31 @@ impl Nvfp4RowQuantization {
                     ),
                 }
                 .ensure_satisfied()
-                .and_then(|()| {
-                    blocks.ensure_held_by(
-                        quantized_rows,
-                        [packed_code_rows_argument, block_scale_rows_argument],
-                    )
-                })
             })
+            .and_then(|()| {
+                self.validate_quantized_rows([packed_code_rows_argument, block_scale_rows_argument])
+            })
+    }
+
+    pub fn validate_quantized_rows(
+        self,
+        quantized_row_arguments: [KernelBufferArgument; 2],
+    ) -> Result<(), CudaKernelsError> {
+        let Self {
+            row_count,
+            row_bytes,
+            quantized_rows,
+            ..
+        } = self;
+
+        Nvfp4RowBlocks::of_rows(row_count, row_bytes).and_then(|blocks| {
+            quantized_rows
+                .packed_code_rows
+                .device_pointer
+                .is_multiple_of(u64::from(PROJECTION_TILE.vector_load_bytes))
+                .then_some(blocks)
+                .ok_or(CudaKernelsError::Nvfp4QuantizationRowsNotVectorAligned)
+                .and_then(|blocks| blocks.ensure_held_by(quantized_rows, quantized_row_arguments))
+        })
     }
 }

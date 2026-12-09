@@ -31,6 +31,16 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - Batch invariance holds: 80 generations each of the 0.8B, 35B and 27B at c = 8 equal the same at c = 1 (`logs/identity-*-recompute-norm-vec-c{8,1}.json`, the new baseline). Against the previous baseline 70 / 16 / 14 of 80 are identical (random-token prompts).
   - Tests moved from 1,500 to 1,496 columns (rows must be whole vectors); new rejections for rows that are not whole vectors and for misaligned arguments.
   - The 27B low-effort reasoning trial pins the new greedy reasoning text ("The user is asking for the capital of France and wants a one-word answer. The capital of France is Paris."); the answer and finish reason are unchanged.
+- **Independent audit of 790dcd6..98c5dc5**, each finding checked in the code. Fixed:
+  - The fused NVFP4 norm validated its normalized rows twice; `Nvfp4RowQuantization::validate_quantized_rows` now checks only the quantized rows.
+  - Zero head counts named a derived width; the declared head counts and dimensions are checked before the widths derived from them (`zero_query_heads_are_rejected_naming_the_query_heads`).
+  - Tests: FP8 code rows that are not 8-byte aligned are rejected; the fused FP8 and NVFP4 equality cases use 1,040 columns, so the last warp holds lanes without a vector.
+  - The 27B MLP width is one constant (`QWEN3_8_27B_MLP_INTERMEDIATE_SIZE`) read by the 27B, Kev-27B and OpenJev variants.
+  - The recurrent state derives the linear-attention widths once (`recurrent_state_elements_per_sequence_per_layer`); the multi-token-prediction `fc` width comes from the validated hidden width, so its overflow variant is gone.
+  - Kept: the readout program's plane-order check and `EncodedPrefixPastSpan` guard invariants the code establishes (typed failures rather than unreachable branches); one byte per FP8 E4M3 code is the format's definition, as in `quantize_fp8_e4m3_token_rows`; overflow variants name the quantity, which with the catalogued architecture is what corrects it.
+- **For the user to decide:**
+  - OpenJev's calibration (0.85, 1.829074, 0, the 1e-4 clamp) is constant in `OpenJev1_1Fp4::calibration`, citing `helper/SERVE.md` and `helper/shim.py`. `mist_decision.md` says temperatures come from the checkpoint, but the repository publishes them only as prose and Python defaults (whose own defaults differ: 1.1 and 3.0), which mist cannot read without heuristics. Either the spec says the served values come from the catalogue entry, or the authors publish a structured file.
+  - `rms_norm_rows` and the add-and-RMS-norm kernels now take only rows of whole 8-column vectors, at most 8,192 columns (every catalogued width qualifies).
 
 ## Crate splits along error boundaries, 2026-12-08 (goal 14)
 

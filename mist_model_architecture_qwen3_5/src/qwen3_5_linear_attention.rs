@@ -8,6 +8,7 @@ use mist_decoder_layout::projection_shape::ProjectionShape;
 use crate::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
 use crate::qwen3_5_delta_net_shapes::Qwen3_5DeltaNetShapes;
 use crate::qwen3_5_quantity::Qwen3_5Quantity;
+use crate::qwen3_5_recurrent_state_elements::Qwen3_5RecurrentStateElements;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qwen3_5LinearAttention {
@@ -19,23 +20,17 @@ pub struct Qwen3_5LinearAttention {
 }
 
 impl Qwen3_5LinearAttention {
-    /// # Errors
-    ///
-    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutInvalid`] naming the width that overflows.
-    pub fn convolution_channels(&self) -> Result<u64, Qwen3_5ArchitectureError> {
-        self.query_or_key_width().and_then(|query_or_key_width| {
-            self.value_width().and_then(|value_width| {
-                Self::convolution_channels_of_widths(query_or_key_width, value_width)
-            })
-        })
+    #[must_use]
+    pub const fn l2_norm_epsilon() -> f64 {
+        1e-6
     }
 
     /// # Errors
     ///
     /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutInvalid`] for a convolution kernel size of zero or past u32 or for a linear-attention width past u64, or [`Qwen3_5ArchitectureError::QuantityPastU64`] when the state elements overflow.
-    pub fn convolution_state_elements_per_sequence_per_layer(
+    pub fn recurrent_state_elements_per_sequence_per_layer(
         &self,
-    ) -> Result<u64, Qwen3_5ArchitectureError> {
+    ) -> Result<Qwen3_5RecurrentStateElements, Qwen3_5ArchitectureError> {
         DecoderLayoutDimensionValue {
             dimension: DecoderLayoutDimension::ConvolutionKernelSize,
             value: self.convolution_kernel_size,
@@ -43,34 +38,32 @@ impl Qwen3_5LinearAttention {
         .non_zero_u32()
         .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
         .and_then(|convolution_kernel_size| {
-            self.convolution_channels().and_then(|channels| {
-                channels
-                    .checked_mul(u64::from(convolution_kernel_size.get()).saturating_sub(1))
-                    .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
-                        quantity: Qwen3_5Quantity::ConvolutionStateElementsPerLayer,
-                    })
+            self.query_or_key_width().and_then(|query_or_key_width| {
+                self.value_width().and_then(|value_width| {
+                    Self::convolution_channels_of_widths(query_or_key_width, value_width)
+                        .and_then(|convolution_channels| {
+                            convolution_channels
+                                .checked_mul(
+                                    u64::from(convolution_kernel_size.get()).saturating_sub(1),
+                                )
+                                .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
+                                    quantity: Qwen3_5Quantity::ConvolutionStateElementsPerLayer,
+                                })
+                        })
+                        .and_then(|convolution_state| {
+                            value_width
+                                .checked_mul(self.query_key_head_dimension)
+                                .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
+                                    quantity: Qwen3_5Quantity::DeltaRuleStateElementsPerLayer,
+                                })
+                                .map(|delta_rule_state| Qwen3_5RecurrentStateElements {
+                                    convolution_state,
+                                    delta_rule_state,
+                                })
+                        })
+                })
             })
         })
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`Qwen3_5ArchitectureError`] naming the product that overflows.
-    pub fn delta_rule_state_elements_per_sequence_per_layer(
-        &self,
-    ) -> Result<u64, Qwen3_5ArchitectureError> {
-        self.value_width().and_then(|value_width| {
-            value_width
-                .checked_mul(self.query_key_head_dimension)
-                .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
-                    quantity: Qwen3_5Quantity::DeltaRuleStateElementsPerLayer,
-                })
-        })
-    }
-
-    #[must_use]
-    pub const fn l2_norm_epsilon() -> f64 {
-        1e-6
     }
 
     pub(crate) fn decoder_shapes(
@@ -82,14 +75,6 @@ impl Qwen3_5LinearAttention {
                 Self::convolution_channels_of_widths(query_or_key_width, value_width).and_then(
                     |convolution_channels| {
                         DecoderLayoutDimensionValue::non_zero_u32s([
-                            DecoderLayoutDimensionValue {
-                                dimension: DecoderLayoutDimension::ConvolutionChannels,
-                                value: convolution_channels,
-                            },
-                            DecoderLayoutDimensionValue {
-                                dimension: DecoderLayoutDimension::DeltaRuleValueWidth,
-                                value: value_width,
-                            },
                             DecoderLayoutDimensionValue {
                                 dimension: DecoderLayoutDimension::DeltaRuleQueryKeyHeads,
                                 value: self.query_key_heads,
@@ -110,16 +95,24 @@ impl Qwen3_5LinearAttention {
                                 dimension: DecoderLayoutDimension::ConvolutionKernelSize,
                                 value: self.convolution_kernel_size,
                             },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::ConvolutionChannels,
+                                value: convolution_channels,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::DeltaRuleValueWidth,
+                                value: value_width,
+                            },
                         ])
                         .and_then(
                             |[
-                                convolution_channel_count,
-                                value_width,
                                 query_key_head_count,
                                 query_key_head_dimension,
                                 value_head_count,
                                 value_head_dimension,
                                 convolution_kernel_size,
+                                convolution_channel_count,
+                                value_width,
                             ]| {
                                 DeltaRuleHeadsLayout::evenly_grouped(
                                     query_key_head_count,

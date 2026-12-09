@@ -23,6 +23,7 @@ pub mod qwen3_5_multi_token_prediction;
 pub mod qwen3_5_multi_token_prediction_tensor;
 pub mod qwen3_5_projection_formats;
 pub mod qwen3_5_quantity;
+pub mod qwen3_5_recurrent_state_elements;
 pub mod qwen3_5_rotary_position_embedding;
 pub mod qwen3_5_runtime_cache_dtypes;
 pub mod qwen3_5_swiglu_mlp;
