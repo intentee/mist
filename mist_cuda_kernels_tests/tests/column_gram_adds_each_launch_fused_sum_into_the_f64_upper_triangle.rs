@@ -7,7 +7,7 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_split_mix64::split_mix64::SplitMix64;
 use mist_synthetic_safetensors_shard::synthetic_value_source::SyntheticValueSource;
 
-/// A chosen small width of two Gram tiles of 64 columns (`GRAM_TILE_COLUMNS` of `mist_cuda_kernels/build/kernel_cubins.rs`), so the upper triangle holds a tile off the diagonal beside the two on it.
+/// A chosen small width of two Gram tiles of 64 columns (`GRAM_TILE_COLUMNS` of `mist_cuda_quantization_calibration_kernels/build/quantization_calibration_kernel_cubins.rs`), so the upper triangle holds a tile off the diagonal beside the two on it.
 const COLUMN_COUNT: usize = 128;
 
 fn bf16_rows(generator: &mut SplitMix64, element_count: usize) -> Vec<u16> {

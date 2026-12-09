@@ -27,7 +27,7 @@ using AttentionMmaInstruction = cute::SM80_16x8x16_F32BF16BF16F32_TN;
 constexpr std::uint32_t attention_mma_rows = MIST_ATTENTION_MMA_ROWS;
 constexpr std::uint32_t attention_mma_columns = MIST_ATTENTION_MMA_COLUMNS;
 /// The K extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
-constexpr std::uint32_t attention_mma_k = 16;
+constexpr std::uint32_t attention_mma_k = MIST_ATTENTION_MMA_K;
 /// Lanes of one quad, the 4 of the 4 × 8 lane shape of the accumulator layout `SM80_16x8_Row` (vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 constexpr std::uint32_t attention_lanes_per_quad = 4;
 /// F32 accumulators of one lane: `DRegisters = float[4]` of `SM80_16x8x16_F32BF16BF16F32_TN` (vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).

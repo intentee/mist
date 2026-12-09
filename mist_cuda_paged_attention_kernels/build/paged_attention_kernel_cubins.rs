@@ -24,6 +24,8 @@ const ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK: u32 = 2;
 const ATTENTION_MMA_ROWS: u32 = 16;
 /// Columns of one attention MMA: the N extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 const ATTENTION_MMA_COLUMNS: u32 = 8;
+/// Reduced dimension of one attention MMA: the K extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
+const ATTENTION_MMA_K: u32 = 16;
 const KERNEL_NAMES: [&str; 8] = [
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
@@ -86,6 +88,10 @@ impl PagedAttentionKernelCubins {
                 name: "MIST_ATTENTION_MMA_COLUMNS",
                 value: ATTENTION_MMA_COLUMNS,
             },
+            MacroDefinition {
+                name: "MIST_ATTENTION_MMA_K",
+                value: ATTENTION_MMA_K,
+            },
             ],
         }
         .build(&self.out_dir)
@@ -94,7 +100,7 @@ impl PagedAttentionKernelCubins {
             fs::write(
                 self.out_dir.join("attention_tiling.rs"),
                 format!(
-                    "AttentionTiling {{ key_split_keys: NonZeroU32::MIN.saturating_add({}), query_tile_max_tokens: {ATTENTION_QUERY_TILE_MAX_TOKENS}, max_head_dimension: {ATTENTION_MAX_HEAD_DIMENSION}, warps: {ATTENTION_WARPS}, mma_rows: {ATTENTION_MMA_ROWS}, mma_columns: {ATTENTION_MMA_COLUMNS}, row_blocks_per_paired_thread_block: NonZeroU32::MIN.saturating_add({}) }}",
+                    "AttentionTiling {{ key_split_keys: NonZeroU32::MIN.saturating_add({}), query_tile_max_tokens: {ATTENTION_QUERY_TILE_MAX_TOKENS}, max_head_dimension: {ATTENTION_MAX_HEAD_DIMENSION}, warps: {ATTENTION_WARPS}, mma_rows: {ATTENTION_MMA_ROWS}, mma_columns: {ATTENTION_MMA_COLUMNS}, mma_k: {ATTENTION_MMA_K}, key_tile_keys: {ATTENTION_KEY_TILE_KEYS}, row_blocks_per_paired_thread_block: NonZeroU32::MIN.saturating_add({}) }}",
                     ATTENTION_KEY_SPLIT_KEYS.saturating_sub(1),
                     ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK.saturating_sub(1),
                 ),

@@ -9,6 +9,8 @@ pub struct AttentionTiling {
     pub warps: c_uint,
     pub mma_rows: c_uint,
     pub mma_columns: c_uint,
+    pub mma_k: c_uint,
+    pub key_tile_keys: c_uint,
     pub row_blocks_per_paired_thread_block: NonZeroU32,
 }
 
