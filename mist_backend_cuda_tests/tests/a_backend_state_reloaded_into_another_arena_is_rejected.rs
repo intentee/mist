@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_backend_cuda::cuda_backend_parts::CudaBackendParts;
-use mist_backend_cuda::cuda_kernels_and_arena::CudaKernelsAndArena;
+use mist_backend_cuda::kernel_families_and_arena::KernelFamiliesAndArena;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_shard;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_architecture::tiny_cuda_qwen3_architecture;
 use mist_backend_cuda_tests::tiny_decoder_layout_and_tensor_schemas::tiny_decoder_layout_and_tensor_schemas;
@@ -30,8 +30,8 @@ fn a_backend_state_reloaded_into_another_arena_is_rejected() {
     .unwrap();
     let CudaBackendParts {
         state,
-        kernels_and_arena:
-            CudaKernelsAndArena {
+        kernel_families_and_arena:
+            KernelFamiliesAndArena {
                 kernels,
                 arena: laid_out_arena,
             },
@@ -48,7 +48,7 @@ fn a_backend_state_reloaded_into_another_arena_is_rejected() {
         CudaBackend::reloaded(
             CudaBackendParts {
                 state,
-                kernels_and_arena: CudaKernelsAndArena {
+                kernel_families_and_arena: KernelFamiliesAndArena {
                     kernels,
                     arena: other_arena,
                 },

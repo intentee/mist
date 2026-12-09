@@ -13,8 +13,6 @@ pub mod cuda_backend_step_capacity;
 #[cfg(feature = "cuda")]
 pub mod cuda_fixed_memory;
 #[cfg(feature = "cuda")]
-pub mod cuda_kernels_and_arena;
-#[cfg(feature = "cuda")]
 mod cuda_logit_projection;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;
@@ -22,6 +20,8 @@ pub mod cuda_model_weights;
 mod cuda_readout_row_sizes;
 #[cfg(feature = "cuda")]
 pub mod cuda_round_launches;
+#[cfg(feature = "cuda")]
+pub mod kernel_families_and_arena;
 #[cfg(feature = "cuda")]
 pub mod planned_cuda_backend;
 #[cfg(feature = "cuda")]

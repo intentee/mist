@@ -1,7 +1,7 @@
 use crate::arena_bound_cuda_backend_state::ArenaBoundCudaBackendState;
-use crate::cuda_kernels_and_arena::CudaKernelsAndArena;
+use crate::kernel_families_and_arena::KernelFamiliesAndArena;
 
 pub struct CudaBackendParts {
     pub state: ArenaBoundCudaBackendState,
-    pub kernels_and_arena: CudaKernelsAndArena,
+    pub kernel_families_and_arena: KernelFamiliesAndArena,
 }

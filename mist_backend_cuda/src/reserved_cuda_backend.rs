@@ -21,7 +21,7 @@ use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
-use crate::cuda_kernels_and_arena::CudaKernelsAndArena;
+use crate::kernel_families_and_arena::KernelFamiliesAndArena;
 
 /// The device memory reserved for CUDA graphs: none, because the backend captures no CUDA graphs, which measured slower on the RTX 5090 (TODO.md, "E, CUDA graphs: closed by measurement").
 const GRAPH_POOL_BYTES: u64 = 0;
@@ -37,7 +37,7 @@ impl ReservedCudaBackend {
     ///
     /// Returns the [`CudaBackendError`] of a layout that overflows or of a decoder whose KV pages hold no bytes.
     pub fn in_arena(
-        CudaKernelsAndArena { kernels, arena }: CudaKernelsAndArena,
+        KernelFamiliesAndArena { kernels, arena }: KernelFamiliesAndArena,
         decoder_layout: &DecoderLayout,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
@@ -84,7 +84,7 @@ impl ReservedCudaBackend {
             })
             .and_then(|arena| {
                 Self::in_arena(
-                    CudaKernelsAndArena { kernels, arena },
+                    KernelFamiliesAndArena { kernels, arena },
                     decoder_layout,
                     logit_readout,
                     hidden_state_readout,

@@ -11,7 +11,7 @@ use mist_backend_cuda::arena_bound_cuda_backend_state::ArenaBoundCudaBackendStat
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_parts::CudaBackendParts;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
-use mist_backend_cuda::cuda_kernels_and_arena::CudaKernelsAndArena;
+use mist_backend_cuda::kernel_families_and_arena::KernelFamiliesAndArena;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_continuous_batching_engine::completed_decision_rows::CompletedDecisionRows;
 use mist_continuous_batching_engine::decision_id::DecisionId;
@@ -155,7 +155,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
             (Some(cached), Some(arena)) => self.reloaded_backend(
                 cached,
                 &layout_canonicalization,
-                CudaKernelsAndArena { kernels, arena },
+                KernelFamiliesAndArena { kernels, arena },
                 checkpoint,
             ),
             (_, arena) => self.loaded_backend(
@@ -198,7 +198,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
              }| {
                 let CudaBackendParts {
                     state,
-                    kernels_and_arena: CudaKernelsAndArena { kernels, arena },
+                    kernel_families_and_arena: KernelFamiliesAndArena { kernels, arena },
                 } = backend.into_parts();
 
                 Self::kept_layer_backend(
@@ -387,7 +387,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
     ) -> Result<CudaBackend, CudaSingleLayerStreamingError> {
         match reused_arena {
             Some(arena) => ReservedCudaBackend::in_arena(
-                CudaKernelsAndArena { kernels, arena },
+                KernelFamiliesAndArena { kernels, arena },
                 single_layer_layout,
                 CudaLogitReadout::Disabled,
                 &CudaHiddenStateReadout::FinalHiddenStates,
@@ -499,7 +499,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
             ..
         }: &CachedLayerBackend,
         layout_canonicalization: &LayoutCanonicalization,
-        kernels_and_arena: CudaKernelsAndArena,
+        kernel_families_and_arena: KernelFamiliesAndArena,
         checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<CudaBackend, CudaSingleLayerStreamingError> {
         let tensor_name_of_each_canonical_name =
@@ -518,7 +518,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 CudaBackend::reloaded(
                     CudaBackendParts {
                         state,
-                        kernels_and_arena,
+                        kernel_families_and_arena,
                     },
                     checkpoint,
                     &mut self.weight_upload_encoder,

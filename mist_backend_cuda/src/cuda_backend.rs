@@ -58,10 +58,10 @@ use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_backend_parts::CudaBackendParts;
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
-use crate::cuda_kernels_and_arena::CudaKernelsAndArena;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_round_launches::CudaRoundLaunches;
+use crate::kernel_families_and_arena::KernelFamiliesAndArena;
 use crate::reserved_cuda_backend::ReservedCudaBackend;
 
 #[derive(Debug)]
@@ -190,7 +190,7 @@ impl CudaBackend {
                     step_metadata_bytes,
                     delta_rule_chunking,
                 },
-            kernels_and_arena: CudaKernelsAndArena { kernels, arena },
+            kernel_families_and_arena: KernelFamiliesAndArena { kernels, arena },
         }: CudaBackendParts,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         weight_upload_encoder: &mut WeightUploadEncoder,
@@ -302,10 +302,10 @@ impl CudaBackend {
     }
 
     #[must_use]
-    pub fn into_kernels_and_arena(self) -> CudaKernelsAndArena {
+    pub fn into_kernel_families_and_arena(self) -> KernelFamiliesAndArena {
         let Self { kernels, arena, .. } = self;
 
-        CudaKernelsAndArena { kernels, arena }
+        KernelFamiliesAndArena { kernels, arena }
     }
 
     #[must_use]
@@ -339,7 +339,7 @@ impl CudaBackend {
                 step_metadata_bytes,
                 delta_rule_chunking,
             },
-            kernels_and_arena: CudaKernelsAndArena { kernels, arena },
+            kernel_families_and_arena: KernelFamiliesAndArena { kernels, arena },
         }
     }
 
@@ -352,7 +352,7 @@ impl CudaBackend {
     ///
     /// Returns the [`CudaBackendError`] of an arena the device does not free.
     pub fn unload(self) -> Result<KernelFamilies, CudaBackendError> {
-        let CudaKernelsAndArena { kernels, arena } = self.into_kernels_and_arena();
+        let KernelFamiliesAndArena { kernels, arena } = self.into_kernel_families_and_arena();
 
         kernels
             .device()

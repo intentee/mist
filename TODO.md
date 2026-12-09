@@ -100,8 +100,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - Done: `mist_cuda_hidden_state_readout_launches` builds the readout program and hidden-state readout launches from their regions, with `CudaHiddenStateReadoutLaunchesError`; the backend wraps it as `HiddenStateReadoutLaunchesNotBuilt`.
 - Next candidates:
   - `mist_backend_cuda` (the forward-pass builder and the step plan),
-  - `mist_cuda_kernels` (per-family kernel crates),
-  - `mist_cuda_checkpoint_quantizer` (decision requests, fidelity).
+  - `mist_cuda_checkpoint_quantizer` (decision requests, fidelity): kept whole. Its evaluation requests ride the same layer-by-layer pass as the calibration requests (`QuantizationRequestsInActivationStore`), so measuring fidelity in a crate of its own would stream the model a second time.
 
 ## `mist quantize` session, 2026-12-03: start here
 
