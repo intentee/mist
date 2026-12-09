@@ -2,9 +2,9 @@ use std::num::NonZeroU32;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
-use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_dense_projection_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
+use mist_cuda_dense_projection_kernels::vocabulary_logit_projection::VocabularyLogitProjection;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_argmax_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
@@ -13,8 +13,7 @@ use crate::whole_vocabulary_argmax_per_token_chunk_error::WholeVocabularyArgmaxP
 
 #[derive(Clone, Copy, Debug)]
 pub struct WholeVocabularyArgmaxPerTokenChunk {
-    projection: LinearRows,
-    weight_dtype: LogitProjectionWeightDtype,
+    projection: VocabularyLogitProjection,
     input_row_byte_count: usize,
     fixed_shape: FixedLaunchShape,
     highest_logit_rows: HighestVocabularyLogitRows,
@@ -31,8 +30,11 @@ impl WholeVocabularyArgmaxPerTokenChunk {
         vocabulary_token_bits: CudaDeviceRegion,
         highest_logits: CudaDeviceRegion,
     ) -> Result<Self, WholeVocabularyArgmaxPerTokenChunkError> {
-        let launch = Self::launch_of(weight_dtype, projection);
-        let fixed_shape = launch.fixed_launch_shape();
+        let vocabulary_logit_projection = VocabularyLogitProjection {
+            rows: projection,
+            weight_dtype,
+        };
+        let fixed_shape = vocabulary_logit_projection.fixed_launch_shape();
 
         let highest_logit_rows = HighestVocabularyLogitRows {
             logit_rows: projection.output_rows,
@@ -41,7 +43,7 @@ impl WholeVocabularyArgmaxPerTokenChunk {
             logit_row_width: projection.output_column_count,
             highest_logits,
         };
-        launch
+        vocabulary_logit_projection
             .validate(fixed_shape)
             .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitProjectionRejected)
             .and_then(|()| {
@@ -58,8 +60,7 @@ impl WholeVocabularyArgmaxPerTokenChunk {
                 usize::try_from(projection.output_column_count.get())
                     .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitRowWidthExceedsUsize)
                     .map(|logit_row_width| Self {
-                        projection,
-                        weight_dtype,
+                        projection: vocabulary_logit_projection,
                         input_row_byte_count: input_column_count.saturating_mul(size_of::<u16>()),
                         fixed_shape,
                         highest_logit_rows,
@@ -77,7 +78,7 @@ impl WholeVocabularyArgmaxPerTokenChunk {
         first_chunk_row: usize,
         row_count: NonZeroU32,
     ) -> Result<(), WholeVocabularyArgmaxPerTokenChunkError> {
-        let chunk_row_capacity = self.projection.row_count;
+        let chunk_row_capacity = self.projection.rows.row_count;
 
         usize::try_from(row_count.get())
             .map_err(WholeVocabularyArgmaxPerTokenChunkError::HighestLogitRowCountExceedsUsize)
@@ -150,7 +151,7 @@ impl WholeVocabularyArgmaxPerTokenChunk {
             input_rows,
             row_count: chunk_row_capacity,
             ..
-        } = self.projection;
+        } = self.projection.rows;
 
         (row_count <= chunk_row_capacity)
             .then_some(())
@@ -177,17 +178,19 @@ impl WholeVocabularyArgmaxPerTokenChunk {
                 let chunk = LinearRows {
                     input_rows: chunk_input_rows,
                     row_count,
+                    ..self.projection.rows
+                };
+                let chunk_projection = VocabularyLogitProjection {
+                    rows: chunk,
                     ..self.projection
                 };
 
-                let launch = Self::launch_of(self.weight_dtype, chunk);
-
                 kernels
                     .dense_projection()
-                    .launch(
+                    .launch_vocabulary_logit_projection(
                         kernels.device(),
-                        &launch,
-                        launch.planned_launch(self.fixed_shape),
+                        &chunk_projection,
+                        chunk_projection.planned_launch(self.fixed_shape),
                     )
                     .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitChunkNotLaunched)
             })
@@ -195,16 +198,6 @@ impl WholeVocabularyArgmaxPerTokenChunk {
 
     #[must_use]
     pub const fn logit_chunk_region(&self) -> CudaDeviceRegion {
-        self.projection.output_rows
-    }
-
-    const fn launch_of(
-        weight_dtype: LogitProjectionWeightDtype,
-        rows: LinearRows,
-    ) -> DenseProjectionLaunch {
-        match weight_dtype {
-            LogitProjectionWeightDtype::Bf16 => DenseProjectionLaunch::VocabularyLogitRows(rows),
-            LogitProjectionWeightDtype::F32 => DenseProjectionLaunch::F32WeightLogitRows(rows),
-        }
+        self.projection.rows.output_rows
     }
 }

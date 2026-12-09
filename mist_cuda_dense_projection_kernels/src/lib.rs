@@ -74,3 +74,5 @@ pub mod tensor_map_cache;
 pub mod tensor_map_global_rows;
 #[cfg(feature = "cuda")]
 pub mod tensor_map_layout;
+#[cfg(feature = "cuda")]
+pub mod vocabulary_logit_projection;

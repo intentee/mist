@@ -10,7 +10,6 @@ use crate::constants::F32_AFFINE_ROWS_KIND;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KIND;
 use crate::constants::LINEAR_ROWS_KIND;
 use crate::constants::ROUTER_LOGIT_ROWS_KIND;
-use crate::constants::VOCABULARY_LOGIT_ROWS_KIND;
 use crate::dense_projection_kernel::DenseProjectionKernel;
 use crate::dense_projection_kernels_error::DenseProjectionKernelsError;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
@@ -34,7 +33,6 @@ pub enum DenseProjectionLaunch<TCount = NonZeroU32> {
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
-    VocabularyLogitRows(LinearRows<TCount>),
 }
 
 impl<TCount: CountExpression> DenseProjectionLaunch<TCount> {
@@ -62,9 +60,6 @@ impl<TCount: CountExpression> DenseProjectionLaunch<TCount> {
             Self::RouterLogitRows(arguments) => {
                 DenseProjectionLaunch::RouterLogitRows(arguments.resolve(counts))
             }
-            Self::VocabularyLogitRows(arguments) => {
-                DenseProjectionLaunch::VocabularyLogitRows(arguments.resolve(counts))
-            }
             Self::LowRankUpdatedLinearRows(arguments) => {
                 DenseProjectionLaunch::LowRankUpdatedLinearRows(arguments.resolve(counts))
             }
@@ -84,9 +79,6 @@ impl DenseProjectionLaunch {
         match self {
             Self::RouterLogitRows(projection) => {
                 projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KIND)
-            }
-            Self::VocabularyLogitRows(projection) => {
-                projection.fixed_launch_shape(VOCABULARY_LOGIT_ROWS_KIND)
             }
             Self::F32AffineRows(AffineRows { projection, .. }) => {
                 projection.fixed_launch_shape(F32_AFFINE_ROWS_KIND)
@@ -118,9 +110,6 @@ impl DenseProjectionLaunch {
             Self::RouterLogitRows(projection) => {
                 projection.planned_launch(ROUTER_LOGIT_ROWS_KIND, fixed_shape)
             }
-            Self::VocabularyLogitRows(projection) => {
-                projection.planned_launch(VOCABULARY_LOGIT_ROWS_KIND, fixed_shape)
-            }
             Self::F32AffineRows(AffineRows { projection, .. }) => {
                 projection.planned_launch(F32_AFFINE_ROWS_KIND, fixed_shape)
             }
@@ -151,9 +140,6 @@ impl DenseProjectionLaunch {
         match self {
             Self::RouterLogitRows(arguments) => {
                 arguments.validate_projection(ROUTER_LOGIT_ROWS_KIND, fixed_shape)
-            }
-            Self::VocabularyLogitRows(arguments) => {
-                arguments.validate_projection(VOCABULARY_LOGIT_ROWS_KIND, fixed_shape)
             }
             Self::F32AffineRows(arguments) => arguments.validate(fixed_shape),
             Self::F32WeightLogitRows(arguments) => {
@@ -195,9 +181,6 @@ impl<TCount> WithoutBuffers for DenseProjectionLaunch<TCount> {
             Self::LinearRows(linear_rows) => Self::LinearRows(linear_rows.without_buffers()),
             Self::RouterLogitRows(logit_rows) => {
                 Self::RouterLogitRows(logit_rows.without_buffers())
-            }
-            Self::VocabularyLogitRows(vocabulary_logit_rows) => {
-                Self::VocabularyLogitRows(vocabulary_logit_rows.without_buffers())
             }
             Self::LowRankUpdatedLinearRows(low_rank_updated_linear_rows) => {
                 Self::LowRankUpdatedLinearRows(low_rank_updated_linear_rows.without_buffers())

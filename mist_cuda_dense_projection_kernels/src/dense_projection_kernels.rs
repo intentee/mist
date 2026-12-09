@@ -26,6 +26,7 @@ use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::tensor_map_layout::TensorMapLayout;
+use crate::vocabulary_logit_projection::VocabularyLogitProjection;
 
 #[derive(Debug)]
 pub struct DenseProjectionKernels {
@@ -129,8 +130,7 @@ impl DenseProjectionKernels {
             DenseProjectionLaunch::LinearRows(arguments) => {
                 self.launch_linear_rows_encoding_tensor_maps(device, arguments, planned)
             }
-            DenseProjectionLaunch::RouterLogitRows(arguments)
-            | DenseProjectionLaunch::VocabularyLogitRows(arguments) => {
+            DenseProjectionLaunch::RouterLogitRows(arguments) => {
                 self.launch_projection(device, arguments, planned)
             }
             DenseProjectionLaunch::LowRankUpdatedLinearRows(arguments) => {
@@ -215,6 +215,20 @@ impl DenseProjectionKernels {
                 planned,
             ),
         }
+    }
+
+    /// Queues one launch of a vocabulary logit projection on the device's default stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`DenseProjectionKernelsError`] of a kernel that cannot be launched.
+    pub fn launch_vocabulary_logit_projection(
+        &self,
+        device: &CudaDevice,
+        &VocabularyLogitProjection { rows, .. }: &VocabularyLogitProjection,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        self.launch_projection(device, rows, planned)
     }
 
     /// # Errors
