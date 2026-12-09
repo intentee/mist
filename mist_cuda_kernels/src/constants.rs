@@ -30,8 +30,6 @@ const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
         kernel: CudaKernel::SplitOutputLinearMmaLargeRowGridTilesStagedByTma,
         ..LINEAR_LARGE_CALL_ROW_GRID_TILES
     };
-/// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024 (TODO.md, "Convolution channel blocks of 128 threads").
-pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
 /// Bytes of one BF16 element, the 16-bit `__nv_bfloat16` of CUDA 13.2's `cuda_bf16.h`.
 pub(crate) const BF16_ELEMENT_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add(1);
 /// The alignment of a tensor map's row stride, which must be a multiple of 16 bytes (`globalStrides` of `cuTensorMapEncodeTiled` in CUDA 13.2's `cuda.h`).
@@ -49,41 +47,6 @@ pub(crate) const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: c_uint = include!(concat
     env!("OUT_DIR"),
     "/projection_rows_kernel_rows_per_group.rs"
 ));
-/// The build script's `DELTA_RULE_TILE_COLUMNS` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_TILE_COLUMNS: NonZeroU32 =
-    include!(concat!(env!("OUT_DIR"), "/delta_rule_tile_columns.rs"));
-/// The build script's `DELTA_RULE_WARPS_PER_TILE` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_WARPS_PER_TILE: NonZeroU32 =
-    include!(concat!(env!("OUT_DIR"), "/delta_rule_warps_per_tile.rs"));
-/// The build script's `DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = include!(concat!(
-    env!("OUT_DIR"),
-    "/delta_rule_bf16_per_smallest_staged_copy.rs"
-));
-/// The build script's `DELTA_RULE_LARGEST_STAGED_COPY_BYTES` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_LARGEST_STAGED_COPY_BYTES: u32 = include!(concat!(
-    env!("OUT_DIR"),
-    "/delta_rule_largest_staged_copy_bytes.rs"
-));
-/// The build script's `DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = include!(concat!(
-    env!("OUT_DIR"),
-    "/delta_rule_value_heads_per_query_key_head_capacity.rs"
-));
-/// The build script's `DELTA_RULE_MAX_KEY_DIMENSION` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_MAX_KEY_DIMENSION: c_uint =
-    include!(concat!(env!("OUT_DIR"), "/delta_rule_max_key_dimension.rs"));
-/// The build script's `CONVOLUTION_TOKEN_CHUNK_TOKENS` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const CONVOLUTION_TOKEN_CHUNK_TOKENS: c_uint = include!(concat!(
-    env!("OUT_DIR"),
-    "/convolution_token_chunk_tokens.rs"
-));
-/// The build script's `CONVOLUTION_MAX_KERNEL_SIZE` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const CONVOLUTION_MAX_KERNEL_SIZE: c_uint =
-    include!(concat!(env!("OUT_DIR"), "/convolution_max_kernel_size.rs"));
-/// The build script's `DELTA_RULE_CHUNK_TOKENS` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_CHUNK_TOKENS: NonZeroU32 =
-    include!(concat!(env!("OUT_DIR"), "/tokens_per_delta_rule_chunk.rs"));
 /// The build script's `MAX_EXPERT_COUNT` and `MAX_EXPERTS_PER_TOKEN` (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const MIXTURE_OF_EXPERTS_LIMITS: MixtureOfExpertsLimits =
     include!(concat!(env!("OUT_DIR"), "/mixture_of_experts_limits.rs"));

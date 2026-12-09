@@ -3,17 +3,17 @@ use std::num::NonZeroU32;
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_gated_delta_rule_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
+use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_gated_delta_rule_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
-use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
-use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
-use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
-use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
-use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
-use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
-use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -237,13 +237,7 @@ impl GatedDeltaRuleCase {
                 .uploaded(&Bf16Dtype.encode_from_f32(
                     &self.query_key_value_rows(query_or_key_width, value_width)?,
                 ))?;
-        let token_positions = case_device_memory.uploaded(
-            &self
-                .token_positions()?
-                .iter()
-                .flat_map(|position| position.to_le_bytes())
-                .collect::<Vec<u8>>(),
-        )?;
+        let token_positions = case_device_memory.uploaded(&self.token_position_bytes()?)?;
         let token_gates = self.derived_token_gates(case_device_memory, kernels)?;
         let normalized_queries =
             case_device_memory.allocated(self.element_byte_count(query_or_key_width, 2)?)?;
@@ -263,7 +257,9 @@ impl GatedDeltaRuleCase {
         };
 
         kernels
+            .gated_delta_rule()
             .normalize_delta_rule_heads_and_derive_chunk_coefficients(
+                kernels.device(),
                 &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     query_columns: TokenRowColumns {
                         rows: *query_key_value_rows,
@@ -283,28 +279,32 @@ impl GatedDeltaRuleCase {
                     chunk_coefficients,
                 },
             )
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            .map_err(CudaKernelsTestsError::GatedDeltaRuleKernelNotRun)?;
         kernels
-            .gated_delta_rule_heads(&GatedDeltaRuleHeads {
-                token_inputs: DeltaRuleTokenInputs {
-                    queries: *normalized_queries,
-                    keys: *normalized_keys,
-                    values: TokenRowColumns {
-                        rows: *query_key_value_rows,
-                        row_column_count,
-                        first_column: first_value_column.get(),
+            .gated_delta_rule()
+            .gated_delta_rule_heads(
+                kernels.device(),
+                &GatedDeltaRuleHeads {
+                    token_inputs: DeltaRuleTokenInputs {
+                        queries: *normalized_queries,
+                        keys: *normalized_keys,
+                        values: TokenRowColumns {
+                            rows: *query_key_value_rows,
+                            row_column_count,
+                            first_column: first_value_column.get(),
+                        },
+                        token_gates,
+                        token_positions: *token_positions,
+                        token_count: self.token_count,
                     },
-                    token_gates,
-                    token_positions: *token_positions,
-                    token_count: self.token_count,
+                    chunk_coefficients,
+                    sequences,
+                    states: delta_rule_states,
+                    mid_segment_snapshot_saves,
+                    outputs: *outputs,
                 },
-                chunk_coefficients,
-                sequences,
-                states: delta_rule_states,
-                mid_segment_snapshot_saves,
-                outputs: *outputs,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            )
+            .map_err(CudaKernelsTestsError::GatedDeltaRuleKernelNotRun)?;
 
         Ok(DeltaRuleKernelResults {
             outputs: case_device_memory.downloaded(&outputs, &Bf16Dtype)?,
@@ -473,12 +473,16 @@ impl GatedDeltaRuleCase {
             .uploaded_derivation(case_device_memory, TokenGateInputPlacement::SeparateRows)?;
 
         kernels
-            .convolve_channels_and_derive_token_gates(&ConvolveChannelsAndDeriveTokenGates {
-                convolution: companion_convolution
-                    .uploaded_convolution(case_device_memory, &companion_convolution_states)?,
-                token_gates,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)
+            .gated_delta_rule()
+            .convolve_channels_and_derive_token_gates(
+                kernels.device(),
+                &ConvolveChannelsAndDeriveTokenGates {
+                    convolution: companion_convolution
+                        .uploaded_convolution(case_device_memory, &companion_convolution_states)?,
+                    token_gates,
+                },
+            )
+            .map_err(CudaKernelsTestsError::GatedDeltaRuleKernelNotRun)
             .map(|()| token_gates.token_gates)
     }
 
@@ -656,7 +660,7 @@ impl GatedDeltaRuleCase {
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
     }
 
-    fn token_positions(&self) -> Result<Vec<u32>, CudaKernelsTestsError> {
+    fn token_position_bytes(&self) -> Result<Vec<u8>, CudaKernelsTestsError> {
         let mut positions = vec![0; Self::usize_of(self.token_count)?];
 
         for &DeltaRuleCaseSequence {
@@ -677,7 +681,10 @@ impl GatedDeltaRuleCase {
             }
         }
 
-        Ok(positions)
+        Ok(positions
+            .iter()
+            .flat_map(|position: &u32| position.to_le_bytes())
+            .collect())
     }
 
     fn usize_of(value: NonZeroU32) -> Result<usize, CudaKernelsTestsError> {

@@ -7,8 +7,8 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SegmentChunks<TCount = NonZeroU32> {
@@ -34,8 +34,8 @@ impl<TCount: CountExpression> SegmentChunks<TCount> {
 impl SegmentChunks {
     pub(crate) fn ensure_region_holds_chunk_count(
         &self,
-        argument: KernelBufferArgument,
-    ) -> Result<(), CudaKernelsError> {
+        argument: GatedDeltaRuleBufferArgument,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             chunks,
             chunk_count,
@@ -50,7 +50,7 @@ impl SegmentChunks {
             ),
         }
         .ensure_satisfied()
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
     }
 }
 

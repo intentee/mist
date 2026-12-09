@@ -1,11 +1,11 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
 use mist_cuda_kernels_tests::delta_rule_launch_shape::DeltaRuleLaunchShape;
 
 #[test]
@@ -24,13 +24,13 @@ fn token_row_columns_past_the_row_end_are_rejected() {
     };
 
     assert!(matches!(
-        kernels.normalize_delta_rule_heads_and_derive_chunk_coefficients(
+        kernels.gated_delta_rule().normalize_delta_rule_heads_and_derive_chunk_coefficients(kernels.device(),
             &launches.normalize_delta_rule_heads_and_derive_chunk_coefficients()
         ),
-        Err(CudaKernelsError::BufferArgumentRejected(
+        Err(GatedDeltaRuleKernelsError::BufferArgumentRejected(
             KernelBufferArgumentCheckError::ColumnsPastRowEnd {
                 argument:
-                    KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsInputRows,
+                    GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsInputRows,
                 first_column: 160,
                 column_count: 128,
                 ..

@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use mist_cuda_gated_delta_rule_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::convolution_case::ConvolutionCase;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
@@ -58,12 +58,16 @@ fn token_gates_derived_beside_several_channel_blocks_equal_those_derived_beside_
             .unwrap();
 
         kernels
-            .convolve_channels_and_derive_token_gates(&ConvolveChannelsAndDeriveTokenGates {
-                convolution: convolution_case
-                    .uploaded_convolution(case_device_memory, &states)
-                    .unwrap(),
-                token_gates,
-            })
+            .gated_delta_rule()
+            .convolve_channels_and_derive_token_gates(
+                kernels.device(),
+                &ConvolveChannelsAndDeriveTokenGates {
+                    convolution: convolution_case
+                        .uploaded_convolution(case_device_memory, &states)
+                        .unwrap(),
+                    token_gates,
+                },
+            )
             .unwrap();
 
         case_device_memory

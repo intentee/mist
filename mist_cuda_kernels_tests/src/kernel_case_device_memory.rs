@@ -3,12 +3,12 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
-use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
-use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
-use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
-use mist_cuda_kernels::segment_chunks::SegmentChunks;
-use mist_cuda_kernels::slotted_sequences::SlottedSequences;
+use mist_cuda_gated_delta_rule_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_gated_delta_rule_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStateFragments;
+use mist_cuda_gated_delta_rule_kernels::segment_chunks::SegmentChunks;
+use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
 use mist_dtype::dtype::Dtype;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
 

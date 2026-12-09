@@ -3,6 +3,7 @@ use serde_json::Value;
 use mist_cuda_activation_quantization_kernels::constants::ACTIVATION_QUANTIZATION_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_cubin_kernel_launcher_tests::constants::FIXTURE_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_embedding_lookup_kernels::constants::EMBEDDING_LOOKUP_KERNEL_CLANG_COMPILATION_DATABASE;
+use mist_cuda_gated_delta_rule_kernels::constants::GATED_DELTA_RULE_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_gptq_kernels::constants::GPTQ_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_logit_argmax_kernels::constants::LOGIT_ARGMAX_KERNEL_CLANG_COMPILATION_DATABASE;
@@ -14,6 +15,7 @@ use mist_cuda_swiglu_kernels::constants::SWIGLU_KERNEL_CLANG_COMPILATION_DATABAS
 fn main() -> Result<(), serde_json::Error> {
     [
         KERNEL_CLANG_COMPILATION_DATABASE,
+        GATED_DELTA_RULE_KERNEL_CLANG_COMPILATION_DATABASE,
         PAGED_ATTENTION_KERNEL_CLANG_COMPILATION_DATABASE,
         QUANTIZATION_CALIBRATION_KERNEL_CLANG_COMPILATION_DATABASE,
         LOGIT_ARGMAX_KERNEL_CLANG_COMPILATION_DATABASE,

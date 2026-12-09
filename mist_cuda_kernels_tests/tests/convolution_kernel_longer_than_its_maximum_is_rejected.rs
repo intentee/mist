@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::convolution_case::ConvolutionCase;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
@@ -32,8 +32,8 @@ fn convolution_kernel_longer_than_its_maximum_is_rejected() {
 
     assert!(matches!(
         case.kernel_outputs(case_device_memory, &kernels, &states),
-        Err(CudaKernelsTestsError::KernelNotRun(
-            CudaKernelsError::CausalConvolveChannelsKernelLongerThanItsMaximum {
+        Err(CudaKernelsTestsError::GatedDeltaRuleKernelNotRun(
+            GatedDeltaRuleKernelsError::CausalConvolveChannelsKernelLongerThanItsMaximum {
                 kernel_size: 5,
                 max_kernel_size: 4,
             }

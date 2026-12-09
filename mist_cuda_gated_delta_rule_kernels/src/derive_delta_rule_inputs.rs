@@ -14,9 +14,9 @@ use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::convolution_states::ConvolutionStates;
 use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;
+use crate::gated_delta_rule_kernel::GatedDeltaRuleKernel;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,9 +73,9 @@ impl DeriveDeltaRuleInputs {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<GatedDeltaRuleKernel> {
         fixed_shape.planned_launch(
-            CudaKernel::DeriveDeltaRuleInputsOfOneNewTokenPerSequence,
+            GatedDeltaRuleKernel::DeriveDeltaRuleInputsOfOneNewTokenPerSequence,
             self.head_normalization_and_chunk_coefficients
                 .sequences
                 .sequence_count
@@ -83,7 +83,10 @@ impl DeriveDeltaRuleInputs {
         )
     }
 
-    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         self.ensure_parts_read_each_other()
             .and_then(|()| self.ensure_query_and_key_channels_lead())
             .and_then(|()| Self::ensure_blocks_within_grid(fixed_shape))
@@ -104,16 +107,18 @@ impl DeriveDeltaRuleInputs {
 
     fn ensure_blocks_within_grid(
         FixedLaunchShape { block_count_y, .. }: FixedLaunchShape,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         (block_count_y <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
-            .ok_or(CudaKernelsError::DeriveDeltaRuleInputsBlocksPastGridLimit {
-                block_count_y,
-                max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
-            })
+            .ok_or(
+                GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsBlocksPastGridLimit {
+                    block_count_y,
+                    max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
+                },
+            )
     }
 
-    fn ensure_parts_read_each_other(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_parts_read_each_other(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let ConvolveChannelsAndDeriveTokenGates {
             convolution:
                 CausalConvolveChannels {
@@ -144,7 +149,7 @@ impl DeriveDeltaRuleInputs {
         (coefficient_input_rows == outputs && coefficient_input_row_column_count == channel_count)
             .then_some(())
             .ok_or(
-                CudaKernelsError::DeriveDeltaRuleInputsChunkCoefficientInputsNotConvolutionOutputs {
+                GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsChunkCoefficientInputsNotConvolutionOutputs {
                     coefficient_input_rows,
                     convolution_outputs: outputs,
                     coefficient_input_row_column_count,
@@ -156,7 +161,7 @@ impl DeriveDeltaRuleInputs {
                     && coefficient_sequences.sequence_count == convolution_sequences.sequence_count)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::DeriveDeltaRuleInputsTokenAndSequenceCountNotConvolutionTokenAndSequenceCount {
+                        GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsTokenAndSequenceCountNotConvolutionTokenAndSequenceCount {
                             coefficient_token_count,
                             convolution_token_count,
                             coefficient_sequence_count: coefficient_sequences.sequence_count,
@@ -168,7 +173,7 @@ impl DeriveDeltaRuleInputs {
                 (coefficient_sequences.token_starts == convolution_sequences.token_starts)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::DeriveDeltaRuleInputsSequenceTokenStartsNotConvolutionSequenceTokenStarts {
+                        GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsSequenceTokenStartsNotConvolutionSequenceTokenStarts {
                             coefficient_token_starts: coefficient_sequences.token_starts,
                             convolution_token_starts: convolution_sequences.token_starts,
                         },
@@ -178,7 +183,7 @@ impl DeriveDeltaRuleInputs {
                 (coefficient_sequences.token_counts == convolution_sequences.token_counts)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::DeriveDeltaRuleInputsSequenceTokenCountsNotConvolutionSequenceTokenCounts {
+                        GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsSequenceTokenCountsNotConvolutionSequenceTokenCounts {
                             coefficient_token_counts: coefficient_sequences.token_counts,
                             convolution_token_counts: convolution_sequences.token_counts,
                         },
@@ -188,7 +193,7 @@ impl DeriveDeltaRuleInputs {
                 (coefficient_sequences.sequence_slots == convolution_sequences.sequence_slots)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::DeriveDeltaRuleInputsSequenceSlotsNotConvolutionSequenceSlots {
+                        GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsSequenceSlotsNotConvolutionSequenceSlots {
                             coefficient_sequence_slots: coefficient_sequences.sequence_slots,
                             convolution_sequence_slots: convolution_sequences.sequence_slots,
                         },
@@ -199,7 +204,7 @@ impl DeriveDeltaRuleInputs {
                     && value_head_count == derived_token_gates.value_head_count)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::DeriveDeltaRuleInputsTokenGatesNotDerivedTokenGates {
+                        GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsTokenGatesNotDerivedTokenGates {
                             coefficient_token_gates,
                             derived_token_gates: derived_token_gates.token_gates,
                             coefficient_value_head_count: value_head_count,
@@ -209,7 +214,7 @@ impl DeriveDeltaRuleInputs {
             })
     }
 
-    fn ensure_query_and_key_channels_lead(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_query_and_key_channels_lead(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             query_columns:
                 TokenRowColumns {
@@ -241,7 +246,7 @@ impl DeriveDeltaRuleInputs {
             && query_key_width.saturating_mul(2) <= channel_count)
             .then_some(())
             .ok_or(
-                CudaKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsNotFirst {
+                GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsNotFirst {
                     first_query_column,
                     first_key_column,
                     query_key_width,
@@ -252,7 +257,7 @@ impl DeriveDeltaRuleInputs {
                 (key_dimension.get().saturating_mul(2) <= channel_threads)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsOfHeadPastChannelThreadCount {
+                        GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsOfHeadPastChannelThreadCount {
                             key_dimension,
                             channel_thread_count: channel_threads,
                         },

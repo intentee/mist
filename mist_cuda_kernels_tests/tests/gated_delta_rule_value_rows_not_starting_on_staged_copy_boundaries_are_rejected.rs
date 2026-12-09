@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::delta_rule_launch_shape::DeltaRuleLaunchShape;
 
 #[test]
@@ -22,9 +22,11 @@ fn gated_delta_rule_value_rows_not_starting_on_staged_copy_boundaries_are_reject
     };
 
     assert!(matches!(
-        kernels.gated_delta_rule_heads(&launches.gated_delta_rule_heads()),
+        kernels
+            .gated_delta_rule()
+            .gated_delta_rule_heads(kernels.device(), &launches.gated_delta_rule_heads()),
         Err(
-            CudaKernelsError::GatedDeltaRuleHeadsValueRowsNotOnStagedCopyBoundaries {
+            GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsValueRowsNotOnStagedCopyBoundaries {
                 row_column_count: 66,
                 first_column: 0,
                 bf16_per_smallest_staged_copy: 4

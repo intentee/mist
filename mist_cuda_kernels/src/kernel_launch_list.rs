@@ -3,6 +3,8 @@ use mist_batch_dimension_expressions::counts::Counts;
 use mist_batch_dimension_expressions::round_counts::RoundCounts;
 use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_input_geometry::DeltaRuleInputGeometry;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
@@ -10,7 +12,6 @@ use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
 use crate::kernel_launch_list_entry::KernelLaunchListEntry;
 use crate::launch_geometry::LaunchGeometry;
 use crate::round_planned_launches::RoundPlannedLaunches;
@@ -30,6 +31,8 @@ pub struct KernelLaunchList<TCountExpression: CountExpression> {
         Vec<LaunchGeometry<QuantizationCalibrationLaunch<TCountExpression>>>,
     pub(crate) paged_attention_geometries:
         Vec<LaunchGeometry<PagedAttentionLaunch<TCountExpression>>>,
+    pub(crate) gated_delta_rule_geometries:
+        Vec<LaunchGeometry<GatedDeltaRuleLaunch<TCountExpression>>>,
     pub(crate) unsplit_launch_geometries:
         Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     pub(crate) launches: Vec<KernelLaunchListEntry<TCountExpression>>,
@@ -82,6 +85,11 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
                         .collect(),
                     paged_attentions: self
                         .paged_attention_geometries
+                        .iter()
+                        .map(|geometry| geometry.round_planned_launch(&round_counts))
+                        .collect(),
+                    gated_delta_rules: self
+                        .gated_delta_rule_geometries
                         .iter()
                         .map(|geometry| geometry.round_planned_launch(&round_counts))
                         .collect(),

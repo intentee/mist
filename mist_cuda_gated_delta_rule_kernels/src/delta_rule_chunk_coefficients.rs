@@ -6,7 +6,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeltaRuleChunkCoefficients {
@@ -31,8 +31,8 @@ impl DeltaRuleChunkCoefficients {
             query_scores_argument,
             decays_to_chunk_end_argument,
             decays_since_chunk_start_argument,
-        ]: [KernelBufferArgument; 4],
-    ) -> [BufferArgumentRequiredBytes<KernelBufferArgument>; 4] {
+        ]: [GatedDeltaRuleBufferArgument; 4],
+    ) -> [BufferArgumentRequiredBytes<GatedDeltaRuleBufferArgument>; 4] {
         let &Self {
             residual_weights,
             query_coefficients,

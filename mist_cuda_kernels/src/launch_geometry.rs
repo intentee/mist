@@ -5,6 +5,8 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernel::GatedDeltaRuleKernel;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKernel;
@@ -87,6 +89,17 @@ impl<TCountExpression: CountExpression> LaunchGeometry<PagedAttentionLaunch<TCou
         &self,
         round_counts: &TCountExpression::RoundCounts,
     ) -> PlannedKernelLaunch<PagedAttentionKernel> {
+        self.launch_without_buffers
+            .resolve(round_counts)
+            .planned_launch(self.fixed_shape)
+    }
+}
+
+impl<TCountExpression: CountExpression> LaunchGeometry<GatedDeltaRuleLaunch<TCountExpression>> {
+    pub fn round_planned_launch(
+        &self,
+        round_counts: &TCountExpression::RoundCounts,
+    ) -> PlannedKernelLaunch<GatedDeltaRuleKernel> {
         self.launch_without_buffers
             .resolve(round_counts)
             .planned_launch(self.fixed_shape)

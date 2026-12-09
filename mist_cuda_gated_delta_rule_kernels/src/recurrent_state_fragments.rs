@@ -5,8 +5,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RecurrentStateFragments {
@@ -20,8 +20,8 @@ impl RecurrentStateFragments {
     pub(crate) fn validate(
         &self,
         fragment_count: u32,
-        argument: KernelBufferArgument,
-    ) -> Result<(), CudaKernelsError> {
+        argument: GatedDeltaRuleBufferArgument,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             addresses,
             sequence_slot_count,
@@ -33,11 +33,13 @@ impl RecurrentStateFragments {
             .checked_add(fragment_count)
             .filter(|&fragment_end| fragment_end <= fragments_per_sequence_slot.get())
             .map(|_| ())
-            .ok_or(CudaKernelsError::RecurrentStateFragmentsPastSequenceSlot {
-                first_fragment,
-                fragment_count,
-                fragments_per_sequence_slot,
-            })
+            .ok_or(
+                GatedDeltaRuleKernelsError::RecurrentStateFragmentsPastSequenceSlot {
+                    first_fragment,
+                    fragment_count,
+                    fragments_per_sequence_slot,
+                },
+            )
             .and_then(|()| {
                 BufferArgumentRequiredBytes {
                     argument,
@@ -48,7 +50,7 @@ impl RecurrentStateFragments {
                     ),
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
             })
     }
 }

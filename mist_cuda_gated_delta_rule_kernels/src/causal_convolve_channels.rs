@@ -12,8 +12,8 @@ use mist_segment_chunk::segment_chunk::SegmentChunk;
 use crate::constants::CONVOLUTION_MAX_KERNEL_SIZE;
 use crate::constants::CONVOLUTION_TOKEN_CHUNK_TOKENS;
 use crate::convolution_states::ConvolutionStates;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBufferArguments;
 use crate::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use crate::segment_chunks::SegmentChunks;
@@ -71,7 +71,7 @@ impl CausalConvolveChannels {
         })
     }
 
-    pub(crate) fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn ensure_buffers(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             inputs,
             channel_kernels,
@@ -105,17 +105,17 @@ impl CausalConvolveChannels {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CausalConvolveChannelsInputs,
+                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsInputs,
                 allocation: inputs,
                 required_byte_count: activation_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CausalConvolveChannelsOutputs,
+                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsOutputs,
                 allocation: outputs,
                 required_byte_count: activation_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CausalConvolveChannelsChannelKernels,
+                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsChannelKernels,
                 allocation: channel_kernels,
                 required_byte_count: checked_region_byte_count(
                     &[channel_count, kernel_size],
@@ -123,33 +123,33 @@ impl CausalConvolveChannels {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CausalConvolveChannelsSequenceTokenStarts,
+                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsSequenceTokenStarts,
                 allocation: token_starts,
                 required_byte_count: sequence_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CausalConvolveChannelsSequenceTokenCounts,
+                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsSequenceTokenCounts,
                 allocation: token_counts,
                 required_byte_count: sequence_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CausalConvolveChannelsSequenceSlots,
+                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsSequenceSlots,
                 allocation: sequence_slots,
                 required_byte_count: sequence_byte_count,
             },
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-.map_err(CudaKernelsError::BufferArgumentRejected)
+.map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             token_chunks.ensure_region_holds_chunk_count(
-                KernelBufferArgument::CausalConvolveChannelsSegmentChunks,
+                GatedDeltaRuleBufferArgument::CausalConvolveChannelsSegmentChunks,
             )
         })
         .and_then(|()| {
             fragments.validate(
                 1,
-                KernelBufferArgument::CausalConvolveChannelsStateFragmentAddresses,
+                GatedDeltaRuleBufferArgument::CausalConvolveChannelsStateFragmentAddresses,
             )
         })
         .and_then(|()| {
@@ -158,18 +158,21 @@ impl CausalConvolveChannels {
                 fragments.fragments_per_sequence_slot,
                 MidSegmentSnapshotSaveBufferArguments {
                     sequence_snapshot_starts:
-                        KernelBufferArgument::CausalConvolveChannelsSequenceMidSegmentSnapshotStarts,
+                        GatedDeltaRuleBufferArgument::CausalConvolveChannelsSequenceMidSegmentSnapshotStarts,
                     sequence_snapshot_counts:
-                        KernelBufferArgument::CausalConvolveChannelsSequenceMidSegmentSnapshotCounts,
-                    snapshot_token_counts_in_segment: KernelBufferArgument::CausalConvolveChannelsMidSegmentSnapshotTokenCountsInSegment,
+                        GatedDeltaRuleBufferArgument::CausalConvolveChannelsSequenceMidSegmentSnapshotCounts,
+                    snapshot_token_counts_in_segment: GatedDeltaRuleBufferArgument::CausalConvolveChannelsMidSegmentSnapshotTokenCountsInSegment,
                     fragment_addresses:
-                        KernelBufferArgument::CausalConvolveChannelsMidSegmentSnapshotFragmentAddresses,
+                        GatedDeltaRuleBufferArgument::CausalConvolveChannelsMidSegmentSnapshotFragmentAddresses,
                 },
             )
         })
     }
 
-    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         self.ensure_shape(fixed_shape)
             .and_then(|()| self.ensure_buffers())
     }
@@ -180,13 +183,13 @@ impl CausalConvolveChannels {
             block_count_y: channel_block_count,
             ..
         }: FixedLaunchShape,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         let kernel_size = self.states.kernel_size.get();
 
         (channel_block_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
             .ok_or(
-                CudaKernelsError::CausalConvolveChannelsChannelBlocksPastGridLimit {
+                GatedDeltaRuleKernelsError::CausalConvolveChannelsChannelBlocksPastGridLimit {
                     channel_block_count,
                     max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
                 },
@@ -195,11 +198,11 @@ impl CausalConvolveChannels {
                 (kernel_size <= CONVOLUTION_MAX_KERNEL_SIZE)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::CausalConvolveChannelsKernelLongerThanItsMaximum {
-                            kernel_size,
-                            max_kernel_size: CONVOLUTION_MAX_KERNEL_SIZE,
-                        },
-                    )
+                    GatedDeltaRuleKernelsError::CausalConvolveChannelsKernelLongerThanItsMaximum {
+                        kernel_size,
+                        max_kernel_size: CONVOLUTION_MAX_KERNEL_SIZE,
+                    },
+                )
             })
     }
 }

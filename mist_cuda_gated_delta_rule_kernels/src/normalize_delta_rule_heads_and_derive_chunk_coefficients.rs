@@ -18,12 +18,12 @@ use mist_segment_chunk::segment_chunk::SegmentChunk;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use crate::delta_rule_states::DeltaRuleStates;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
+use crate::gated_delta_rule_kernel::GatedDeltaRuleKernel;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 
@@ -115,20 +115,20 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<GatedDeltaRuleKernel> {
         fixed_shape.planned_launch(
-            CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+            GatedDeltaRuleKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
             self.chunks.chunk_count.get(),
         )
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         self.ensure_shape()
             .and_then(|()| self.ensure_token_buffers())
             .and_then(|()| self.ensure_sequence_and_state_buffers())
     }
 
-    fn ensure_sequence_and_state_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_sequence_and_state_buffers(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             sequences:
                 SlottedSequences {
@@ -146,38 +146,38 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceTokenStarts,
+                argument: GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceTokenStarts,
                 allocation: token_starts,
                 required_byte_count: sequence_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceTokenCounts,
+                argument: GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceTokenCounts,
                 allocation: token_counts,
                 required_byte_count: sequence_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceSlots,
+                argument: GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceSlots,
                 allocation: sequence_slots,
                 required_byte_count: sequence_byte_count,
             },
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-.map_err(CudaKernelsError::BufferArgumentRejected)
+.map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             chunks.ensure_region_holds_chunk_count(
-                KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSegmentChunks,
+                GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSegmentChunks,
             )
         })
         .and_then(|()| {
             states.validate_chunk_fragments([
-                KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsOpenChunkRowsFragmentAddresses,
-                KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsOpenChunkKeysFragmentAddresses,
+                GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsOpenChunkRowsFragmentAddresses,
+                GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsOpenChunkKeysFragmentAddresses,
             ])
         })
     }
 
-    fn ensure_shape(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_shape(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let DeltaRuleStates {
             value_head_count,
             query_key_head_count,
@@ -194,7 +194,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
         (query_key_head_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
             .ok_or(
-                CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsQueryKeyHeadsPastGridLimit {
+                GatedDeltaRuleKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsQueryKeyHeadsPastGridLimit {
                     query_key_head_count,
                     max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
                 },
@@ -206,7 +206,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     })
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionNotWholeVectors {
+                        GatedDeltaRuleKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionNotWholeVectors {
                             key_dimension,
                             floats_per_vector,
                         },
@@ -216,7 +216,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                 (key_dimension <= DELTA_RULE_MAX_KEY_DIMENSION)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionAboveStagedMax {
+                        GatedDeltaRuleKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionAboveStagedMax {
                             key_dimension,
                             max_key_dimension: DELTA_RULE_MAX_KEY_DIMENSION,
                         },
@@ -227,7 +227,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     .is_multiple_of(query_key_head_count)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsNotGroupedByQueryKeyHeads {
+                        GatedDeltaRuleKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsNotGroupedByQueryKeyHeads {
                             value_head_count,
                             query_key_head_count,
                         },
@@ -237,7 +237,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                 (value_head_count / self.states.query_key_head_count <= DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastStagingCapacity {
+                        GatedDeltaRuleKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastStagingCapacity {
                             value_heads_per_query_key_head: value_head_count
                                 / self.states.query_key_head_count,
                             value_heads_per_query_key_head_capacity: DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY,
@@ -246,7 +246,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             })
     }
 
-    fn ensure_token_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_token_buffers(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             query_columns,
             first_key_column,
@@ -278,29 +278,29 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
 
         query_columns
             .ensure_holds(
-                KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsInputRows,
+                GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsInputRows,
                 token_count,
                 head_column_count,
                 size_of::<u16>(),
             )
-.map_err(CudaKernelsError::BufferArgumentRejected)
+.map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
             .and_then(|()| {
                 TokenRowColumns {
                     first_column: first_key_column,
                     ..query_columns
                 }
                 .ensure_holds(
-                    KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsInputRows,
+                    GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsInputRows,
                     token_count,
                     head_column_count,
                     size_of::<u16>(),
                 )
-.map_err(CudaKernelsError::BufferArgumentRejected)
+.map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 [
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsTokenGates,
+                        argument: GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsTokenGates,
                         allocation: token_gates,
                         required_byte_count: checked_region_byte_count(
                             &[token_count.get(), value_head_count.get()],
@@ -309,7 +309,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     },
                     BufferArgumentRequiredBytes {
                         argument:
-                            KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsTokenPositions,
+                            GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsTokenPositions,
                         allocation: token_positions,
                         required_byte_count: checked_region_byte_count(
                             &[token_count.get()],
@@ -318,13 +318,13 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     },
                     BufferArgumentRequiredBytes {
                         argument:
-                            KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsNormalizedQueries,
+                            GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsNormalizedQueries,
                         allocation: normalized_queries,
                         required_byte_count: normalized_byte_count,
                     },
                     BufferArgumentRequiredBytes {
                         argument:
-                            KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsNormalizedKeys,
+                            GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsNormalizedKeys,
                         allocation: normalized_keys,
                         required_byte_count: normalized_byte_count,
                     },
@@ -334,14 +334,14 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     token_count,
                     value_head_count,
                     [
-                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsResidualWeights,
-                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsQueryCoefficients,
-                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysToChunkEnd,
-                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysSinceChunkStart,
+                        GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsResidualWeights,
+                        GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsQueryCoefficients,
+                        GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysToChunkEnd,
+                        GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysSinceChunkStart,
                     ],
                 ))
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-.map_err(CudaKernelsError::BufferArgumentRejected)
+.map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
             })
     }
 }

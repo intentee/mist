@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::delta_rule_input_case::DeltaRuleInputCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -54,10 +54,17 @@ fn delta_rule_input_derivation_blocks_past_the_grid_limit_are_rejected() {
         .channel_count = channel_count;
 
     assert!(matches!(
-        kernels.derive_delta_rule_inputs_of_one_new_token_per_sequence(&uploaded.arguments),
-        Err(CudaKernelsError::DeriveDeltaRuleInputsBlocksPastGridLimit {
-            block_count_y: 65_537,
-            max_grid_block_count_y: 65_535,
-        })
+        kernels
+            .gated_delta_rule()
+            .derive_delta_rule_inputs_of_one_new_token_per_sequence(
+                kernels.device(),
+                &uploaded.arguments
+            ),
+        Err(
+            GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsBlocksPastGridLimit {
+                block_count_y: 65_537,
+                max_grid_block_count_y: 65_535,
+            }
+        )
     ));
 }

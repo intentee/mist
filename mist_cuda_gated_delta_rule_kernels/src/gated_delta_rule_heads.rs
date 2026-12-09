@@ -17,12 +17,12 @@ use crate::constants::DELTA_RULE_LARGEST_STAGED_COPY_BYTES;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_TILE_COLUMNS;
 use crate::constants::DELTA_RULE_WARPS_PER_TILE;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
+use crate::gated_delta_rule_kernel::GatedDeltaRuleKernel;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBufferArguments;
 use crate::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use crate::slotted_sequences::SlottedSequences;
@@ -81,15 +81,15 @@ impl GatedDeltaRuleHeads {
         }
     }
 
-    pub(crate) fn kernel(&self) -> CudaKernel {
+    pub(crate) fn kernel(&self) -> GatedDeltaRuleKernel {
         if self.token_inputs.token_count == self.sequences.sequence_count {
-            CudaKernel::GatedDeltaRuleHeadsOfOneNewTokenPerSequence
+            GatedDeltaRuleKernel::GatedDeltaRuleHeadsOfOneNewTokenPerSequence
         } else {
-            CudaKernel::GatedDeltaRuleHeads
+            GatedDeltaRuleKernel::GatedDeltaRuleHeads
         }
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         self.ensure_key_dimension()
             .and_then(|()| self.ensure_value_dimension())
             .and_then(|()| self.ensure_value_heads_and_tiles())
@@ -97,12 +97,12 @@ impl GatedDeltaRuleHeads {
             .and_then(|()| self.ensure_buffers())
     }
 
-    fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_buffers(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         self.ensure_token_buffers()
             .and_then(|()| self.ensure_state_buffers())
     }
 
-    fn ensure_key_dimension(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_key_dimension(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let key_dimension = self.states.key_dimension.get();
         let bf16_per_smallest_staged_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 
@@ -110,7 +110,7 @@ impl GatedDeltaRuleHeads {
             .is_multiple_of(bf16_per_smallest_staged_copy)
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeStagedCopies {
+                GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeStagedCopies {
                     key_dimension,
                     bf16_per_smallest_staged_copy,
                 },
@@ -118,14 +118,16 @@ impl GatedDeltaRuleHeads {
             .and_then(|()| {
                 (key_dimension <= DELTA_RULE_MAX_KEY_DIMENSION)
                     .then_some(())
-                    .ok_or(CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionAboveMax {
-                        key_dimension,
-                        max_key_dimension: DELTA_RULE_MAX_KEY_DIMENSION,
-                    })
+                    .ok_or(
+                        GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsKeyDimensionAboveMax {
+                            key_dimension,
+                            max_key_dimension: DELTA_RULE_MAX_KEY_DIMENSION,
+                        },
+                    )
             })
     }
 
-    fn ensure_staged_rows_on_copy_boundaries(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_staged_rows_on_copy_boundaries(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             token_inputs:
                 DeltaRuleTokenInputs {
@@ -145,18 +147,18 @@ impl GatedDeltaRuleHeads {
         let bf16_per_smallest_staged_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 
         Self::ensure_starts_on_staged_copy_boundary(
-            KernelBufferArgument::GatedDeltaRuleHeadsQueries,
+            GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsQueries,
             queries,
         )
         .and_then(|()| {
             Self::ensure_starts_on_staged_copy_boundary(
-                KernelBufferArgument::GatedDeltaRuleHeadsKeys,
+                GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsKeys,
                 keys,
             )
         })
         .and_then(|()| {
             Self::ensure_starts_on_staged_copy_boundary(
-                KernelBufferArgument::GatedDeltaRuleHeadsValues,
+                GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsValues,
                 value_rows,
             )
         })
@@ -165,7 +167,7 @@ impl GatedDeltaRuleHeads {
                 && first_column.is_multiple_of(bf16_per_smallest_staged_copy))
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsValueRowsNotOnStagedCopyBoundaries {
+                GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsValueRowsNotOnStagedCopyBoundaries {
                     row_column_count,
                     first_column,
                     bf16_per_smallest_staged_copy,
@@ -175,23 +177,23 @@ impl GatedDeltaRuleHeads {
     }
 
     fn ensure_starts_on_staged_copy_boundary(
-        argument: KernelBufferArgument,
+        argument: GatedDeltaRuleBufferArgument,
         CudaDeviceRegion { device_pointer, .. }: CudaDeviceRegion,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         let largest_staged_copy_bytes = u64::from(DELTA_RULE_LARGEST_STAGED_COPY_BYTES);
 
         device_pointer
             .is_multiple_of(largest_staged_copy_bytes)
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsArgumentNotOnStagedCopyBoundary {
+                GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsArgumentNotOnStagedCopyBoundary {
                     argument,
                     largest_staged_copy_bytes,
                 },
             )
     }
 
-    fn ensure_state_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_state_buffers(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             sequences:
                 SlottedSequences {
@@ -209,29 +211,29 @@ impl GatedDeltaRuleHeads {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceTokenStarts,
+                argument: GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsSequenceTokenStarts,
                 allocation: token_starts,
                 required_byte_count: sequence_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceTokenCounts,
+                argument: GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsSequenceTokenCounts,
                 allocation: token_counts,
                 required_byte_count: sequence_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceSlots,
+                argument: GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsSequenceSlots,
                 allocation: sequence_slots,
                 required_byte_count: sequence_byte_count,
             },
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-.map_err(CudaKernelsError::BufferArgumentRejected)
+.map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             states.validate_fragments([
-                KernelBufferArgument::GatedDeltaRuleHeadsStateFragmentAddresses,
-                KernelBufferArgument::GatedDeltaRuleHeadsOpenChunkRowsFragmentAddresses,
-                KernelBufferArgument::GatedDeltaRuleHeadsOpenChunkKeysFragmentAddresses,
+                GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsStateFragmentAddresses,
+                GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsOpenChunkRowsFragmentAddresses,
+                GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsOpenChunkKeysFragmentAddresses,
             ])
         })
         .and_then(|()| {
@@ -240,19 +242,19 @@ impl GatedDeltaRuleHeads {
                 states.fragments.fragments_per_sequence_slot,
                 MidSegmentSnapshotSaveBufferArguments {
                     sequence_snapshot_starts:
-                        KernelBufferArgument::GatedDeltaRuleHeadsSequenceMidSegmentSnapshotStarts,
+                        GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsSequenceMidSegmentSnapshotStarts,
                     sequence_snapshot_counts:
-                        KernelBufferArgument::GatedDeltaRuleHeadsSequenceMidSegmentSnapshotCounts,
+                        GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsSequenceMidSegmentSnapshotCounts,
                     snapshot_token_counts_in_segment:
-                        KernelBufferArgument::GatedDeltaRuleHeadsMidSegmentSnapshotTokenCountsInSegment,
+                        GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsMidSegmentSnapshotTokenCountsInSegment,
                     fragment_addresses:
-                        KernelBufferArgument::GatedDeltaRuleHeadsMidSegmentSnapshotFragmentAddresses,
+                        GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsMidSegmentSnapshotFragmentAddresses,
                 },
             )
         })
     }
 
-    fn ensure_token_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_token_buffers(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             token_inputs:
                 DeltaRuleTokenInputs {
@@ -286,26 +288,26 @@ impl GatedDeltaRuleHeads {
 
         values
             .ensure_holds(
-                KernelBufferArgument::GatedDeltaRuleHeadsValues,
+                GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsValues,
                 token_count,
                 u64::from(value_head_count.get()).saturating_mul(u64::from(value_dimension.get())),
                 size_of::<u16>(),
             )
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
             .and_then(|()| {
                 [
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::GatedDeltaRuleHeadsQueries,
+                        argument: GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsQueries,
                         allocation: queries,
                         required_byte_count: query_key_byte_count,
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::GatedDeltaRuleHeadsKeys,
+                        argument: GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsKeys,
                         allocation: keys,
                         required_byte_count: query_key_byte_count,
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::GatedDeltaRuleHeadsOutputs,
+                        argument: GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsOutputs,
                         allocation: outputs,
                         required_byte_count: checked_region_byte_count(
                             &[
@@ -317,7 +319,7 @@ impl GatedDeltaRuleHeads {
                         ),
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::GatedDeltaRuleHeadsTokenGates,
+                        argument: GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsTokenGates,
                         allocation: token_gates,
                         required_byte_count: checked_region_byte_count(
                             &[token_count.get(), value_head_count.get()],
@@ -325,7 +327,7 @@ impl GatedDeltaRuleHeads {
                         ),
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::GatedDeltaRuleHeadsTokenPositions,
+                        argument: GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsTokenPositions,
                         allocation: token_positions,
                         required_byte_count: checked_region_byte_count(
                             &[token_count.get()],
@@ -338,18 +340,18 @@ impl GatedDeltaRuleHeads {
                     token_count,
                     value_head_count,
                     [
-                        KernelBufferArgument::GatedDeltaRuleHeadsResidualWeights,
-                        KernelBufferArgument::GatedDeltaRuleHeadsQueryCoefficients,
-                        KernelBufferArgument::GatedDeltaRuleHeadsDecaysToChunkEnd,
-                        KernelBufferArgument::GatedDeltaRuleHeadsDecaysSinceChunkStart,
+                        GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsResidualWeights,
+                        GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsQueryCoefficients,
+                        GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsDecaysToChunkEnd,
+                        GatedDeltaRuleBufferArgument::GatedDeltaRuleHeadsDecaysSinceChunkStart,
                     ],
                 ))
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
             })
     }
 
-    fn ensure_value_dimension(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_value_dimension(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let value_dimension = self.states.value_dimension.get();
         let bf16_per_smallest_staged_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 
@@ -357,14 +359,14 @@ impl GatedDeltaRuleHeads {
             .is_multiple_of(bf16_per_smallest_staged_copy)
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeStagedCopies {
+                GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeStagedCopies {
                     value_dimension,
                     bf16_per_smallest_staged_copy,
                 },
             )
     }
 
-    fn ensure_value_heads_and_tiles(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_value_heads_and_tiles(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             states:
                 DeltaRuleStates {
@@ -386,7 +388,7 @@ impl GatedDeltaRuleHeads {
             .checked_mul(tiles_per_head)
             .is_some_and(|tile_count| tile_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
-            .ok_or(CudaKernelsError::GatedDeltaRuleHeadsTilesPastGridLimit {
+            .ok_or(GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsTilesPastGridLimit {
                 value_head_count,
                 tiles_per_head,
                 tile_columns: DELTA_RULE_TILE_COLUMNS.get(),
@@ -397,7 +399,7 @@ impl GatedDeltaRuleHeads {
                     .is_multiple_of(query_key_head_count)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::GatedDeltaRuleHeadsValueHeadsNotGroupedByQueryKeyHeads {
+                        GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsValueHeadsNotGroupedByQueryKeyHeads {
                             value_head_count,
                             query_key_head_count,
                         },

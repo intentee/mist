@@ -4,14 +4,15 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_launch::A
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_input_geometry::DeltaRuleInputGeometry;
+use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
-use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::kernel_launch::KernelLaunch;
 use crate::kernel_launch_list::KernelLaunchList;
 use crate::kernel_launch_list_entry::KernelLaunchListEntry;
@@ -34,6 +35,7 @@ pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     quantization_calibration_geometries:
         Vec<LaunchGeometry<QuantizationCalibrationLaunch<TCountExpression>>>,
     paged_attention_geometries: Vec<LaunchGeometry<PagedAttentionLaunch<TCountExpression>>>,
+    gated_delta_rule_geometries: Vec<LaunchGeometry<GatedDeltaRuleLaunch<TCountExpression>>>,
     unsplit_launch_geometries: Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     launches: Vec<KernelLaunchListEntry<TCountExpression>>,
     listed_tensor_maps: Vec<ListedTensorMap>,
@@ -51,6 +53,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             swiglu_geometries: Vec::new(),
             quantization_calibration_geometries: Vec::new(),
             paged_attention_geometries: Vec::new(),
+            gated_delta_rule_geometries: Vec::new(),
             unsplit_launch_geometries: Vec::new(),
             launches: Vec::new(),
             listed_tensor_maps: Vec::new(),
@@ -68,6 +71,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             swiglu_geometries,
             quantization_calibration_geometries,
             paged_attention_geometries,
+            gated_delta_rule_geometries,
             unsplit_launch_geometries,
             launches,
             ..
@@ -82,6 +86,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             swiglu_geometries,
             quantization_calibration_geometries,
             paged_attention_geometries,
+            gated_delta_rule_geometries,
             unsplit_launch_geometries,
             launches,
         }
@@ -102,6 +107,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                 self.push_quantization_calibration(launch)
             }
             KernelLaunch::PagedAttention(launch) => self.push_paged_attention(launch),
+            KernelLaunch::GatedDeltaRule(launch) => self.push_gated_delta_rule(launch),
             KernelLaunch::Unsplit(launch) => self.push_unsplit(*launch),
         }
     }
@@ -117,51 +123,24 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
             index: geometry_index,
-            geometry:
-                DeltaRuleInputGeometry {
-                    convolution_and_token_gates_shape,
-                    one_new_token_per_sequence_shape,
-                    ..
-                },
+            geometry,
         } = ListedGeometry::found_or_appended(
             &mut self.delta_rule_input_geometries,
             |DeltaRuleInputGeometry {
                  arguments_without_buffers: known,
                  ..
              }| *known == arguments_without_buffers,
-            || {
-                let at_capacity = arguments_without_buffers.resolve(step_capacity);
-
-                DeltaRuleInputGeometry {
-                    arguments_without_buffers,
-                    convolution_and_token_gates_shape: at_capacity
-                        .convolution_and_token_gates
-                        .fixed_launch_shape(),
-                    head_normalization_and_chunk_coefficients_shape: at_capacity
-                        .head_normalization_and_chunk_coefficients
-                        .fixed_launch_shape(),
-                    one_new_token_per_sequence_shape: at_capacity.fixed_launch_shape(),
-                }
-            },
+            || DeltaRuleInputGeometry::at_step_capacity(arguments_without_buffers, step_capacity),
         );
-        let at_capacity = arguments.resolve(&self.step_capacity);
 
-        at_capacity
-            .convolution_and_token_gates
-            .validate(convolution_and_token_gates_shape)
-            .and_then(|()| {
-                at_capacity
-                    .head_normalization_and_chunk_coefficients
-                    .validate()
-            })
-            .and_then(|()| at_capacity.validate(one_new_token_per_sequence_shape))
+        geometry
+            .validate_at_step_capacity(arguments, &self.step_capacity)
+            .map_err(CudaKernelsError::DeltaRuleInputsInvalidAtStepCapacity)
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::Unsplit(
-                    UnsplitKernelLaunchListEntry::DeltaRuleInputs {
-                        arguments: Box::new(arguments),
-                        geometry_index,
-                    },
-                ));
+                self.launches.push(KernelLaunchListEntry::DeltaRuleInputs {
+                    arguments: Box::new(arguments),
+                    geometry_index,
+                });
             })
     }
 
@@ -249,6 +228,41 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             .map_err(CudaKernelsError::EmbeddingLookupLaunchInvalidAtStepCapacity)
             .map(|()| {
                 self.launches.push(KernelLaunchListEntry::EmbeddingLookup {
+                    launch: Box::new(launch),
+                    geometry_index,
+                });
+            })
+    }
+
+    fn push_gated_delta_rule(
+        &mut self,
+        launch: GatedDeltaRuleLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            ..
+        } = ListedGeometry::found_or_appended(
+            &mut self.gated_delta_rule_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+
+        launch
+            .resolve(&self.step_capacity)
+            .validate()
+            .map_err(CudaKernelsError::GatedDeltaRuleLaunchInvalidAtStepCapacity)
+            .map(|()| {
+                self.launches.push(KernelLaunchListEntry::GatedDeltaRule {
                     launch: Box::new(launch),
                     geometry_index,
                 });

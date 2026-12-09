@@ -11,8 +11,8 @@ use mist_cuda_arena_layout::unplaced_kv_page_pool::UnplacedKvPagePool;
 use mist_cuda_arena_layout::unplaced_layer_key_or_value_slice_of_every_kv_page::UnplacedLayerKeyOrValueSliceOfEveryKvPage;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_transformer_decoder_tensor_inventory::decoder_layout::DecoderLayout;
 
 use crate::constants::MAX_BATCH_ROWS;

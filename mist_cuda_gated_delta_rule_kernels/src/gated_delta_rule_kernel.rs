@@ -1,0 +1,67 @@
+use mist_cuda_cubin_kernel_launcher::cuda_kernel_family::CudaKernelFamily;
+use mist_cuda_cubin_kernel_launcher::dynamic_shared_memory_sizing::DynamicSharedMemorySizing;
+use mist_cuda_cubin_kernel_launcher::embedded_kernel_cubin::EmbeddedKernelCubin;
+
+include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
+
+macro_rules! gated_delta_rule_kernel_family {
+    ([$($variant:ident => $kernel_name:tt),* $(,)?]) => {
+        impl CudaKernelFamily for GatedDeltaRuleKernel {
+            fn all() -> &'static [Self] {
+                &[$(Self::$variant,)*]
+            }
+
+            fn image(self) -> EmbeddedKernelCubin {
+                EmbeddedKernelCubin {
+                    cubin: match self {
+                        $(Self::$variant => {
+                            include_bytes!(concat!(env!("OUT_DIR"), "/", $kernel_name, ".cubin"))
+                        })*
+                    },
+                    function_name: match self {
+                        $(Self::$variant => kernel_function_name!($kernel_name),)*
+                    },
+                    dynamic_shared_memory: DynamicSharedMemorySizing::Unused,
+                }
+            }
+
+            fn ordinal(self) -> usize {
+                self as usize
+            }
+        }
+    };
+}
+
+gated_delta_rule_kernel_family!([
+    ConvolveChannelsAndDeriveTokenGates => "convolve_channels_and_derive_token_gates",
+    DeriveDeltaRuleInputsOfOneNewTokenPerSequence => "derive_delta_rule_inputs_of_one_new_token_per_sequence",
+    GatedDeltaRuleHeads => "gated_delta_rule_heads",
+    GatedDeltaRuleHeadsOfOneNewTokenPerSequence => "gated_delta_rule_heads_of_one_new_token_per_sequence",
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => "normalize_delta_rule_heads_and_derive_chunk_coefficients",
+]);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GatedDeltaRuleKernel {
+    ConvolveChannelsAndDeriveTokenGates,
+    DeriveDeltaRuleInputsOfOneNewTokenPerSequence,
+    GatedDeltaRuleHeads,
+    GatedDeltaRuleHeadsOfOneNewTokenPerSequence,
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+}
+
+#[cfg(test)]
+mod tests {
+    use mist_cuda_cubin_kernel_launcher::cuda_kernel_family::CudaKernelFamily;
+
+    use super::GatedDeltaRuleKernel;
+
+    #[test]
+    fn every_kernel_sits_at_its_ordinal_in_the_kernel_list() {
+        assert!(
+            GatedDeltaRuleKernel::all()
+                .iter()
+                .enumerate()
+                .all(|(index, kernel)| kernel.ordinal() == index)
+        );
+    }
+}

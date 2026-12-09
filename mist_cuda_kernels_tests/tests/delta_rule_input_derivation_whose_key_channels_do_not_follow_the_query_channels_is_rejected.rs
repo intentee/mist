@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::delta_rule_input_case::DeltaRuleInputCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -37,9 +37,14 @@ fn delta_rule_input_derivation_whose_key_channels_do_not_follow_the_query_channe
         .first_key_column = 0;
 
     assert!(matches!(
-        kernels.derive_delta_rule_inputs_of_one_new_token_per_sequence(&uploaded.arguments),
+        kernels
+            .gated_delta_rule()
+            .derive_delta_rule_inputs_of_one_new_token_per_sequence(
+                kernels.device(),
+                &uploaded.arguments
+            ),
         Err(
-            CudaKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsNotFirst {
+            GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsNotFirst {
                 first_query_column: 0,
                 first_key_column: 0,
                 query_key_width: 32,

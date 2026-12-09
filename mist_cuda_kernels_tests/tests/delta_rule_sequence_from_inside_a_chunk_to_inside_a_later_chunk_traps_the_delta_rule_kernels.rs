@@ -1,12 +1,13 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
-use mist_cuda_kernels::cuda_kernel::CudaKernel;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernel::GatedDeltaRuleKernel;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::gated_delta_rule_case::GatedDeltaRuleCase;
@@ -54,11 +55,14 @@ fn delta_rule_sequence_from_inside_a_chunk_to_inside_a_later_chunk_traps_the_del
     assert!(
         matches!(
             &ran,
-            Err(CudaKernelsTestsError::KernelNotRun(
-                CudaKernelsError::KernelNotCompleted {
-                    kernel: CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
-                    source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 })
-                }
+            Err(CudaKernelsTestsError::GatedDeltaRuleKernelNotRun(
+                GatedDeltaRuleKernelsError::KernelNotRun(
+                    LoadedCudaKernelFamilyError::KernelNotCompleted {
+                        kernel:
+                            GatedDeltaRuleKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+                        source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 })
+                    }
+                )
             ))
         ),
         "{ran:?}"

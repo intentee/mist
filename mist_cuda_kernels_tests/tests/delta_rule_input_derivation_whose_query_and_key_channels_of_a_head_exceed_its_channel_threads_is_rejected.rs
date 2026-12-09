@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::delta_rule_input_case::DeltaRuleInputCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -55,9 +55,9 @@ fn delta_rule_input_derivation_whose_query_and_key_channels_of_a_head_exceed_its
         .channel_count = channel_count;
 
     assert!(matches!(
-        kernels.derive_delta_rule_inputs_of_one_new_token_per_sequence(&uploaded.arguments),
+        kernels.gated_delta_rule().derive_delta_rule_inputs_of_one_new_token_per_sequence(kernels.device(), &uploaded.arguments),
         Err(
-            CudaKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsOfHeadPastChannelThreadCount {
+            GatedDeltaRuleKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsOfHeadPastChannelThreadCount {
                 key_dimension: rejected_key_dimension,
                 channel_thread_count: 256,
             }

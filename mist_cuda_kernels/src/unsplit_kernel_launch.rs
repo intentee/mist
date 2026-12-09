@@ -15,7 +15,6 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
-use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::group_expert_assignments::GroupExpertAssignments;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
@@ -35,7 +34,6 @@ pub enum UnsplitKernelLaunch<TCount = NonZeroU32> {
     PairedFp8E4m3AndBf16Projections(PairedFp8E4m3AndBf16Projections<TCount>),
     Fp8E4m3LinearRows(Fp8E4m3LinearRows<TCount>),
     Fp8E4m3SplitOutputLinearRows(Fp8E4m3SplitOutputLinearRows<TCount>),
-    GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
     GroupExpertAssignments(GroupExpertAssignments<TCount>),
     LinearRows(LinearRows<TCount>),
     LogitRows(LinearRows<TCount>),
@@ -68,9 +66,6 @@ impl<TCount: CountExpression> UnsplitKernelLaunch<TCount> {
             }
             Self::PairedFp8E4m3AndBf16Projections(arguments) => {
                 UnsplitKernelLaunch::PairedFp8E4m3AndBf16Projections(arguments.resolve(counts))
-            }
-            Self::GatedDeltaRuleHeads(arguments) => {
-                UnsplitKernelLaunch::GatedDeltaRuleHeads(arguments.resolve(counts))
             }
             Self::GroupExpertAssignments(arguments) => {
                 UnsplitKernelLaunch::GroupExpertAssignments(arguments.resolve(counts))
@@ -126,7 +121,6 @@ impl UnsplitKernelLaunch {
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.fixed_launch_shape(),
-            Self::GatedDeltaRuleHeads(arguments) => arguments.fixed_launch_shape(),
             Self::CombineExpertOutputs(CombineExpertOutputs { column_count, .. }) => {
                 FixedLaunchShape::block_per_row(*column_count)
             }
@@ -163,8 +157,6 @@ impl UnsplitKernelLaunch {
             Self::PairedFp8E4m3AndBf16Projections(arguments) => {
                 arguments.planned_launch(fixed_shape)
             }
-            Self::GatedDeltaRuleHeads(arguments) => fixed_shape
-                .planned_launch(arguments.kernel(), arguments.sequences.sequence_count.get()),
             Self::LinearRows(projection) => {
                 projection.planned_launch(LINEAR_ROWS_KERNEL, fixed_shape)
             }
@@ -196,7 +188,6 @@ impl UnsplitKernelLaunch {
             Self::Fp8E4m3LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.validate(fixed_shape),
-            Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
@@ -230,9 +221,6 @@ impl<TCount> WithoutBuffers for UnsplitKernelLaunch<TCount> {
                 Self::Fp8E4m3SplitOutputLinearRows(
                     fp8_e4m3_split_output_linear_rows.without_buffers(),
                 )
-            }
-            Self::GatedDeltaRuleHeads(gated_delta_rule_heads) => {
-                Self::GatedDeltaRuleHeads(gated_delta_rule_heads.without_buffers())
             }
             Self::GroupExpertAssignments(group_expert_assignments) => {
                 Self::GroupExpertAssignments(group_expert_assignments.without_buffers())

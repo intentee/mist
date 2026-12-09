@@ -10,9 +10,9 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::constants::CONVOLUTION_CHANNEL_BLOCK_THREADS;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
+use crate::gated_delta_rule_kernel::GatedDeltaRuleKernel;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::segment_chunks::SegmentChunks;
 
 const fn convolution_channel_blocks_fixed_launch_shape(
@@ -65,14 +65,17 @@ impl ConvolveChannelsAndDeriveTokenGates {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<GatedDeltaRuleKernel> {
         fixed_shape.planned_launch(
-            CudaKernel::ConvolveChannelsAndDeriveTokenGates,
+            GatedDeltaRuleKernel::ConvolveChannelsAndDeriveTokenGates,
             self.saturating_block_count_x(fixed_shape),
         )
     }
 
-    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         self.convolution
             .validate(fixed_shape)
             .and_then(|()| self.token_gates.validate())

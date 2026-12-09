@@ -54,33 +54,37 @@ use mist_cuda_arena_layout::projection_input_quantization::ProjectionInputQuanti
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
+use mist_cuda_gated_delta_rule_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_gated_delta_rule_kernels::convolution_states::ConvolutionStates;
+use mist_cuda_gated_delta_rule_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
+use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
+use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
+use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_gated_delta_rule_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStateFragments;
+use mist_cuda_gated_delta_rule_kernels::segment_chunks::SegmentChunks;
+use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
-use mist_cuda_kernels::convolution_states::ConvolutionStates;
-use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
-use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
-use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
-use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
-use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
-use mist_cuda_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
-use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
-use mist_cuda_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
-use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use mist_cuda_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
-use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::group_expert_assignments::GroupExpertAssignments;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
-use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
-use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
@@ -90,10 +94,7 @@ use mist_cuda_kernels::paired_bf16_projection::PairedBf16Projection;
 use mist_cuda_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
-use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::route_tokens::RouteTokens;
-use mist_cuda_kernels::segment_chunks::SegmentChunks;
-use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
@@ -1984,8 +1985,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                         },
                 })
                 .and_then(|()| {
-                    self.push_launch(KernelLaunch::Unsplit(Box::new(
-                        UnsplitKernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
+                    self.push_launch(KernelLaunch::GatedDeltaRule(
+                        GatedDeltaRuleLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                             token_inputs: DeltaRuleTokenInputs {
                                 queries: delta_net.normalized_queries,
                                 keys: delta_net.normalized_keys,
@@ -2000,7 +2001,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                             mid_segment_snapshot_saves: self.mid_segment_snapshot_saves(),
                             outputs: delta_net.delta_outputs,
                         }),
-                    )))
+                    ))
                 })
             })
     }

@@ -3,7 +3,7 @@ use std::iter;
 use std::num::NonZeroU32;
 
 use mist_cuda_arena_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
-use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeltaRuleChunking {

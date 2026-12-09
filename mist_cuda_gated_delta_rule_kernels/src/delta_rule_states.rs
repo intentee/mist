@@ -2,8 +2,8 @@ use std::num::NonZeroU32;
 
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,8 +20,8 @@ pub struct DeltaRuleStates {
 impl DeltaRuleStates {
     pub(crate) fn validate_chunk_fragments(
         &self,
-        [open_chunk_argument, chunk_key_argument]: [KernelBufferArgument; 2],
-    ) -> Result<(), CudaKernelsError> {
+        [open_chunk_argument, chunk_key_argument]: [GatedDeltaRuleBufferArgument; 2],
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         let &Self {
             fragments,
             first_open_chunk_rows_fragment,
@@ -47,8 +47,9 @@ impl DeltaRuleStates {
 
     pub(crate) fn validate_fragments(
         &self,
-        [value_head_argument, open_chunk_argument, chunk_key_argument]: [KernelBufferArgument; 3],
-    ) -> Result<(), CudaKernelsError> {
+        [value_head_argument, open_chunk_argument, chunk_key_argument]: [GatedDeltaRuleBufferArgument;
+            3],
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         self.fragments
             .validate(self.value_head_count.get(), value_head_argument)
             .and_then(|()| self.validate_chunk_fragments([open_chunk_argument, chunk_key_argument]))

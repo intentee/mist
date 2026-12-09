@@ -1,12 +1,12 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
-use mist_cuda_kernels::convolution_states::ConvolutionStates;
-use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use mist_cuda_gated_delta_rule_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_gated_delta_rule_kernels::convolution_states::ConvolutionStates;
+use mist_cuda_gated_delta_rule_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
-use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -102,11 +102,15 @@ impl ConvolutionCase {
             .uploaded_derivation(case_device_memory, TokenGateInputPlacement::SeparateRows)?;
 
         kernels
-            .convolve_channels_and_derive_token_gates(&ConvolveChannelsAndDeriveTokenGates {
-                convolution,
-                token_gates,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            .gated_delta_rule()
+            .convolve_channels_and_derive_token_gates(
+                kernels.device(),
+                &ConvolveChannelsAndDeriveTokenGates {
+                    convolution,
+                    token_gates,
+                },
+            )
+            .map_err(CudaKernelsTestsError::GatedDeltaRuleKernelNotRun)?;
 
         case_device_memory.downloaded(
             &CudaDeviceAllocation {

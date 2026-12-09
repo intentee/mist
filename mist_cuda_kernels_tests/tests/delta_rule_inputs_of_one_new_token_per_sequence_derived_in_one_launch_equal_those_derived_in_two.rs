@@ -36,15 +36,23 @@ fn delta_rule_inputs_of_one_new_token_per_sequence_derived_in_one_launch_equal_t
     let in_two_launches = case.uploaded(case_device_memory).unwrap();
 
     kernels
-        .derive_delta_rule_inputs_of_one_new_token_per_sequence(&in_one_launch.arguments)
+        .gated_delta_rule()
+        .derive_delta_rule_inputs_of_one_new_token_per_sequence(
+            kernels.device(),
+            &in_one_launch.arguments,
+        )
         .unwrap();
     kernels
+        .gated_delta_rule()
         .convolve_channels_and_derive_token_gates(
+            kernels.device(),
             &in_two_launches.arguments.convolution_and_token_gates,
         )
         .unwrap();
     kernels
+        .gated_delta_rule()
         .normalize_delta_rule_heads_and_derive_chunk_coefficients(
+            kernels.device(),
             &in_two_launches
                 .arguments
                 .head_normalization_and_chunk_coefficients,

@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::delta_rule_launch_shape::DeltaRuleLaunchShape;
 
 #[test]
@@ -22,11 +22,11 @@ fn chunk_coefficient_derivation_of_a_key_dimension_above_its_staged_maximum_is_r
     };
 
     assert!(matches!(
-        kernels.normalize_delta_rule_heads_and_derive_chunk_coefficients(
+        kernels.gated_delta_rule().normalize_delta_rule_heads_and_derive_chunk_coefficients(kernels.device(),
             &launches.normalize_delta_rule_heads_and_derive_chunk_coefficients()
         ),
         Err(
-            CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionAboveStagedMax {
+            GatedDeltaRuleKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionAboveStagedMax {
                 key_dimension: 160,
                 max_key_dimension: 128
             }

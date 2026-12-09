@@ -5,6 +5,9 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_launch::A
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
+use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernel::GatedDeltaRuleKernel;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKernel;
@@ -21,6 +24,14 @@ use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
+    DeltaRuleInputs {
+        arguments: Box<DeriveDeltaRuleInputs<TCountExpression>>,
+        geometry_index: usize,
+    },
+    GatedDeltaRule {
+        launch: Box<GatedDeltaRuleLaunch<TCountExpression>>,
+        geometry_index: usize,
+    },
     PagedAttention {
         launch: Box<PagedAttentionLaunch<TCountExpression>>,
         geometry_index: usize,
@@ -57,6 +68,28 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         match self {
+            Self::DeltaRuleInputs {
+                arguments,
+                geometry_index,
+            } => round_planned_launches
+                .delta_rule_inputs
+                .get(*geometry_index)
+                .copied()
+                .ok_or(
+                    CudaKernelsError::DeltaRuleInputGeometryNotInRoundPlannedLaunches {
+                        geometry_index: *geometry_index,
+                    },
+                )
+                .and_then(|planned_launches| {
+                    kernels
+                        .gated_delta_rule()
+                        .launch_delta_rule_inputs(
+                            kernels.device(),
+                            &arguments.resolve(round_counts),
+                            planned_launches,
+                        )
+                        .map_err(CudaKernelsError::GatedDeltaRuleKernelNotLaunched)
+                }),
             Self::ActivationQuantization {
                 launch,
                 geometry_index,
@@ -114,6 +147,15 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 &round_planned_launches.paged_attentions,
                 *geometry_index,
             ),
+            Self::GatedDeltaRule {
+                launch,
+                geometry_index,
+            } => Self::enqueue_gated_delta_rule(
+                kernels,
+                &launch.resolve(round_counts),
+                &round_planned_launches.gated_delta_rules,
+                *geometry_index,
+            ),
             Self::Unsplit(entry) => entry.enqueue(kernels, round_counts, round_planned_launches),
         }
     }
@@ -160,6 +202,28 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                     .embedding_lookup()
                     .launch(kernels.device(), launch, planned)
                     .map_err(CudaKernelsError::EmbeddingLookupKernelNotLaunched)
+            })
+    }
+
+    fn enqueue_gated_delta_rule(
+        kernels: &CudaKernels,
+        launch: &GatedDeltaRuleLaunch,
+        gated_delta_rules: &[PlannedKernelLaunch<GatedDeltaRuleKernel>],
+        geometry_index: usize,
+    ) -> Result<(), CudaKernelsError> {
+        gated_delta_rules
+            .get(geometry_index)
+            .copied()
+            .ok_or(
+                CudaKernelsError::GatedDeltaRuleGeometryNotInRoundPlannedLaunches {
+                    geometry_index,
+                },
+            )
+            .and_then(|planned| {
+                kernels
+                    .gated_delta_rule()
+                    .launch(kernels.device(), launch, planned)
+                    .map_err(CudaKernelsError::GatedDeltaRuleKernelNotLaunched)
             })
     }
 

@@ -5,7 +5,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
+use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBufferArguments;
 use crate::mid_segment_snapshot_saves_parameter::MidSegmentSnapshotSavesParameter;
 
@@ -39,7 +39,7 @@ impl MidSegmentSnapshotSaves {
             snapshot_token_counts_in_segment,
             fragment_addresses,
         }: MidSegmentSnapshotSaveBufferArguments,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
         let sequence_byte_count = checked_region_byte_count(&[sequence_count], size_of::<u32>());
 
         [
@@ -72,7 +72,7 @@ impl MidSegmentSnapshotSaves {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
     }
 }
 

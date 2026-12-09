@@ -1,11 +1,11 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
-use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels_tests::delta_rule_launch_shape::DeltaRuleLaunchShape;
 
 #[test]
@@ -25,16 +25,19 @@ fn gated_delta_rule_value_heads_not_grouped_by_query_key_heads_are_rejected() {
     .gated_delta_rule_heads();
 
     assert!(matches!(
-        kernels.gated_delta_rule_heads(&GatedDeltaRuleHeads {
-            states: DeltaRuleStates {
-                value_head_count: NonZeroU32::new(3).unwrap(),
-                query_key_head_count: NonZeroU32::new(2).unwrap(),
-                ..launch.states
-            },
-            ..launch
-        }),
+        kernels.gated_delta_rule().gated_delta_rule_heads(
+            kernels.device(),
+            &GatedDeltaRuleHeads {
+                states: DeltaRuleStates {
+                    value_head_count: NonZeroU32::new(3).unwrap(),
+                    query_key_head_count: NonZeroU32::new(2).unwrap(),
+                    ..launch.states
+                },
+                ..launch
+            }
+        ),
         Err(
-            CudaKernelsError::GatedDeltaRuleHeadsValueHeadsNotGroupedByQueryKeyHeads {
+            GatedDeltaRuleKernelsError::GatedDeltaRuleHeadsValueHeadsNotGroupedByQueryKeyHeads {
                 value_head_count: 3,
                 query_key_head_count: 2
             }

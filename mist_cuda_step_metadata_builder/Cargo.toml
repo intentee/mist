@@ -14,12 +14,12 @@ cuda = [
   "dep:mist_backend",
   "dep:mist_cuda_arena_layout",
   "dep:mist_cuda_device_region",
-  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_gated_delta_rule_kernels",
   "dep:mist_cuda_paged_attention_kernels",
   "dep:mist_segment_chunk",
   "dep:thiserror",
   "mist_attention_query_tile/cuda",
-  "mist_cuda_kernels/cuda",
+  "mist_cuda_gated_delta_rule_kernels/cuda",
   "mist_cuda_paged_attention_kernels/cuda",
   "mist_segment_chunk/cuda",
 ]
@@ -29,7 +29,7 @@ mist_attention_query_tile = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_gated_delta_rule_kernels = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_segment_chunk = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
