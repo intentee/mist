@@ -1,9 +1,9 @@
-use mist_decision::decision_codec::DecisionCodec;
-use mist_decision::decision_question::DecisionQuestion;
-use mist_decision::decision_question_kind::DecisionQuestionKind;
-use mist_decision::decision_request::DecisionRequest;
 use mist_decision_clef::clef_error::ClefError;
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
+use mist_decision_request::decision_question::DecisionQuestion;
+use mist_decision_request::decision_question_kind::DecisionQuestionKind;
+use mist_decision_request::decision_request::DecisionRequest;
 
 #[test]
 fn state_spelling_a_control_token_is_rejected() {

@@ -1,5 +1,5 @@
 use mist_backend_reference::reference_backend::ReferenceBackend;
-use mist_decision::decision_codec::DecisionCodec;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
 use mist_decision_over_engine_client::decision_gateway::DecisionGateway;
 use mist_engine_thread::engine_thread::EngineThread;
 use mist_engine_thread::engine_warmup::EngineWarmup;

@@ -1,10 +1,10 @@
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use mist_decision::choice_option::ChoiceOption;
-use mist_decision::decision_question::DecisionQuestion;
-use mist_decision::decision_question_kind::DecisionQuestionKind;
-use mist_decision::decision_request::DecisionRequest;
+use mist_decision_request::choice_option::ChoiceOption;
+use mist_decision_request::decision_question::DecisionQuestion;
+use mist_decision_request::decision_question_kind::DecisionQuestionKind;
+use mist_decision_request::decision_request::DecisionRequest;
 
 use crate::constants::NO_OPTION_INDEX;
 use crate::constants::YES_OPTION_INDEX;

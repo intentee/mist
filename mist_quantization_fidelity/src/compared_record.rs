@@ -1,4 +1,4 @@
-use mist_decision::question_scores::QuestionScores;
+use mist_decision_family_codec_trait::question_scores::QuestionScores;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComparedRecord {

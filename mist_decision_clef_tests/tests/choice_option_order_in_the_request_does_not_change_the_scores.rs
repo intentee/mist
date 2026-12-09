@@ -1,9 +1,9 @@
-use mist_decision::choice_option::ChoiceOption;
-use mist_decision::decision_question::DecisionQuestion;
-use mist_decision::decision_question_kind::DecisionQuestionKind;
-use mist_decision::decision_request::DecisionRequest;
-use mist_decision::question_scores::QuestionScores;
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
+use mist_decision_family_codec_trait::question_scores::QuestionScores;
+use mist_decision_request::choice_option::ChoiceOption;
+use mist_decision_request::decision_question::DecisionQuestion;
+use mist_decision_request::decision_question_kind::DecisionQuestionKind;
+use mist_decision_request::decision_request::DecisionRequest;
 
 #[test]
 fn choice_option_order_in_the_request_does_not_change_the_scores() {

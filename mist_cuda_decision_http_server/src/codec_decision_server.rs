@@ -6,7 +6,7 @@ use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
 use mist_cuda_warmed_up_engine_thread::ready_cuda_engine::ReadyCudaEngine;
-use mist_decision::decision_codec::DecisionCodec;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
 use mist_decision_over_engine_client::decision_gateway::DecisionGateway;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_engine_thread::engine_warmup::EngineWarmup;

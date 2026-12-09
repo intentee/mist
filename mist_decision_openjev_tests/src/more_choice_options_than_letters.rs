@@ -1,4 +1,4 @@
-use mist_decision::choice_option::ChoiceOption;
+use mist_decision_request::choice_option::ChoiceOption;
 
 #[must_use]
 pub fn more_choice_options_than_letters() -> Vec<ChoiceOption> {

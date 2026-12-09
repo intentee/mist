@@ -9,7 +9,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_decision = { workspace = true }
+mist_decision_family_codec_trait = { workspace = true }
 mist_philox = { workspace = true }
 thiserror = { workspace = true }
 

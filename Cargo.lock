@@ -2071,10 +2071,10 @@ dependencies = [
  "mist_cuda_checkpoint_quantizer",
  "mist_cuda_opened_device_with_kernels",
  "mist_cuda_primary_context_leak_check",
- "mist_decision",
  "mist_decision_clef",
  "mist_decision_clef_tests",
  "mist_decision_decision2",
+ "mist_decision_family_codec_trait",
  "mist_decision_kev",
  "mist_decision_openjev",
  "mist_end_of_generation_token_ids",
@@ -2250,9 +2250,10 @@ dependencies = [
  "mist_cuda_opened_device_with_kernels",
  "mist_cuda_primary_context_leak_check",
  "mist_cuda_single_layer_streaming",
- "mist_decision",
  "mist_decision_decision2",
+ "mist_decision_family_codec_trait",
  "mist_decision_kev",
+ "mist_decision_request",
  "mist_huggingface_pinned_repository",
  "mist_kev_suites_record_parser",
  "mist_model_variant",
@@ -2316,9 +2317,9 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_loaded_engine",
  "mist_cuda_warmed_up_engine_thread",
- "mist_decision",
  "mist_decision_clef",
  "mist_decision_decision2",
+ "mist_decision_family_codec_trait",
  "mist_decision_head_program_ir",
  "mist_decision_kev",
  "mist_decision_openjev",
@@ -2676,23 +2677,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_decision"
-version = "0.1.0"
-dependencies = [
- "mist_f64_vector_math",
- "mist_tokenized_decision_request",
- "mist_tokenizer",
- "serde",
- "thiserror",
-]
-
-[[package]]
 name = "mist_decision_clef"
 version = "0.1.0"
 dependencies = [
  "mist_chat_prompt",
- "mist_decision",
+ "mist_decision_family_codec_trait",
  "mist_decision_head_program_ir",
+ "mist_decision_request",
  "mist_dtype",
  "mist_dtype_bf16",
  "mist_f64_affine_layer",
@@ -2715,9 +2706,10 @@ version = "0.1.0"
 dependencies = [
  "mist_backend_reference",
  "mist_checkpoint_provenance_declaration",
- "mist_decision",
  "mist_decision_clef",
+ "mist_decision_family_codec_trait",
  "mist_decision_head_program_reference",
+ "mist_decision_request",
  "mist_decision_request_fixtures",
  "mist_dtype_bf16",
  "mist_engine_thread_tests",
@@ -2744,7 +2736,8 @@ dependencies = [
 name = "mist_decision_decision2"
 version = "0.1.0"
 dependencies = [
- "mist_decision",
+ "mist_decision_family_codec_trait",
+ "mist_decision_request",
  "mist_dtype",
  "mist_f64_affine_layer",
  "mist_f64_vector_math",
@@ -2762,8 +2755,9 @@ dependencies = [
 name = "mist_decision_decision2_tests"
 version = "0.1.0"
 dependencies = [
- "mist_decision",
  "mist_decision_decision2",
+ "mist_decision_family_codec_trait",
+ "mist_decision_request",
  "mist_decision_request_fixtures",
  "mist_dtype_f32",
  "mist_engine_thread_tests",
@@ -2774,6 +2768,18 @@ dependencies = [
  "mist_tokenized_decision_request",
  "mist_tokenizer",
  "mist_tokenizer_fixtures",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_decision_family_codec_trait"
+version = "0.1.0"
+dependencies = [
+ "mist_decision_request",
+ "mist_f64_vector_math",
+ "mist_tokenized_decision_request",
+ "mist_tokenizer",
+ "serde",
  "thiserror",
 ]
 
@@ -2799,7 +2805,8 @@ dependencies = [
 name = "mist_decision_kev"
 version = "0.1.0"
 dependencies = [
- "mist_decision",
+ "mist_decision_family_codec_trait",
+ "mist_decision_request",
  "mist_f64_affine_layer",
  "mist_f64_vector_math",
  "mist_lora_adapter_declaration",
@@ -2817,8 +2824,9 @@ dependencies = [
 name = "mist_decision_kev_tests"
 version = "0.1.0"
 dependencies = [
- "mist_decision",
+ "mist_decision_family_codec_trait",
  "mist_decision_kev",
+ "mist_decision_request",
  "mist_decision_request_fixtures",
  "mist_dtype_f32",
  "mist_engine_thread_tests",
@@ -2846,7 +2854,8 @@ version = "0.1.0"
 dependencies = [
  "mist_chat_prompt",
  "mist_chat_prompt_qwen",
- "mist_decision",
+ "mist_decision_family_codec_trait",
+ "mist_decision_request",
  "mist_model_variant",
  "mist_qwen_chat_template_variant",
  "mist_tokenized_decision_request",
@@ -2858,8 +2867,9 @@ dependencies = [
 name = "mist_decision_openjev_tests"
 version = "0.1.0"
 dependencies = [
- "mist_decision",
+ "mist_decision_family_codec_trait",
  "mist_decision_openjev",
+ "mist_decision_request",
  "mist_decision_request_fixtures",
  "mist_engine_thread_tests",
  "mist_model_variant_openjev_1_1",
@@ -2881,7 +2891,8 @@ dependencies = [
  "mist_backend",
  "mist_backend_reference",
  "mist_continuous_batching_engine",
- "mist_decision",
+ "mist_decision_family_codec_trait",
+ "mist_decision_request",
  "mist_engine_client",
  "mist_token_constraint",
  "thiserror",
@@ -2895,11 +2906,12 @@ dependencies = [
  "mist_admission_controller",
  "mist_backend_reference",
  "mist_continuous_batching_engine",
- "mist_decision",
+ "mist_decision_family_codec_trait",
  "mist_decision_kev",
  "mist_decision_kev_tests",
  "mist_decision_openjev_tests",
  "mist_decision_over_engine_client",
+ "mist_decision_request",
  "mist_engine_client",
  "mist_engine_thread",
  "mist_synchronous_decision_test_driver",
@@ -2910,10 +2922,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_decision_request"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "mist_decision_request_fixtures"
 version = "0.1.0"
 dependencies = [
- "mist_decision",
+ "mist_decision_request",
 ]
 
 [[package]]
@@ -3249,8 +3268,9 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "mist_backend",
- "mist_decision",
+ "mist_decision_family_codec_trait",
  "mist_decision_over_engine_client",
+ "mist_decision_request",
  "mist_error_chain_message",
  "mist_http_native",
  "mist_token_constraint",
@@ -3263,9 +3283,9 @@ name = "mist_http_native_decision_tests"
 version = "0.1.0"
 dependencies = [
  "mist_backend_reference",
- "mist_decision",
  "mist_decision_kev_tests",
  "mist_decision_over_engine_client_tests",
+ "mist_decision_request",
  "mist_engine_thread",
  "mist_http_native",
  "mist_http_native_decision",
@@ -3482,7 +3502,7 @@ dependencies = [
 name = "mist_kev_suites_record_parser"
 version = "0.1.0"
 dependencies = [
- "mist_decision",
+ "mist_decision_request",
  "serde",
  "serde_json",
  "thiserror",
@@ -3791,7 +3811,7 @@ dependencies = [
 name = "mist_quantization_fidelity"
 version = "0.1.0"
 dependencies = [
- "mist_decision",
+ "mist_decision_family_codec_trait",
  "mist_philox",
  "thiserror",
 ]
@@ -3982,7 +4002,8 @@ version = "0.1.0"
 dependencies = [
  "mist_backend_reference",
  "mist_continuous_batching_engine",
- "mist_decision",
+ "mist_decision_family_codec_trait",
+ "mist_decision_request",
  "mist_token_constraint_llguidance",
  "mist_tokenized_decision_request",
  "thiserror",

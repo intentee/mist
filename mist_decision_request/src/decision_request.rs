@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use crate::choice_option::ChoiceOption;
-use crate::decision_error::DecisionError;
 use crate::decision_question::DecisionQuestion;
 use crate::decision_question_kind::DecisionQuestionKind;
+use crate::decision_request_error::DecisionRequestError;
 use crate::validated_questions::ValidatedQuestions;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -15,19 +15,19 @@ pub struct DecisionRequest {
 impl DecisionRequest {
     /// # Errors
     ///
-    /// Returns the [`DecisionError`] of a request without questions, with a question name used twice, with a question without options, or with a choice option declared twice.
-    pub fn validated_questions(&self) -> Result<ValidatedQuestions<'_>, DecisionError> {
+    /// Returns the [`DecisionRequestError`] of a request without questions, with a question name used twice, with a question without options, or with a choice option declared twice.
+    pub fn validated_questions(&self) -> Result<ValidatedQuestions<'_>, DecisionRequestError> {
         let (first, later) = self
             .questions
             .split_first()
-            .ok_or(DecisionError::NoQuestions)?;
+            .ok_or(DecisionRequestError::NoQuestions)?;
         let mut question_names = BTreeSet::new();
 
         self.questions
             .iter()
             .try_for_each(|DecisionQuestion { name, kind, .. }| {
                 if !question_names.insert(name) {
-                    return Err(DecisionError::QuestionNameDuplicated {
+                    return Err(DecisionRequestError::QuestionNameDuplicated {
                         question_name: name.clone(),
                     });
                 }
@@ -37,7 +37,7 @@ impl DecisionRequest {
                         Self::validate_choice_options(name, options)
                     }
                     DecisionQuestionKind::Score { levels } if levels.is_empty() => {
-                        Err(DecisionError::QuestionWithoutOptions {
+                        Err(DecisionRequestError::QuestionWithoutOptions {
                             question_name: name.clone(),
                         })
                     }
@@ -52,9 +52,9 @@ impl DecisionRequest {
     fn validate_choice_options(
         question_name: &str,
         options: &[ChoiceOption],
-    ) -> Result<(), DecisionError> {
+    ) -> Result<(), DecisionRequestError> {
         if options.is_empty() {
-            return Err(DecisionError::QuestionWithoutOptions {
+            return Err(DecisionRequestError::QuestionWithoutOptions {
                 question_name: question_name.to_owned(),
             });
         }
@@ -65,7 +65,7 @@ impl DecisionRequest {
             if keys.insert(key) {
                 Ok(())
             } else {
-                Err(DecisionError::ChoiceOptionDuplicated {
+                Err(DecisionRequestError::ChoiceOptionDuplicated {
                     question_name: question_name.to_owned(),
                     key: key.clone(),
                 })
@@ -78,9 +78,9 @@ impl DecisionRequest {
 mod tests {
     use super::DecisionRequest;
     use crate::choice_option::ChoiceOption;
-    use crate::decision_error::DecisionError;
     use crate::decision_question::DecisionQuestion;
     use crate::decision_question_kind::DecisionQuestionKind;
+    use crate::decision_request_error::DecisionRequestError;
     use crate::validated_questions::ValidatedQuestions;
 
     fn question(name: &str, kind: DecisionQuestionKind) -> DecisionQuestion {
@@ -142,7 +142,7 @@ mod tests {
     fn request_without_questions_is_rejected() {
         assert!(matches!(
             request(Vec::new()).validated_questions(),
-            Err(DecisionError::NoQuestions)
+            Err(DecisionRequestError::NoQuestions)
         ));
     }
 
@@ -151,7 +151,7 @@ mod tests {
         assert!(matches!(
             request(vec![question("team", choice(&["a"])), question("team", choice(&["b"]))])
                 .validated_questions(),
-            Err(DecisionError::QuestionNameDuplicated { question_name }) if question_name == "team"
+            Err(DecisionRequestError::QuestionNameDuplicated { question_name }) if question_name == "team"
         ));
     }
 
@@ -159,7 +159,7 @@ mod tests {
     fn choice_without_options_is_rejected() {
         assert!(matches!(
             request(vec![question("team", choice(&[]))]).validated_questions(),
-            Err(DecisionError::QuestionWithoutOptions { question_name }) if question_name == "team"
+            Err(DecisionRequestError::QuestionWithoutOptions { question_name }) if question_name == "team"
         ));
     }
 
@@ -171,7 +171,7 @@ mod tests {
                 DecisionQuestionKind::Score { levels: Vec::new() }
             )])
             .validated_questions(),
-            Err(DecisionError::QuestionWithoutOptions { question_name }) if question_name == "urgency"
+            Err(DecisionRequestError::QuestionWithoutOptions { question_name }) if question_name == "urgency"
         ));
     }
 
@@ -179,7 +179,7 @@ mod tests {
     fn choice_option_declared_twice_is_rejected() {
         assert!(matches!(
             request(vec![question("team", choice(&["a", "a"]))]).validated_questions(),
-            Err(DecisionError::ChoiceOptionDuplicated { question_name, key })
+            Err(DecisionRequestError::ChoiceOptionDuplicated { question_name, key })
                 if question_name == "team" && key == "a"
         ));
     }

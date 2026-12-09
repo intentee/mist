@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-use mist_decision::decision_error::DecisionError;
+use mist_decision_family_codec_trait::question_scores_error::QuestionScoresError;
+use mist_decision_request::decision_request_error::DecisionRequestError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
@@ -13,7 +14,7 @@ pub enum Decision2Error {
     #[error("the {readout_vector_count} readout vectors hold no decision point vector")]
     DecisionPointVectorMissing { readout_vector_count: usize },
     #[error("the decision request is invalid")]
-    DecisionRequestInvalid(#[source] DecisionError),
+    DecisionRequestInvalid(#[source] DecisionRequestError),
     #[error("the decision head checkpoint cannot be loaded")]
     HeadCheckpointNotLoadable(#[source] SafetensorsCheckpointError),
     #[error(
@@ -39,7 +40,7 @@ pub enum Decision2Error {
     #[error("a fixed text of the Decision-2.0 prompt cannot be encoded")]
     FixedPromptTextNotEncodable(#[source] TokenizerError),
     #[error("the scores of a question are invalid")]
-    QuestionScoresInvalid(#[source] DecisionError),
+    QuestionScoresInvalid(#[source] QuestionScoresError),
     #[error("{row_readout_count} row readouts were read for {question_count} questions")]
     RowReadoutCountMismatch {
         row_readout_count: usize,

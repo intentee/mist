@@ -1,9 +1,9 @@
-use mist_decision::decision_codec::DecisionCodec;
-use mist_decision::rendered_round::RenderedRound;
 use mist_decision_clef_tests::decoded_clef_question_spans::DecodedClefQuestionSpans;
 use mist_decision_clef_tests::decoded_spans_of_every_question_kind::decoded_spans_of_every_question_kind;
 use mist_decision_clef_tests::request_with_every_question_kind::request_with_every_question_kind;
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
+use mist_decision_family_codec_trait::rendered_round::RenderedRound;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 

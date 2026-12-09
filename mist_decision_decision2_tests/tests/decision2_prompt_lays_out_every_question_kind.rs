@@ -1,9 +1,9 @@
-use mist_decision::choice_option::ChoiceOption;
-use mist_decision::decision_question::DecisionQuestion;
-use mist_decision::decision_question_kind::DecisionQuestionKind;
-use mist_decision::decision_request::DecisionRequest;
 use mist_decision_decision2::decision2_prompt_encoder::Decision2PromptEncoder;
 use mist_decision_decision2_tests::tiny_decision2_prompt_format::tiny_decision2_prompt_format;
+use mist_decision_request::choice_option::ChoiceOption;
+use mist_decision_request::decision_question::DecisionQuestion;
+use mist_decision_request::decision_question_kind::DecisionQuestionKind;
+use mist_decision_request::decision_request::DecisionRequest;
 use mist_tokenized_decision_request::decision_row::DecisionRow;
 use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
 use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;

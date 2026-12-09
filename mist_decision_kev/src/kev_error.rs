@@ -1,8 +1,8 @@
 use thiserror::Error;
 
+use mist_decision_family_codec_trait::question_scores_error::QuestionScoresError;
+use mist_decision_request::decision_request_error::DecisionRequestError;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
-
-use mist_decision::decision_error::DecisionError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 use mist_torch_checkpoint::torch_checkpoint_error::TorchCheckpointError;
 
@@ -13,9 +13,9 @@ pub enum KevError {
     #[error("a fixed text of the Kev prompt cannot be encoded")]
     FixedPromptTextNotEncodable(#[source] TokenizerError),
     #[error("the answer to a question is invalid")]
-    QuestionScoresInvalid(#[source] DecisionError),
+    QuestionScoresInvalid(#[source] QuestionScoresError),
     #[error("the decision request is invalid")]
-    DecisionRequestInvalid(#[source] DecisionError),
+    DecisionRequestInvalid(#[source] DecisionRequestError),
     #[error("the head checkpoint holds the entry {key} more than once")]
     HeadCheckpointEntryDuplicated { key: String },
     #[error("the head checkpoint has no entry {key}")]

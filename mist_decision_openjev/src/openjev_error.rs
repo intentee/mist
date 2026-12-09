@@ -4,13 +4,14 @@ use thiserror::Error;
 
 use mist_chat_prompt::chat_prompt_error::ChatPromptError;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer_error::QwenChatPromptRendererError;
-use mist_decision::decision_error::DecisionError;
+use mist_decision_family_codec_trait::question_scores_error::QuestionScoresError;
+use mist_decision_request::decision_request_error::DecisionRequestError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
 #[derive(Debug, Error)]
 pub enum OpenJevError {
     #[error("the decision request is invalid")]
-    DecisionRequestInvalid(#[source] DecisionError),
+    DecisionRequestInvalid(#[source] DecisionRequestError),
     #[error("the label token {token_id} has no logit in the readout")]
     LabelLogitMissing { token_id: u32 },
     #[error("the label {letter} cannot be encoded")]
@@ -46,7 +47,7 @@ pub enum OpenJevError {
     #[error("the question {question_index} is outside the decision request")]
     QuestionIndexOutsideRequest { question_index: usize },
     #[error("the scores of a question are invalid")]
-    QuestionScoresInvalid(#[source] DecisionError),
+    QuestionScoresInvalid(#[source] QuestionScoresError),
     #[error("{row_readout_count} row readouts were read for {row_count} rendered rows")]
     RowReadoutCountMismatch {
         row_readout_count: usize,

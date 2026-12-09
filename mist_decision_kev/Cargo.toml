@@ -9,7 +9,8 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_decision = { workspace = true }
+mist_decision_family_codec_trait = { workspace = true }
+mist_decision_request = { workspace = true }
 mist_f64_affine_layer = { workspace = true }
 mist_f64_vector_math = { workspace = true }
 mist_lora_adapter_declaration = { workspace = true }

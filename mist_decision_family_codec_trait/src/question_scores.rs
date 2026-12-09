@@ -2,8 +2,8 @@ use serde::Serialize;
 
 use mist_f64_vector_math::softmax::softmax;
 
-use crate::decision_error::DecisionError;
 use crate::option_score::OptionScore;
+use crate::question_scores_error::QuestionScoresError;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct QuestionScores {
@@ -14,8 +14,8 @@ pub struct QuestionScores {
 impl QuestionScores {
     /// # Errors
     ///
-    /// Returns [`DecisionError::OptionScoreNotFinite`] when a score is not finite, so the answer fails alone.
-    pub fn from_scores(question_name: String, scores: &[f64]) -> Result<Self, DecisionError> {
+    /// Returns [`QuestionScoresError::OptionScoreNotFinite`] when a score is not finite, so the answer fails alone.
+    pub fn from_scores(question_name: String, scores: &[f64]) -> Result<Self, QuestionScoresError> {
         Self::ensure_finite_scores(&question_name, scores).map(|()| Self {
             question_name,
             option_scores: scores
@@ -31,14 +31,17 @@ impl QuestionScores {
 
     /// # Errors
     ///
-    /// Returns [`DecisionError::OptionScoreNotFinite`] when a score is not finite, so the answer fails alone.
-    pub fn ensure_finite_scores(question_name: &str, scores: &[f64]) -> Result<(), DecisionError> {
+    /// Returns [`QuestionScoresError::OptionScoreNotFinite`] when a score is not finite, so the answer fails alone.
+    pub fn ensure_finite_scores(
+        question_name: &str,
+        scores: &[f64],
+    ) -> Result<(), QuestionScoresError> {
         scores
             .iter()
             .enumerate()
             .find(|(_, score)| !score.is_finite())
             .map_or(Ok(()), |(option_index, &score)| {
-                Err(DecisionError::OptionScoreNotFinite {
+                Err(QuestionScoresError::OptionScoreNotFinite {
                     question_name: question_name.to_owned(),
                     option_index,
                     score,
@@ -50,8 +53,8 @@ impl QuestionScores {
 #[cfg(test)]
 mod tests {
     use super::QuestionScores;
-    use crate::decision_error::DecisionError;
     use crate::option_score::OptionScore;
+    use crate::question_scores_error::QuestionScoresError;
 
     #[test]
     fn probabilities_are_the_softmax_of_the_scores() {
@@ -77,7 +80,7 @@ mod tests {
     fn non_finite_score_fails_its_answer() {
         assert!(matches!(
             QuestionScores::from_scores("team".to_owned(), &[0.0, f64::NAN]),
-            Err(DecisionError::OptionScoreNotFinite {
+            Err(QuestionScoresError::OptionScoreNotFinite {
                 question_name,
                 option_index: 1,
                 score,

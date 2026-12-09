@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use mist_decision::decision_question_kind::DecisionQuestionKind;
+use mist_decision_request::decision_question_kind::DecisionQuestionKind;
 
 use crate::native_choice_option::NativeChoiceOption;
 use crate::native_option_description::NativeOptionDescription;

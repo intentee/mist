@@ -1,4 +1,4 @@
-use mist_decision::decision_codec::DecisionCodec;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
 use mist_decision_kev::kev_error::KevError;
 use mist_decision_kev_tests::tiny_kev_decision_codec::tiny_kev_decision_codec;
 use mist_decision_request_fixtures::one_yes_or_no_question_request::one_yes_or_no_question_request;

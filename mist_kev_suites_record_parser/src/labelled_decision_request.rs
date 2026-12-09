@@ -1,4 +1,4 @@
-use mist_decision::decision_request::DecisionRequest;
+use mist_decision_request::decision_request::DecisionRequest;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LabelledDecisionRequest {

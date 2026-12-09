@@ -1,9 +1,9 @@
 use std::error::Error;
 
+use mist_decision_request::decision_request::DecisionRequest;
 use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 use crate::decision_progress::DecisionProgress;
-use crate::decision_request::DecisionRequest;
 use crate::rendered_round::RenderedRound;
 
 pub trait DecisionCodec {

@@ -1,9 +1,9 @@
-use mist_decision::decision_codec::DecisionCodec;
-use mist_decision::decision_question::DecisionQuestion;
-use mist_decision::decision_question_kind::DecisionQuestionKind;
-use mist_decision::decision_request::DecisionRequest;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
 use mist_decision_openjev::openjev_error::OpenJevError;
 use mist_decision_openjev_tests::tiny_openjev_decision_engine::tiny_openjev_decision_engine;
+use mist_decision_request::decision_question::DecisionQuestion;
+use mist_decision_request::decision_question_kind::DecisionQuestionKind;
+use mist_decision_request::decision_request::DecisionRequest;
 
 #[test]
 fn score_with_a_single_level_is_rejected() {

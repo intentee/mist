@@ -30,10 +30,10 @@ pub fn expressible_labelled_requests(
 
 #[cfg(test)]
 mod tests {
-    use mist_decision::choice_option::ChoiceOption;
-    use mist_decision::decision_question::DecisionQuestion;
-    use mist_decision::decision_question_kind::DecisionQuestionKind;
-    use mist_decision::decision_request::DecisionRequest;
+    use mist_decision_request::choice_option::ChoiceOption;
+    use mist_decision_request::decision_question::DecisionQuestion;
+    use mist_decision_request::decision_question_kind::DecisionQuestionKind;
+    use mist_decision_request::decision_request::DecisionRequest;
 
     use super::expressible_labelled_requests;
     use crate::kev_suite_records_error::KevSuiteRecordsError;

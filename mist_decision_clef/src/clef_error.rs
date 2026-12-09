@@ -3,8 +3,9 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_chat_prompt::chat_prompt_error::ChatPromptError;
-use mist_decision::decision_error::DecisionError;
+use mist_decision_family_codec_trait::question_scores_error::QuestionScoresError;
 use mist_decision_head_program_ir::readout_program_error::ReadoutProgramError;
+use mist_decision_request::decision_request_error::DecisionRequestError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
@@ -15,7 +16,7 @@ pub enum ClefError {
     )]
     AttentionProjectionNotThreeBlocks { block_length: usize },
     #[error("the decision request is invalid")]
-    DecisionRequestInvalid(#[source] DecisionError),
+    DecisionRequestInvalid(#[source] DecisionRequestError),
     #[error("a fixed text of the Clef prompt cannot be encoded")]
     FixedPromptTextNotEncodable(#[source] TokenizerError),
     #[error("the joint head checkpoint cannot be loaded")]
@@ -72,7 +73,7 @@ pub enum ClefError {
     #[error("the question {question_name} renders its instructions to no tokens")]
     QuestionSpanEmpty { question_name: String },
     #[error("the scores of a question are invalid")]
-    QuestionScoresInvalid(#[source] DecisionError),
+    QuestionScoresInvalid(#[source] QuestionScoresError),
     #[error(
         "the question type embedding of the head does not hold three blocks of {block_length} values"
     )]

@@ -1,10 +1,10 @@
-use mist_decision::choice_option::ChoiceOption;
-use mist_decision::decision_codec::DecisionCodec;
-use mist_decision::decision_question::DecisionQuestion;
-use mist_decision::decision_question_kind::DecisionQuestionKind;
-use mist_decision::decision_request::DecisionRequest;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
 use mist_decision_openjev_tests::more_choice_options_than_letters::more_choice_options_than_letters;
 use mist_decision_openjev_tests::tiny_openjev_decision_engine::tiny_openjev_decision_engine;
+use mist_decision_request::choice_option::ChoiceOption;
+use mist_decision_request::decision_question::DecisionQuestion;
+use mist_decision_request::decision_question_kind::DecisionQuestionKind;
+use mist_decision_request::decision_request::DecisionRequest;
 
 #[test]
 fn options_beyond_the_letters_are_prompted_in_near_equal_chunks() {

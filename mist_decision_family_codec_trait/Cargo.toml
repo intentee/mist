@@ -1,5 +1,5 @@
 [package]
-name = "mist_decision"
+name = "mist_decision_family_codec_trait"
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_decision_request = { workspace = true }
 mist_f64_vector_math = { workspace = true }
 mist_tokenized_decision_request = { workspace = true }
 mist_tokenizer = { workspace = true }

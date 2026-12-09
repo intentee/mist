@@ -1,4 +1,4 @@
-use mist_decision::question_scores::QuestionScores;
+use mist_decision_family_codec_trait::question_scores::QuestionScores;
 use mist_decision_kev_tests::tiny_kev_decision_engine::tiny_kev_decision_engine;
 use mist_decision_request_fixtures::question_isolation_requests::QuestionIsolationRequests;
 

@@ -1,7 +1,7 @@
-use mist_decision::decision_codec::DecisionCodec;
-use mist_decision::rendered_round::RenderedRound;
 use mist_decision_clef_tests::request_with_every_question_kind::request_with_every_question_kind;
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
+use mist_decision_family_codec_trait::rendered_round::RenderedRound;
 use mist_tokenized_decision_request::decision_row::DecisionRow;
 use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
 use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;

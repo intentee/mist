@@ -48,11 +48,11 @@ members = [
   "mist_cuda_single_layer_streaming_tests",
   "mist_cuda_step_metadata_builder",
   "mist_cuda_warmed_up_engine_thread",
-  "mist_decision",
   "mist_decision_clef",
   "mist_decision_clef_tests",
   "mist_decision_decision2",
   "mist_decision_decision2_tests",
+  "mist_decision_family_codec_trait",
   "mist_decision_head_program_ir",
   "mist_decision_head_program_reference",
   "mist_decision_kev",
@@ -61,6 +61,7 @@ members = [
   "mist_decision_openjev_tests",
   "mist_decision_over_engine_client",
   "mist_decision_over_engine_client_tests",
+  "mist_decision_request",
   "mist_decision_request_fixtures",
   "mist_delta_rule_token_gate",
   "mist_dense_float_dtype",
@@ -236,10 +237,10 @@ mist_cuda_primary_context_leak_check = { path = "mist_cuda_primary_context_leak_
 mist_cuda_single_layer_streaming = { path = "mist_cuda_single_layer_streaming" }
 mist_cuda_step_metadata_builder = { path = "mist_cuda_step_metadata_builder" }
 mist_cuda_warmed_up_engine_thread = { path = "mist_cuda_warmed_up_engine_thread" }
-mist_decision = { path = "mist_decision" }
 mist_decision_clef = { path = "mist_decision_clef" }
 mist_decision_clef_tests = { path = "mist_decision_clef_tests" }
 mist_decision_decision2 = { path = "mist_decision_decision2" }
+mist_decision_family_codec_trait = { path = "mist_decision_family_codec_trait" }
 mist_decision_head_program_ir = { path = "mist_decision_head_program_ir" }
 mist_decision_head_program_reference = { path = "mist_decision_head_program_reference" }
 mist_decision_kev = { path = "mist_decision_kev" }
@@ -248,6 +249,7 @@ mist_decision_openjev = { path = "mist_decision_openjev" }
 mist_decision_openjev_tests = { path = "mist_decision_openjev_tests" }
 mist_decision_over_engine_client = { path = "mist_decision_over_engine_client" }
 mist_decision_over_engine_client_tests = { path = "mist_decision_over_engine_client_tests" }
+mist_decision_request = { path = "mist_decision_request" }
 mist_decision_request_fixtures = { path = "mist_decision_request_fixtures" }
 mist_delta_rule_token_gate = { path = "mist_delta_rule_token_gate" }
 mist_dense_float_dtype = { path = "mist_dense_float_dtype" }

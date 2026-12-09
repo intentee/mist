@@ -16,9 +16,9 @@ cuda = [
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_loaded_engine",
   "dep:mist_cuda_warmed_up_engine_thread",
-  "dep:mist_decision",
   "dep:mist_decision_clef",
   "dep:mist_decision_decision2",
+  "dep:mist_decision_family_codec_trait",
   "dep:mist_decision_head_program_ir",
   "dep:mist_decision_kev",
   "dep:mist_decision_openjev",
@@ -54,9 +54,9 @@ mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_loaded_engine = { workspace = true, optional = true }
 mist_cuda_warmed_up_engine_thread = { workspace = true, optional = true }
-mist_decision = { workspace = true, optional = true }
 mist_decision_clef = { workspace = true, optional = true }
 mist_decision_decision2 = { workspace = true, optional = true }
+mist_decision_family_codec_trait = { workspace = true, optional = true }
 mist_decision_head_program_ir = { workspace = true, optional = true }
 mist_decision_kev = { workspace = true, optional = true }
 mist_decision_openjev = { workspace = true, optional = true }

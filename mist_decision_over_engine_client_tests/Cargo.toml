@@ -12,8 +12,9 @@ doctest = false
 
 [dependencies]
 mist_backend_reference = { workspace = true }
-mist_decision = { workspace = true }
+mist_decision_family_codec_trait = { workspace = true }
 mist_decision_over_engine_client = { workspace = true }
+mist_decision_request = { workspace = true }
 mist_engine_thread = { workspace = true }
 mist_synchronous_decision_test_driver = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }

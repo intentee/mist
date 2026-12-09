@@ -20,9 +20,10 @@ cuda = [
   "dep:mist_cuda_opened_device_with_kernels",
   "dep:mist_cuda_primary_context_leak_check",
   "dep:mist_cuda_single_layer_streaming",
-  "dep:mist_decision",
   "dep:mist_decision_decision2",
+  "dep:mist_decision_family_codec_trait",
   "dep:mist_decision_kev",
+  "dep:mist_decision_request",
   "dep:mist_huggingface_pinned_repository",
   "dep:mist_kev_suites_record_parser",
   "dep:mist_model_variant",
@@ -54,9 +55,10 @@ mist_cuda_layer_by_layer_quantization = { workspace = true, optional = true }
 mist_cuda_opened_device_with_kernels = { workspace = true, optional = true }
 mist_cuda_primary_context_leak_check = { workspace = true, optional = true }
 mist_cuda_single_layer_streaming = { workspace = true, optional = true }
-mist_decision = { workspace = true, optional = true }
 mist_decision_decision2 = { workspace = true, optional = true }
+mist_decision_family_codec_trait = { workspace = true, optional = true }
 mist_decision_kev = { workspace = true, optional = true }
+mist_decision_request = { workspace = true, optional = true }
 mist_huggingface_pinned_repository = { workspace = true, optional = true }
 mist_kev_suites_record_parser = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }

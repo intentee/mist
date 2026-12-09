@@ -66,10 +66,10 @@ mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen = { workspace = true }
 mist_checkpoint_provenance_declaration = { workspace = true }
 mist_cuda_catalogued_model_http_server_tests = { workspace = true }
-mist_decision = { workspace = true }
 mist_decision_clef = { workspace = true }
 mist_decision_clef_tests = { workspace = true }
 mist_decision_decision2 = { workspace = true }
+mist_decision_family_codec_trait = { workspace = true }
 mist_decision_kev = { workspace = true }
 mist_decision_openjev = { workspace = true }
 mist_end_of_generation_token_ids = { workspace = true }

@@ -1,7 +1,7 @@
-use mist_decision::decision_codec::DecisionCodec;
-use mist_decision::decision_error::DecisionError;
 use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_decision2_tests::tiny_decision2_engine::tiny_decision2_engine;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
+use mist_decision_family_codec_trait::question_scores_error::QuestionScoresError;
 use mist_decision_request_fixtures::one_yes_or_no_question_request::one_yes_or_no_question_request;
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
@@ -20,7 +20,7 @@ fn decision2_non_finite_hidden_state_fails_the_question() {
                 }]
             ),
         Err(Decision2Error::QuestionScoresInvalid(
-            DecisionError::OptionScoreNotFinite {
+            QuestionScoresError::OptionScoreNotFinite {
                 option_index: 0,
                 ..
             }

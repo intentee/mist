@@ -1,11 +1,11 @@
 use mist_admission_controller::admission_controller_error::AdmissionControllerError;
 use mist_continuous_batching_engine::inference_engine_error::InferenceEngineError;
-use mist_decision::decision_question::DecisionQuestion;
-use mist_decision::decision_question_kind::DecisionQuestionKind;
-use mist_decision::decision_request::DecisionRequest;
 use mist_decision_kev_tests::tiny_kev_decision_engine::tiny_kev_decision_engine;
 use mist_decision_over_engine_client::decision_gateway_error::DecisionGatewayError;
 use mist_decision_over_engine_client_tests::tiny_decision_gateway::TinyDecisionGateway;
+use mist_decision_request::decision_question::DecisionQuestion;
+use mist_decision_request::decision_question_kind::DecisionQuestionKind;
+use mist_decision_request::decision_request::DecisionRequest;
 use mist_engine_client::engine_client_error::EngineClientError;
 
 #[tokio::test]

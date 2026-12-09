@@ -1,9 +1,9 @@
 use mist_backend::backend::Backend;
-use mist_decision::decision_codec::DecisionCodec;
-use mist_decision::decision_progress::DecisionProgress;
-use mist_decision::decision_request::DecisionRequest;
-use mist_decision::question_scores::QuestionScores;
-use mist_decision::rendered_round::RenderedRound;
+use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
+use mist_decision_family_codec_trait::decision_progress::DecisionProgress;
+use mist_decision_family_codec_trait::question_scores::QuestionScores;
+use mist_decision_family_codec_trait::rendered_round::RenderedRound;
+use mist_decision_request::decision_request::DecisionRequest;
 use mist_engine_client::engine_client::EngineClient;
 use mist_token_constraint::token_constraint::TokenConstraint;
 

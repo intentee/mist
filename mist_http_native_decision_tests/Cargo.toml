@@ -24,7 +24,7 @@ mist_token_constraint_llguidance = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_decision = { workspace = true }
+mist_decision_request = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 

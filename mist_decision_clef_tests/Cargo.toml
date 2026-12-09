@@ -13,9 +13,10 @@ doctest = false
 [dependencies]
 mist_backend_reference = { workspace = true }
 mist_checkpoint_provenance_declaration = { workspace = true }
-mist_decision = { workspace = true }
 mist_decision_clef = { workspace = true }
+mist_decision_family_codec_trait = { workspace = true }
 mist_decision_head_program_reference = { workspace = true }
+mist_decision_request = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
 mist_engine_thread_tests = { workspace = true }
 mist_f64_transformer_qwen3_5_loader = { workspace = true }

@@ -1,5 +1,5 @@
-use mist_decision::option_score::OptionScore;
-use mist_decision::question_scores::QuestionScores;
+use mist_decision_family_codec_trait::option_score::OptionScore;
+use mist_decision_family_codec_trait::question_scores::QuestionScores;
 
 use crate::accuracy_difference_interval::AccuracyDifferenceInterval;
 use crate::compared_record::ComparedRecord;
@@ -154,8 +154,8 @@ impl QuantizationFidelity {
 
 #[cfg(test)]
 mod tests {
-    use mist_decision::option_score::OptionScore;
-    use mist_decision::question_scores::QuestionScores;
+    use mist_decision_family_codec_trait::option_score::OptionScore;
+    use mist_decision_family_codec_trait::question_scores::QuestionScores;
 
     use super::QuantizationFidelity;
     use crate::compared_record::ComparedRecord;

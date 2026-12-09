@@ -1,7 +1,7 @@
+use mist_decision_request::decision_request::DecisionRequest;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 
 use crate::decision_codec::DecisionCodec;
-use crate::decision_request::DecisionRequest;
 use crate::rendered_round::RenderedRound;
 
 pub trait DecisionRenderingWithMemoizedTokenization: DecisionCodec {
