@@ -6,11 +6,11 @@ use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
 use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use mist_cuda_kernels_tests::add_rms_norm_rows_case::AddRmsNormRowsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 
 #[test]
 fn fp8_e4m3_rows_quantized_while_normalizing_equal_rows_quantized_after_normalizing() {
@@ -26,20 +26,20 @@ fn fp8_e4m3_rows_quantized_while_normalizing_equal_rows_quantized_after_normaliz
             .downloaded_bytes(&CudaDeviceAllocation { region })
             .unwrap()
     };
-    let quantized_rows = || Fp8E4m3TokenRows {
+    let quantized_rows = || Fp8E4m3ActivationRowsAndRowScales {
         code_rows: *case_device_memory.allocated(5 * 1040).unwrap(),
-        token_scales: *case_device_memory.allocated(5 * size_of::<f32>()).unwrap(),
+        row_scales: *case_device_memory.allocated(5 * size_of::<f32>()).unwrap(),
     };
     let outputs_of = |AddRmsNormRows {
                           sum_rows,
                           normalized_rows,
                           ..
                       }: AddRmsNormRows,
-                      Fp8E4m3TokenRows {
+                      Fp8E4m3ActivationRowsAndRowScales {
                           code_rows,
-                          token_scales,
-                      }: Fp8E4m3TokenRows| {
-        [sum_rows, normalized_rows, code_rows, token_scales].map(downloaded)
+                          row_scales,
+                      }: Fp8E4m3ActivationRowsAndRowScales| {
+        [sum_rows, normalized_rows, code_rows, row_scales].map(downloaded)
     };
 
     let separately = {

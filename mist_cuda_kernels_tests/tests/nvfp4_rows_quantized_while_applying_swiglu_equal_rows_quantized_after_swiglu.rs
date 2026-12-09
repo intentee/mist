@@ -4,12 +4,12 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -53,7 +53,7 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
             .allocated(usize::try_from(row_count * row_byte_count.get()).unwrap())
             .unwrap()
     };
-    let quantized_rows = || Nvfp4QuantizedRows {
+    let quantized_rows = || Nvfp4ActivationRowsAndBlockScales {
         packed_code_rows: rows_of(row_bytes.packed_byte_count()),
         block_scale_rows: rows_of(row_bytes.block_scale_byte_count()),
     };
@@ -62,10 +62,10 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
         row_column_count: NonZeroU32::new(2 * column_count).unwrap(),
         first_column,
     };
-    let downloaded = |Nvfp4QuantizedRows {
+    let downloaded = |Nvfp4ActivationRowsAndBlockScales {
                           packed_code_rows,
                           block_scale_rows,
-                      }: Nvfp4QuantizedRows| {
+                      }: Nvfp4ActivationRowsAndBlockScales| {
         [packed_code_rows, block_scale_rows].map(|region: CudaDeviceRegion| {
             case_device_memory
                 .downloaded_bytes(&CudaDeviceAllocation { region })

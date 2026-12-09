@@ -9,10 +9,10 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
 use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 
 use crate::constants::FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,7 +20,7 @@ pub struct QuantizeFp8E4m3TokenRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub token_count: TCount,
     pub column_count: NonZeroU32,
-    pub quantized_rows: Fp8E4m3TokenRows,
+    pub quantized_rows: Fp8E4m3ActivationRowsAndRowScales,
 }
 
 impl<TCount: CountExpression> QuantizeFp8E4m3TokenRows<TCount> {
@@ -60,9 +60,9 @@ impl QuantizeFp8E4m3TokenRows {
             token_count,
             column_count,
             quantized_rows:
-                Fp8E4m3TokenRows {
+                Fp8E4m3ActivationRowsAndRowScales {
                     code_rows,
-                    token_scales,
+                    row_scales,
                 },
         } = self;
 
@@ -85,7 +85,7 @@ impl QuantizeFp8E4m3TokenRows {
             },
             BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsTokenScales,
-                allocation: token_scales,
+                allocation: row_scales,
                 required_byte_count: checked_region_byte_count(
                     &[token_count.get()],
                     size_of::<f32>(),
@@ -101,7 +101,7 @@ impl QuantizeFp8E4m3TokenRows {
         let &Self {
             input_rows,
             column_count,
-            quantized_rows: Fp8E4m3TokenRows { code_rows, .. },
+            quantized_rows: Fp8E4m3ActivationRowsAndRowScales { code_rows, .. },
             ..
         } = self;
         let max_column_count = MAX_THREADS_PER_BLOCK

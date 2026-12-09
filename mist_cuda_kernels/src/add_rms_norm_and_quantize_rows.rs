@@ -5,15 +5,15 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
+use mist_cuda_quantized_activation_row_formats::nvfp4_quantized_rows_layout::Nvfp4QuantizedRowsLayout;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::normalized_rows_quantization::NormalizedRowsQuantization;
-use crate::nvfp4_quantized_rows_layout::Nvfp4QuantizedRowsLayout;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AddRmsNormAndQuantizeRows<TCount = NonZeroU32> {
@@ -55,9 +55,9 @@ impl AddRmsNormAndQuantizeRows {
 
         norm.validate_for_kernel(self.kernel())
             .and_then(|()| match quantization {
-                NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3TokenRows {
+                NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3ActivationRowsAndRowScales {
                     code_rows,
-                    token_scales,
+                    row_scales,
                 }) => code_rows
                     .device_pointer
                     .is_multiple_of(u64::from(fp8_e4m3_code_bytes_per_vector))
@@ -79,7 +79,7 @@ impl AddRmsNormAndQuantizeRows {
                 },
                 BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3TokenScales,
-                    allocation: token_scales,
+                    allocation: row_scales,
                     required_byte_count: checked_region_byte_count(
                         &[token_count.get()],
                         size_of::<f32>(),
@@ -115,6 +115,7 @@ impl AddRmsNormAndQuantizeRows {
                                 KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
                                 KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
                             ])
+                            .map_err(CudaKernelsError::QuantizedActivationRowsRejected)
                         })
                         .and_then(|()| {
                             let argument =

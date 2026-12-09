@@ -1,17 +1,17 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
-use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
 #[derive(Clone, Copy, Debug)]
 pub enum ProjectionInput<'region> {
     Bf16(&'region CudaDeviceRegion),
     Fp8E4m3 {
         bf16_rows: &'region CudaDeviceRegion,
-        fp8_e4m3_token_rows: Fp8E4m3TokenRows,
+        fp8_e4m3_token_rows: Fp8E4m3ActivationRowsAndRowScales,
     },
     Nvfp4 {
         bf16_rows: &'region CudaDeviceRegion,
-        nvfp4_quantized_rows: Nvfp4QuantizedRows,
+        nvfp4_quantized_rows: Nvfp4ActivationRowsAndBlockScales,
     },
 }
 

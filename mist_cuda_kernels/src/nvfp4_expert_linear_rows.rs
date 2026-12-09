@@ -9,6 +9,7 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::PROJECTION_TILE;
@@ -20,7 +21,6 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::mma_operand_start_alignment::MmaOperandStartAlignment;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
-use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::projection_grid::ProjectionGrid;
 
 const fn nvfp4_expert_tile_fixed_launch_shape(output_column_count: NonZeroU32) -> FixedLaunchShape {
@@ -155,7 +155,7 @@ impl Nvfp4ExpertLinearRows {
             .expert_count
             .get()
             .saturating_mul(output_column_count.get());
-        let Nvfp4QuantizedRows {
+        let Nvfp4ActivationRowsAndBlockScales {
             packed_code_rows,
             block_scale_rows: input_block_scale_rows,
         } = self.input_token_rows();
@@ -264,7 +264,7 @@ impl Nvfp4ExpertLinearRows {
         }
     }
 
-    const fn input_token_rows(&self) -> Nvfp4QuantizedRows {
+    const fn input_token_rows(&self) -> Nvfp4ActivationRowsAndBlockScales {
         match self.input_rows {
             Nvfp4ExpertInputRows::GroupedRows(grouped_rows) => grouped_rows,
             Nvfp4ExpertInputRows::TokenRows { token_rows, .. } => token_rows,
@@ -281,7 +281,7 @@ impl Nvfp4ExpertLinearRows {
     }
 
     const fn mma_operands(&self) -> [CudaDeviceRegion; 4] {
-        let Nvfp4QuantizedRows {
+        let Nvfp4ActivationRowsAndBlockScales {
             packed_code_rows,
             block_scale_rows,
         } = self.input_token_rows();

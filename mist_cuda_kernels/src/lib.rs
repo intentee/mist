@@ -75,8 +75,6 @@ mod fp8_e4m3_split_output_buffer_names;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_split_output_linear_rows;
 #[cfg(feature = "cuda")]
-pub mod fp8_e4m3_token_rows;
-#[cfg(feature = "cuda")]
 pub mod fp8_e4m3_weight;
 #[cfg(feature = "cuda")]
 pub mod gated_delta_rule_heads;
@@ -150,14 +148,6 @@ pub mod nvfp4_linear_rows;
 mod nvfp4_linear_tensor_maps;
 #[cfg(feature = "cuda")]
 mod nvfp4_operand_tensor_maps;
-#[cfg(feature = "cuda")]
-pub mod nvfp4_quantized_rows;
-#[cfg(feature = "cuda")]
-pub mod nvfp4_quantized_rows_layout;
-#[cfg(feature = "cuda")]
-mod nvfp4_row_blocks;
-#[cfg(feature = "cuda")]
-mod nvfp4_row_quantization;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_weight;
 #[cfg(feature = "cuda")]

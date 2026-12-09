@@ -3,14 +3,13 @@ use std::num::NonZeroU32;
 use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-
-use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Nvfp4ExpertInputRows<TCount> {
-    GroupedRows(Nvfp4QuantizedRows),
+    GroupedRows(Nvfp4ActivationRowsAndBlockScales),
     TokenRows {
-        token_rows: Nvfp4QuantizedRows,
+        token_rows: Nvfp4ActivationRowsAndBlockScales,
         token_count: TCount,
         grouped_row_token_indices: CudaDeviceRegion,
     },

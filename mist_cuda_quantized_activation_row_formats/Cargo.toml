@@ -1,0 +1,29 @@
+[package]
+name = "mist_cuda_quantized_activation_row_formats"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_cuda_cubin_kernel_launcher",
+  "dep:mist_cuda_device_region",
+  "dep:mist_cuda_kernel_buffer_argument_checks",
+  "dep:mist_nvfp4_row_bytes",
+  "dep:thiserror",
+  "mist_cuda_cubin_kernel_launcher/cuda",
+]
+
+[dependencies]
+mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
+mist_cuda_device_region = { workspace = true, optional = true }
+mist_cuda_kernel_buffer_argument_checks = { workspace = true, optional = true }
+mist_nvfp4_row_bytes = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true

@@ -10,6 +10,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_driver_api::cuda_tensor_map_swizzle::CudaTensorMapSwizzle;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::PROJECTION_TILE;
@@ -21,7 +22,6 @@ use crate::mma_operand_start_alignment::MmaOperandStartAlignment;
 use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::nvfp4_operand_tensor_maps::Nvfp4OperandTensorMaps;
-use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::projection_grid::ProjectionGrid;
 use crate::projection_launch_shape::ProjectionLaunchShape;
@@ -31,7 +31,7 @@ use crate::tensor_map_layout::TensorMapLayout;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
-    pub input_rows: Nvfp4QuantizedRows,
+    pub input_rows: Nvfp4ActivationRowsAndBlockScales,
     pub weight: Nvfp4Weight,
     pub accumulator_scales: CudaDeviceRegion,
     pub output_columns_per_accumulator_scale: NonZeroU32,
@@ -111,7 +111,7 @@ impl Nvfp4LinearRows {
     ) -> Result<Option<Nvfp4LinearTensorMaps>, CudaKernelsError> {
         let &Self {
             input_rows:
-                Nvfp4QuantizedRows {
+                Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows,
                     block_scale_rows: input_block_scale_rows,
                 },
@@ -219,7 +219,7 @@ impl Nvfp4LinearRows {
     fn buffer_requirements(&self) -> [BufferArgumentRequiredBytes<KernelBufferArgument>; 6] {
         let &Self {
             input_rows:
-                Nvfp4QuantizedRows {
+                Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows,
                     block_scale_rows: input_block_scale_rows,
                 },

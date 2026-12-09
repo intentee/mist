@@ -8,11 +8,11 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::projection_grid::ProjectionGrid;
@@ -24,7 +24,7 @@ use crate::tensor_map_layout::TensorMapLayout;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fp8E4m3LinearRows<TCount = NonZeroU32> {
-    pub input_rows: Fp8E4m3TokenRows,
+    pub input_rows: Fp8E4m3ActivationRowsAndRowScales,
     pub weight: Fp8E4m3Weight,
     pub row_count: TCount,
     pub input_column_count: NonZeroU32,
@@ -103,9 +103,9 @@ impl Fp8E4m3LinearRows {
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         let &Self {
             input_rows:
-                Fp8E4m3TokenRows {
+                Fp8E4m3ActivationRowsAndRowScales {
                     code_rows: input_code_rows,
-                    token_scales,
+                    row_scales,
                 },
             weight:
                 Fp8E4m3Weight {
@@ -152,7 +152,7 @@ impl Fp8E4m3LinearRows {
                 },
                 BufferArgumentRequiredBytes {
                     argument: KernelBufferArgument::Fp8E4m3LinearRowsTokenScales,
-                    allocation: token_scales,
+                    allocation: row_scales,
                     required_byte_count: checked_region_byte_count(
                         &[row_count.get()],
                         size_of::<f32>(),

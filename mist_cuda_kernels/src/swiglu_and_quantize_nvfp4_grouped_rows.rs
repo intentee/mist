@@ -12,6 +12,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::buffer_start_sixteen_byte_alignment_check::BufferStartSixteenByteAlignmentCheck;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
+use mist_cuda_quantized_activation_row_formats::nvfp4_row_blocks::Nvfp4RowBlocks;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
@@ -21,8 +23,6 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
-use crate::nvfp4_row_blocks::Nvfp4RowBlocks;
 use crate::token_row_columns::TokenRowColumns;
 
 const fn thread_per_expert_tile_nvfp4_block_fixed_launch_shape(
@@ -50,7 +50,7 @@ pub struct SwigluAndQuantizeNvfp4GroupedRows<TCount = NonZeroU32> {
     pub routing: ExpertRouting,
     pub expert_tiles: ExpertTiles,
     pub assignment_count: TCount,
-    pub quantized_rows: Nvfp4QuantizedRows,
+    pub quantized_rows: Nvfp4ActivationRowsAndBlockScales,
 }
 
 impl<TCount: CountExpression> SwigluAndQuantizeNvfp4GroupedRows<TCount> {
@@ -109,7 +109,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
 
         routing
             .validate()
-            .and_then(|()| Nvfp4RowBlocks::of_rows(assignment_count, row_bytes))
+            .and_then(|()| Nvfp4RowBlocks::of_rows(assignment_count, row_bytes).map_err(CudaKernelsError::QuantizedActivationRowsRejected))
             .and_then(|blocks| self.ensure_vector_loads().map(|()| blocks))
             .and_then(|blocks| {
                 gate.ensure_holds(
@@ -134,6 +134,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                             KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsBlockScaleRows,
                         ],
                     )
+.map_err(CudaKernelsError::QuantizedActivationRowsRejected)
                 })
             })
             .and_then(|()| {

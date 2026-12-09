@@ -6,7 +6,7 @@ use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
-use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 #[test]
@@ -30,7 +30,7 @@ fn add_rms_norm_and_quantize_nvfp4_rows_whose_row_bytes_are_of_other_columns_are
             },
             quantization: NormalizedRowsQuantization::Nvfp4 {
                 input_global_scale: *allocation,
-                quantized_rows: Nvfp4QuantizedRows {
+                quantized_rows: Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows: *allocation,
                     block_scale_rows: *allocation,
                 },

@@ -4,9 +4,9 @@ use std::num::NonZeroUsize;
 use mist_cuda_kernels::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
-use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -144,9 +144,9 @@ impl Fp8E4m3LinearRowsCase {
 
         kernels
             .fp8_e4m3_linear_rows(Fp8E4m3LinearRows {
-                input_rows: Fp8E4m3TokenRows {
+                input_rows: Fp8E4m3ActivationRowsAndRowScales {
                     code_rows: *quantized.code_rows,
-                    token_scales: *quantized.token_scales,
+                    row_scales: *quantized.token_scales,
                 },
                 weight: Fp8E4m3Weight {
                     code_rows: *weight_code_rows,
@@ -216,9 +216,9 @@ impl Fp8E4m3LinearRowsCase {
                 input_rows: *input_rows,
                 token_count: self.row_count,
                 column_count: self.input_column_count,
-                quantized_rows: Fp8E4m3TokenRows {
+                quantized_rows: Fp8E4m3ActivationRowsAndRowScales {
                     code_rows: *code_rows,
-                    token_scales: *token_scales,
+                    row_scales: *token_scales,
                 },
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)

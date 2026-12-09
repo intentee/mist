@@ -1,0 +1,12 @@
+#[cfg(feature = "cuda")]
+pub mod fp8_e4m3_activation_rows_and_row_scales;
+#[cfg(feature = "cuda")]
+pub mod nvfp4_activation_rows_and_block_scales;
+#[cfg(feature = "cuda")]
+pub mod nvfp4_quantized_rows_layout;
+#[cfg(feature = "cuda")]
+pub mod nvfp4_row_blocks;
+#[cfg(feature = "cuda")]
+pub mod nvfp4_row_quantization;
+#[cfg(feature = "cuda")]
+pub mod quantized_activation_row_formats_error;

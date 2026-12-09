@@ -2,8 +2,8 @@ use std::num::NonZeroU32;
 
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
-use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -123,9 +123,9 @@ impl Fp8E4m3SplitOutputLinearRowsCase {
                 .element_byte_count(self.projection.output_column_count, size_of::<u16>())?,
         )?;
         let launch_result = launch(Fp8E4m3SplitOutputLinearRows {
-            input_rows: Fp8E4m3TokenRows {
+            input_rows: Fp8E4m3ActivationRowsAndRowScales {
                 code_rows: *code_rows,
-                token_scales: *token_scales,
+                row_scales: *token_scales,
             },
             weight: Fp8E4m3Weight {
                 code_rows: *weight_code_rows,

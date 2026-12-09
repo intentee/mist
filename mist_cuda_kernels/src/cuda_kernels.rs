@@ -9,6 +9,8 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
@@ -37,7 +39,6 @@ use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
-use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
@@ -55,7 +56,6 @@ use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
-use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
@@ -701,14 +701,14 @@ impl CudaKernels {
         let mut sum_rows_pointer = sum_rows.device_pointer;
         let mut normalized_rows_pointer = normalized_rows.device_pointer;
         let mut quantized_pointers = match quantization {
-            NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3TokenRows {
+            NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3ActivationRowsAndRowScales {
                 code_rows,
-                token_scales,
-            }) => vec![code_rows.device_pointer, token_scales.device_pointer],
+                row_scales,
+            }) => vec![code_rows.device_pointer, row_scales.device_pointer],
             NormalizedRowsQuantization::Nvfp4 {
                 input_global_scale,
                 quantized_rows:
-                    Nvfp4QuantizedRows {
+                    Nvfp4ActivationRowsAndBlockScales {
                         packed_code_rows,
                         block_scale_rows,
                     },
@@ -1237,9 +1237,9 @@ impl CudaKernels {
         &self,
         Fp8E4m3LinearRows {
             input_rows:
-                Fp8E4m3TokenRows {
+                Fp8E4m3ActivationRowsAndRowScales {
                     code_rows: input_code_rows,
-                    token_scales,
+                    row_scales,
                 },
             weight:
                 Fp8E4m3Weight {
@@ -1255,7 +1255,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
-        let mut token_scales_pointer = token_scales.device_pointer;
+        let mut row_scales_pointer = row_scales.device_pointer;
         let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
         let mut output_channel_scales_pointer = output_channel_scales.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
@@ -1270,7 +1270,7 @@ impl CudaKernels {
                 planned,
                 &mut [
                     (&raw mut tensor_maps_argument).cast(),
-                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut row_scales_pointer).cast(),
                     (&raw mut output_channel_scales_pointer).cast(),
                     (&raw mut input_column_count_argument).cast(),
                     (&raw mut output_column_count_argument).cast(),
@@ -1283,7 +1283,7 @@ impl CudaKernels {
                 planned,
                 &mut [
                     (&raw mut input_code_rows_pointer).cast(),
-                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut row_scales_pointer).cast(),
                     (&raw mut weight_code_rows_pointer).cast(),
                     (&raw mut output_channel_scales_pointer).cast(),
                     (&raw mut input_column_count_argument).cast(),
@@ -1299,9 +1299,9 @@ impl CudaKernels {
         &self,
         Fp8E4m3SplitOutputLinearRows {
             input_rows:
-                Fp8E4m3TokenRows {
+                Fp8E4m3ActivationRowsAndRowScales {
                     code_rows: input_code_rows,
-                    token_scales,
+                    row_scales,
                 },
             weight:
                 Fp8E4m3Weight {
@@ -1316,7 +1316,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
-        let mut token_scales_pointer = token_scales.device_pointer;
+        let mut row_scales_pointer = row_scales.device_pointer;
         let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
         let mut output_channel_scales_pointer = output_channel_scales.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
@@ -1331,7 +1331,7 @@ impl CudaKernels {
                 planned,
                 &mut [
                     (&raw mut tensor_maps_argument).cast(),
-                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut row_scales_pointer).cast(),
                     (&raw mut output_channel_scales_pointer).cast(),
                     (&raw mut input_column_count_argument).cast(),
                     (&raw mut output_column_count_argument).cast(),
@@ -1344,7 +1344,7 @@ impl CudaKernels {
                 planned,
                 &mut [
                     (&raw mut input_code_rows_pointer).cast(),
-                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut row_scales_pointer).cast(),
                     (&raw mut weight_code_rows_pointer).cast(),
                     (&raw mut output_channel_scales_pointer).cast(),
                     (&raw mut input_column_count_argument).cast(),
@@ -2061,7 +2061,7 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         let input_column_count = input_row_bytes.columns();
 
-        let Nvfp4QuantizedRows {
+        let Nvfp4ActivationRowsAndBlockScales {
             packed_code_rows,
             block_scale_rows: input_block_scale_rows,
         } = match input_rows {
@@ -2136,7 +2136,7 @@ impl CudaKernels {
         &self,
         Nvfp4LinearRows {
             input_rows:
-                Nvfp4QuantizedRows {
+                Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows,
                     block_scale_rows: input_block_scale_rows,
                 },
@@ -2218,9 +2218,9 @@ impl CudaKernels {
             fp8_e4m3:
                 Fp8E4m3SplitOutputLinearRows {
                     input_rows:
-                        Fp8E4m3TokenRows {
+                        Fp8E4m3ActivationRowsAndRowScales {
                             code_rows: input_code_rows,
-                            token_scales,
+                            row_scales,
                         },
                     weight:
                         Fp8E4m3Weight {
@@ -2243,7 +2243,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
-        let mut token_scales_pointer = token_scales.device_pointer;
+        let mut row_scales_pointer = row_scales.device_pointer;
         let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
         let mut output_channel_scales_pointer = output_channel_scales.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
@@ -2263,7 +2263,7 @@ impl CudaKernels {
                 planned,
                 &mut [
                     (&raw mut fp8_e4m3_tensor_maps_argument).cast(),
-                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut row_scales_pointer).cast(),
                     (&raw mut output_channel_scales_pointer).cast(),
                     (&raw mut input_column_count_argument).cast(),
                     (&raw mut output_column_count_argument).cast(),
@@ -2279,7 +2279,7 @@ impl CudaKernels {
                 planned,
                 &mut [
                     (&raw mut input_code_rows_pointer).cast(),
-                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut row_scales_pointer).cast(),
                     (&raw mut weight_code_rows_pointer).cast(),
                     (&raw mut output_channel_scales_pointer).cast(),
                     (&raw mut input_column_count_argument).cast(),
@@ -2333,9 +2333,9 @@ impl CudaKernels {
             input_rows,
             column_count,
             quantized_rows:
-                Fp8E4m3TokenRows {
+                Fp8E4m3ActivationRowsAndRowScales {
                     code_rows,
-                    token_scales,
+                    row_scales,
                 },
             ..
         }: QuantizeFp8E4m3TokenRows,
@@ -2345,7 +2345,7 @@ impl CudaKernels {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut column_count_argument = column_count.get();
         let mut code_rows_pointer = code_rows.device_pointer;
-        let mut token_scales_pointer = token_scales.device_pointer;
+        let mut row_scales_pointer = row_scales.device_pointer;
 
         let mut dependent_launch_argument = dependent_launch.kernel_parameter();
         self.launch(
@@ -2354,7 +2354,7 @@ impl CudaKernels {
                 (&raw mut input_rows_pointer).cast(),
                 (&raw mut column_count_argument).cast(),
                 (&raw mut code_rows_pointer).cast(),
-                (&raw mut token_scales_pointer).cast(),
+                (&raw mut row_scales_pointer).cast(),
                 (&raw mut dependent_launch_argument).cast(),
             ],
         )
@@ -2368,7 +2368,7 @@ impl CudaKernels {
             row_bytes,
             input_global_scale,
             quantized_rows:
-                Nvfp4QuantizedRows {
+                Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows,
                     block_scale_rows,
                 },
@@ -2600,7 +2600,7 @@ impl CudaKernels {
                     count: tile_count,
                 },
             quantized_rows:
-                Nvfp4QuantizedRows {
+                Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows,
                     block_scale_rows,
                 },
@@ -2664,7 +2664,7 @@ impl CudaKernels {
             row_bytes,
             input_global_scale,
             quantized_rows:
-                Nvfp4QuantizedRows {
+                Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows,
                     block_scale_rows,
                 },

@@ -11,6 +11,7 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
+use mist_cuda_quantized_activation_row_formats::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -470,15 +471,10 @@ pub enum CudaKernelsError {
         "the operands of {kernel:?} are not 16-byte aligned rows, which its tensor-core tiles stage"
     )]
     MmaOperandsNotVectorAligned { kernel: CudaKernel },
-    #[error(
-        "{row_count} token rows of {column_count} columns hold more NVFP4 blocks than u32 counts"
-    )]
-    Nvfp4QuantizationBlockCountExceedsU32 { row_count: u32, column_count: u32 },
-    #[error("the {argument:?} of NVFP4 quantization is not aligned to {alignment_bytes} bytes")]
-    Nvfp4QuantizationArgumentNotVectorAligned {
-        argument: KernelBufferArgument,
-        alignment_bytes: u32,
-    },
+    #[error("quantized activation rows of a kernel launch cannot be used")]
+    QuantizedActivationRowsRejected(
+        #[source] QuantizedActivationRowFormatsError<KernelBufferArgument>,
+    ),
     #[error("a tensor map of {byte_rows:?} cannot be encoded")]
     TensorMapNotEncoded {
         byte_rows: CudaTensorMapByteRows,

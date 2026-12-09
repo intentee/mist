@@ -15,6 +15,7 @@ cuda = [
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_embedding_lookup_kernels",
   "dep:mist_cuda_kernels",
+  "dep:mist_cuda_quantized_activation_row_formats",
   "dep:mist_dense_float_dtype",
   "dep:mist_nvfp4_row_bytes",
   "dep:mist_transformer_decoder_tensor_inventory",
@@ -22,6 +23,7 @@ cuda = [
   "mist_batch_dimension_expressions/cuda",
   "mist_cuda_embedding_lookup_kernels/cuda",
   "mist_cuda_kernels/cuda",
+  "mist_cuda_quantized_activation_row_formats/cuda",
 ]
 
 [dependencies]
@@ -30,6 +32,7 @@ mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_quantized_activation_row_formats = { workspace = true, optional = true }
 mist_dense_float_dtype = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }
 mist_transformer_decoder_tensor_inventory = { workspace = true, optional = true }

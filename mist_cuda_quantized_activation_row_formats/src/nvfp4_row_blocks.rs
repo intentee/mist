@@ -1,13 +1,13 @@
 use std::ffi::c_uint;
+use std::fmt::Debug;
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use crate::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
+use crate::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Nvfp4RowBlocks {
@@ -15,32 +15,37 @@ pub struct Nvfp4RowBlocks {
 }
 
 impl Nvfp4RowBlocks {
-    pub(crate) fn of_rows(
+    /// # Errors
+    ///
+    /// Returns the [`QuantizedActivationRowFormatsError`] of rows holding more 16-element blocks than fit u32.
+    pub fn of_rows<TArgument: Debug>(
         row_count: NonZeroU32,
         row_bytes: Nvfp4RowBytes,
-    ) -> Result<Self, CudaKernelsError> {
-        let column_count = row_bytes.columns();
-        let block_scale_byte_count = row_bytes.block_scale_byte_count();
-
-        let [row_count, column_count] = [row_count.get(), column_count.get()];
+    ) -> Result<Self, QuantizedActivationRowFormatsError<TArgument>> {
+        let [row_count, column_count] = [row_count.get(), row_bytes.columns().get()];
 
         row_count
-            .checked_mul(block_scale_byte_count.get())
-            .ok_or(CudaKernelsError::Nvfp4QuantizationBlockCountExceedsU32 {
-                row_count,
-                column_count,
-            })
+            .checked_mul(row_bytes.block_scale_byte_count().get())
+            .ok_or(
+                QuantizedActivationRowFormatsError::Nvfp4BlockCountExceedsU32 {
+                    row_count,
+                    column_count,
+                },
+            )
             .map(|block_count| Self { block_count })
     }
 
-    pub(crate) fn ensure_held_by(
+    /// # Errors
+    ///
+    /// Returns the [`QuantizedActivationRowFormatsError`] of a packed code or block scale buffer too small for the blocks, or whose required byte count overflows.
+    pub fn ensure_held_by<TArgument: Debug>(
         self,
-        Nvfp4QuantizedRows {
+        Nvfp4ActivationRowsAndBlockScales {
             packed_code_rows,
             block_scale_rows,
-        }: Nvfp4QuantizedRows,
-        [packed_code_rows_argument, block_scale_rows_argument]: [KernelBufferArgument; 2],
-    ) -> Result<(), CudaKernelsError> {
+        }: Nvfp4ActivationRowsAndBlockScales,
+        [packed_code_rows_argument, block_scale_rows_argument]: [TArgument; 2],
+    ) -> Result<(), QuantizedActivationRowFormatsError<TArgument>> {
         let Self { block_count } = self;
 
         [
@@ -64,6 +69,6 @@ impl Nvfp4RowBlocks {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(QuantizedActivationRowFormatsError::BufferArgumentRejected)
     }
 }

@@ -76,7 +76,6 @@ use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use mist_cuda_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
-use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::gated_rms_norm_rows::GatedRmsNormRows;
@@ -96,7 +95,6 @@ use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
-use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::paired_bf16_projection::PairedBf16Projection;
 use mist_cuda_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
@@ -120,6 +118,8 @@ use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_kernels::write_kv_cells::WriteKvCells;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_transformer_decoder_tensor_inventory::attention_heads_layout::AttentionHeadsLayout;
@@ -541,7 +541,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         input: ProjectionInput<'_>,
         row_count: ForwardPassCountExpression,
         input_column_count: NonZeroU32,
-    ) -> Result<Fp8E4m3TokenRows, CudaForwardPassBuilderError> {
+    ) -> Result<Fp8E4m3ActivationRowsAndRowScales, CudaForwardPassBuilderError> {
         match input {
             ProjectionInput::Bf16(rows)
             | ProjectionInput::Nvfp4 {
@@ -560,7 +560,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         row_count: ForwardPassCountExpression,
         row_bytes: Nvfp4RowBytes,
         input_global_scale: CudaDeviceRegion,
-    ) -> Result<Nvfp4QuantizedRows, CudaForwardPassBuilderError> {
+    ) -> Result<Nvfp4ActivationRowsAndBlockScales, CudaForwardPassBuilderError> {
         match input {
             ProjectionInput::Nvfp4 {
                 nvfp4_quantized_rows,
@@ -586,15 +586,15 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         }
     }
 
-    const fn fp8_e4m3_token_rows(&self) -> Fp8E4m3TokenRows {
+    const fn fp8_e4m3_token_rows(&self) -> Fp8E4m3ActivationRowsAndRowScales {
         let CudaFp8E4m3InputRegions {
             code_rows,
             token_scales,
         } = self.memory.workspace.fp8_e4m3_inputs;
 
-        Fp8E4m3TokenRows {
+        Fp8E4m3ActivationRowsAndRowScales {
             code_rows,
-            token_scales,
+            row_scales: token_scales,
         }
     }
 
@@ -603,7 +603,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         input_rows: &CudaDeviceRegion,
         row_count: ForwardPassCountExpression,
         column_count: NonZeroU32,
-    ) -> Result<Fp8E4m3TokenRows, CudaForwardPassBuilderError> {
+    ) -> Result<Fp8E4m3ActivationRowsAndRowScales, CudaForwardPassBuilderError> {
         let quantized_rows = self.fp8_e4m3_token_rows();
 
         self.push_launch(KernelLaunch::Unsplit(Box::new(
@@ -946,13 +946,13 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         }
     }
 
-    const fn nvfp4_quantized_rows(&self) -> Nvfp4QuantizedRows {
+    const fn nvfp4_quantized_rows(&self) -> Nvfp4ActivationRowsAndBlockScales {
         let CudaNvfp4InputRegions {
             packed_code_rows,
             block_scale_rows,
         } = self.memory.workspace.nvfp4_inputs;
 
-        Nvfp4QuantizedRows {
+        Nvfp4ActivationRowsAndBlockScales {
             packed_code_rows,
             block_scale_rows,
         }
@@ -964,7 +964,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         row_count: ForwardPassCountExpression,
         row_bytes: Nvfp4RowBytes,
         input_global_scale: CudaDeviceRegion,
-    ) -> Result<Nvfp4QuantizedRows, CudaForwardPassBuilderError> {
+    ) -> Result<Nvfp4ActivationRowsAndBlockScales, CudaForwardPassBuilderError> {
         let quantized_rows = self.nvfp4_quantized_rows();
 
         self.push_launch(KernelLaunch::Unsplit(Box::new(
@@ -1704,7 +1704,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
 
     fn project_nvfp4_quantized_rows<const PIECE_COUNT: usize>(
         &self,
-        nvfp4_quantized_rows: Nvfp4QuantizedRows,
+        nvfp4_quantized_rows: Nvfp4ActivationRowsAndBlockScales,
         CudaNvfp4ProjectionWeights {
             pieces,
             accumulator_scale,
@@ -2073,7 +2073,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             packed_code_rows: down_packed_code_rows,
             block_scale_rows: down_block_scale_rows,
         } = workspace.expert_down_inputs;
-        let down_inputs = Nvfp4QuantizedRows {
+        let down_inputs = Nvfp4ActivationRowsAndBlockScales {
             packed_code_rows: down_packed_code_rows,
             block_scale_rows: down_block_scale_rows,
         };

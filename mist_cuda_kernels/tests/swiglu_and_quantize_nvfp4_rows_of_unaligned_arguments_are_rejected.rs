@@ -4,9 +4,9 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
-use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 #[test]
@@ -22,12 +22,14 @@ fn swiglu_and_quantize_nvfp4_rows_of_unaligned_arguments_are_rejected() {
         first_column: 1,
         ..aligned_columns
     };
-    let aligned_quantized_rows = Nvfp4QuantizedRows {
+    let aligned_quantized_rows = Nvfp4ActivationRowsAndBlockScales {
         packed_code_rows: *allocation,
         block_scale_rows: *allocation,
     };
     let rejected_argument =
-        |gate: TokenRowColumns, up: TokenRowColumns, quantized_rows: Nvfp4QuantizedRows| {
+        |gate: TokenRowColumns,
+         up: TokenRowColumns,
+         quantized_rows: Nvfp4ActivationRowsAndBlockScales| {
             match kernels.swiglu_and_quantize_nvfp4_rows(SwigluAndQuantizeNvfp4Rows {
                 gate,
                 up,
@@ -58,7 +60,7 @@ fn swiglu_and_quantize_nvfp4_rows_of_unaligned_arguments_are_rejected() {
             rejected_argument(
                 aligned_columns,
                 aligned_columns,
-                Nvfp4QuantizedRows {
+                Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows: allocation.sub_region(8, 8).unwrap(),
                     ..aligned_quantized_rows
                 }

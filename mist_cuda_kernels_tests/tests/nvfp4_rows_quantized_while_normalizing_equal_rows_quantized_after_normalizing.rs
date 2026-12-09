@@ -7,10 +7,10 @@ use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
-use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_kernels_tests::add_rms_norm_rows_case::AddRmsNormRowsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
@@ -43,7 +43,7 @@ fn nvfp4_rows_quantized_while_normalizing_equal_rows_quantized_after_normalizing
             .allocated(usize::try_from(row_count.get() * row_byte_count.get()).unwrap())
             .unwrap()
     };
-    let quantized_rows = || Nvfp4QuantizedRows {
+    let quantized_rows = || Nvfp4ActivationRowsAndBlockScales {
         packed_code_rows: rows_of(row_bytes.packed_byte_count()),
         block_scale_rows: rows_of(row_bytes.block_scale_byte_count()),
     };
@@ -52,10 +52,10 @@ fn nvfp4_rows_quantized_while_normalizing_equal_rows_quantized_after_normalizing
                           normalized_rows,
                           ..
                       }: AddRmsNormRows,
-                      Nvfp4QuantizedRows {
+                      Nvfp4ActivationRowsAndBlockScales {
                           packed_code_rows,
                           block_scale_rows,
-                      }: Nvfp4QuantizedRows| {
+                      }: Nvfp4ActivationRowsAndBlockScales| {
         [
             sum_rows,
             normalized_rows,

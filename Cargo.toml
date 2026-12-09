@@ -47,6 +47,7 @@ members = [
   "mist_cuda_opened_device_with_kernels",
   "mist_cuda_primary_context_leak_check",
   "mist_cuda_primary_context_leak_check_tests",
+  "mist_cuda_quantized_activation_row_formats",
   "mist_cuda_single_layer_streaming",
   "mist_cuda_single_layer_streaming_tests",
   "mist_cuda_step_metadata_builder",
@@ -242,6 +243,7 @@ mist_cuda_layer_by_layer_quantization_tests = { path = "mist_cuda_layer_by_layer
 mist_cuda_loaded_engine = { path = "mist_cuda_loaded_engine" }
 mist_cuda_opened_device_with_kernels = { path = "mist_cuda_opened_device_with_kernels" }
 mist_cuda_primary_context_leak_check = { path = "mist_cuda_primary_context_leak_check" }
+mist_cuda_quantized_activation_row_formats = { path = "mist_cuda_quantized_activation_row_formats" }
 mist_cuda_single_layer_streaming = { path = "mist_cuda_single_layer_streaming" }
 mist_cuda_step_metadata_builder = { path = "mist_cuda_step_metadata_builder" }
 mist_cuda_warmed_up_engine_thread = { path = "mist_cuda_warmed_up_engine_thread" }

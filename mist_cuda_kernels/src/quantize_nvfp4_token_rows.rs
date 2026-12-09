@@ -6,14 +6,14 @@ use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
+use mist_cuda_quantized_activation_row_formats::nvfp4_row_quantization::Nvfp4RowQuantization;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
-use crate::nvfp4_row_quantization::Nvfp4RowQuantization;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
@@ -21,7 +21,7 @@ pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
     pub token_count: TCount,
     pub row_bytes: Nvfp4RowBytes,
     pub input_global_scale: CudaDeviceRegion,
-    pub quantized_rows: Nvfp4QuantizedRows,
+    pub quantized_rows: Nvfp4ActivationRowsAndBlockScales,
 }
 
 impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
@@ -79,6 +79,7 @@ impl QuantizeNvfp4TokenRows {
             KernelBufferArgument::QuantizeNvfp4TokenRowsPackedCodeRows,
             KernelBufferArgument::QuantizeNvfp4TokenRowsBlockScaleRows,
         ])
+        .map_err(CudaKernelsError::QuantizedActivationRowsRejected)
         .and_then(|()| {
             BufferArgumentRequiredBytes {
                 argument: KernelBufferArgument::QuantizeNvfp4TokenRowsInputGlobalScale,

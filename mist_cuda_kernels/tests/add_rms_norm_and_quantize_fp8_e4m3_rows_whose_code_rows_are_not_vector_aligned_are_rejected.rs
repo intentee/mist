@@ -6,9 +6,9 @@ use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
 use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
+use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 
 #[test]
 fn add_rms_norm_and_quantize_fp8_e4m3_rows_whose_code_rows_are_not_vector_aligned_are_rejected() {
@@ -27,9 +27,9 @@ fn add_rms_norm_and_quantize_fp8_e4m3_rows_whose_code_rows_are_not_vector_aligne
                 column_count: NonZeroU32::new(8).unwrap(),
                 normalized_rows: *allocation,
             },
-            quantization: NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3TokenRows {
+            quantization: NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3ActivationRowsAndRowScales {
                 code_rows: allocation.sub_region(4, 8).unwrap(),
-                token_scales: *allocation,
+                row_scales: *allocation,
             }),
         }),
         Err(CudaKernelsError::RmsNormArgumentNotVectorAligned {
