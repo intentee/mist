@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use mist::mist_command_error::MistCommandError;
+use mist_cli::mist_command_error::MistCommandError;
 
 #[derive(Debug, Error)]
 pub enum MistError {

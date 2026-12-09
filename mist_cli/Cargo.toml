@@ -1,5 +1,5 @@
 [package]
-name = "mist"
+name = "mist_cli"
 autotests = false
 edition.workspace = true
 repository.workspace = true

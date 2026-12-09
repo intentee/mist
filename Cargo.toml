@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
 members = [
-  "mist",
   "mist_admission_controller",
   "mist_allowed_token_id_set",
   "mist_argmax_slice_reduction",
@@ -16,6 +15,7 @@ members = [
   "mist_chat_prompt_qwen",
   "mist_checkpoint_location",
   "mist_checkpoint_provenance_declaration",
+  "mist_cli",
   "mist_cli_machine_readable_status_lines",
   "mist_continuous_batching_engine",
   "mist_cuda_arena_layout",
@@ -24,6 +24,7 @@ members = [
   "mist_cuda_catalogued_model_http_server",
   "mist_cuda_catalogued_model_http_server_tests",
   "mist_cuda_checkpoint_quantizer",
+  "mist_cuda_compilation_database_printer",
   "mist_cuda_cubin_kernel_launcher",
   "mist_cuda_cubin_kernel_launcher_tests",
   "mist_cuda_decision_head_launch_plan",
@@ -423,6 +424,7 @@ test_crates = [
   "mist_backend_reference",
   "mist_cuda_arena_layout_tests",
   "mist_cuda_catalogued_model_http_server_tests",
+  "mist_cuda_compilation_database_printer",
   "mist_cuda_cubin_kernel_launcher_tests",
   "mist_cuda_gptq_tests",
   "mist_cuda_kernels_tests",
@@ -469,7 +471,7 @@ test_crates = [
 ]
 
 [workspace.metadata.heisenberg.confined_packages]
-mist_huggingface_hub_client = ["mist", "mist_checkpoint_location", "mist_cuda_checkpoint_quantizer", "mist_huggingface_cache_lookup", "mist_huggingface_download", "mist_end_to_end_check_harness"]
+mist_huggingface_hub_client = ["mist_cli", "mist_checkpoint_location", "mist_cuda_checkpoint_quantizer", "mist_huggingface_cache_lookup", "mist_huggingface_download", "mist_end_to_end_check_harness"]
 
 [workspace.metadata.heisenberg.out_dirs]
 

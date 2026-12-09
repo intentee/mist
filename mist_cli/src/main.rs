@@ -2,7 +2,7 @@ mod mist_error;
 
 use clap::Parser;
 
-use mist::mist_command::MistCommand;
+use mist_cli::mist_command::MistCommand;
 
 use crate::mist_error::MistError;
 

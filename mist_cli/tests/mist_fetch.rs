@@ -1,4 +1,4 @@
-use mist::mist_subcommand::MistSubcommand;
+use mist_cli::mist_subcommand::MistSubcommand;
 use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_end_to_end_check_macro::model_trial;
 use mist_model_variant_clef_flash::clef_flash::ClefFlash;

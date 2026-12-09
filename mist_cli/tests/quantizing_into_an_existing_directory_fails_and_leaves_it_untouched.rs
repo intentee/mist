@@ -2,9 +2,9 @@ use std::fs;
 
 use tempfile::TempDir;
 
-use mist::mist_command_error::MistCommandError;
-use mist::mist_quantize::MistQuantize;
 use mist_atomic_directory_creation::staged_directory_error::StagedDirectoryError;
+use mist_cli::mist_command_error::MistCommandError;
+use mist_cli::mist_quantize::MistQuantize;
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
 use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_end_to_end_check_macro::model_trial;

@@ -1869,70 +1869,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist"
-version = "0.1.0"
-dependencies = [
- "clap",
- "futures-util",
- "inventory",
- "mist_atomic_directory_creation",
- "mist_chat_prompt",
- "mist_chat_prompt_qwen",
- "mist_checkpoint_location",
- "mist_checkpoint_provenance_declaration",
- "mist_cli_machine_readable_status_lines",
- "mist_cuda_catalogued_model_http_server",
- "mist_cuda_catalogued_model_http_server_tests",
- "mist_cuda_checkpoint_quantizer",
- "mist_cuda_opened_device_with_kernels",
- "mist_cuda_primary_context_leak_check",
- "mist_decision",
- "mist_decision_clef",
- "mist_decision_clef_tests",
- "mist_decision_decision2",
- "mist_decision_kev",
- "mist_decision_openjev",
- "mist_end_of_generation_token_ids",
- "mist_end_to_end_check_harness",
- "mist_end_to_end_check_macro",
- "mist_error_chain_message",
- "mist_http_test_client",
- "mist_huggingface_download",
- "mist_huggingface_pinned_repository",
- "mist_kev_suites_record_parser",
- "mist_lora_adapter_declaration",
- "mist_model_architecture",
- "mist_model_variant",
- "mist_model_variant_clef_flash",
- "mist_model_variant_decision2_eos_0_8b",
- "mist_model_variant_decision2_kai_0_6b",
- "mist_model_variant_kev_0_8b",
- "mist_model_variant_kev_27b",
- "mist_model_variant_openjev_1_1",
- "mist_model_variant_qwen3_5_0_8b",
- "mist_model_variant_qwen3_6_35b_a3b",
- "mist_model_variant_qwen3_8_27b",
- "mist_quantization_fidelity",
- "mist_quantization_plan",
- "mist_resolved_checkpoint_files",
- "mist_safetensors_checkpoint",
- "mist_supported_devices",
- "mist_supported_models",
- "mist_tensor_schema",
- "mist_token_byte_table",
- "mist_token_constraint",
- "mist_token_constraint_llguidance",
- "mist_tokenizer",
- "mist_tool_call",
- "mist_transformer_decoder_tensor_inventory",
- "rustix",
- "serde_json",
- "tempfile",
- "thiserror",
- "tokio",
-]
-
-[[package]]
 name = "mist_admission_controller"
 version = "0.1.0"
 dependencies = [
@@ -2119,6 +2055,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "futures-util",
+ "inventory",
+ "mist_atomic_directory_creation",
+ "mist_chat_prompt",
+ "mist_chat_prompt_qwen",
+ "mist_checkpoint_location",
+ "mist_checkpoint_provenance_declaration",
+ "mist_cli_machine_readable_status_lines",
+ "mist_cuda_catalogued_model_http_server",
+ "mist_cuda_catalogued_model_http_server_tests",
+ "mist_cuda_checkpoint_quantizer",
+ "mist_cuda_opened_device_with_kernels",
+ "mist_cuda_primary_context_leak_check",
+ "mist_decision",
+ "mist_decision_clef",
+ "mist_decision_clef_tests",
+ "mist_decision_decision2",
+ "mist_decision_kev",
+ "mist_decision_openjev",
+ "mist_end_of_generation_token_ids",
+ "mist_end_to_end_check_harness",
+ "mist_end_to_end_check_macro",
+ "mist_error_chain_message",
+ "mist_http_test_client",
+ "mist_huggingface_download",
+ "mist_huggingface_pinned_repository",
+ "mist_kev_suites_record_parser",
+ "mist_lora_adapter_declaration",
+ "mist_model_architecture",
+ "mist_model_variant",
+ "mist_model_variant_clef_flash",
+ "mist_model_variant_decision2_eos_0_8b",
+ "mist_model_variant_decision2_kai_0_6b",
+ "mist_model_variant_kev_0_8b",
+ "mist_model_variant_kev_27b",
+ "mist_model_variant_openjev_1_1",
+ "mist_model_variant_qwen3_5_0_8b",
+ "mist_model_variant_qwen3_6_35b_a3b",
+ "mist_model_variant_qwen3_8_27b",
+ "mist_quantization_fidelity",
+ "mist_quantization_plan",
+ "mist_resolved_checkpoint_files",
+ "mist_safetensors_checkpoint",
+ "mist_supported_devices",
+ "mist_supported_models",
+ "mist_tensor_schema",
+ "mist_token_byte_table",
+ "mist_token_constraint",
+ "mist_token_constraint_llguidance",
+ "mist_tokenizer",
+ "mist_tool_call",
+ "mist_transformer_decoder_tensor_inventory",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "mist_cli_machine_readable_status_lines"
 version = "0.1.0"
 dependencies = [
@@ -2267,6 +2267,16 @@ dependencies = [
  "mist_tokenized_decision_request",
  "mist_tokenizer",
  "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_compilation_database_printer"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_cubin_kernel_launcher_tests",
+ "mist_cuda_gptq_kernels",
+ "mist_cuda_kernels",
+ "serde_json",
 ]
 
 [[package]]
@@ -2466,10 +2476,8 @@ dependencies = [
  "mist_argmax_slice_reduction",
  "mist_attention_query_tile",
  "mist_cuda_cubin_kernel_launcher",
- "mist_cuda_cubin_kernel_launcher_tests",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
- "mist_cuda_gptq_kernels",
  "mist_cuda_kernels",
  "mist_delta_rule_token_gate",
  "mist_dtype",
