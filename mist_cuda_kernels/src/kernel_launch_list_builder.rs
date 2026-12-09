@@ -1,6 +1,7 @@
+use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_batch_dimension_expressions::round_counts::RoundCounts;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 
-use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
@@ -10,7 +11,6 @@ use crate::kernel_launch_list_entry::KernelLaunchListEntry;
 use crate::launch_geometry::LaunchGeometry;
 use crate::listed_geometry::ListedGeometry;
 use crate::listed_tensor_map::ListedTensorMap;
-use crate::round_counts::RoundCounts;
 use crate::tensor_map_layout::TensorMapLayout;
 use crate::without_buffers::WithoutBuffers;
 
@@ -238,11 +238,11 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
 mod tests {
     use std::num::NonZeroU32;
 
+    use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
+    use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
     use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
     use super::KernelLaunchListBuilder;
-    use crate::forward_pass_count_expression::ForwardPassCountExpression;
-    use crate::forward_pass_counts::ForwardPassCounts;
     use crate::gather_embedding_rows::GatherEmbeddingRows;
     use crate::kernel_launch::KernelLaunch;
 

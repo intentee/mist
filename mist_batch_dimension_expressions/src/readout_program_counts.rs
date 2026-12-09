@@ -1,7 +1,9 @@
 use std::num::NonZeroU32;
 
+use crate::batch_dimension::BatchDimension;
+use crate::batch_dimension_count::BatchDimensionCount;
+use crate::batch_dimension_expressions_error::BatchDimensionExpressionsError;
 use crate::counts::Counts;
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::dependent_launch::DependentLaunch;
 use crate::round_counts::RoundCounts;
 
@@ -16,17 +18,13 @@ impl Counts for ReadoutProgramCounts {
         Self {
             chunk_rows: chunk_row_capacity,
         }: Self,
-    ) -> Result<(), CudaKernelsError> {
-        let Self {
-            chunk_rows: chunk_row_count,
-        } = self;
-
-        (chunk_row_count <= chunk_row_capacity).then_some(()).ok_or(
-            CudaKernelsError::ReadoutProgramChunkRowsExceedChunkCapacity {
-                chunk_row_count,
-                chunk_row_capacity,
-            },
-        )
+    ) -> Result<(), BatchDimensionExpressionsError> {
+        BatchDimensionCount {
+            dimension: BatchDimension::ReadoutProgramChunkRows,
+            count: self.chunk_rows,
+            capacity: chunk_row_capacity,
+        }
+        .ensure_within_capacity()
     }
 }
 

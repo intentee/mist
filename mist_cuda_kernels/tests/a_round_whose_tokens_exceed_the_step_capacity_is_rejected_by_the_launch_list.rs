@@ -1,14 +1,16 @@
 use std::num::NonZeroU32;
 
+use mist_batch_dimension_expressions::batch_dimension::BatchDimension;
+use mist_batch_dimension_expressions::batch_dimension_expressions_error::BatchDimensionExpressionsError;
+use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
+use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
-use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 
 #[test]
-fn forward_pass_tokens_exceeding_the_step_capacity_are_rejected() {
+fn a_round_whose_tokens_exceed_the_step_capacity_is_rejected_by_the_launch_list() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let kernel_launch_list =
         KernelLaunchListBuilder::<ForwardPassCountExpression>::new(ForwardPassCounts {
@@ -33,6 +35,11 @@ fn forward_pass_tokens_exceeding_the_step_capacity_are_rejected() {
                 convolution_token_chunks: NonZeroU32::MIN,
             },
         ),
-        Err(CudaKernelsError::ForwardPassTokensExceedStepCapacity { .. })
+        Err(CudaKernelsError::RoundCountsAboveStepCapacity(
+            BatchDimensionExpressionsError::CountAboveCapacity {
+                dimension: BatchDimension::ForwardPassTokens,
+                ..
+            }
+        ))
     ));
 }

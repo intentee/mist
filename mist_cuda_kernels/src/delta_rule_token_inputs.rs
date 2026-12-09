@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
+use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-use crate::count_expression::CountExpression;
 use crate::token_row_columns::TokenRowColumns;
 use crate::without_buffers::WithoutBuffers;
 

@@ -3,6 +3,7 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_batch_dimension_expressions::batch_dimension_expressions_error::BatchDimensionExpressionsError;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
@@ -14,6 +15,8 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Debug, Error)]
 pub enum CudaKernelsError {
+    #[error("the counts of a round exceed the step capacity the launch list was validated at")]
+    RoundCountsAboveStepCapacity(#[source] BatchDimensionExpressionsError),
     #[error(
         "the Gram matrix of accumulate_upper_triangle_of_column_gram at device pointer {device_pointer} is not 8-byte aligned for its f64 sums"
     )]
@@ -54,69 +57,6 @@ pub enum CudaKernelsError {
     LogitChunkRowCountExceedsUsize(#[source] TryFromIntError),
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
-    #[error(
-        "the readout gather's {readout_row_count} gathered rows exceed the step capacity of {readout_row_capacity} the launch list was validated at"
-    )]
-    ReadoutGatherReadoutRowsExceedStepCapacity {
-        readout_row_count: NonZeroU32,
-        readout_row_capacity: NonZeroU32,
-    },
-    #[error(
-        "the readout program's chunk of {chunk_row_count} rows exceeds the {chunk_row_capacity} rows its planes hold"
-    )]
-    ReadoutProgramChunkRowsExceedChunkCapacity {
-        chunk_row_count: NonZeroU32,
-        chunk_row_capacity: NonZeroU32,
-    },
-    #[error(
-        "the readout gather's {final_hidden_row_count} final hidden rows exceed the step capacity of {final_hidden_row_capacity} the launch list was validated at"
-    )]
-    ReadoutGatherFinalHiddenRowsExceedStepCapacity {
-        final_hidden_row_count: NonZeroU32,
-        final_hidden_row_capacity: NonZeroU32,
-    },
-    #[error(
-        "the forward pass's {sequence_count} sequences exceed the step capacity of {sequence_capacity} the launch list was validated at"
-    )]
-    ForwardPassSequencesExceedStepCapacity {
-        sequence_count: NonZeroU32,
-        sequence_capacity: NonZeroU32,
-    },
-    #[error(
-        "the forward pass's {attention_key_split_thread_blocks_per_token} attention key splits per token exceed the step capacity of {attention_key_split_thread_blocks_per_token_capacity} the launch list was validated at"
-    )]
-    ForwardPassAttentionKeySplitThreadBlocksPerTokenExceedStepCapacity {
-        attention_key_split_thread_blocks_per_token: NonZeroU32,
-        attention_key_split_thread_blocks_per_token_capacity: NonZeroU32,
-    },
-    #[error(
-        "the forward pass's {attention_query_tile_count} attention query tiles exceed the step capacity of {attention_query_tile_capacity} the launch list was validated at"
-    )]
-    ForwardPassAttentionQueryTilesExceedStepCapacity {
-        attention_query_tile_count: NonZeroU32,
-        attention_query_tile_capacity: NonZeroU32,
-    },
-    #[error(
-        "the forward pass's {delta_rule_chunk_count} delta-rule chunks exceed the step capacity of {delta_rule_chunk_capacity} the launch list was validated at"
-    )]
-    ForwardPassDeltaRuleChunksExceedStepCapacity {
-        delta_rule_chunk_count: NonZeroU32,
-        delta_rule_chunk_capacity: NonZeroU32,
-    },
-    #[error(
-        "the forward pass's {convolution_token_chunk_count} convolution token chunks exceed the step capacity of {convolution_token_chunk_capacity} the launch list was validated at"
-    )]
-    ForwardPassConvolutionTokenChunksExceedStepCapacity {
-        convolution_token_chunk_count: NonZeroU32,
-        convolution_token_chunk_capacity: NonZeroU32,
-    },
-    #[error(
-        "the forward pass's {token_count} tokens exceed the step capacity of {token_capacity} the launch list was validated at"
-    )]
-    ForwardPassTokensExceedStepCapacity {
-        token_count: NonZeroU32,
-        token_capacity: NonZeroU32,
-    },
     #[error(
         "write_kv_cells needs one thread per head dimension, but {head_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
     )]

@@ -1,11 +1,11 @@
+use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
-use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
-use crate::dependent_launch::DependentLaunch;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;

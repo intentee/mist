@@ -2,6 +2,7 @@ use std::ffi::c_void;
 use std::num::NonZeroU32;
 use std::ptr;
 
+use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
@@ -28,7 +29,6 @@ use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
-use crate::dependent_launch::DependentLaunch;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;

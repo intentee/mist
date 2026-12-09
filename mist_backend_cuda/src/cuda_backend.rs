@@ -6,7 +6,6 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
-
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
@@ -16,6 +15,9 @@ use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
+use mist_batch_dimension_expressions::readout_gather_counts::ReadoutGatherCounts;
+use mist_batch_dimension_expressions::readout_program_counts::ReadoutProgramCounts;
 use mist_cuda_arena_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_arena_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -30,9 +32,6 @@ use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
-use mist_cuda_kernels::readout_gather_counts::ReadoutGatherCounts;
-use mist_cuda_kernels::readout_program_counts::ReadoutProgramCounts;
 use mist_cuda_step_metadata_builder::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use mist_cuda_step_metadata_builder::cuda_sequence_slots::CudaSequenceSlots;
 use mist_cuda_step_metadata_builder::delta_rule_chunking::DeltaRuleChunking;

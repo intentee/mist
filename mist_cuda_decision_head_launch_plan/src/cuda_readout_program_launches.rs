@@ -1,5 +1,7 @@
 use std::num::NonZeroUsize;
 
+use mist_batch_dimension_expressions::readout_program_count_expression::ReadoutProgramCountExpression;
+use mist_batch_dimension_expressions::readout_program_counts::ReadoutProgramCounts;
 use mist_cuda_arena_layout::cuda_readout_instruction_regions::CudaReadoutInstructionRegions;
 use mist_cuda_arena_layout::cuda_readout_operation_regions::CudaReadoutOperationRegions;
 use mist_cuda_arena_layout::cuda_readout_program_regions::CudaReadoutProgramRegions;
@@ -10,8 +12,6 @@ use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::layer_norm_rows::LayerNormRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
-use mist_cuda_kernels::readout_program_count_expression::ReadoutProgramCountExpression;
-use mist_cuda_kernels::readout_program_counts::ReadoutProgramCounts;
 use mist_decision_head_program_ir::readout_plane::ReadoutPlane;
 use mist_decision_head_program_ir::readout_plane_disposition::ReadoutPlaneDisposition;
 

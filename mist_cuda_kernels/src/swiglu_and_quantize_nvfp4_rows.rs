@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
@@ -7,7 +8,6 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::PROJECTION_TILE;
-use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;

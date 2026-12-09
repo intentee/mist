@@ -1,6 +1,7 @@
 use std::iter;
 use std::num::NonZeroU32;
 
+use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
@@ -9,7 +10,6 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::PROJECTION_TILE;
-use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;

@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
@@ -14,7 +15,6 @@ use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::ROUTER_LOGIT_ROWS_KERNEL;
-use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;

@@ -1,6 +1,7 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
+use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
@@ -9,7 +10,6 @@ use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::convolution_states::ConvolutionStates;
 use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
-use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;

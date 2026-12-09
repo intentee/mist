@@ -13,6 +13,7 @@ cuda = [
   "dep:mist_allowed_token_id_set",
   "dep:mist_argmax_slice_reduction",
   "dep:mist_backend",
+  "dep:mist_batch_dimension_expressions",
   "dep:mist_cuda_arena_layout",
   "dep:mist_cuda_decision_head_launch_plan",
   "dep:mist_cuda_device_region",
@@ -43,6 +44,7 @@ cuda = [
 mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_argmax_slice_reduction = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
+mist_batch_dimension_expressions = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_decision_head_launch_plan = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }

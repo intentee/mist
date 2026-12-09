@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
+use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AttentionShape {

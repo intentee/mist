@@ -10,6 +10,7 @@ members = [
   "mist_backend_cuda",
   "mist_backend_cuda_tests",
   "mist_backend_reference",
+  "mist_batch_dimension_expressions",
   "mist_chat_output_splitter",
   "mist_chat_prompt",
   "mist_chat_prompt_qwen",
@@ -207,6 +208,7 @@ mist_backend = { path = "mist_backend" }
 mist_backend_cuda = { path = "mist_backend_cuda" }
 mist_backend_cuda_tests = { path = "mist_backend_cuda_tests" }
 mist_backend_reference = { path = "mist_backend_reference" }
+mist_batch_dimension_expressions = { path = "mist_batch_dimension_expressions" }
 mist_chat_output_splitter = { path = "mist_chat_output_splitter" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
 mist_chat_prompt_qwen = { path = "mist_chat_prompt_qwen" }

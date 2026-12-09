@@ -1,7 +1,9 @@
 use std::num::NonZeroU32;
 
+use crate::batch_dimension::BatchDimension;
+use crate::batch_dimension_count::BatchDimensionCount;
+use crate::batch_dimension_expressions_error::BatchDimensionExpressionsError;
 use crate::counts::Counts;
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::dependent_launch::DependentLaunch;
 use crate::round_counts::RoundCounts;
 
@@ -18,29 +20,26 @@ impl Counts for ReadoutGatherCounts {
             final_hidden_state_rows: final_hidden_row_capacity,
             readout_rows: readout_row_capacity,
         }: Self,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), BatchDimensionExpressionsError> {
         let Self {
             final_hidden_state_rows: final_hidden_row_count,
             readout_rows: readout_row_count,
         } = self;
 
-        if final_hidden_row_count > final_hidden_row_capacity {
-            Err(
-                CudaKernelsError::ReadoutGatherFinalHiddenRowsExceedStepCapacity {
-                    final_hidden_row_count,
-                    final_hidden_row_capacity,
-                },
-            )
-        } else if readout_row_count > readout_row_capacity {
-            Err(
-                CudaKernelsError::ReadoutGatherReadoutRowsExceedStepCapacity {
-                    readout_row_count,
-                    readout_row_capacity,
-                },
-            )
-        } else {
-            Ok(())
+        BatchDimensionCount {
+            dimension: BatchDimension::ReadoutGatherFinalHiddenRows,
+            count: final_hidden_row_count,
+            capacity: final_hidden_row_capacity,
         }
+        .ensure_within_capacity()
+        .and_then(|()| {
+            BatchDimensionCount {
+                dimension: BatchDimension::ReadoutGatherReadoutRows,
+                count: readout_row_count,
+                capacity: readout_row_capacity,
+            }
+            .ensure_within_capacity()
+        })
     }
 }
 

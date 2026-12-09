@@ -1,0 +1,20 @@
+[package]
+name = "mist_batch_dimension_expressions"
+autotests = false
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[[test]]
+name = "mist_batch_dimension_expressions"
+path = "tests/main.rs"
+
+[dependencies]
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

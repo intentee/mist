@@ -39,10 +39,6 @@ pub mod convolution_states;
 #[cfg(feature = "cuda")]
 pub mod convolve_channels_and_derive_token_gates;
 #[cfg(feature = "cuda")]
-pub mod count_expression;
-#[cfg(feature = "cuda")]
-pub mod counts;
-#[cfg(feature = "cuda")]
 pub mod cuda_kernel;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels;
@@ -65,8 +61,6 @@ pub mod delta_rule_token_gate_inputs;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_token_inputs;
 #[cfg(feature = "cuda")]
-pub mod dependent_launch;
-#[cfg(feature = "cuda")]
 pub mod derive_delta_rule_inputs;
 #[cfg(feature = "cuda")]
 pub mod derive_delta_rule_token_gates;
@@ -78,12 +72,6 @@ pub mod expert_routing;
 pub mod expert_tiles;
 #[cfg(feature = "cuda")]
 mod fixed_launch_shape;
-#[cfg(feature = "cuda")]
-pub mod forward_pass_count_expression;
-#[cfg(feature = "cuda")]
-pub mod forward_pass_counts;
-#[cfg(feature = "cuda")]
-pub mod forward_pass_round_counts;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows;
 #[cfg(feature = "cuda")]
@@ -201,14 +189,6 @@ pub mod quantize_fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
 pub mod quantize_nvfp4_token_rows;
 #[cfg(feature = "cuda")]
-pub mod readout_gather_count_expression;
-#[cfg(feature = "cuda")]
-pub mod readout_gather_counts;
-#[cfg(feature = "cuda")]
-pub mod readout_program_count_expression;
-#[cfg(feature = "cuda")]
-pub mod readout_program_counts;
-#[cfg(feature = "cuda")]
 pub mod recurrent_state_fragments;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows;
@@ -216,8 +196,6 @@ pub mod rms_norm_rows;
 mod rms_norm_vector_layout;
 #[cfg(feature = "cuda")]
 mod rms_norm_vector_operand;
-#[cfg(feature = "cuda")]
-pub mod round_counts;
 #[cfg(feature = "cuda")]
 mod round_planned_launches;
 #[cfg(feature = "cuda")]
@@ -252,8 +230,6 @@ pub mod tensor_map_global_rows;
 pub mod tensor_map_layout;
 #[cfg(feature = "cuda")]
 pub mod token_key_ranges;
-#[cfg(feature = "cuda")]
-mod token_product;
 #[cfg(feature = "cuda")]
 pub mod token_row_columns;
 #[cfg(feature = "cuda")]

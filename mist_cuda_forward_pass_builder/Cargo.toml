@@ -10,6 +10,7 @@ doctest = false
 
 [features]
 cuda = [
+  "dep:mist_batch_dimension_expressions",
   "dep:mist_cuda_arena_layout",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_kernels",
@@ -21,6 +22,7 @@ cuda = [
 ]
 
 [dependencies]
+mist_batch_dimension_expressions = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }

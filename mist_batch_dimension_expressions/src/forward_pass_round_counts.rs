@@ -14,7 +14,7 @@ pub struct ForwardPassRoundCounts {
 }
 
 impl ForwardPassRoundCounts {
-    pub(crate) fn tokens_multiplied_by(&self, multiplier: NonZeroU32) -> NonZeroU32 {
+    pub fn tokens_multiplied_by(&self, multiplier: NonZeroU32) -> NonZeroU32 {
         let memoized_product = self
             .token_products
             .borrow()

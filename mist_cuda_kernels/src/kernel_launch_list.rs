@@ -1,11 +1,12 @@
-use crate::count_expression::CountExpression;
-use crate::counts::Counts;
+use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_batch_dimension_expressions::counts::Counts;
+use mist_batch_dimension_expressions::round_counts::RoundCounts;
+
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
 use crate::kernel_launch_list_entry::KernelLaunchListEntry;
 use crate::launch_geometry::LaunchGeometry;
-use crate::round_counts::RoundCounts;
 use crate::round_planned_launches::RoundPlannedLaunches;
 
 #[derive(Clone, Debug)]
@@ -25,32 +26,35 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
         kernels: &CudaKernels,
         counts: TCountExpression::Counts,
     ) -> Result<(), CudaKernelsError> {
-        counts.ensure_within(self.step_capacity).and_then(|()| {
-            let round_counts = TCountExpression::RoundCounts::of_counts(counts);
-            let round_planned_launches = RoundPlannedLaunches {
-                delta_rule_inputs: self
-                    .delta_rule_input_geometries
-                    .iter()
-                    .map(|geometry| geometry.round_planned_launches(&round_counts))
-                    .collect(),
-                single_launches: self
-                    .launch_geometries
-                    .iter()
-                    .map(|geometry| geometry.round_planned_launch(&round_counts))
-                    .collect(),
-            };
+        counts
+            .ensure_within(self.step_capacity)
+            .map_err(CudaKernelsError::RoundCountsAboveStepCapacity)
+            .and_then(|()| {
+                let round_counts = TCountExpression::RoundCounts::of_counts(counts);
+                let round_planned_launches = RoundPlannedLaunches {
+                    delta_rule_inputs: self
+                        .delta_rule_input_geometries
+                        .iter()
+                        .map(|geometry| geometry.round_planned_launches(&round_counts))
+                        .collect(),
+                    single_launches: self
+                        .launch_geometries
+                        .iter()
+                        .map(|geometry| geometry.round_planned_launch(&round_counts))
+                        .collect(),
+                };
 
-            let dependent_launch = round_counts.dependent_launch();
+                let dependent_launch = round_counts.dependent_launch();
 
-            self.launches.iter().try_for_each(|listed_launch| {
-                listed_launch.enqueue(
-                    kernels,
-                    &round_counts,
-                    &round_planned_launches,
-                    dependent_launch,
-                )
+                self.launches.iter().try_for_each(|listed_launch| {
+                    listed_launch.enqueue(
+                        kernels,
+                        &round_counts,
+                        &round_planned_launches,
+                        dependent_launch,
+                    )
+                })
             })
-        })
     }
 
     /// # Errors

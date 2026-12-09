@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
+use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
+use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
-use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::linear_rows::LinearRows;

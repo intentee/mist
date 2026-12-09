@@ -1919,6 +1919,7 @@ dependencies = [
  "mist_allowed_token_id_set",
  "mist_argmax_slice_reduction",
  "mist_backend",
+ "mist_batch_dimension_expressions",
  "mist_cuda_arena_layout",
  "mist_cuda_decision_head_launch_plan",
  "mist_cuda_device_region",
@@ -1996,6 +1997,13 @@ dependencies = [
  "mist_f64_transformer_qwen3_5_loader",
  "mist_f64_transformer_qwen3_loader",
  "mist_token_sampler",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_batch_dimension_expressions"
+version = "0.1.0"
+dependencies = [
  "thiserror",
 ]
 
@@ -2301,6 +2309,7 @@ dependencies = [
 name = "mist_cuda_decision_head_launch_plan"
 version = "0.1.0"
 dependencies = [
+ "mist_batch_dimension_expressions",
  "mist_cuda_arena_layout",
  "mist_cuda_device_region",
  "mist_cuda_kernels",
@@ -2366,6 +2375,7 @@ dependencies = [
 name = "mist_cuda_forward_pass_builder"
 version = "0.1.0"
 dependencies = [
+ "mist_batch_dimension_expressions",
  "mist_cuda_arena_layout",
  "mist_cuda_device_region",
  "mist_cuda_kernels",
@@ -2455,6 +2465,7 @@ version = "0.1.0"
 dependencies = [
  "mist_argmax_slice_reduction",
  "mist_attention_query_tile",
+ "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_device_region",
@@ -2476,6 +2487,7 @@ dependencies = [
  "mist_allowed_token_id_set",
  "mist_argmax_slice_reduction",
  "mist_attention_query_tile",
+ "mist_batch_dimension_expressions",
  "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",

@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
+use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
+use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
-use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
