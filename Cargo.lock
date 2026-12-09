@@ -1960,7 +1960,7 @@ dependencies = [
  "mist_cuda_driver_api",
  "mist_cuda_forward_pass_builder",
  "mist_cuda_kernel_families",
- "mist_cuda_kernels_tests",
+ "mist_cuda_kernel_families_tests",
  "mist_cuda_step_metadata_builder",
  "mist_decision_clef",
  "mist_decision_head_program_ir",
@@ -2582,7 +2582,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_cuda_kernels_tests"
+name = "mist_cuda_kernel_families_tests"
 version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",

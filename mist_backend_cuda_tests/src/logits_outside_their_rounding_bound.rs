@@ -3,7 +3,7 @@ use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_cuda_kernel_families_tests::rounding_error_bound::RoundingErrorBound;
 use mist_f64_transformer::reference_tensor_values::ReferenceTensorValues;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_transformer_decoder_tensor_inventory::decoder_layout::DecoderLayout;

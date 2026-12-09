@@ -1981,13 +1981,13 @@ After these, the only messages were the stop hook's goal check-ins, which repeat
 - **Parallel work:** use a separate git worktree while a gate runs in the main checkout; never edit the checkout a gate is running in.
 - **Identity check for every performance change.**
   - Run `tools/collect.sh` with base and new binaries for 24 generations of the 35B (`MODEL=qwen3.6-35b-a3b`, 8 concurrent) and 40 of the 0.8B (`C=13 N=40`), then `cmp` the token-id files.
-  - Also run the CUDA kernel and backend tests: `cargo nextest run --features cuda -p mist_cuda_kernels -p mist_cuda_kernels_tests -p mist_backend_cuda_tests`.
+  - Also run the CUDA kernel and backend tests: `make test.cuda` (it runs every kernel family's tests, `mist_cuda_kernel_families_tests` and `mist_backend_cuda_tests`).
 - **Compare with vLLM at c = 1, 8, 16, 32 and 64** (the user, 2026-12-07), for the 128 / 128 table and the 2,048-token prefill table alike.
 - **Benchmark with distinct prompts.**
   - An earlier local script sent one identical prompt from every client, so the 35B's concurrent requests routed to the same few experts and the MoE profiles were wrong.
   - `tools/closed_loop_bench.py` seeds a distinct prompt per request: 128 input tokens, 128 greedy output tokens, closed loop at concurrency C, with 4·C requests (16 at C = 1).
 - **Profiling:**
-  - Build a binary with PDL off: set `allowed: 0` in `mist_cuda_kernels/src/programmatic_stream_serialization_attribute.rs`, build, then revert. Otherwise kernel durations include the dependency waits.
+  - Build a binary with PDL off: set `allowed: 0` in `mist_cuda_driver_api/src/programmatic_stream_serialization_attribute.rs`, build, then revert. Otherwise kernel durations include the dependency waits.
   - Run with `CUDA_INJECTION64_PATH=<libinject_grid.so> KERNEL_PROFILE_OUT=<file> KERNEL_PROFILE_GRID=1`.
   - Build the injectors with:
     `g++ -O2 -shared -fPIC -I$CUDA_PATH/include -I$CUDA_PATH/extras/CUPTI/include inject_X.cpp -o libinject_X.so -L$CUDA_PATH/lib -L$CUDA_PATH/extras/CUPTI/lib64 -lcupti -Wl,-rpath,$CUDA_PATH/lib`.

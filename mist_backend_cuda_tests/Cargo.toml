@@ -20,7 +20,7 @@ cuda = [
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_forward_pass_builder",
   "dep:mist_cuda_kernel_families",
-  "dep:mist_cuda_kernels_tests",
+  "dep:mist_cuda_kernel_families_tests",
   "dep:mist_cuda_step_metadata_builder",
   "dep:mist_decision_head_program_ir",
   "dep:mist_dense_float_dtype",
@@ -47,7 +47,7 @@ cuda = [
   "mist_cuda_driver_api/cuda",
   "mist_cuda_forward_pass_builder/cuda",
   "mist_cuda_kernel_families/cuda",
-  "mist_cuda_kernels_tests/cuda",
+  "mist_cuda_kernel_families_tests/cuda",
   "mist_cuda_step_metadata_builder/cuda",
 ]
 
@@ -60,7 +60,7 @@ mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }
-mist_cuda_kernels_tests = { workspace = true, optional = true }
+mist_cuda_kernel_families_tests = { workspace = true, optional = true }
 mist_cuda_step_metadata_builder = { workspace = true, optional = true }
 mist_decision_head_program_ir = { workspace = true, optional = true }
 mist_dense_float_dtype = { workspace = true, optional = true }
