@@ -173,9 +173,9 @@ pub(crate) const ROUTER_LOGIT_ROWS_KIND: DenseProjectionKind = DenseProjectionKi
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<f32>(),
-    input_rows_argument: DenseProjectionBufferArgument::LogitRowsInputRows,
-    weight_argument: DenseProjectionBufferArgument::LogitRowsWeight,
-    output_rows_argument: DenseProjectionBufferArgument::LogitRowsOutputRows,
+    input_rows_argument: DenseProjectionBufferArgument::RouterLogitRowsInputRows,
+    weight_argument: DenseProjectionBufferArgument::RouterLogitRowsWeight,
+    output_rows_argument: DenseProjectionBufferArgument::RouterLogitRowsOutputRows,
 };
 pub(crate) const VOCABULARY_LOGIT_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
     kernels: DenseProjectionKernelSelector::MmaTiles {

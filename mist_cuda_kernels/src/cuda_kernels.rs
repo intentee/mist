@@ -12,13 +12,13 @@ use mist_cuda_swiglu_kernels::swiglu_kernels::SwigluKernels;
 
 use crate::cuda_kernels_error::CudaKernelsError;
 
-macro_rules! with_loaded_kernel_families {
+macro_rules! load_kernel_families {
     ($device:expr, $loaded:expr, []) => {
         Ok($loaded)
     };
     ($device:expr, $loaded:expr, [$family:ident: $kernels:ty => $not_loaded:path $(, $rest:ident: $rest_kernels:ty => $rest_not_loaded:path)* $(,)?]) => {
         <$kernels>::load($device).map_err($not_loaded).and_then(|$family| {
-            with_loaded_kernel_families!($device, $loaded, [$($rest: $rest_kernels => $rest_not_loaded),*])
+            load_kernel_families!($device, $loaded, [$($rest: $rest_kernels => $rest_not_loaded),*])
         })
     };
 }
@@ -43,7 +43,7 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a context that cannot be made current, of a resident thread capacity the device does not report, of a module the driver does not load or of a kernel function missing from it.
     pub fn load(device: CudaDevice) -> Result<Self, CudaKernelsError> {
-        with_loaded_kernel_families!(
+        load_kernel_families!(
             &device,
             Self {
                 activation_quantization,

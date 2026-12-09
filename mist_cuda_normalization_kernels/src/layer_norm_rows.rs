@@ -8,7 +8,7 @@ use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::Buf
 
 use crate::constants::F32_LAYER_NORM_ROWS_FORMAT;
 use crate::constants::LAYER_NORM_ROWS_FORMAT;
-use crate::layer_norm_format::LayerNormFormat;
+use crate::layer_norm_input_format::LayerNormInputFormat;
 use crate::normalization_kernels_error::NormalizationKernelsError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,13 +58,13 @@ impl LayerNormRows {
 
     fn validate_layer_norm(
         &self,
-        LayerNormFormat {
+        LayerNormInputFormat {
             input_element_bytes,
             input_rows_argument,
             weight_argument,
             bias_argument,
             output_rows_argument,
-        }: LayerNormFormat,
+        }: LayerNormInputFormat,
     ) -> Result<(), NormalizationKernelsError> {
         let &Self {
             input_rows,

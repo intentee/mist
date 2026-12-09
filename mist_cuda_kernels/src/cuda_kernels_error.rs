@@ -63,7 +63,7 @@ pub enum CudaKernelsError {
     #[error("a dense projection launch is invalid at the step capacity")]
     DenseProjectionLaunchInvalidAtStepCapacity(#[source] DenseProjectionKernelsError),
     #[error("the tensor maps of a dense projection launch cannot be recorded")]
-    DenseProjectionLaunchNotRecorded(#[source] DenseProjectionKernelsError),
+    DenseProjectionTensorMapsNotEncoded(#[source] DenseProjectionKernelsError),
     #[error(
         "a listed embedding lookup names geometry {geometry_index}, which the round's planned embedding lookups do not hold"
     )]

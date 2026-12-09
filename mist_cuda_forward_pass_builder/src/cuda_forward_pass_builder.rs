@@ -2552,7 +2552,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         };
 
         self.push_launch(KernelLaunch::DenseProjection(Box::new(
-            DenseProjectionLaunch::LogitRows(LinearRows {
+            DenseProjectionLaunch::RouterLogitRows(LinearRows {
                 input_rows: normalized,
                 weight: *router_and_shared_expert_gate,
                 row_count: ROUND_TOKENS,

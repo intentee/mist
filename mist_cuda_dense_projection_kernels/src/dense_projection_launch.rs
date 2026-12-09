@@ -30,7 +30,7 @@ pub enum DenseProjectionLaunch<TCount = NonZeroU32> {
     Fp8E4m3LinearRows(Fp8E4m3LinearRows<TCount>),
     Fp8E4m3SplitOutputLinearRows(Fp8E4m3SplitOutputLinearRows<TCount>),
     LinearRows(LinearRows<TCount>),
-    LogitRows(LinearRows<TCount>),
+    RouterLogitRows(LinearRows<TCount>),
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
@@ -59,8 +59,8 @@ impl<TCount: CountExpression> DenseProjectionLaunch<TCount> {
             Self::LinearRows(arguments) => {
                 DenseProjectionLaunch::LinearRows(arguments.resolve(counts))
             }
-            Self::LogitRows(arguments) => {
-                DenseProjectionLaunch::LogitRows(arguments.resolve(counts))
+            Self::RouterLogitRows(arguments) => {
+                DenseProjectionLaunch::RouterLogitRows(arguments.resolve(counts))
             }
             Self::VocabularyLogitRows(arguments) => {
                 DenseProjectionLaunch::VocabularyLogitRows(arguments.resolve(counts))
@@ -82,7 +82,9 @@ impl DenseProjectionLaunch {
     #[must_use]
     pub fn fixed_launch_shape(&self) -> FixedLaunchShape {
         match self {
-            Self::LogitRows(projection) => projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KIND),
+            Self::RouterLogitRows(projection) => {
+                projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KIND)
+            }
             Self::VocabularyLogitRows(projection) => {
                 projection.fixed_launch_shape(VOCABULARY_LOGIT_ROWS_KIND)
             }
@@ -113,7 +115,7 @@ impl DenseProjectionLaunch {
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch<DenseProjectionKernel> {
         match self {
-            Self::LogitRows(projection) => {
+            Self::RouterLogitRows(projection) => {
                 projection.planned_launch(ROUTER_LOGIT_ROWS_KIND, fixed_shape)
             }
             Self::VocabularyLogitRows(projection) => {
@@ -147,7 +149,7 @@ impl DenseProjectionLaunch {
         fixed_shape: FixedLaunchShape,
     ) -> Result<(), DenseProjectionKernelsError> {
         match self {
-            Self::LogitRows(arguments) => {
+            Self::RouterLogitRows(arguments) => {
                 arguments.validate_projection(ROUTER_LOGIT_ROWS_KIND, fixed_shape)
             }
             Self::VocabularyLogitRows(arguments) => {
@@ -191,7 +193,9 @@ impl<TCount> WithoutBuffers for DenseProjectionLaunch<TCount> {
                 )
             }
             Self::LinearRows(linear_rows) => Self::LinearRows(linear_rows.without_buffers()),
-            Self::LogitRows(logit_rows) => Self::LogitRows(logit_rows.without_buffers()),
+            Self::RouterLogitRows(logit_rows) => {
+                Self::RouterLogitRows(logit_rows.without_buffers())
+            }
             Self::VocabularyLogitRows(vocabulary_logit_rows) => {
                 Self::VocabularyLogitRows(vocabulary_logit_rows.without_buffers())
             }

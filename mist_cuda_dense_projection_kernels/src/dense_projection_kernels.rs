@@ -129,7 +129,7 @@ impl DenseProjectionKernels {
             DenseProjectionLaunch::LinearRows(arguments) => {
                 self.launch_linear_rows_encoding_tensor_maps(device, arguments, planned)
             }
-            DenseProjectionLaunch::LogitRows(arguments)
+            DenseProjectionLaunch::RouterLogitRows(arguments)
             | DenseProjectionLaunch::VocabularyLogitRows(arguments) => {
                 self.launch_projection(device, arguments, planned)
             }
@@ -230,17 +230,6 @@ impl DenseProjectionKernels {
 
     /// # Errors
     ///
-    /// Returns the [`DenseProjectionKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, weight or F32 logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn logit_rows(
-        &self,
-        device: &CudaDevice,
-        logit_rows: LinearRows,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        self.validate_then_launch_and_await(device, &DenseProjectionLaunch::LogitRows(logit_rows))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`DenseProjectionKernelsError`] of output columns past the grid limit, of a buffer too small for its rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn low_rank_updated_linear_rows(
         &self,
@@ -280,6 +269,20 @@ impl DenseProjectionKernels {
             &DenseProjectionLaunch::PairedFp8E4m3AndBf16Projections(
                 paired_fp8_e4m3_and_bf16_projections,
             ),
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`DenseProjectionKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, weight or F32 logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
+    pub fn router_logit_rows(
+        &self,
+        device: &CudaDevice,
+        router_logit_rows: LinearRows,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        self.validate_then_launch_and_await(
+            device,
+            &DenseProjectionLaunch::RouterLogitRows(router_logit_rows),
         )
     }
 

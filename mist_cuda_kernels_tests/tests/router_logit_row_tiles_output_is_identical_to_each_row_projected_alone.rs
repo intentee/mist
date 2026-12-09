@@ -7,7 +7,7 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 
 #[test]
-fn logit_row_tiles_output_is_identical_to_each_row_projected_alone() {
+fn router_logit_row_tiles_output_is_identical_to_each_row_projected_alone() {
     let case = LinearRowsCase::spanning_row_tiles(&Bf16Dtype, &Bf16Dtype).unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
@@ -17,7 +17,7 @@ fn logit_row_tiles_output_is_identical_to_each_row_projected_alone() {
         .kernel_output_rows(case_device_memory, &F32Dtype, |linear_rows| {
             kernels
                 .dense_projection()
-                .logit_rows(kernels.device(), linear_rows)
+                .router_logit_rows(kernels.device(), linear_rows)
                 .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
         })
         .unwrap();
@@ -30,7 +30,7 @@ fn logit_row_tiles_output_is_identical_to_each_row_projected_alone() {
                 .kernel_output_rows(case_device_memory, &F32Dtype, |linear_rows| {
                     kernels
                         .dense_projection()
-                        .logit_rows(kernels.device(), linear_rows)
+                        .router_logit_rows(kernels.device(), linear_rows)
                         .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
                 })
                 .unwrap()

@@ -217,7 +217,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                     &at_step_capacity,
                     &mut self.tensor_map_cache,
                 )
-                .map_err(CudaKernelsError::DenseProjectionLaunchNotRecorded)
+                .map_err(CudaKernelsError::DenseProjectionTensorMapsNotEncoded)
             })
             .map(|recorded| {
                 self.launches.push(KernelLaunchListEntry::DenseProjection {
