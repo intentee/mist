@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::route_tokens::RouteTokens;
-use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_f64_transformer::reference_token_routing::ReferenceTokenRouting;

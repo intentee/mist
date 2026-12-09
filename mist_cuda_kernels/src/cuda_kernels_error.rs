@@ -361,15 +361,6 @@ pub enum CudaKernelsError {
         tile_column_count: u32,
     },
     #[error(
-        "{argument:?} reads {column_count} columns from column {first_column}, past the {row_column_count} columns of each token row"
-    )]
-    TokenRowColumnsPastRowEnd {
-        argument: KernelBufferArgument,
-        first_column: u32,
-        column_count: u64,
-        row_column_count: NonZeroU32,
-    },
-    #[error(
         "normalize_and_rotate_attention_heads gives each head column one thread, but {head_column_count} columns pass the block limit of {max_threads_per_block} threads"
     )]
     NormalizeAndRotateAttentionHeadsHeadColumnsPastBlockLimit {

@@ -8,6 +8,7 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
@@ -17,7 +18,6 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
-use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeriveDeltaRuleInputs<TCount = NonZeroU32> {

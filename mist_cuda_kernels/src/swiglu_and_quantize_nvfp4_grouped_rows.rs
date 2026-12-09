@@ -12,6 +12,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::buffer_start_sixteen_byte_alignment_check::BufferStartSixteenByteAlignmentCheck;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_row_blocks::Nvfp4RowBlocks;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
@@ -23,7 +24,6 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::token_row_columns::TokenRowColumns;
 
 const fn thread_per_expert_tile_nvfp4_block_fixed_launch_shape(
     row_bytes: Nvfp4RowBytes,
@@ -118,6 +118,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                     u64::from(row_bytes.columns().get()),
                     size_of::<u16>(),
                 )
+.map_err(CudaKernelsError::BufferArgumentRejected)
                 .and_then(|()| {
                     up.ensure_holds(
                         KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows,
@@ -125,6 +126,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                         u64::from(row_bytes.columns().get()),
                         size_of::<u16>(),
                     )
+.map_err(CudaKernelsError::BufferArgumentRejected)
                 })
                 .and_then(|()| {
                     blocks.ensure_held_by(
@@ -169,7 +171,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
             ..
         } = self;
 
-        gate.admits_vector_loads(size_of::<u16>())
+        gate.admits_sixteen_byte_access(size_of::<u16>())
             .then_some(())
             .ok_or(
                 CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
@@ -177,7 +179,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                 },
             )
             .and_then(|()| {
-                up.admits_vector_loads(size_of::<u16>())
+                up.admits_sixteen_byte_access(size_of::<u16>())
                     .then_some(())
                     .ok_or(
                     CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {

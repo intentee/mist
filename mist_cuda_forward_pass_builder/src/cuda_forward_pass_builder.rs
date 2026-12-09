@@ -54,6 +54,7 @@ use mist_cuda_arena_layout::projection_input_quantization::ProjectionInputQuanti
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use mist_cuda_kernels::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use mist_cuda_kernels::attend_heads::AttendHeads;
@@ -111,7 +112,6 @@ use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantize
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
-use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_kernels::write_kv_cells::WriteKvCells;
 use mist_cuda_normalization_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;

@@ -7,6 +7,7 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::buffer_start_sixteen_byte_alignment_check::BufferStartSixteenByteAlignmentCheck;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_row_blocks::Nvfp4RowBlocks;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
@@ -15,7 +16,6 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluAndQuantizeNvfp4Rows<TCount = NonZeroU32> {
@@ -84,6 +84,7 @@ impl SwigluAndQuantizeNvfp4Rows {
                     u64::from(row_bytes.columns().get()),
                     size_of::<u16>(),
                 )
+                .map_err(CudaKernelsError::BufferArgumentRejected)
                 .and_then(|()| {
                     up.ensure_holds(
                         KernelBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
@@ -91,6 +92,7 @@ impl SwigluAndQuantizeNvfp4Rows {
                         u64::from(row_bytes.columns().get()),
                         size_of::<u16>(),
                     )
+                    .map_err(CudaKernelsError::BufferArgumentRejected)
                 })
                 .and_then(|()| {
                     blocks
@@ -123,7 +125,7 @@ impl SwigluAndQuantizeNvfp4Rows {
             ..
         } = self;
 
-        gate.admits_vector_loads(size_of::<u16>())
+        gate.admits_sixteen_byte_access(size_of::<u16>())
             .then_some(())
             .ok_or(
                 CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
@@ -131,7 +133,7 @@ impl SwigluAndQuantizeNvfp4Rows {
                 },
             )
             .and_then(|()| {
-                up.admits_vector_loads(size_of::<u16>())
+                up.admits_sixteen_byte_access(size_of::<u16>())
                     .then_some(())
                     .ok_or(
                         CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {

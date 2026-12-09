@@ -197,8 +197,6 @@ pub mod tensor_map_layout;
 #[cfg(feature = "cuda")]
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]
-pub mod token_row_columns;
-#[cfg(feature = "cuda")]
 pub mod unsplit_kernel_launch;
 #[cfg(feature = "cuda")]
 mod unsplit_kernel_launch_list_entry;

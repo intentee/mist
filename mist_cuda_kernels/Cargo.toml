@@ -33,6 +33,7 @@ cuda = [
   "mist_cuda_cubin_kernel_launcher/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_embedding_lookup_kernels/cuda",
+  "mist_cuda_kernel_buffer_argument_checks/cuda",
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_quantized_activation_row_formats/cuda",
 ]

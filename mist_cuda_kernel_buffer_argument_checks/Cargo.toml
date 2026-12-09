@@ -9,11 +9,18 @@ version.workspace = true
 [lib]
 doctest = false
 
+[features]
+cuda = [
+  "dep:mist_cuda_cubin_kernel_launcher",
+  "mist_cuda_cubin_kernel_launcher/cuda",
+]
+
 [[test]]
 name = "mist_cuda_kernel_buffer_argument_checks"
 path = "tests/main.rs"
 
 [dependencies]
+mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true }
 thiserror = { workspace = true }
 

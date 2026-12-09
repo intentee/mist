@@ -1,14 +1,14 @@
+use std::fmt::Debug;
 use std::num::NonZeroU32;
 
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
-use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
-use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use crate::constants::VECTOR_ACCESS_BYTES;
+use crate::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
+use crate::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TokenRowColumns {
@@ -18,7 +18,8 @@ pub struct TokenRowColumns {
 }
 
 impl TokenRowColumns {
-    pub(crate) fn admits_vector_loads(self, element_byte_count: usize) -> bool {
+    #[must_use]
+    pub fn admits_sixteen_byte_access(self, element_byte_count: usize) -> bool {
         let Self {
             rows,
             row_column_count,
@@ -38,13 +39,16 @@ impl TokenRowColumns {
             )
     }
 
-    pub(crate) fn ensure_holds(
+    /// # Errors
+    ///
+    /// Returns the [`KernelBufferArgumentCheckError`] of columns past the end of a row, or of rows too small for the tokens or whose required byte count overflows.
+    pub fn ensure_holds<TArgument: Copy + Debug>(
         self,
-        argument: KernelBufferArgument,
+        argument: TArgument,
         token_count: NonZeroU32,
         column_count: u64,
         element_byte_count: usize,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), KernelBufferArgumentCheckError<TArgument>> {
         let Self {
             rows,
             row_column_count,
@@ -53,7 +57,7 @@ impl TokenRowColumns {
 
         (u64::from(first_column).saturating_add(column_count) <= u64::from(row_column_count.get()))
             .then_some(())
-            .ok_or(CudaKernelsError::TokenRowColumnsPastRowEnd {
+            .ok_or(KernelBufferArgumentCheckError::ColumnsPastRowEnd {
                 argument,
                 first_column,
                 column_count,
@@ -69,7 +73,6 @@ impl TokenRowColumns {
                     ),
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
             })
     }
 }

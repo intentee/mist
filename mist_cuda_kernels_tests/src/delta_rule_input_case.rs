@@ -2,6 +2,7 @@ use std::iter;
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
@@ -11,7 +12,6 @@ use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
-use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_split_mix64::split_mix64::SplitMix64;

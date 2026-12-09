@@ -11,6 +11,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
 
@@ -25,7 +26,6 @@ use crate::delta_rule_states::DeltaRuleStates;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
-use crate::token_row_columns::TokenRowColumns;
 
 const fn delta_rule_chunk_warps_fixed_launch_shape(
     query_key_head_count: NonZeroU32,
@@ -283,6 +283,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                 head_column_count,
                 size_of::<u16>(),
             )
+.map_err(CudaKernelsError::BufferArgumentRejected)
             .and_then(|()| {
                 TokenRowColumns {
                     first_column: first_key_column,
@@ -294,6 +295,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     head_column_count,
                     size_of::<u16>(),
                 )
+.map_err(CudaKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 [

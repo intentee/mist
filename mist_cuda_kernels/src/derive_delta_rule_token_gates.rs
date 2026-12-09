@@ -79,20 +79,24 @@ impl DeriveDeltaRuleTokenGates {
             .map(|_| ())
             .ok_or(token_gate_count_overflow)
             .and_then(|()| {
-                decay_inputs.ensure_holds(
-                    KernelBufferArgument::DeriveDeltaRuleTokenGatesDecayInputs,
-                    token_count,
-                    u64::from(value_head_count.get()),
-                    size_of::<u16>(),
-                )
+                decay_inputs
+                    .ensure_holds(
+                        KernelBufferArgument::DeriveDeltaRuleTokenGatesDecayInputs,
+                        token_count,
+                        u64::from(value_head_count.get()),
+                        size_of::<u16>(),
+                    )
+                    .map_err(CudaKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
-                beta_inputs.ensure_holds(
-                    KernelBufferArgument::DeriveDeltaRuleTokenGatesBetaInputs,
-                    token_count,
-                    u64::from(value_head_count.get()),
-                    size_of::<u16>(),
-                )
+                beta_inputs
+                    .ensure_holds(
+                        KernelBufferArgument::DeriveDeltaRuleTokenGatesBetaInputs,
+                        token_count,
+                        u64::from(value_head_count.get()),
+                        size_of::<u16>(),
+                    )
+                    .map_err(CudaKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 [

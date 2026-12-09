@@ -10,6 +10,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
@@ -70,7 +71,6 @@ use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
 use crate::tensor_map_layout::TensorMapLayout;
 use crate::token_key_ranges::TokenKeyRanges;
-use crate::token_row_columns::TokenRowColumns;
 use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
 use crate::write_kv_cells::WriteKvCells;
 

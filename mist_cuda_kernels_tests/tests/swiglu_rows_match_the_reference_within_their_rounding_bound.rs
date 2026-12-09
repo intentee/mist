@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::swiglu_rows::SwigluRows;
-use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;

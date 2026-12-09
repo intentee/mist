@@ -9,6 +9,7 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 
 use crate::constants::DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
@@ -25,7 +26,6 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBufferArguments;
 use crate::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use crate::slotted_sequences::SlottedSequences;
-use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
@@ -291,6 +291,7 @@ impl GatedDeltaRuleHeads {
                 u64::from(value_head_count.get()).saturating_mul(u64::from(value_dimension.get())),
                 size_of::<u16>(),
             )
+            .map_err(CudaKernelsError::BufferArgumentRejected)
             .and_then(|()| {
                 [
                     BufferArgumentRequiredBytes {

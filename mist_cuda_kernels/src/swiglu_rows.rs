@@ -9,10 +9,10 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
 use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluRows<TCount = NonZeroU32> {
@@ -84,6 +84,7 @@ impl SwigluRows {
             u64::from(column_count.get()),
             size_of::<u16>(),
         )
+        .map_err(CudaKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             up.ensure_holds(
                 KernelBufferArgument::SwigluRowsUpRows,
@@ -91,6 +92,7 @@ impl SwigluRows {
                 u64::from(column_count.get()),
                 size_of::<u16>(),
             )
+            .map_err(CudaKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
             BufferArgumentRequiredBytes {
@@ -126,14 +128,14 @@ impl SwigluRows {
                 columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
             })
             .and_then(|()| {
-                gate.admits_vector_loads(size_of::<u16>())
+                gate.admits_sixteen_byte_access(size_of::<u16>())
                     .then_some(())
                     .ok_or_else(|| {
                         argument_not_vector_aligned(KernelBufferArgument::SwigluRowsGateRows)
                     })
             })
             .and_then(|()| {
-                up.admits_vector_loads(size_of::<u16>())
+                up.admits_sixteen_byte_access(size_of::<u16>())
                     .then_some(())
                     .ok_or_else(|| {
                         argument_not_vector_aligned(KernelBufferArgument::SwigluRowsUpRows)
