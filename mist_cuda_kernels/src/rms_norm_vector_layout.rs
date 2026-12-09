@@ -48,12 +48,12 @@ impl RmsNormVectorLayout<'_> {
                     .iter()
                     .find(
                         |&&RmsNormVectorOperand {
-                             rows,
+                             region,
                              element_byte_count,
                              ..
                          }| {
                             !PROJECTION_TILE.admits_vector_loads(
-                                rows,
+                                region,
                                 column_count,
                                 element_byte_count,
                             )

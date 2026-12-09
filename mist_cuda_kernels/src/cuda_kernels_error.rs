@@ -536,8 +536,11 @@ pub enum CudaKernelsError {
         "{row_count} token rows of {column_count} columns hold more NVFP4 blocks than u32 counts"
     )]
     Nvfp4QuantizationBlockCountExceedsU32 { row_count: u32, column_count: u32 },
-    #[error("the token rows NVFP4 quantization reads or writes are not 16-byte aligned")]
-    Nvfp4QuantizationRowsNotVectorAligned,
+    #[error("the {argument:?} of NVFP4 quantization is not aligned to {alignment_bytes} bytes")]
+    Nvfp4QuantizationArgumentNotVectorAligned {
+        argument: KernelBufferArgument,
+        alignment_bytes: u32,
+    },
     #[error("the {kernel:?} function is not in its module")]
     KernelFunctionNotFound {
         kernel: CudaKernel,

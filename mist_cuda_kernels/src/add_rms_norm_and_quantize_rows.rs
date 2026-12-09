@@ -12,7 +12,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::normalized_rows_quantization::NormalizedRowsQuantization;
-use crate::nvfp4_row_quantization::Nvfp4RowQuantization;
+use crate::nvfp4_quantized_rows_layout::Nvfp4QuantizedRowsLayout;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,7 +47,6 @@ impl AddRmsNormAndQuantizeRows {
                 norm @ AddRmsNormRows {
                     token_count,
                     column_count,
-                    normalized_rows,
                     ..
                 },
             quantization,
@@ -106,13 +105,12 @@ impl AddRmsNormAndQuantizeRows {
                             },
                         )
                         .and_then(|()| {
-                            Nvfp4RowQuantization {
-                                input_rows: normalized_rows,
+                            Nvfp4QuantizedRowsLayout {
                                 row_count: token_count,
                                 row_bytes,
                                 quantized_rows,
                             }
-                            .validate_quantized_rows([
+                            .validate([
                                 KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
                                 KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
                             ])

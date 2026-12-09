@@ -65,17 +65,17 @@ impl RmsNormRows {
             operands: &[
                 RmsNormVectorOperand {
                     argument: KernelBufferArgument::RmsNormRowsInputRows,
-                    rows: input_rows,
+                    region: input_rows,
                     element_byte_count: size_of::<u16>(),
                 },
                 RmsNormVectorOperand {
                     argument: KernelBufferArgument::RmsNormRowsScale,
-                    rows: scale,
+                    region: scale,
                     element_byte_count: size_of::<f32>(),
                 },
                 RmsNormVectorOperand {
                     argument: KernelBufferArgument::RmsNormRowsOutputRows,
-                    rows: output_rows,
+                    region: output_rows,
                     element_byte_count: size_of::<u16>(),
                 },
             ],

@@ -4,6 +4,6 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 
 pub struct RmsNormVectorOperand {
     pub argument: KernelBufferArgument,
-    pub rows: CudaDeviceRegion,
+    pub region: CudaDeviceRegion,
     pub element_byte_count: usize,
 }

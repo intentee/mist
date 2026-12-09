@@ -177,6 +177,8 @@ mod nvfp4_operand_tensor_maps;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_quantized_rows;
 #[cfg(feature = "cuda")]
+pub mod nvfp4_quantized_rows_layout;
+#[cfg(feature = "cuda")]
 mod nvfp4_row_blocks;
 #[cfg(feature = "cuda")]
 mod nvfp4_row_quantization;

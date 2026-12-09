@@ -67,7 +67,7 @@ impl AddRmsNormRows {
             checked_region_byte_count(&[token_count.get(), column_count.get()], size_of::<u16>());
         let bf16_operand = |argument, rows| RmsNormVectorOperand {
             argument,
-            rows,
+            region: rows,
             element_byte_count: size_of::<u16>(),
         };
 
@@ -83,7 +83,7 @@ impl AddRmsNormRows {
                 bf16_operand(KernelBufferArgument::AddRmsNormRowsSumRows, sum_rows),
                 RmsNormVectorOperand {
                     argument: KernelBufferArgument::AddRmsNormRowsScale,
-                    rows: scale,
+                    region: scale,
                     element_byte_count: size_of::<f32>(),
                 },
                 bf16_operand(
