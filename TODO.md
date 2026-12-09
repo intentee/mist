@@ -15,6 +15,18 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 ---
 
+## Autonomous session, night of 2026-12-08
+
+- **OpenJev-1.1-FP4 is served** (`openjev-1.1-fp4`, `openjev/OpenJev-1.1-FP4@ad43ef86`, CC-BY-NC-4.0, downloaded only):
+  - Architecture: Qwen3.8-27B's, with F32 NVFP4 weight global scales and a BF16 KV cache (`config.json`: `kv_cache_scheme` null; the shards hold no `k_scale`/`v_scale`). 1,587 tensors validate against it.
+  - Calibration from `helper/SERVE.md` (`READOUT_T` 0.85, `READOUT_NOUL_T` 1.829074, bias 0) and the clamp of `helper/shim.py`; context 16,384 tokens (the card's `--max-model-len`). The 1.1 helper renders prompts as the existing codec does.
+  - `CudaDecisionServer::start_openjev` reads the last token's logits (`CodecDecisionReadout::LastTokenLogits`).
+  - Trials: checkpoint validation, letters as vocabulary tokens, warm-up token, fetch, capacity plan (1,320 pages of 4 MiB, 38 per recurrent state) and the support-ticket decision. Served by hand on the RTX 5090: returns 0.99986, receipt-yes 0.9935, urgency Today 0.943.
+- **Typed architecture errors** (below, "Architecture derivations return typed errors").
+- **Step metadata** is encoded by the step plan; **hidden-state readout launches** have their own crate (below).
+- Blind naming rounds 236–238 applied. Kept from round 238: `CudaHiddenStateReadoutLaunchesError::ProgramLaunchInvalid` carries no instruction index, since adding it needs a closure that no test can reach (the launches are built from validated regions).
+- **In progress, not committed:** vectorized RMS norms. `add_rms_norm_rows`, its fused FP8 and NVFP4 variants and `rms_norm_rows` read and write 16-byte vectors, one 8-column vector per thread (`RMS_NORM_MAX_VECTORS_PER_THREAD` = 1: the 27B's 5,120 columns are 640 vectors); the NVFP4 variant shares each block's maximum between lane pairs. Rows must be whole vectors and vector-aligned (`RmsNormVectorRows`). The sum of squares is now taken per vector, so outputs change bitwise (still batch-invariant); identity baselines need renewing once it measures faster. Motivation: `add_rms_norm_rows` takes 0.48 against FlashInfer's 0.22 µs per row at 0.8B c = 64 (above, "GPU time per processed row").
+
 ## Crate splits along error boundaries, 2026-12-08 (goal 14)
 
 - Done, each with its own error type:
