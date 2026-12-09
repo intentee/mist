@@ -1,5 +1,8 @@
+use mist_cuda_cubin_kernel_launcher::constants::CUBIN_CUDA_MAJOR_VERSION;
+use mist_cuda_cubin_kernel_launcher::constants::CUBIN_CUDA_MINOR_VERSION;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_properties::CudaDeviceProperties;
+use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_primary_context_leak_check::device_release_verified_after_failure::device_release_verified_after_failure;
 use mist_device_profile::device_profile::DeviceProfile;
@@ -48,7 +51,10 @@ impl<'devices> CudaServingDevice<'devices> {
                         .device_profile(&name)
                         .map_err(CudaServingDeviceError::DeviceNotSupported)
                         .and_then(|device_profile| {
-                            let kernels_cuda_version = CudaKernels::cuda_toolkit_version();
+                            let kernels_cuda_version = CudaVersion {
+                                major: i32::from(CUBIN_CUDA_MAJOR_VERSION),
+                                minor: i32::from(CUBIN_CUDA_MINOR_VERSION),
+                            };
 
                             (driver_cuda_version >= kernels_cuda_version)
                                 .then_some(device_profile)

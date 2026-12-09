@@ -8,7 +8,6 @@ use crate::constants::SHARED_DEVICE_HEADERS_DIRECTORY;
 use crate::cuda_build_error::CudaBuildError;
 use crate::cuda_cpp_standard::CudaCppStandard;
 use crate::cuda_gpu_architecture::CudaGpuArchitecture;
-use crate::cuda_toolkit::CudaToolkit;
 use crate::macro_definition::MacroDefinition;
 use crate::nvcc_cubin_compilation::NvccCubinCompilation;
 
@@ -27,7 +26,7 @@ impl CudaKernelPackage {
     /// # Errors
     ///
     /// Returns the [`CudaBuildError`] of a kernel that does not compile, or of a directory or file that cannot be created, removed or written.
-    pub fn build(&self, cuda_toolkit: CudaToolkit, out_dir: &Path) -> Result<(), CudaBuildError> {
+    pub fn build(&self, out_dir: &Path) -> Result<(), CudaBuildError> {
         self.declare_rerun_inputs();
 
         let temporary_directory = out_dir.join("nvcc-temporary-files");
@@ -38,7 +37,6 @@ impl CudaKernelPackage {
                 source_path: PathBuf::from("kernels").join(format!("{kernel_name}.cu")),
                 cubin_path: out_dir.join(format!("{kernel_name}.cubin")),
                 gpu_architecture: CudaGpuArchitecture::Sm120a,
-                cuda_toolkit,
                 cpp_standard: CudaCppStandard::Cpp17,
                 include_directories: self.include_directories.clone(),
                 system_include_directories: self.system_include_directories.clone(),

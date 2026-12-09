@@ -2718,6 +2718,7 @@ dependencies = [
 name = "mist_cuda_opened_device_with_kernels"
 version = "0.1.0"
 dependencies = [
+ "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
  "mist_cuda_primary_context_leak_check",

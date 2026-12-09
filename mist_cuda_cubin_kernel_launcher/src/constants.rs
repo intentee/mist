@@ -2,6 +2,10 @@
 use std::ffi::CStr;
 use std::ffi::c_uint;
 
+/// Major version of the CUDA toolkit every kernel cubin is compiled with, CUDA 13.2, which `headers/pinned_toolchain.cuh` of `mist_cuda_build` asserts nvcc is; a driver must support it to load the cubins.
+pub const CUBIN_CUDA_MAJOR_VERSION: u16 = 13;
+/// Minor version of that toolkit, CUDA 13.2.
+pub const CUBIN_CUDA_MINOR_VERSION: u16 = 2;
 /// The most thread blocks along grid y: `max_grid_dim_y` = 64 × 1024 − 1 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
 pub const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 /// The most threads of one thread block: `max_threads_per_block` = 1024 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).

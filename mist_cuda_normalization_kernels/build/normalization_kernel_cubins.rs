@@ -3,7 +3,6 @@ use std::fs;
 use std::path::PathBuf;
 
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
-use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
 
 use crate::normalization_kernel_build_script_error::NormalizationKernelBuildScriptError;
@@ -43,7 +42,7 @@ impl NormalizationKernelCubins {
                 value: RMS_NORM_MAX_VECTORS_PER_THREAD,
             }],
         }
-        .build(CudaToolkit::Cuda13_2, &self.out_dir)
+        .build(&self.out_dir)
         .map_err(NormalizationKernelBuildScriptError::KernelPackageNotBuilt)
         .and_then(|()| {
             fs::write(

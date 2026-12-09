@@ -4,7 +4,6 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_kernels::
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels::GatedDeltaRuleKernels;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels::LogitArgmaxKernels;
@@ -113,11 +112,6 @@ impl CudaKernels {
                     .synchronize()
                     .map_err(|source| CudaKernelsError::QueuedKernelsNotCompleted { source })
             })
-    }
-
-    #[must_use]
-    pub const fn cuda_toolkit_version() -> CudaVersion {
-        include!(concat!(env!("OUT_DIR"), "/kernels_cuda_toolkit_version.rs"))
     }
 
     #[must_use]

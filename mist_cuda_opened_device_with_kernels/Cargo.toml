@@ -10,18 +10,21 @@ doctest = false
 
 [features]
 cuda = [
+  "dep:mist_cuda_cubin_kernel_launcher",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_primary_context_leak_check",
   "dep:mist_device_profile",
   "dep:mist_supported_devices",
   "dep:thiserror",
+  "mist_cuda_cubin_kernel_launcher/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_primary_context_leak_check/cuda",
 ]
 
 [dependencies]
+mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_primary_context_leak_check = { workspace = true, optional = true }

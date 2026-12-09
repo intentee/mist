@@ -9,9 +9,6 @@ pub enum KernelBuildScriptError {
     #[error("the kernels cannot be built")]
     KernelPackageNotBuilt(#[source] CudaBuildError),
     #[cfg(target_os = "linux")]
-    #[error("the CUDA version of the kernels cannot be written for the library")]
-    KernelsCudaToolkitVersionNotWritten(#[source] std::io::Error),
-    #[cfg(target_os = "linux")]
     #[error(
         "the output segment count of the segmented projection kernels cannot be written for the library"
     )]

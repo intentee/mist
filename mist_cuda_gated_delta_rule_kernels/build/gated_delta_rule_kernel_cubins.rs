@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use mist_cuda_build::constants::VENDORED_CUTLASS_INCLUDE_DIRECTORY;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
-use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
 
 use crate::gated_delta_rule_kernel_build_script_error::GatedDeltaRuleKernelBuildScriptError;
@@ -92,7 +91,7 @@ impl GatedDeltaRuleKernelCubins {
                 },
             ],
         }
-        .build(CudaToolkit::Cuda13_2, &self.out_dir)
+        .build(&self.out_dir)
         .map_err(GatedDeltaRuleKernelBuildScriptError::KernelPackageNotBuilt)
         .and_then(|()| self.write_generated_rust_constants())
     }

@@ -3,7 +3,6 @@ use std::fs;
 use std::path::PathBuf;
 
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
-use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
 use mist_gptq_hessian_conditioning::constants::CHOLESKY_BLOCK_COLUMNS;
 
@@ -55,7 +54,7 @@ impl GptqKernelCubins {
             system_include_directories: Vec::new(),
             macro_definitions: Self::macro_definitions(),
         }
-        .build(CudaToolkit::Cuda13_2, &self.out_dir)
+        .build(&self.out_dir)
         .map_err(GptqKernelBuildScriptError::KernelPackageNotBuilt)
         .and_then(|()| self.write_gptq_kernel_shapes())
     }

@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use mist_cuda_build::constants::VENDORED_CUTLASS_INCLUDE_DIRECTORY;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
-use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
 use mist_cuda_projection_tile_headers::constants::PROJECTION_TILE_HEADERS_DIRECTORY;
 use mist_cuda_projection_tile_headers::constants::PROJECTION_TILE_MACRO_DEFINITIONS;
@@ -61,8 +60,6 @@ impl KernelCubins {
     }
 
     pub fn compile(&self) -> Result<(), KernelBuildScriptError> {
-        let cuda_toolkit = CudaToolkit::Cuda13_2;
-
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
             include_directories: vec![PathBuf::from(PROJECTION_TILE_HEADERS_DIRECTORY)],
@@ -76,30 +73,16 @@ impl KernelCubins {
             ]
             .concat(),
         }
-        .build(cuda_toolkit, &self.out_dir)
+        .build(&self.out_dir)
         .map_err(KernelBuildScriptError::KernelPackageNotBuilt)
-        .and_then(|()| self.write_generated_rust_constants(cuda_toolkit))
+        .and_then(|()| self.write_generated_rust_constants())
     }
 
-    fn write_generated_rust_constants(
-        &self,
-        cuda_toolkit: CudaToolkit,
-    ) -> Result<(), KernelBuildScriptError> {
+    fn write_generated_rust_constants(&self) -> Result<(), KernelBuildScriptError> {
         fs::write(
-            self.out_dir.join("kernels_cuda_toolkit_version.rs"),
-            format!(
-                "CudaVersion {{ major: {}, minor: {} }}",
-                cuda_toolkit.major_version(),
-                cuda_toolkit.minor_version()
-            ),
+            self.out_dir.join("split_output_segment_count.rs"),
+            format!("{SPLIT_OUTPUT_SEGMENT_COUNT}"),
         )
-        .map_err(KernelBuildScriptError::KernelsCudaToolkitVersionNotWritten)
-        .and_then(|()| {
-            fs::write(
-                self.out_dir.join("split_output_segment_count.rs"),
-                format!("{SPLIT_OUTPUT_SEGMENT_COUNT}"),
-            )
-            .map_err(KernelBuildScriptError::SplitOutputSegmentCountNotWritten)
-        })
+        .map_err(KernelBuildScriptError::SplitOutputSegmentCountNotWritten)
     }
 }

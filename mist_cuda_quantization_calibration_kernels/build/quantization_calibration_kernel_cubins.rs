@@ -3,7 +3,6 @@ use std::fs;
 use std::path::PathBuf;
 
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
-use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
 
 use crate::quantization_calibration_kernel_build_script_error::QuantizationCalibrationKernelBuildScriptError;
@@ -53,7 +52,7 @@ impl QuantizationCalibrationKernelCubins {
                 },
             ],
         }
-        .build(CudaToolkit::Cuda13_2, &self.out_dir)
+        .build(&self.out_dir)
         .map_err(QuantizationCalibrationKernelBuildScriptError::KernelPackageNotBuilt)
         .and_then(|()| {
             fs::write(

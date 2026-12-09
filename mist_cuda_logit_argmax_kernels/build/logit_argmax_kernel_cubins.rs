@@ -2,7 +2,6 @@ use std::env;
 use std::path::PathBuf;
 
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
-use mist_cuda_build::cuda_toolkit::CudaToolkit;
 
 use crate::logit_argmax_kernel_build_script_error::LogitArgmaxKernelBuildScriptError;
 
@@ -28,7 +27,7 @@ impl LogitArgmaxKernelCubins {
             system_include_directories: Vec::new(),
             macro_definitions: Vec::new(),
         }
-        .build(CudaToolkit::Cuda13_2, &self.out_dir)
+        .build(&self.out_dir)
         .map_err(LogitArgmaxKernelBuildScriptError::KernelPackageNotBuilt)
     }
 }

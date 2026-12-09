@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use mist_cuda_build::constants::VENDORED_CUTLASS_INCLUDE_DIRECTORY;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
-use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
 use mist_cuda_projection_tile_headers::constants::PROJECTION_TILE_HEADERS_DIRECTORY;
 use mist_cuda_projection_tile_headers::constants::PROJECTION_TILE_MACRO_DEFINITIONS;
@@ -77,7 +76,7 @@ impl RoutedExpertsKernelCubins {
             ]
             .concat(),
         }
-        .build(CudaToolkit::Cuda13_2, &self.out_dir)
+        .build(&self.out_dir)
         .map_err(RoutedExpertsKernelBuildScriptError::KernelPackageNotBuilt)
         .and_then(|()| {
             fs::write(

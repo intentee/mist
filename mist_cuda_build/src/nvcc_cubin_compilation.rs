@@ -2,6 +2,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 
+use mist_cuda_cubin_kernel_launcher::constants::CUBIN_CUDA_MAJOR_VERSION;
+use mist_cuda_cubin_kernel_launcher::constants::CUBIN_CUDA_MINOR_VERSION;
 use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
 use mist_cuda_cubin_kernel_launcher::constants::RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK;
 use mist_cuda_cubin_kernel_launcher::constants::SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR;
@@ -17,7 +19,6 @@ use crate::constants::SHARED_DEVICE_HEADERS_DIRECTORY;
 use crate::cuda_build_error::CudaBuildError;
 use crate::cuda_cpp_standard::CudaCppStandard;
 use crate::cuda_gpu_architecture::CudaGpuArchitecture;
-use crate::cuda_toolkit::CudaToolkit;
 use crate::macro_definition::MacroDefinition;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -25,7 +26,6 @@ pub struct NvccCubinCompilation {
     pub source_path: PathBuf,
     pub cubin_path: PathBuf,
     pub gpu_architecture: CudaGpuArchitecture,
-    pub cuda_toolkit: CudaToolkit,
     pub cpp_standard: CudaCppStandard,
     pub include_directories: Vec<PathBuf>,
     pub system_include_directories: Vec<PathBuf>,
@@ -157,7 +157,9 @@ impl NvccCubinCompilation {
         [
             MacroDefinition {
                 name: "MIST_CUDART_VERSION",
-                value: self.cuda_toolkit.cudart_version(),
+                value: u32::from(CUBIN_CUDA_MAJOR_VERSION)
+                    .saturating_mul(1_000)
+                    .saturating_add(u32::from(CUBIN_CUDA_MINOR_VERSION).saturating_mul(10)),
             },
             MacroDefinition {
                 name: "MIST_MAX_THREADS_PER_BLOCK",
