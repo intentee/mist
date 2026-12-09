@@ -3,13 +3,12 @@ use std::num::NonZeroU32;
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_logit_argmax_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::VOCABULARY_LOGIT_ROWS_KERNEL;
-use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::linear_rows::LinearRows;
 use crate::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 use crate::projection_kernel::ProjectionKernel;
@@ -47,7 +46,11 @@ impl ChunkedLogitProjection {
         };
         projection
             .validate_projection(projection_kernel, fixed_shape)
-            .and_then(|()| highest_logit_rows.validate())
+            .and_then(|()| {
+                highest_logit_rows
+                    .validate()
+                    .map_err(CudaKernelsError::HighestLogitRowsRejected)
+            })
             .and_then(|()| {
                 usize::try_from(projection.input_column_count.get())
                     .map_err(CudaKernelsError::LogitInputColumnCountExceedsUsize)
@@ -118,11 +121,15 @@ impl ChunkedLogitProjection {
                     .map_err(CudaKernelsError::HighestLogitRowsOutsideLogitChunk)
             })
             .and_then(|highest_rows| {
-                let planned = highest_rows
-                    .fixed_launch_shape(kernels.resident_thread_capacity())
-                    .planned_launch(CudaKernel::HighestVocabularyLogitRows, row_count.get());
+                let logit_argmax = kernels.logit_argmax();
 
-                kernels.launch_highest_vocabulary_logit_rows(highest_rows, planned)
+                logit_argmax
+                    .launch(
+                        kernels.device(),
+                        highest_rows,
+                        logit_argmax.planned_launch(&highest_rows),
+                    )
+                    .map_err(CudaKernelsError::LogitArgmaxKernelNotLaunched)
             })
     }
 

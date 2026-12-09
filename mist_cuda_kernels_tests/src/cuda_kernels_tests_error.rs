@@ -6,6 +6,7 @@ use mist_argmax_slice_reduction::highest_vocabulary_logit_row_error::HighestVoca
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
@@ -68,6 +69,8 @@ pub enum CudaKernelsTestsError {
     DeviceMemoryNotWritten(#[source] CudaDriverError),
     #[error("a kernel case cannot be run")]
     KernelNotRun(#[source] CudaKernelsError),
+    #[error("a logit argmax of a kernel case cannot be run")]
+    LogitArgmaxKernelNotRun(#[source] LogitArgmaxKernelsError),
     #[error("a SwiGLU of a kernel case cannot be run")]
     SwigluKernelNotRun(#[source] SwigluKernelsError),
     #[error("a normalization of a kernel case cannot be run")]

@@ -77,8 +77,6 @@ pub mod gated_delta_rule_heads;
 #[cfg(feature = "cuda")]
 pub mod group_expert_assignments;
 #[cfg(feature = "cuda")]
-pub mod highest_vocabulary_logit_rows;
-#[cfg(feature = "cuda")]
 pub mod kernel_buffer_argument;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch;

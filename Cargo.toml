@@ -45,6 +45,7 @@ members = [
   "mist_cuda_layer_by_layer_quantization",
   "mist_cuda_layer_by_layer_quantization_tests",
   "mist_cuda_loaded_engine",
+  "mist_cuda_logit_argmax_kernels",
   "mist_cuda_normalization_kernels",
   "mist_cuda_opened_device_with_kernels",
   "mist_cuda_primary_context_leak_check",
@@ -245,6 +246,7 @@ mist_cuda_kernels_tests = { path = "mist_cuda_kernels_tests" }
 mist_cuda_layer_by_layer_quantization = { path = "mist_cuda_layer_by_layer_quantization" }
 mist_cuda_layer_by_layer_quantization_tests = { path = "mist_cuda_layer_by_layer_quantization_tests" }
 mist_cuda_loaded_engine = { path = "mist_cuda_loaded_engine" }
+mist_cuda_logit_argmax_kernels = { path = "mist_cuda_logit_argmax_kernels" }
 mist_cuda_normalization_kernels = { path = "mist_cuda_normalization_kernels" }
 mist_cuda_opened_device_with_kernels = { path = "mist_cuda_opened_device_with_kernels" }
 mist_cuda_primary_context_leak_check = { path = "mist_cuda_primary_context_leak_check" }

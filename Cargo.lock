@@ -2306,6 +2306,7 @@ dependencies = [
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_gptq_kernels",
  "mist_cuda_kernels",
+ "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_swiglu_kernels",
  "serde_json",
@@ -2527,6 +2528,7 @@ dependencies = [
  "mist_cuda_driver_api",
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_kernel_buffer_argument_checks",
+ "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_swiglu_kernels",
@@ -2551,6 +2553,7 @@ dependencies = [
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_cuda_kernels",
+ "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_swiglu_kernels",
@@ -2645,6 +2648,19 @@ dependencies = [
  "mist_token_byte_table",
  "mist_tokenizer_json_file",
  "mist_weight_upload_encoder",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_logit_argmax_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_argmax_slice_reduction",
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
  "thiserror",
 ]
 

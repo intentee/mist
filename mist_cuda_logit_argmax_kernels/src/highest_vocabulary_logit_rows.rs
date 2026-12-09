@@ -8,8 +8,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::logit_argmax_buffer_argument::LogitArgmaxBufferArgument;
+use crate::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 
 const fn row_slices_filling_resident_threads_up_to_a_slice(
     column_count: NonZeroU32,
@@ -51,19 +51,10 @@ pub struct HighestVocabularyLogitRows {
 }
 
 impl HighestVocabularyLogitRows {
-    pub(crate) const fn fixed_launch_shape(
-        &self,
-        resident_thread_capacity: NonZeroU32,
-    ) -> FixedLaunchShape {
-        row_slices_filling_resident_threads_up_to_a_slice(
-            self.logit_row_width,
-            HighestVocabularyLogitRow::slice_count(),
-            self.row_count,
-            resident_thread_capacity,
-        )
-    }
-
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    /// # Errors
+    ///
+    /// Returns the [`LogitArgmaxKernelsError`] of a buffer too small for its logits, token bits or highest logits, or whose required byte count overflows.
+    pub fn validate(&self) -> Result<(), LogitArgmaxKernelsError> {
         let &Self {
             logit_rows,
             vocabulary_token_bits,
@@ -75,7 +66,7 @@ impl HighestVocabularyLogitRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::HighestVocabularyLogitRowsLogitRows,
+                argument: LogitArgmaxBufferArgument::LogitRows,
                 allocation: logit_rows,
                 required_byte_count: checked_region_byte_count(
                     &[row_count, logit_row_width],
@@ -83,7 +74,7 @@ impl HighestVocabularyLogitRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::HighestVocabularyLogitRowsVocabularyTokenBits,
+                argument: LogitArgmaxBufferArgument::VocabularyTokenBits,
                 allocation: vocabulary_token_bits,
                 required_byte_count: checked_region_byte_count(
                     &[logit_row_width.div_ceil(u32::BITS)],
@@ -91,7 +82,7 @@ impl HighestVocabularyLogitRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::HighestVocabularyLogitRowsHighestLogits,
+                argument: LogitArgmaxBufferArgument::HighestLogits,
                 allocation: highest_logits,
                 required_byte_count: checked_region_byte_count(
                     &[row_count],
@@ -101,7 +92,19 @@ impl HighestVocabularyLogitRows {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(LogitArgmaxKernelsError::BufferArgumentRejected)
+    }
+
+    pub(crate) const fn fixed_launch_shape(
+        &self,
+        resident_thread_capacity: NonZeroU32,
+    ) -> FixedLaunchShape {
+        row_slices_filling_resident_threads_up_to_a_slice(
+            self.logit_row_width,
+            HighestVocabularyLogitRow::slice_count(),
+            self.row_count,
+            resident_thread_capacity,
+        )
     }
 }
 

@@ -10,6 +10,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
+use mist_cuda_logit_argmax_kernels::logit_argmax_kernels::LogitArgmaxKernels;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
@@ -43,7 +44,6 @@ use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::group_expert_assignments::GroupExpertAssignments;
-use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kv_cells::KvCells;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
@@ -89,8 +89,8 @@ pub struct CudaKernels {
     device: CudaDevice,
     embedding_lookup: EmbeddingLookupKernels,
     kernels: LoadedCudaKernelFamily<CudaKernel>,
+    logit_argmax: LogitArgmaxKernels,
     normalization: NormalizationKernels,
-    resident_thread_capacity: NonZeroU32,
     swiglu: SwigluKernels,
 }
 
@@ -99,35 +99,26 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a context that cannot be made current, of a resident thread capacity the device does not report, of a module the driver does not load or of a kernel function missing from it.
     pub fn load(device: CudaDevice) -> Result<Self, CudaKernelsError> {
-        device
-            .make_current()
-            .map_err(CudaKernelsError::ContextNotMadeCurrent)
-            .and_then(|()| {
-                device
-                    .resident_thread_capacity()
-                    .map_err(CudaKernelsError::ResidentThreadCapacityNotQueried)
-            })
-            .and_then(|resident_thread_capacity| {
-                with_loaded_kernel_families!(
-                    &device,
-                    Self {
-                        activation_quantization,
-                        device,
-                        embedding_lookup,
-                        kernels,
-                        normalization,
-                        resident_thread_capacity,
-                        swiglu,
-                    },
-                    [
-                        kernels: LoadedCudaKernelFamily<CudaKernel> => CudaKernelsError::KernelsNotLoaded,
-                        activation_quantization: ActivationQuantizationKernels => CudaKernelsError::ActivationQuantizationKernelsNotLoaded,
-                        embedding_lookup: EmbeddingLookupKernels => CudaKernelsError::EmbeddingLookupKernelsNotLoaded,
-                        normalization: NormalizationKernels => CudaKernelsError::NormalizationKernelsNotLoaded,
-                        swiglu: SwigluKernels => CudaKernelsError::SwigluKernelsNotLoaded,
-                    ]
-                )
-            })
+        with_loaded_kernel_families!(
+            &device,
+            Self {
+                activation_quantization,
+                device,
+                embedding_lookup,
+                kernels,
+                logit_argmax,
+                normalization,
+                swiglu,
+            },
+            [
+                kernels: LoadedCudaKernelFamily<CudaKernel> => CudaKernelsError::KernelsNotLoaded,
+                activation_quantization: ActivationQuantizationKernels => CudaKernelsError::ActivationQuantizationKernelsNotLoaded,
+                embedding_lookup: EmbeddingLookupKernels => CudaKernelsError::EmbeddingLookupKernelsNotLoaded,
+                normalization: NormalizationKernels => CudaKernelsError::NormalizationKernelsNotLoaded,
+                swiglu: SwigluKernels => CudaKernelsError::SwigluKernelsNotLoaded,
+                logit_argmax: LogitArgmaxKernels => CudaKernelsError::LogitArgmaxKernelsNotLoaded,
+            ]
+        )
     }
 
     /// # Errors
@@ -331,29 +322,14 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its logit rows, vocabulary token bits or highest logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn highest_vocabulary_logit_rows(
-        &self,
-        highest_vocabulary_logit_rows: HighestVocabularyLogitRows,
-    ) -> Result<(), CudaKernelsError> {
-        let planned = highest_vocabulary_logit_rows
-            .fixed_launch_shape(self.resident_thread_capacity)
-            .planned_launch(
-                CudaKernel::HighestVocabularyLogitRows,
-                highest_vocabulary_logit_rows.row_count.get(),
-            );
-
-        highest_vocabulary_logit_rows.validate().and_then(|()| {
-            self.launch_highest_vocabulary_logit_rows(highest_vocabulary_logit_rows, planned)
-                .and_then(|()| self.await_kernel(planned.kernel))
-        })
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows or weight, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn linear_rows(&self, linear_rows: LinearRows) -> Result<(), CudaKernelsError> {
         self.validate_then_launch_and_await(&UnsplitKernelLaunch::LinearRows(linear_rows))
+    }
+
+    #[must_use]
+    pub const fn logit_argmax(&self) -> &LogitArgmaxKernels {
+        &self.logit_argmax
     }
 
     /// # Errors
@@ -518,6 +494,7 @@ impl CudaKernels {
             device,
             embedding_lookup,
             kernels,
+            logit_argmax,
             normalization,
             swiglu,
             ..
@@ -539,6 +516,9 @@ impl CudaKernels {
             swiglu
                 .unload(&device)
                 .map_err(CudaKernelsError::SwigluKernelsNotUnloaded),
+            logit_argmax
+                .unload(&device)
+                .map_err(CudaKernelsError::LogitArgmaxKernelsNotUnloaded),
         ]
         .into_iter()
         .fold(Ok(()), Result::and)
@@ -1382,36 +1362,6 @@ impl CudaKernels {
                 (&raw mut tile_first_rows_pointer).cast(),
                 (&raw mut tile_row_counts_pointer).cast(),
                 (&raw mut tile_count_pointer).cast(),
-            ],
-        )
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub(crate) fn launch_highest_vocabulary_logit_rows(
-        &self,
-        HighestVocabularyLogitRows {
-            logit_rows,
-            vocabulary_token_bits,
-            logit_row_width,
-            highest_logits,
-            ..
-        }: HighestVocabularyLogitRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut logit_rows_pointer = logit_rows.device_pointer;
-        let mut vocabulary_token_bits_pointer = vocabulary_token_bits.device_pointer;
-        let mut token_count_argument = logit_row_width.get();
-        let mut highest_logits_pointer = highest_logits.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut logit_rows_pointer).cast(),
-                (&raw mut vocabulary_token_bits_pointer).cast(),
-                (&raw mut token_count_argument).cast(),
-                (&raw mut highest_logits_pointer).cast(),
             ],
         )
     }
@@ -2355,10 +2305,6 @@ impl CudaKernels {
         );
 
         self.launch(planned, &mut kernel_parameters)
-    }
-
-    pub(crate) const fn resident_thread_capacity(&self) -> NonZeroU32 {
-        self.resident_thread_capacity
     }
 
     fn launch(

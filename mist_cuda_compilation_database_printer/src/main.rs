@@ -5,12 +5,14 @@ use mist_cuda_cubin_kernel_launcher_tests::constants::FIXTURE_KERNEL_CLANG_COMPI
 use mist_cuda_embedding_lookup_kernels::constants::EMBEDDING_LOOKUP_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_gptq_kernels::constants::GPTQ_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
+use mist_cuda_logit_argmax_kernels::constants::LOGIT_ARGMAX_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_normalization_kernels::constants::NORMALIZATION_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_swiglu_kernels::constants::SWIGLU_KERNEL_CLANG_COMPILATION_DATABASE;
 
 fn main() -> Result<(), serde_json::Error> {
     [
         KERNEL_CLANG_COMPILATION_DATABASE,
+        LOGIT_ARGMAX_KERNEL_CLANG_COMPILATION_DATABASE,
         SWIGLU_KERNEL_CLANG_COMPILATION_DATABASE,
         NORMALIZATION_KERNEL_CLANG_COMPILATION_DATABASE,
         ACTIVATION_QUANTIZATION_KERNEL_CLANG_COMPILATION_DATABASE,

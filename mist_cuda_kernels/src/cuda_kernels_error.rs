@@ -12,6 +12,7 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
+use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_quantized_activation_row_formats::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
@@ -134,8 +135,6 @@ pub enum CudaKernelsError {
     },
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
-    #[error("the resident thread capacity of the device cannot be queried")]
-    ResidentThreadCapacityNotQueried(#[source] CudaDriverError),
     #[error(
         "gated_delta_rule_heads stages key rows in copies of at least {bf16_per_smallest_staged_copy} BF16 values, which do not divide a row of {key_dimension} keys"
     )]
@@ -210,10 +209,6 @@ pub enum CudaKernelsError {
         value_head_count: u32,
         query_key_head_count: u32,
     },
-    #[error(
-        "{byte_count} bytes of highest vocabulary logits are not whole rows of the kernel's output"
-    )]
-    HighestVocabularyLogitBytesNotWholeRows { byte_count: usize },
     #[error(
         "a listed launch names geometry {geometry_index}, which the round's planned launches do not hold"
     )]
@@ -459,6 +454,12 @@ pub enum CudaKernelsError {
     ActivationQuantizationKernelsNotLoaded(#[source] ActivationQuantizationKernelsError),
     #[error("the activation quantization kernels cannot be unloaded")]
     ActivationQuantizationKernelsNotUnloaded(#[source] ActivationQuantizationKernelsError),
+    #[error("the highest-logit rows of a logit chunk cannot be used")]
+    HighestLogitRowsRejected(#[source] LogitArgmaxKernelsError),
+    #[error("the logit argmax kernels cannot be loaded")]
+    LogitArgmaxKernelsNotLoaded(#[source] LogitArgmaxKernelsError),
+    #[error("the logit argmax kernels cannot be unloaded")]
+    LogitArgmaxKernelsNotUnloaded(#[source] LogitArgmaxKernelsError),
     #[error("the SwiGLU kernels cannot be loaded")]
     SwigluKernelsNotLoaded(#[source] SwigluKernelsError),
     #[error("the SwiGLU kernels cannot be unloaded")]
@@ -480,6 +481,8 @@ pub enum CudaKernelsError {
     EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
     #[error("an activation quantization kernel cannot be launched")]
     ActivationQuantizationKernelNotLaunched(#[source] ActivationQuantizationKernelsError),
+    #[error("a logit argmax kernel cannot be launched")]
+    LogitArgmaxKernelNotLaunched(#[source] LogitArgmaxKernelsError),
     #[error("a SwiGLU kernel cannot be launched")]
     SwigluKernelNotLaunched(#[source] SwigluKernelsError),
     #[error("a normalization kernel cannot be launched")]

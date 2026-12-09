@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
+use mist_cuda_logit_argmax_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_token_sampler::highest_logit::HighestLogit;
@@ -51,14 +51,18 @@ impl HighestVocabularyLogitCase {
         )?;
 
         kernels
-            .highest_vocabulary_logit_rows(HighestVocabularyLogitRows {
-                logit_rows: *logit_rows,
-                vocabulary_token_bits: *vocabulary_token_bits,
-                row_count,
-                logit_row_width: self.logit_row_width,
-                highest_logits: *highest_logits,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            .logit_argmax()
+            .highest_vocabulary_logit_rows(
+                kernels.device(),
+                HighestVocabularyLogitRows {
+                    logit_rows: *logit_rows,
+                    vocabulary_token_bits: *vocabulary_token_bits,
+                    row_count,
+                    logit_row_width: self.logit_row_width,
+                    highest_logits: *highest_logits,
+                },
+            )
+            .map_err(CudaKernelsTestsError::LogitArgmaxKernelNotRun)?;
 
         HighestVocabularyLogitRow::decoded_rows(
             &case_device_memory.downloaded_bytes(&highest_logits)?,
