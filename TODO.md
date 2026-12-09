@@ -53,7 +53,20 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - **For the user to decide:**
   - OpenJev's calibration (0.85, 1.829074, 0, the 1e-4 clamp) is constant in `OpenJev1_1Fp4::calibration`, citing `helper/SERVE.md` and `helper/shim.py`. `mist_decision.md` says temperatures come from the checkpoint, but the repository publishes them only as prose and Python defaults (whose own defaults differ: 1.1 and 3.0), which mist cannot read without heuristics. Either the spec says the served values come from the catalogue entry, or the authors publish a structured file.
   - `rms_norm_rows` and the add-and-RMS-norm kernels now take only rows of whole 8-column vectors, at most 8,192 columns (every catalogued width qualifies).
-  - Splitting `mist_cuda_kernels` by kernel family (goal 14): it holds 136 source files (16k lines), 103 kernels and one 103-variant `CudaKernelsError`, tied together by `KernelLaunch`, the enum every launch list holds, and by `CudaKernels`, which loads one module and launches all of them. A split puts the launcher and `KernelLaunch` in a base crate, each family's argument types, validation and errors in its own crate below it, and `KernelLaunch` wrapping each family's launch and error; 147 test files and every CUDA crate change their imports. It is a few days' work and an architecture choice, so it waits for a decision.
+
+## Kernel crates split by family, 2026-12-09 (goal 14)
+
+- `mist_cuda_kernels` is gone. Each family holds its kernels, launches, buffer arguments and error: dense projection, routed experts, paged attention, gated delta rule, normalization, SwiGLU, activation quantization, embedding lookup, logit argmax and quantization calibration (`mist_cuda_<family>_kernels`).
+- Shared, holding no kernels:
+  - `mist_cuda_projection_tile_shapes`: the tensor-core tile shapes with their sources, and the checks a projection launch passes against them;
+  - `mist_cuda_projection_tile_headers` (build time only): the tile's device headers and the macros they compile with;
+  - `mist_cuda_quantized_activation_row_formats` and `mist_cuda_kernel_buffer_argument_checks`.
+- Above the families:
+  - `mist_cuda_kernel_families::KernelFamilies` loads every family on one device and waits for queued kernels;
+  - `mist_cuda_launch_list`: `KernelLaunch`, the `LaunchListRecorder` that records a forward pass once and the `LaunchList` replayed every round;
+  - `mist_cuda_whole_vocabulary_argmax_per_token_chunk`: the LM head projection and argmax over chunks of tokens.
+- The device limits and the cubins' CUDA toolkit are declared once in `mist_cuda_cubin_kernel_launcher`; `mist_cuda_build` defines them as macros of every kernel package.
+- Every new name went through blind rounds both ways; names-only readers misread four of them, which were renamed: `RouterLogitRows`, `DenseProjectionTensorMapsNotEncoded`, `load_kernel_families!` and `LayerNormInputFormat`.
 
 ## Crate splits along error boundaries, 2026-12-08 (goal 14)
 
