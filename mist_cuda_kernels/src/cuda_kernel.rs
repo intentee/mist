@@ -74,9 +74,6 @@ kernel_cubins_and_function_names!([
     SwigluAndQuantizeNvfp4GroupedRows => "swiglu_and_quantize_nvfp4_grouped_rows",
     WriteBf16KvCells => "write_bf16_kv_cells",
     WriteFp8E4m3KvCells => "write_fp8_e4m3_kv_cells",
-    AccumulateRunningAbsoluteMaximumOfRows => "accumulate_running_absolute_maximum_of_rows",
-    AccumulateUpperTriangleOfColumnGram => "accumulate_upper_triangle_of_column_gram",
-    ScatterRows => "scatter_rows",
     AttendHeadsOverBf16KvCellsInRowBlockPairs => "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
     Nvfp4LinearMmaRowGridTilesStagedByTma => "nvfp4_linear_mma_row_grid_tiles_staged_by_tma",
 ]);
@@ -130,9 +127,6 @@ pub enum CudaKernel {
     SwigluAndQuantizeNvfp4GroupedRows,
     WriteBf16KvCells,
     WriteFp8E4m3KvCells,
-    AccumulateRunningAbsoluteMaximumOfRows,
-    AccumulateUpperTriangleOfColumnGram,
-    ScatterRows,
     AttendHeadsOverBf16KvCellsInRowBlockPairs,
     Nvfp4LinearMmaRowGridTilesStagedByTma,
 }
@@ -214,9 +208,6 @@ impl CudaKernelFamily for CudaKernel {
             Self::SwigluAndQuantizeNvfp4GroupedRows,
             Self::WriteBf16KvCells,
             Self::WriteFp8E4m3KvCells,
-            Self::AccumulateRunningAbsoluteMaximumOfRows,
-            Self::AccumulateUpperTriangleOfColumnGram,
-            Self::ScatterRows,
             Self::AttendHeadsOverBf16KvCellsInRowBlockPairs,
             Self::Nvfp4LinearMmaRowGridTilesStagedByTma,
             Self::LinearMmaLargeRowGridTilesStagedByTma,
@@ -279,13 +270,10 @@ impl CudaKernelFamily for CudaKernel {
             Self::SwigluAndQuantizeNvfp4GroupedRows => 42,
             Self::WriteBf16KvCells => 43,
             Self::WriteFp8E4m3KvCells => 44,
-            Self::AccumulateRunningAbsoluteMaximumOfRows => 45,
-            Self::AccumulateUpperTriangleOfColumnGram => 46,
-            Self::ScatterRows => 47,
-            Self::AttendHeadsOverBf16KvCellsInRowBlockPairs => 48,
-            Self::Nvfp4LinearMmaRowGridTilesStagedByTma => 49,
-            Self::LinearMmaLargeRowGridTilesStagedByTma => 50,
-            Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma => 51,
+            Self::AttendHeadsOverBf16KvCellsInRowBlockPairs => 45,
+            Self::Nvfp4LinearMmaRowGridTilesStagedByTma => 46,
+            Self::LinearMmaLargeRowGridTilesStagedByTma => 47,
+            Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma => 48,
         }
     }
 }

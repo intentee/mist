@@ -9,34 +9,39 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use crate::constants::COLUMN_GRAM_KERNEL_SHAPES;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
+use crate::quantization_calibration_kernel::QuantizationCalibrationKernel;
+use crate::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 use crate::scatter_rows::ScatterRows;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CalibrationKernelLaunch<TCount = NonZeroU32> {
+pub enum QuantizationCalibrationLaunch<TCount = NonZeroU32> {
     AccumulateGram(AccumulateUpperTriangleOfColumnGram<TCount>),
     AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows<TCount>),
     Scatter(ScatterRows<TCount>),
 }
 
-impl<TCount: CountExpression> CalibrationKernelLaunch<TCount> {
+impl<TCount: CountExpression> QuantizationCalibrationLaunch<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> CalibrationKernelLaunch {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> QuantizationCalibrationLaunch {
         match self {
             Self::AccumulateGram(arguments) => {
-                CalibrationKernelLaunch::AccumulateGram(arguments.resolve(counts))
+                QuantizationCalibrationLaunch::AccumulateGram(arguments.resolve(counts))
             }
             Self::AccumulateRunningAbsoluteMaximum(arguments) => {
-                CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(arguments.resolve(counts))
+                QuantizationCalibrationLaunch::AccumulateRunningAbsoluteMaximum(
+                    arguments.resolve(counts),
+                )
             }
-            Self::Scatter(arguments) => CalibrationKernelLaunch::Scatter(arguments.resolve(counts)),
+            Self::Scatter(arguments) => {
+                QuantizationCalibrationLaunch::Scatter(arguments.resolve(counts))
+            }
         }
     }
 }
 
-impl CalibrationKernelLaunch {
-    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
+impl QuantizationCalibrationLaunch {
+    #[must_use]
+    pub const fn fixed_launch_shape(&self) -> FixedLaunchShape {
         match self {
             Self::AccumulateGram(_) => FixedLaunchShape {
                 block_count_y: 1,
@@ -53,29 +58,32 @@ impl CalibrationKernelLaunch {
         }
     }
 
-    pub(crate) const fn planned_launch(
+    #[must_use]
+    pub const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<QuantizationCalibrationKernel> {
         match self {
             Self::AccumulateGram(arguments) => fixed_shape.planned_launch(
-                CudaKernel::AccumulateUpperTriangleOfColumnGram,
+                QuantizationCalibrationKernel::AccumulateUpperTriangleOfColumnGram,
                 arguments.tile_count(),
             ),
             Self::AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows {
                 row_count,
                 ..
             }) => fixed_shape.planned_launch(
-                CudaKernel::AccumulateRunningAbsoluteMaximumOfRows,
+                QuantizationCalibrationKernel::AccumulateRunningAbsoluteMaximumOfRows,
                 row_count.get(),
             ),
-            Self::Scatter(ScatterRows { row_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::ScatterRows, row_count.get())
-            }
+            Self::Scatter(ScatterRows { row_count, .. }) => fixed_shape
+                .planned_launch(QuantizationCalibrationKernel::ScatterRows, row_count.get()),
         }
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    /// # Errors
+    ///
+    /// Returns the [`QuantizationCalibrationKernelsError`] of a Gram matrix not on f64 boundaries, of columns that are not whole Gram tiles, or of buffers too small for the rows.
+    pub fn validate(&self) -> Result<(), QuantizationCalibrationKernelsError> {
         match self {
             Self::AccumulateGram(arguments) => arguments.validate(),
             Self::AccumulateRunningAbsoluteMaximum(arguments) => arguments.validate(),
@@ -84,7 +92,7 @@ impl CalibrationKernelLaunch {
     }
 }
 
-impl<TCount> WithoutBuffers for CalibrationKernelLaunch<TCount> {
+impl<TCount> WithoutBuffers for QuantizationCalibrationLaunch<TCount> {
     fn without_buffers(self) -> Self {
         match self {
             Self::AccumulateGram(accumulate_gram) => {

@@ -6,8 +6,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::quantization_calibration_buffer_argument::QuantizationCalibrationBufferArgument;
+use crate::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AccumulateRunningAbsoluteMaximumOfRows<TCount = NonZeroU32> {
@@ -37,7 +37,7 @@ impl<TCount: CountExpression> AccumulateRunningAbsoluteMaximumOfRows<TCount> {
 }
 
 impl AccumulateRunningAbsoluteMaximumOfRows {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), QuantizationCalibrationKernelsError> {
         let &Self {
             rows,
             row_count,
@@ -47,7 +47,7 @@ impl AccumulateRunningAbsoluteMaximumOfRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::AccumulateRunningAbsoluteMaximumOfRowsRows,
+                argument: QuantizationCalibrationBufferArgument::AccumulateRunningAbsoluteMaximumOfRowsRows,
                 allocation: rows,
                 required_byte_count: checked_region_byte_count(
                     &[row_count.get(), column_count.get()],
@@ -55,14 +55,14 @@ impl AccumulateRunningAbsoluteMaximumOfRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::AccumulateRunningAbsoluteMaximumOfRowsMaximum,
+                argument: QuantizationCalibrationBufferArgument::AccumulateRunningAbsoluteMaximumOfRowsMaximum,
                 allocation: running_maximum,
                 required_byte_count: checked_region_byte_count(&[1], size_of::<f32>()),
             },
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(QuantizationCalibrationKernelsError::BufferArgumentRejected)
     }
 }
 

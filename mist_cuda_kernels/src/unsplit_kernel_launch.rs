@@ -7,7 +7,6 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
-use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
@@ -37,7 +36,6 @@ use crate::write_kv_cells::WriteKvCells;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UnsplitKernelLaunch<TCount = NonZeroU32> {
     AttendHeads(AttendHeads<TCount>),
-    Calibration(CalibrationKernelLaunch<TCount>),
     CombineExpertOutputs(CombineExpertOutputs<TCount>),
     DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines<TCount>),
     F32AffineRows(AffineRows<TCount>),
@@ -110,7 +108,6 @@ impl<TCount: CountExpression> UnsplitKernelLaunch<TCount> {
             Self::Nvfp4LinearRows(arguments) => {
                 UnsplitKernelLaunch::Nvfp4LinearRows(arguments.resolve(counts))
             }
-            Self::Calibration(launch) => UnsplitKernelLaunch::Calibration(launch.resolve(counts)),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
                 UnsplitKernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments.resolve(counts))
             }
@@ -161,7 +158,6 @@ impl UnsplitKernelLaunch {
             Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
-            Self::Calibration(launch) => launch.fixed_launch_shape(),
             Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.fixed_launch_shape(),
             Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.fixed_launch_shape(),
             Self::GatedDeltaRuleHeads(arguments) => arguments.fixed_launch_shape(),
@@ -222,7 +218,6 @@ impl UnsplitKernelLaunch {
             }
             Self::LowRankUpdatedLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::Nvfp4LinearRows(arguments) => arguments.planned_launch(fixed_shape),
-            Self::Calibration(launch) => launch.planned_launch(fixed_shape),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
                 arguments.planned_launch(fixed_shape)
             }
@@ -263,7 +258,6 @@ impl UnsplitKernelLaunch {
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.validate(),
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
-            Self::Calibration(launch) => launch.validate(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::SigmoidGateElements(arguments) => arguments.validate(),
@@ -276,7 +270,6 @@ impl<TCount> WithoutBuffers for UnsplitKernelLaunch<TCount> {
     fn without_buffers(self) -> Self {
         match self {
             Self::AttendHeads(attend_heads) => Self::AttendHeads(attend_heads.without_buffers()),
-            Self::Calibration(calibration) => Self::Calibration(calibration.without_buffers()),
             Self::CombineExpertOutputs(combine_expert_outputs) => {
                 Self::CombineExpertOutputs(combine_expert_outputs.without_buffers())
             }

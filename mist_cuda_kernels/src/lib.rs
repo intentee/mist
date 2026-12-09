@@ -1,8 +1,4 @@
 #[cfg(feature = "cuda")]
-pub mod accumulate_running_absolute_maximum_of_rows;
-#[cfg(feature = "cuda")]
-pub mod accumulate_upper_triangle_of_column_gram;
-#[cfg(feature = "cuda")]
 pub mod affine_rows;
 #[cfg(feature = "cuda")]
 pub mod attend_heads;
@@ -17,13 +13,9 @@ mod attention_tiling;
 #[cfg(feature = "cuda")]
 mod binary_elementwise_arguments;
 #[cfg(feature = "cuda")]
-pub mod calibration_kernel_launch;
-#[cfg(feature = "cuda")]
 pub mod causal_convolve_channels;
 #[cfg(feature = "cuda")]
 pub mod chunked_logit_projection;
-#[cfg(feature = "cuda")]
-pub mod column_gram_kernel_shapes;
 #[cfg(feature = "cuda")]
 pub mod combine_expert_outputs;
 #[cfg(feature = "cuda")]
@@ -168,8 +160,6 @@ mod round_planned_launches;
 pub mod route_tokens;
 #[cfg(feature = "cuda")]
 mod row_grid_operand_tensor_maps;
-#[cfg(feature = "cuda")]
-pub mod scatter_rows;
 #[cfg(feature = "cuda")]
 pub mod segment_chunks;
 #[cfg(feature = "cuda")]

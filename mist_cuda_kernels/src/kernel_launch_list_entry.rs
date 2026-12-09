@@ -7,6 +7,8 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookup
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernel::QuantizationCalibrationKernel;
+use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
@@ -17,6 +19,10 @@ use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
+    QuantizationCalibration {
+        launch: Box<QuantizationCalibrationLaunch<TCountExpression>>,
+        geometry_index: usize,
+    },
     Swiglu {
         launch: Box<SwigluLaunch<TCountExpression>>,
         geometry_index: usize,
@@ -83,6 +89,15 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 &round_planned_launches.swiglus,
                 *geometry_index,
                 dependent_launch,
+            ),
+            Self::QuantizationCalibration {
+                launch,
+                geometry_index,
+            } => Self::enqueue_quantization_calibration(
+                kernels,
+                &launch.resolve(round_counts),
+                &round_planned_launches.quantization_calibrations,
+                *geometry_index,
             ),
             Self::Unsplit(entry) => entry.enqueue(kernels, round_counts, round_planned_launches),
         }
@@ -151,6 +166,28 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                     .normalization()
                     .launch(kernels.device(), launch, planned, dependent_launch)
                     .map_err(CudaKernelsError::NormalizationKernelNotLaunched)
+            })
+    }
+
+    fn enqueue_quantization_calibration(
+        kernels: &CudaKernels,
+        launch: &QuantizationCalibrationLaunch,
+        quantization_calibrations: &[PlannedKernelLaunch<QuantizationCalibrationKernel>],
+        geometry_index: usize,
+    ) -> Result<(), CudaKernelsError> {
+        quantization_calibrations
+            .get(geometry_index)
+            .copied()
+            .ok_or(
+                CudaKernelsError::QuantizationCalibrationGeometryNotInRoundPlannedLaunches {
+                    geometry_index,
+                },
+            )
+            .and_then(|planned| {
+                kernels
+                    .quantization_calibration()
+                    .launch(kernels.device(), launch, planned)
+                    .map_err(CudaKernelsError::QuantizationCalibrationKernelNotLaunched)
             })
     }
 

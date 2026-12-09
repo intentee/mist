@@ -24,6 +24,7 @@ cuda = [
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_logit_argmax_kernels",
   "dep:mist_cuda_normalization_kernels",
+  "dep:mist_cuda_quantization_calibration_kernels",
   "dep:mist_cuda_quantized_activation_row_formats",
   "dep:mist_cuda_swiglu_kernels",
   "dep:mist_delta_rule_token_gate",
@@ -54,6 +55,7 @@ cuda = [
   "mist_cuda_kernels/cuda",
   "mist_cuda_logit_argmax_kernels/cuda",
   "mist_cuda_normalization_kernels/cuda",
+  "mist_cuda_quantization_calibration_kernels/cuda",
   "mist_cuda_quantized_activation_row_formats/cuda",
   "mist_cuda_swiglu_kernels/cuda",
   "mist_segment_chunk/cuda",
@@ -72,6 +74,7 @@ mist_cuda_kernel_buffer_argument_checks = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_logit_argmax_kernels = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
+mist_cuda_quantization_calibration_kernels = { workspace = true, optional = true }
 mist_cuda_quantized_activation_row_formats = { workspace = true, optional = true }
 mist_cuda_swiglu_kernels = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }

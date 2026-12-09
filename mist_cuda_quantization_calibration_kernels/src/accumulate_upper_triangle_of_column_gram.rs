@@ -8,8 +8,8 @@ use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::Buf
 
 use crate::constants::COLUMN_GRAM_KERNEL_SHAPES;
 use crate::constants::F64_ALIGNMENT_BYTES;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::quantization_calibration_buffer_argument::QuantizationCalibrationBufferArgument;
+use crate::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AccumulateUpperTriangleOfColumnGram<TCount = NonZeroU32> {
@@ -48,7 +48,7 @@ impl AccumulateUpperTriangleOfColumnGram {
         tiles_per_side.saturating_mul(tiles_per_side)
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), QuantizationCalibrationKernelsError> {
         let &Self {
             rows,
             row_count,
@@ -61,7 +61,7 @@ impl AccumulateUpperTriangleOfColumnGram {
             .is_multiple_of(COLUMN_GRAM_KERNEL_SHAPES.tile_columns)
             .then_some(())
             .ok_or_else(|| {
-                CudaKernelsError::AccumulateUpperTriangleOfColumnGramColumnsNotWholeTiles {
+                QuantizationCalibrationKernelsError::AccumulateUpperTriangleOfColumnGramColumnsNotWholeTiles {
                     column_count: column_count.get(),
                     tile_columns: COLUMN_GRAM_KERNEL_SHAPES.tile_columns,
                 }
@@ -71,7 +71,7 @@ impl AccumulateUpperTriangleOfColumnGram {
                     .is_multiple_of(F64_ALIGNMENT_BYTES)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::AccumulateUpperTriangleOfColumnGramGramNotF64Aligned {
+                        QuantizationCalibrationKernelsError::AccumulateUpperTriangleOfColumnGramGramNotF64Aligned {
                             device_pointer: gram.device_pointer,
                         },
                     )
@@ -79,7 +79,7 @@ impl AccumulateUpperTriangleOfColumnGram {
             .and_then(|()| {
                 [
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::AccumulateUpperTriangleOfColumnGramRows,
+                        argument: QuantizationCalibrationBufferArgument::AccumulateUpperTriangleOfColumnGramRows,
                         allocation: rows,
                         required_byte_count: checked_region_byte_count(
                             &[row_count.get(), column_count.get()],
@@ -87,7 +87,7 @@ impl AccumulateUpperTriangleOfColumnGram {
                         ),
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::AccumulateUpperTriangleOfColumnGramGram,
+                        argument: QuantizationCalibrationBufferArgument::AccumulateUpperTriangleOfColumnGramGram,
                         allocation: gram,
                         required_byte_count: checked_region_byte_count(
                             &[column_count.get(), column_count.get()],
@@ -97,7 +97,7 @@ impl AccumulateUpperTriangleOfColumnGram {
                 ]
                 .into_iter()
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(QuantizationCalibrationKernelsError::BufferArgumentRejected)
             })
     }
 }

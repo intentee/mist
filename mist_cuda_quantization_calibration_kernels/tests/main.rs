@@ -1,0 +1,8 @@
+#![cfg(feature = "cuda")]
+
+mod accumulate_running_absolute_maximum_of_rows_holding_a_non_finite_element_is_infinite;
+mod accumulate_running_absolute_maximum_of_rows_raises_the_maximum_to_the_largest_magnitude;
+mod column_gram_not_f64_aligned_is_rejected;
+mod column_gram_whose_columns_are_not_whole_tiles_is_rejected;
+mod scatter_rows_trap_on_a_destination_row_index_not_below_the_destination_row_count;
+mod scattered_rows_land_at_their_destination_row_indices;

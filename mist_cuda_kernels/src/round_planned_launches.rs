@@ -2,6 +2,7 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_kernel::A
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
+use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernel::QuantizationCalibrationKernel;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
 
 use crate::cuda_kernel::CudaKernel;
@@ -14,5 +15,6 @@ pub struct RoundPlannedLaunches {
     pub embedding_lookups: Vec<PlannedKernelLaunch<EmbeddingLookupKernel>>,
     pub normalizations: Vec<PlannedKernelLaunch<NormalizationKernel>>,
     pub swiglus: Vec<PlannedKernelLaunch<SwigluKernel>>,
+    pub quantization_calibrations: Vec<PlannedKernelLaunch<QuantizationCalibrationKernel>>,
     pub single_launches: Vec<PlannedKernelLaunch<CudaKernel>>,
 }

@@ -12,16 +12,14 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLooku
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels::LogitArgmaxKernels;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
+use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels::QuantizationCalibrationKernels;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_cuda_swiglu_kernels::swiglu_kernels::SwigluKernels;
 
-use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
-use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::attention_key_splits::AttentionKeySplits;
-use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::convolution_states::ConvolutionStates;
@@ -61,7 +59,6 @@ use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::route_tokens::RouteTokens;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
-use crate::scatter_rows::ScatterRows;
 use crate::segment_chunks::SegmentChunks;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
@@ -91,6 +88,7 @@ pub struct CudaKernels {
     kernels: LoadedCudaKernelFamily<CudaKernel>,
     logit_argmax: LogitArgmaxKernels,
     normalization: NormalizationKernels,
+    quantization_calibration: QuantizationCalibrationKernels,
     swiglu: SwigluKernels,
 }
 
@@ -108,6 +106,7 @@ impl CudaKernels {
                 kernels,
                 logit_argmax,
                 normalization,
+                quantization_calibration,
                 swiglu,
             },
             [
@@ -117,34 +116,9 @@ impl CudaKernels {
                 normalization: NormalizationKernels => CudaKernelsError::NormalizationKernelsNotLoaded,
                 swiglu: SwigluKernels => CudaKernelsError::SwigluKernelsNotLoaded,
                 logit_argmax: LogitArgmaxKernels => CudaKernelsError::LogitArgmaxKernelsNotLoaded,
+                quantization_calibration: QuantizationCalibrationKernels => CudaKernelsError::QuantizationCalibrationKernelsNotLoaded,
             ]
         )
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or running maximum, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn accumulate_running_absolute_maximum_of_rows(
-        &self,
-        accumulate_running_absolute_maximum_of_rows: AccumulateRunningAbsoluteMaximumOfRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::Calibration(
-            CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(
-                accumulate_running_absolute_maximum_of_rows,
-            ),
-        ))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of columns that are not whole tiles, of a buffer too small for its rows or Gram matrix, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn accumulate_upper_triangle_of_column_gram(
-        &self,
-        accumulate_upper_triangle_of_column_gram: AccumulateUpperTriangleOfColumnGram,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::Calibration(
-            CalibrationKernelLaunch::AccumulateGram(accumulate_upper_triangle_of_column_gram),
-        ))
     }
 
     #[must_use]
@@ -426,20 +400,16 @@ impl CudaKernels {
         ))
     }
 
+    #[must_use]
+    pub const fn quantization_calibration(&self) -> &QuantizationCalibrationKernels {
+        &self.quantization_calibration
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn route_tokens(&self, route_tokens: RouteTokens) -> Result<(), CudaKernelsError> {
         self.validate_then_launch_and_await(&UnsplitKernelLaunch::RouteTokens(route_tokens))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, row indices or destination rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a row index past the destination rows.
-    pub fn scatter_rows(&self, scatter_rows: ScatterRows) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::Calibration(
-            CalibrationKernelLaunch::Scatter(scatter_rows),
-        ))
     }
 
     /// # Errors
@@ -496,6 +466,7 @@ impl CudaKernels {
             kernels,
             logit_argmax,
             normalization,
+            quantization_calibration,
             swiglu,
             ..
         } = self;
@@ -519,6 +490,9 @@ impl CudaKernels {
             logit_argmax
                 .unload(&device)
                 .map_err(CudaKernelsError::LogitArgmaxKernelsNotUnloaded),
+            quantization_calibration
+                .unload(&device)
+                .map_err(CudaKernelsError::QuantizationCalibrationKernelsNotUnloaded),
         ]
         .into_iter()
         .fold(Ok(()), Result::and)
@@ -541,56 +515,6 @@ impl CudaKernels {
                     .synchronize()
                     .map_err(|source| CudaKernelsError::KernelNotCompleted { kernel, source })
             })
-    }
-
-    pub(crate) fn launch_accumulate_running_absolute_maximum_of_rows(
-        &self,
-        AccumulateRunningAbsoluteMaximumOfRows {
-            rows,
-            column_count,
-            running_maximum,
-            ..
-        }: AccumulateRunningAbsoluteMaximumOfRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut rows_pointer = rows.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut running_maximum_pointer = running_maximum.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut rows_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut running_maximum_pointer).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_accumulate_upper_triangle_of_column_gram(
-        &self,
-        AccumulateUpperTriangleOfColumnGram {
-            rows,
-            row_count,
-            column_count,
-            gram,
-        }: AccumulateUpperTriangleOfColumnGram,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut rows_pointer = rows.device_pointer;
-        let mut row_count_argument = row_count.get();
-        let mut column_count_argument = column_count.get();
-        let mut gram_pointer = gram.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut rows_pointer).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut gram_pointer).cast(),
-            ],
-        )
     }
 
     pub(crate) fn launch_attend_heads(
@@ -693,24 +617,6 @@ impl CudaKernels {
         ]);
 
         self.launch(planned, &mut kernel_parameters)
-    }
-
-    pub(crate) fn launch_calibration_kernel(
-        &self,
-        launch: CalibrationKernelLaunch,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        match launch {
-            CalibrationKernelLaunch::AccumulateGram(arguments) => {
-                self.launch_accumulate_upper_triangle_of_column_gram(arguments, planned)
-            }
-            CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(arguments) => {
-                self.launch_accumulate_running_absolute_maximum_of_rows(arguments, planned)
-            }
-            CalibrationKernelLaunch::Scatter(arguments) => {
-                self.launch_scatter_rows(arguments, planned)
-            }
-        }
     }
 
     pub(crate) fn launch_combine_expert_outputs(
@@ -1372,9 +1278,6 @@ impl CudaKernels {
         planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         match *launch {
-            UnsplitKernelLaunch::Calibration(launch) => {
-                self.launch_calibration_kernel(launch, planned)
-            }
             UnsplitKernelLaunch::AttendHeads(arguments) => {
                 self.launch_attend_heads(&arguments, planned)
             }
@@ -2079,36 +1982,6 @@ impl CudaKernels {
                 (&raw mut token_count_argument).cast(),
                 (&raw mut token_experts_pointer).cast(),
                 (&raw mut token_expert_routing_weights_pointer).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_scatter_rows(
-        &self,
-        ScatterRows {
-            rows,
-            column_count,
-            destination_row_indices,
-            destination_rows,
-            destination_row_count,
-            ..
-        }: ScatterRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut rows_pointer = rows.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut destination_row_indices_pointer = destination_row_indices.device_pointer;
-        let mut destination_rows_pointer = destination_rows.device_pointer;
-        let mut destination_row_count_argument = destination_row_count.get();
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut rows_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut destination_row_indices_pointer).cast(),
-                (&raw mut destination_rows_pointer).cast(),
-                (&raw mut destination_row_count_argument).cast(),
             ],
         )
     }

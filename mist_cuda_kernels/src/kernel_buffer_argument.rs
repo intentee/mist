@@ -1,9 +1,5 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KernelBufferArgument {
-    AccumulateRunningAbsoluteMaximumOfRowsMaximum,
-    AccumulateRunningAbsoluteMaximumOfRowsRows,
-    AccumulateUpperTriangleOfColumnGramGram,
-    AccumulateUpperTriangleOfColumnGramRows,
     AttendHeadsKeyCells,
     AttendHeadsKeyScale,
     AttendHeadsKeySplitFoldCounters,
@@ -151,9 +147,6 @@ pub enum KernelBufferArgument {
     RouteTokensSharedExpertGateLogits,
     RouteTokensTokenExpertRoutingWeights,
     RouteTokensTokenExperts,
-    ScatterRowsDestinationRowIndices,
-    ScatterRowsDestinationRows,
-    ScatterRowsRows,
     SigmoidGateElementsGates,
     SigmoidGateElementsOutput,
     SigmoidGateElementsValues,

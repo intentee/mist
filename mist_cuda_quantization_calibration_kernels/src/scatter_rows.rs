@@ -6,8 +6,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::quantization_calibration_buffer_argument::QuantizationCalibrationBufferArgument;
+use crate::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScatterRows<TCount = NonZeroU32> {
@@ -43,7 +43,7 @@ impl<TCount: CountExpression> ScatterRows<TCount> {
 }
 
 impl ScatterRows {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), QuantizationCalibrationKernelsError> {
         let &Self {
             rows,
             row_count,
@@ -55,7 +55,7 @@ impl ScatterRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::ScatterRowsRows,
+                argument: QuantizationCalibrationBufferArgument::ScatterRowsRows,
                 allocation: rows,
                 required_byte_count: checked_region_byte_count(
                     &[row_count.get(), column_count.get()],
@@ -63,7 +63,7 @@ impl ScatterRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::ScatterRowsDestinationRowIndices,
+                argument: QuantizationCalibrationBufferArgument::ScatterRowsDestinationRowIndices,
                 allocation: destination_row_indices,
                 required_byte_count: checked_region_byte_count(
                     &[row_count.get()],
@@ -71,7 +71,7 @@ impl ScatterRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::ScatterRowsDestinationRows,
+                argument: QuantizationCalibrationBufferArgument::ScatterRowsDestinationRows,
                 allocation: destination_rows,
                 required_byte_count: checked_region_byte_count(
                     &[destination_row_count.get(), column_count.get()],
@@ -81,7 +81,7 @@ impl ScatterRows {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(QuantizationCalibrationKernelsError::BufferArgumentRejected)
     }
 }
 

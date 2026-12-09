@@ -55,12 +55,9 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
-use mist_cuda_kernels::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
 use mist_cuda_kernels::attention_key_splits::AttentionKeySplits;
-use mist_cuda_kernels::calibration_kernel_launch::CalibrationKernelLaunch;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
@@ -102,7 +99,6 @@ use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::route_tokens::RouteTokens;
-use mist_cuda_kernels::scatter_rows::ScatterRows;
 use mist_cuda_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
@@ -118,6 +114,10 @@ use mist_cuda_normalization_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_normalization_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
 use mist_cuda_normalization_kernels::rms_norm_rows::RmsNormRows;
+use mist_cuda_quantization_calibration_kernels::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
+use mist_cuda_quantization_calibration_kernels::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
+use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
+use mist_cuda_quantization_calibration_kernels::scatter_rows::ScatterRows;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_cuda_swiglu_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
@@ -231,9 +231,9 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             self.push_decoder_stack(layers, final_norm, *width, Self::attention_shape(attention))
         })
         .and_then(|()| match self.forward_pass_purpose {
-            CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer { .. } => self.push_launch(
-                KernelLaunch::Unsplit(Box::new(UnsplitKernelLaunch::Calibration(
-                    CalibrationKernelLaunch::Scatter(ScatterRows {
+            CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer { .. } => {
+                self.push_launch(KernelLaunch::QuantizationCalibration(
+                    QuantizationCalibrationLaunch::Scatter(ScatterRows {
                         rows: workspace.hidden,
                         row_count: ROUND_TOKENS,
                         column_count: *width,
@@ -241,8 +241,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                         destination_rows: *rows,
                         destination_row_count: *row_count,
                     }),
-                ))),
-            ),
+                ))
+            }
             CudaForwardPassPurpose::Serving
             | CudaForwardPassPurpose::CalibrationStatistics { .. } => Ok(()),
         })
@@ -1785,18 +1785,16 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         column_count: NonZeroU32,
         running_maximum: CudaDeviceRegion,
     ) -> Result<(), CudaForwardPassBuilderError> {
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::Calibration(
-                CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(
-                    AccumulateRunningAbsoluteMaximumOfRows {
-                        rows: *rows,
-                        row_count: ROUND_TOKENS,
-                        column_count,
-                        running_maximum,
-                    },
-                ),
+        self.push_launch(KernelLaunch::QuantizationCalibration(
+            QuantizationCalibrationLaunch::AccumulateRunningAbsoluteMaximum(
+                AccumulateRunningAbsoluteMaximumOfRows {
+                    rows: *rows,
+                    row_count: ROUND_TOKENS,
+                    column_count,
+                    running_maximum,
+                },
             ),
-        )))
+        ))
     }
 
     fn push_decoder_stack(
@@ -2418,16 +2416,16 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                     absolute_maximum,
                 } = input_statistics(statistics);
 
-                self.push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::Calibration(CalibrationKernelLaunch::AccumulateGram(
+                self.push_launch(KernelLaunch::QuantizationCalibration(
+                    QuantizationCalibrationLaunch::AccumulateGram(
                         AccumulateUpperTriangleOfColumnGram {
                             rows: *rows,
                             row_count: ROUND_TOKENS,
                             column_count,
                             gram,
                         },
-                    )),
-                )))
+                    ),
+                ))
                 .and_then(|()| {
                     self.push_accumulate_running_absolute_maximum_of_rows(
                         rows,

@@ -112,14 +112,8 @@ const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 /// The most experts routed per token: one per lane of a 32-thread warp, as `kernels/mixture_of_experts.cuh` asserts.
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
-/// Columns of one Gram accumulation tile: two staged 16-row x 64-column f32 tiles take 8 KiB of the 48 KiB of static shared memory of a thread block.
-const GRAM_TILE_COLUMNS: u32 = 64;
-/// Rows of the token chunk a Gram accumulation tile stages at once.
-const GRAM_STAGED_ROWS: u32 = 16;
-/// Threads along each side of a Gram accumulation tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
-const GRAM_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 52] = [
+const KERNEL_NAMES: [&str; 49] = [
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_fp8_e4m3_kv_cells",
     "combine_expert_outputs",
@@ -167,9 +161,6 @@ const KERNEL_NAMES: [&str; 52] = [
     "swiglu_and_quantize_nvfp4_grouped_rows",
     "write_bf16_kv_cells",
     "write_fp8_e4m3_kv_cells",
-    "accumulate_running_absolute_maximum_of_rows",
-    "accumulate_upper_triangle_of_column_gram",
-    "scatter_rows",
     "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
     "nvfp4_linear_mma_row_grid_tiles_staged_by_tma",
 ];
@@ -211,7 +202,6 @@ impl KernelCubins {
             Self::projection_macro_definitions(),
             Self::delta_rule_macro_definitions(),
             Self::mma_tile_macro_definitions(),
-            Self::calibration_macro_definitions(),
         ]
         .concat()
     }
@@ -249,23 +239,6 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_ATTENTION_MMA_COLUMNS".to_owned(),
                 value: i64::from(ATTENTION_MMA_COLUMNS),
-            },
-        ]
-    }
-
-    fn calibration_macro_definitions() -> Vec<MacroDefinition> {
-        vec![
-            MacroDefinition {
-                name: "MIST_GRAM_TILE_COLUMNS".to_owned(),
-                value: i64::from(GRAM_TILE_COLUMNS),
-            },
-            MacroDefinition {
-                name: "MIST_GRAM_STAGED_ROWS".to_owned(),
-                value: i64::from(GRAM_STAGED_ROWS),
-            },
-            MacroDefinition {
-                name: "MIST_GRAM_THREADS_PER_TILE_SIDE".to_owned(),
-                value: i64::from(GRAM_THREADS_PER_TILE_SIDE),
             },
         ]
     }
@@ -555,16 +528,6 @@ impl KernelCubins {
                     ),
                 )
                 .map_err(KernelBuildScriptError::MmaChainSegmentCountNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("column_gram_kernel_shapes.rs"),
-                    format!(
-                        "ColumnGramKernelShapes {{ tile_columns: {GRAM_TILE_COLUMNS}, threads_per_block: {} }}",
-                        GRAM_THREADS_PER_TILE_SIDE.saturating_mul(GRAM_THREADS_PER_TILE_SIDE)
-                    ),
-                )
-                .map_err(KernelBuildScriptError::ColumnGramKernelShapesNotWritten)
             })
     }
 

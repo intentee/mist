@@ -14,6 +14,7 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::Embeddin
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
+use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 use mist_cuda_quantized_activation_row_formats::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 
@@ -24,17 +25,6 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 pub enum CudaKernelsError {
     #[error("the counts of a round exceed the step capacity the launch list was validated at")]
     RoundCountsAboveStepCapacity(#[source] BatchDimensionExpressionsError),
-    #[error(
-        "the Gram matrix of accumulate_upper_triangle_of_column_gram at device pointer {device_pointer} is not 8-byte aligned for its f64 sums"
-    )]
-    AccumulateUpperTriangleOfColumnGramGramNotF64Aligned { device_pointer: u64 },
-    #[error(
-        "accumulate_upper_triangle_of_column_gram accumulates tiles of {tile_columns} columns, so its {column_count} columns must be whole tiles"
-    )]
-    AccumulateUpperTriangleOfColumnGramColumnsNotWholeTiles {
-        column_count: u32,
-        tile_columns: u32,
-    },
     #[error(
         "a logit chunk of {row_count} rows exceeds the {chunk_row_capacity} rows the logits hold"
     )]
@@ -223,6 +213,14 @@ pub enum CudaKernelsError {
         "a listed activation quantization names geometry {geometry_index}, which the round's planned activation quantizations do not hold"
     )]
     ActivationQuantizationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error(
+        "a listed quantization calibration launch names geometry {geometry_index}, which the round's planned quantization calibration launches do not hold"
+    )]
+    QuantizationCalibrationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error("a quantization calibration launch is invalid at the step capacity")]
+    QuantizationCalibrationLaunchInvalidAtStepCapacity(
+        #[source] QuantizationCalibrationKernelsError,
+    ),
     #[error(
         "a listed SwiGLU launch names geometry {geometry_index}, which the round's planned SwiGLU launches do not hold"
     )]
@@ -454,6 +452,10 @@ pub enum CudaKernelsError {
     ActivationQuantizationKernelsNotLoaded(#[source] ActivationQuantizationKernelsError),
     #[error("the activation quantization kernels cannot be unloaded")]
     ActivationQuantizationKernelsNotUnloaded(#[source] ActivationQuantizationKernelsError),
+    #[error("the quantization calibration kernels cannot be loaded")]
+    QuantizationCalibrationKernelsNotLoaded(#[source] QuantizationCalibrationKernelsError),
+    #[error("the quantization calibration kernels cannot be unloaded")]
+    QuantizationCalibrationKernelsNotUnloaded(#[source] QuantizationCalibrationKernelsError),
     #[error("the highest-logit rows of a logit chunk cannot be used")]
     HighestLogitRowsRejected(#[source] LogitArgmaxKernelsError),
     #[error("the logit argmax kernels cannot be loaded")]
@@ -481,6 +483,8 @@ pub enum CudaKernelsError {
     EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
     #[error("an activation quantization kernel cannot be launched")]
     ActivationQuantizationKernelNotLaunched(#[source] ActivationQuantizationKernelsError),
+    #[error("a quantization calibration kernel cannot be launched")]
+    QuantizationCalibrationKernelNotLaunched(#[source] QuantizationCalibrationKernelsError),
     #[error("a logit argmax kernel cannot be launched")]
     LogitArgmaxKernelNotLaunched(#[source] LogitArgmaxKernelsError),
     #[error("a SwiGLU kernel cannot be launched")]

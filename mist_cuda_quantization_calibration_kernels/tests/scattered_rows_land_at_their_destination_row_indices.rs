@@ -1,13 +1,13 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::scatter_rows::ScatterRows;
+use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels::QuantizationCalibrationKernels;
+use mist_cuda_quantization_calibration_kernels::scatter_rows::ScatterRows;
 
 #[test]
 fn scattered_rows_land_at_their_destination_row_indices() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let device = kernels.device();
+    let device = CudaDevice::open(0).unwrap();
+    let kernels = QuantizationCalibrationKernels::load(&device).unwrap();
     let rows: Vec<u8> = (0_u16..6).flat_map(u16::to_le_bytes).collect();
     let destination_row_indices: Vec<u8> =
         [3_u32, 0].into_iter().flat_map(u32::to_le_bytes).collect();
@@ -30,19 +30,22 @@ fn scattered_rows_land_at_their_destination_row_indices() {
         .copy_to_device(&destination_rows_allocation, 0, &[0xFF; 24])
         .unwrap();
     kernels
-        .scatter_rows(ScatterRows {
-            rows: *rows_allocation,
-            row_count: NonZeroU32::new(2).unwrap(),
-            column_count: NonZeroU32::new(3).unwrap(),
-            destination_row_indices: *destination_row_indices_allocation,
-            destination_rows: *destination_rows_allocation,
-            destination_row_count: NonZeroU32::new(4).unwrap(),
-        })
+        .scatter_rows(
+            &device,
+            ScatterRows {
+                rows: *rows_allocation,
+                row_count: NonZeroU32::new(2).unwrap(),
+                column_count: NonZeroU32::new(3).unwrap(),
+                destination_row_indices: *destination_row_indices_allocation,
+                destination_rows: *destination_rows_allocation,
+                destination_row_count: NonZeroU32::new(4).unwrap(),
+            },
+        )
         .unwrap();
     device
         .copy_from_device(&destination_rows_allocation, 0, &mut destination_rows)
         .unwrap();
-    kernels.unload().unwrap();
+    kernels.unload(&device).unwrap();
 
     assert_eq!(
         destination_rows.to_vec(),

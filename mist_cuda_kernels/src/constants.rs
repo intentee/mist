@@ -2,7 +2,6 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use crate::attention_tiling::AttentionTiling;
-use crate::column_gram_kernel_shapes::ColumnGramKernelShapes;
 use crate::cuda_kernel::CudaKernel;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -32,9 +31,6 @@ const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
         kernel: CudaKernel::SplitOutputLinearMmaLargeRowGridTilesStagedByTma,
         ..LINEAR_LARGE_CALL_ROW_GRID_TILES
     };
-/// The build script's `GRAM_*` shape constants (`build/kernel_cubins.rs`), whose docs state their sources.
-pub(crate) const COLUMN_GRAM_KERNEL_SHAPES: ColumnGramKernelShapes =
-    include!(concat!(env!("OUT_DIR"), "/column_gram_kernel_shapes.rs"));
 /// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024 (TODO.md, "Convolution channel blocks of 128 threads").
 pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
 /// The build script's `ATTENTION_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
@@ -239,8 +235,6 @@ pub(crate) const VOCABULARY_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKern
 /// The build script's `MMA_CHAIN_SEGMENT_COUNT` (`build/kernel_cubins.rs`), whose doc states its source.
 pub const MMA_CHAIN_SEGMENT_COUNT: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/mma_chain_segment_count.rs"));
-/// The alignment of the f64 values a kernel loads and stores: CUDA accesses an 8-byte word only at an address that is a multiple of its size (CUDA C++ Programming Guide, "Device Memory Accesses"), and a misaligned one fails the kernel.
-pub(crate) const F64_ALIGNMENT_BYTES: u64 = 8;
 /// The clang compile commands of the kernels, which the build script writes (`build/kernel_cubins.rs`).
 pub const KERNEL_CLANG_COMPILATION_DATABASE: &str =
     include_str!(concat!(env!("OUT_DIR"), "/compile_commands.json"));
