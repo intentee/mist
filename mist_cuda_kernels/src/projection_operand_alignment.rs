@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
+use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
 
-use crate::constants::PROJECTION_TILE;
 use crate::projection_kernel::ProjectionKernel;
 
 pub struct ProjectionOperandAlignment {

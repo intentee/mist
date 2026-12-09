@@ -1,10 +1,10 @@
 use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
-use mist_cuda_kernels::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
+use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;

@@ -5,6 +5,7 @@ use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::linear_rows::LinearRows;
+use mist_cuda_projection_tile_shapes::projection_tile_shapes_error::ProjectionTileShapesError;
 
 #[test]
 fn linear_rows_output_column_blocks_past_the_grid_limit_are_rejected() {
@@ -21,12 +22,12 @@ fn linear_rows_output_column_blocks_past_the_grid_limit_are_rejected() {
             output_column_count: NonZeroU32::new(65_535 * 16 + 1).unwrap(),
             output_rows: *allocation,
         }),
-        Err(
-            CudaKernelsError::ProjectionOutputColumnBlocksPastGridLimit {
+        Err(CudaKernelsError::ProjectionLaunchOutsideTileShapes(
+            ProjectionTileShapesError::OutputColumnBlocksPastGridLimit {
                 kernel: CudaKernel::LinearMmaShortTiles,
                 output_column_block_count: 65_536,
                 max_grid_block_count_y: 65_535
             }
-        )
+        ))
     ));
 }

@@ -7,6 +7,7 @@ use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_linear_rows_case::Nvfp4LinearRowsCase;
+use mist_cuda_projection_tile_shapes::projection_tile_shapes_error::ProjectionTileShapesError;
 
 #[test]
 fn nvfp4_linear_rows_input_columns_that_are_not_whole_k_groups_are_rejected() {
@@ -26,11 +27,13 @@ fn nvfp4_linear_rows_input_columns_that_are_not_whole_k_groups_are_rejected() {
             &kernels
         ),
         Err(CudaKernelsTestsError::KernelNotRun(
-            CudaKernelsError::Nvfp4MmaInputColumnsNotWholeKGroups {
-                kernel: CudaKernel::Nvfp4LinearMmaShortTiles,
-                input_column_count: 96,
-                k_group_input_columns: 64,
-            }
+            CudaKernelsError::ProjectionLaunchOutsideTileShapes(
+                ProjectionTileShapesError::Nvfp4MmaInputColumnsNotWholeKGroups {
+                    kernel: CudaKernel::Nvfp4LinearMmaShortTiles,
+                    input_column_count: 96,
+                    k_group_input_columns: 64,
+                }
+            )
         ))
     ));
 }

@@ -5,7 +5,7 @@ HEISENBERG_WORKSPACE_ARGUMENTS := --cargo-home "$(CARGO_HOME)" --sysroot "$(RUST
 
 .DELETE_ON_ERROR:
 
-target/cuda_lint/compile_commands.json: $(wildcard */kernels/*) $(wildcard */build/*.rs) $(wildcard mist_cuda_build/src/*.rs) $(wildcard mist_cuda_build/headers/*) mist_cuda_compilation_database_printer/src/main.rs
+target/cuda_lint/compile_commands.json: $(wildcard */kernels/*) $(wildcard */build/*.rs) $(wildcard mist_cuda_build/src/*.rs) $(wildcard */headers/*) $(wildcard mist_cuda_projection_tile_headers/src/*.rs) $(wildcard mist_cuda_projection_tile_shapes/src/*.rs) mist_cuda_compilation_database_printer/src/main.rs
 	mkdir -p target/cuda_lint
 	cargo run --quiet --package mist_cuda_compilation_database_printer --bin mist_cuda_compilation_database_printer --features cuda > $@
 

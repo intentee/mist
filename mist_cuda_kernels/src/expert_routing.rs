@@ -2,7 +2,7 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use crate::constants::MIXTURE_OF_EXPERTS_LIMITS;
-use crate::constants::PROJECTION_TILE;
+use crate::constants::NVFP4_EXPERT_TILE;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
 
@@ -31,12 +31,12 @@ impl ExpertRouting {
 
         assignment_count
             .saturating_add(
-                PROJECTION_TILE
-                    .nvfp4_expert_tile_rows
+                NVFP4_EXPERT_TILE
+                    .rows
                     .saturating_sub(1)
                     .saturating_mul(occupied_expert_count),
             )
-            .div_euclid(PROJECTION_TILE.nvfp4_expert_tile_rows)
+            .div_euclid(NVFP4_EXPERT_TILE.rows)
     }
 
     pub(crate) const fn validate(self) -> Result<(), CudaKernelsError> {

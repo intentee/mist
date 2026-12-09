@@ -53,15 +53,13 @@ mod mixture_of_experts_limits;
 #[cfg(feature = "cuda")]
 pub mod mma_large_call_row_grid_tiles;
 #[cfg(feature = "cuda")]
-mod mma_operand_start_alignment;
-#[cfg(feature = "cuda")]
-pub mod mma_row_grid_tile;
-#[cfg(feature = "cuda")]
 mod mma_tall_tiles_call_rows;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_expert_input_rows;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_expert_linear_rows;
+#[cfg(feature = "cuda")]
+mod nvfp4_expert_tile;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_expert_weights;
 #[cfg(feature = "cuda")]
@@ -79,8 +77,6 @@ pub mod paired_fp8_e4m3_and_bf16_projections;
 #[cfg(feature = "cuda")]
 mod paired_projection_tensor_maps;
 #[cfg(feature = "cuda")]
-mod projection_grid;
-#[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
 mod projection_kernels;
@@ -94,8 +90,6 @@ pub mod projection_output_segment;
 pub mod projection_output_segments;
 #[cfg(feature = "cuda")]
 pub(crate) mod projection_output_segments_parameter;
-#[cfg(feature = "cuda")]
-mod projection_tile;
 #[cfg(feature = "cuda")]
 mod round_planned_launches;
 #[cfg(feature = "cuda")]

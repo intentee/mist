@@ -7,6 +7,7 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_projection_tile_shapes::projection_grid::ProjectionGrid;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
@@ -16,7 +17,6 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
-use crate::projection_grid::ProjectionGrid;
 use crate::projection_launch_shape::ProjectionLaunchShape;
 use crate::projection_operand_alignment::ProjectionOperandAlignment;
 use crate::projection_output_segment::ProjectionOutputSegment;
@@ -110,6 +110,7 @@ impl Fp8E4m3SplitOutputLinearRows {
             fixed_shape,
         }
         .ensure_within_grid_limit()
+        .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
         .and_then(|()| {
             ProjectionLaunchShape {
                 kernels: FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,

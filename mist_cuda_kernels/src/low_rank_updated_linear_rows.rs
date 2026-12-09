@@ -9,13 +9,13 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
+use mist_cuda_projection_tile_shapes::projection_grid::ProjectionGrid;
 
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
-use crate::projection_grid::ProjectionGrid;
 use crate::projection_kernels::ProjectionKernels;
 use crate::projection_launch_shape::ProjectionLaunchShape;
 
@@ -136,6 +136,7 @@ impl LowRankUpdatedLinearRows {
             fixed_shape,
         }
         .ensure_within_grid_limit()
+        .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
         .and_then(|()| {
             [
                 BufferArgumentRequiredBytes {

@@ -2556,6 +2556,8 @@ dependencies = [
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_paged_attention_kernels",
+ "mist_cuda_projection_tile_headers",
+ "mist_cuda_projection_tile_shapes",
  "mist_cuda_quantization_calibration_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_swiglu_kernels",
@@ -2582,6 +2584,7 @@ dependencies = [
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_paged_attention_kernels",
+ "mist_cuda_projection_tile_shapes",
  "mist_cuda_quantization_calibration_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_swiglu_kernels",
@@ -2748,6 +2751,25 @@ version = "0.1.0"
 dependencies = [
  "mist_cuda_driver_api",
  "mist_cuda_primary_context_leak_check",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_projection_tile_headers"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_build",
+ "mist_cuda_projection_tile_shapes",
+]
+
+[[package]]
+name = "mist_cuda_projection_tile_shapes"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "mist_nvfp4_row_bytes",
  "thiserror",
 ]
 

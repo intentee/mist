@@ -5,12 +5,13 @@ use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::grid_and_block_dimensions::GridAndBlockDimensions;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
+use mist_cuda_projection_tile_shapes::constants::PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP;
+use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
 
-use crate::constants::MMA_CHAIN_SEGMENT_COUNT;
+use crate::constants::MMA_TALL_TILES_MAX_CALL_ROWS;
 use crate::constants::PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS;
-use crate::constants::PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP;
 use crate::constants::PROJECTION_ROWS_KERNEL_WARPS;
-use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
@@ -113,9 +114,7 @@ impl ProjectionLaunchShape {
                         MmaTallTilesCallRows::UpToTallTileRows => {
                             PROJECTION_TILE.mma_tall_tile_rows
                         }
-                        MmaTallTilesCallRows::UpToMaxCallRows => {
-                            PROJECTION_TILE.mma_tall_tiles_max_call_rows
-                        }
+                        MmaTallTilesCallRows::UpToMaxCallRows => MMA_TALL_TILES_MAX_CALL_ROWS,
                     }
                 {
                     fixed_shape.planned_launch(

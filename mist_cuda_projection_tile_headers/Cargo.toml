@@ -1,0 +1,17 @@
+[package]
+name = "mist_cuda_projection_tile_headers"
+autotests = false
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_cuda_build = { workspace = true }
+mist_cuda_projection_tile_shapes = { workspace = true }
+
+[lints]
+workspace = true

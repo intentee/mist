@@ -15,6 +15,7 @@ use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error:
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
+use mist_cuda_projection_tile_shapes::projection_tile_shapes_error::ProjectionTileShapesError;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 use mist_cuda_quantized_activation_row_formats::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
@@ -55,14 +56,6 @@ pub enum CudaKernelsError {
     LogitChunkRowCountExceedsUsize(#[source] TryFromIntError),
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
-    #[error(
-        "{kernel:?} reads whole k groups of {k_group_input_columns} input columns, which do not divide {input_column_count} input columns"
-    )]
-    Nvfp4MmaInputColumnsNotWholeKGroups {
-        kernel: CudaKernel,
-        input_column_count: u32,
-        k_group_input_columns: u32,
-    },
     #[error(
         "the expert kernels route {experts_per_token} of {expert_count} experts per token, but hold at most {max_experts_per_token} of {max_expert_count}"
     )]
@@ -142,14 +135,8 @@ pub enum CudaKernelsError {
         output_column_count: u32,
         tile_column_count: u32,
     },
-    #[error(
-        "{kernel:?} needs {output_column_block_count} blocks of output columns, past the grid's y-dimension limit of {max_grid_block_count_y}"
-    )]
-    ProjectionOutputColumnBlocksPastGridLimit {
-        kernel: CudaKernel,
-        output_column_block_count: u32,
-        max_grid_block_count_y: u32,
-    },
+    #[error("a projection launch does not fit its tile shapes")]
+    ProjectionLaunchOutsideTileShapes(#[source] ProjectionTileShapesError<CudaKernel>),
     #[error(
         "the operands of {kernel:?} are not 16-byte aligned rows, which its tensor-core tiles stage"
     )]

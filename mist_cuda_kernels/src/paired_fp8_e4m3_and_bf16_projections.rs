@@ -6,13 +6,13 @@ use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
 
 use crate::constants::BF16_ELEMENT_BYTES;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::constants::PAIRED_BF16_PROJECTION_KERNEL;
 use crate::constants::PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS;
 use crate::constants::PAIRED_FP8_E4M3_SPLIT_OUTPUT_BUFFER_NAMES;
-use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;

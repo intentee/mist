@@ -5,8 +5,6 @@ use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::grid_and_block_dimensions::GridAndBlockDimensions;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
-use crate::cuda_kernel::CudaKernel;
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MmaRowGridTile {
     pub rows: c_uint,
@@ -15,12 +13,13 @@ pub struct MmaRowGridTile {
 }
 
 impl MmaRowGridTile {
-    pub(crate) const fn planned_launch(
+    #[must_use]
+    pub const fn planned_launch<TKernel>(
         self,
-        kernel: CudaKernel,
+        kernel: TKernel,
         row_count: NonZeroU32,
         output_column_count: NonZeroU32,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<TKernel> {
         let Self {
             rows,
             columns,

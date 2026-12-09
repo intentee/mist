@@ -10,20 +10,21 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_driver_api::cuda_tensor_map_swizzle::CudaTensorMapSwizzle;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
+use mist_cuda_projection_tile_shapes::mma_operand_start_alignment::MmaOperandStartAlignment;
+use mist_cuda_projection_tile_shapes::mma_row_grid_tile::MmaRowGridTile;
+use mist_cuda_projection_tile_shapes::projection_grid::ProjectionGrid;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::constants::PROJECTION_TILE;
+use crate::constants::MMA_TALL_TILES_MAX_CALL_ROWS;
 use crate::constants::TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::mma_operand_start_alignment::MmaOperandStartAlignment;
-use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::nvfp4_operand_tensor_maps::Nvfp4OperandTensorMaps;
 use crate::nvfp4_weight::Nvfp4Weight;
-use crate::projection_grid::ProjectionGrid;
 use crate::projection_launch_shape::ProjectionLaunchShape;
 use crate::tensor_map_box::TensorMapBox;
 use crate::tensor_map_global_rows::TensorMapGlobalRows;
@@ -79,7 +80,7 @@ impl Nvfp4LinearRows {
     ) -> PlannedKernelLaunch<CudaKernel> {
         if self.row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
             fixed_shape.planned_launch(CudaKernel::Nvfp4LinearMmaShortTiles, 1)
-        } else if self.row_count.get() <= PROJECTION_TILE.mma_tall_tiles_max_call_rows {
+        } else if self.row_count.get() <= MMA_TALL_TILES_MAX_CALL_ROWS {
             fixed_shape.planned_launch(
                 CudaKernel::Nvfp4LinearMmaTallTiles,
                 self.row_count
@@ -189,12 +190,14 @@ impl Nvfp4LinearRows {
 
         PROJECTION_TILE
             .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
+            .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
             .and_then(|()| {
                 ProjectionGrid {
                     kernel,
                     fixed_shape,
                 }
                 .ensure_within_grid_limit()
+                .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
             })
             .and_then(|()| {
                 MmaOperandStartAlignment {
@@ -207,6 +210,7 @@ impl Nvfp4LinearRows {
                     ],
                 }
                 .ensure_starts_on_sixteen_byte_boundaries()
+                .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
             })
             .and_then(|()| {
                 self.buffer_requirements()

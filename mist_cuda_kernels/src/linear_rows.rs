@@ -9,6 +9,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_projection_tile_shapes::projection_grid::ProjectionGrid;
 
 use crate::constants::BF16_ELEMENT_BYTES;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
@@ -16,7 +17,6 @@ use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::projection_grid::ProjectionGrid;
 use crate::projection_kernel::ProjectionKernel;
 use crate::projection_launch_shape::ProjectionLaunchShape;
 use crate::projection_operand_alignment::ProjectionOperandAlignment;
@@ -177,6 +177,7 @@ impl LinearRows {
             fixed_shape,
         }
         .ensure_within_grid_limit()
+        .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
         .and_then(|()| {
             ProjectionLaunchShape {
                 kernels,

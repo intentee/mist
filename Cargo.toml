@@ -52,6 +52,8 @@ members = [
   "mist_cuda_paged_attention_kernels",
   "mist_cuda_primary_context_leak_check",
   "mist_cuda_primary_context_leak_check_tests",
+  "mist_cuda_projection_tile_headers",
+  "mist_cuda_projection_tile_shapes",
   "mist_cuda_quantization_calibration_kernels",
   "mist_cuda_quantized_activation_row_formats",
   "mist_cuda_single_layer_streaming",
@@ -255,6 +257,8 @@ mist_cuda_normalization_kernels = { path = "mist_cuda_normalization_kernels" }
 mist_cuda_opened_device_with_kernels = { path = "mist_cuda_opened_device_with_kernels" }
 mist_cuda_paged_attention_kernels = { path = "mist_cuda_paged_attention_kernels" }
 mist_cuda_primary_context_leak_check = { path = "mist_cuda_primary_context_leak_check" }
+mist_cuda_projection_tile_headers = { path = "mist_cuda_projection_tile_headers" }
+mist_cuda_projection_tile_shapes = { path = "mist_cuda_projection_tile_shapes" }
 mist_cuda_quantization_calibration_kernels = { path = "mist_cuda_quantization_calibration_kernels" }
 mist_cuda_quantized_activation_row_formats = { path = "mist_cuda_quantized_activation_row_formats" }
 mist_cuda_single_layer_streaming = { path = "mist_cuda_single_layer_streaming" }

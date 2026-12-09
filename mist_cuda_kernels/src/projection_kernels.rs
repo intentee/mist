@@ -1,8 +1,9 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_projection_tile_shapes::mma_row_grid_tile::MmaRowGridTile;
+
 use crate::cuda_kernel::CudaKernel;
 use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
-use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

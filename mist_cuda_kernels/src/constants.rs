@@ -1,16 +1,17 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
+use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
+
 use crate::cuda_kernel::CudaKernel;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
 use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
-use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
+use crate::nvfp4_expert_tile::Nvfp4ExpertTile;
 use crate::projection_kernel::ProjectionKernel;
 use crate::projection_kernels::ProjectionKernels;
-use crate::projection_tile::ProjectionTile;
 
 /// The fewest rows of a BF16 linear or split-output call on the 128 × 128 tiles staged by tensor maps: the 35B's q|k|v|z and output projections took 271 / 112 µs per call on 64 × 64 tiles against 265 / 95 on them at 1,024 rows, but 140 / 58 against 158 / 94 at 512 (TODO.md, "BF16 row grids staged by tensor maps").
 const BF16_LARGE_CALL_ROW_GRID_MIN_CALL_ROWS: u32 = 1_024;
@@ -42,17 +43,14 @@ pub(crate) const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS: c
 /// The build script's `SPLIT_OUTPUT_SEGMENT_COUNT` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const SPLIT_OUTPUT_SEGMENT_COUNT: usize =
     include!(concat!(env!("OUT_DIR"), "/split_output_segment_count.rs"));
-/// The build script's `PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: c_uint = include!(concat!(
-    env!("OUT_DIR"),
-    "/projection_rows_kernel_rows_per_group.rs"
-));
 /// The build script's `MAX_EXPERT_COUNT` and `MAX_EXPERTS_PER_TOKEN` (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const MIXTURE_OF_EXPERTS_LIMITS: MixtureOfExpertsLimits =
     include!(concat!(env!("OUT_DIR"), "/mixture_of_experts_limits.rs"));
-/// The build script's `PROJECTION_TILE_*`, `MMA_*` and `NVFP4_EXPERT_TILE_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
-pub(crate) const PROJECTION_TILE: ProjectionTile =
-    include!(concat!(env!("OUT_DIR"), "/projection_tile.rs"));
+/// The build script's `NVFP4_EXPERT_TILE_*` constants and the tile shapes they extend (`build/kernel_cubins.rs`), whose docs state their sources.
+pub(crate) const NVFP4_EXPERT_TILE: Nvfp4ExpertTile =
+    include!(concat!(env!("OUT_DIR"), "/nvfp4_expert_tile.rs"));
+/// The most rows a linear or FP8 projection call runs on tall tiles: row-grid tiles from 33 rows lost 17% at 64 concurrent requests on the 0.8B (TODO.md, "32-row tall, crossover 64" and "Row-grid tiles from 33 rows for the linear family").
+pub(crate) const MMA_TALL_TILES_MAX_CALL_ROWS: c_uint = 64;
 pub(crate) const F32_AFFINE_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernels: ProjectionKernels::RowsAndRowTiles {
         rows_kernel: CudaKernel::F32AffineRows,
@@ -191,9 +189,6 @@ pub(crate) const VOCABULARY_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKern
     },
     ..ROUTER_LOGIT_ROWS_KERNEL
 };
-/// The build script's `MMA_CHAIN_SEGMENT_COUNT` (`build/kernel_cubins.rs`), whose doc states its source.
-pub const MMA_CHAIN_SEGMENT_COUNT: NonZeroU32 =
-    include!(concat!(env!("OUT_DIR"), "/mma_chain_segment_count.rs"));
 /// The clang compile commands of the kernels, which the build script writes (`build/kernel_cubins.rs`).
 pub const KERNEL_CLANG_COMPILATION_DATABASE: &str =
     include_str!(concat!(env!("OUT_DIR"), "/compile_commands.json"));

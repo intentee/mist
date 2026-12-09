@@ -18,7 +18,7 @@ use mist_cuda_quantized_activation_row_formats::nvfp4_row_blocks::Nvfp4RowBlocks
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::constants::PROJECTION_TILE;
+use crate::constants::NVFP4_EXPERT_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
@@ -32,8 +32,8 @@ const fn thread_per_expert_tile_nvfp4_block_fixed_launch_shape(
     let threads_per_block = WARP_SCHEDULERS_PER_MULTIPROCESSOR.saturating_mul(THREADS_PER_WARP);
 
     FixedLaunchShape {
-        block_count_y: PROJECTION_TILE
-            .nvfp4_expert_tile_rows
+        block_count_y: NVFP4_EXPERT_TILE
+            .rows
             .saturating_mul(block_scale_byte_count.get())
             .div_ceil(threads_per_block),
         threads_per_block,

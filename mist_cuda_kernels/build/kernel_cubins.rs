@@ -6,59 +6,13 @@ use mist_cuda_build::constants::VENDORED_CUTLASS_INCLUDE_DIRECTORY;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
+use mist_cuda_projection_tile_headers::constants::PROJECTION_TILE_HEADERS_DIRECTORY;
+use mist_cuda_projection_tile_headers::constants::PROJECTION_TILE_MACRO_DEFINITIONS;
+use mist_cuda_projection_tile_shapes::constants::MMA_ACTIVATION_ROWS_PER_FRAGMENT;
+use mist_cuda_projection_tile_shapes::constants::MMA_ROW_GRID_TILE_STAGING_WARPS;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
 
-/// Token rows of one CUDA-core projection row tile: 8-row tiles of 4 warps × 8 columns measured 3.1× faster than one row per block, and 16-row tiles won only from 512 rows (TODO.md, "tile of 8 rows × 32 columns, 4 warps of 8 columns each").
-const PROJECTION_TILE_ROWS: u32 = 8;
-/// Warps of one CUDA-core projection row tile, side by side along its output columns (TODO.md, "tile of 8 rows × 32 columns, 4 warps of 8 columns each"; "Tile shapes 16×16 and 16×32 measured worse").
-const PROJECTION_TILE_WARPS: u32 = 4;
-/// Output columns of each row-tile warp: 4 columns per warp measured slower than 8 from 32 requests (TODO.md, "tile of 8 rows × 32 columns, 4 warps of 8 columns each" and "Tile 8 rows × 16 columns (4 warps × 4 columns) measured, not kept").
-const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
-/// Input columns of one staged row-tile chunk: 128-column chunks keep every row-tile kernel within the 48 KiB of static shared memory, two 256-column chunks measured the same and four 64-column chunks slower (commit `491b1c4`; TODO.md, "Two 128-column chunks fit every row-tile kernel").
-const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
-/// Output columns of one MMA fragment: the M extent, held by the weight operand A, of the instructions the tiles run, `SM80_16x8x16_F32BF16BF16F32_TN`, `SM120_16x8x32_TN` and `SM120_16x8x64_TN_VS` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp` and `mma_traits_sm120.hpp`).
-const MMA_OUTPUT_COLUMNS_PER_WARP: u32 = 16;
-/// Activation rows of one MMA fragment: the N extent, held by the input operand B, of `SM80_16x8x16_F32BF16BF16F32_TN`, `SM120_16x8x32_TN` and `SM120_16x8x64_TN_VS` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp` and `mma_traits_sm120.hpp`).
-const MMA_ACTIVATION_ROWS_PER_FRAGMENT: u32 = 8;
-/// Bytes of one row of a k group, the K extent of one MMA instruction: 16 BF16, 32 FP8 or 64 E2M1 elements (`Shape_MNK` 16 × 8 × 16, 16 × 8 × 32 and 16 × 8 × 64 in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp` and `mma_traits_sm120.hpp`).
-const MMA_K_GROUP_ROW_BYTES: u32 = 32;
-/// Canonical chain segments of every projection output: 2, 4 and 16 segments measured slower than 8, 4 trading −3–6% at one request for +1.3% at 64 (TODO.md, "segments 2 / 4 / 8 / 16 with register loads" and "4 or 16 canonical chain segments instead of 8").
-const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
-/// K groups a tall-tile warp loads per batch: prefetch depth 4 measured fastest against 2, 6, 8 and 16, and a batch of 2 lost 16–30% (TODO.md, "prefetch depth 2 / 4 / 6 / 8 / 16 at 8 segments" and "Tall-tile register batch of 2 k groups").
-const MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
-/// Input bytes per row of one staged short-tile chunk: 64-byte chunks and 256-byte chunks both measured slower (TODO.md, "Short-tile chunks of 64 bytes instead of 128" and "256-byte short-tile chunks lost 1–6%").
-const MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
-/// Row fragments of one tall-tile block, 32 rows: faster than 64-row blocks at 16 to 64 concurrent requests on the 0.8B, and than 16-row blocks at 64 on the 0.8B and 35B (TODO.md, "Tall tiles of 32 rows" and "16-row coalesced tall blocks").
-const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 4;
-/// The most rows a linear or FP8 projection call runs on tall tiles: row-grid tiles from 33 rows lost 17% at 64 concurrent requests on the 0.8B (TODO.md, "32-row tall, crossover 64" and "Row-grid tiles from 33 rows for the linear family").
-const MMA_TALL_TILES_MAX_CALL_ROWS: u32 = 64;
-/// Row fragments per warp of the 64 × 64 row-grid tile (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps", against "1 × 4 warps of 8 row fragments").
-const MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 4;
-/// Column fragments per warp of the 64 × 64 row-grid tile that BF16 keeps below the large-call thresholds: 128 × 128 BF16 tiles lost there (TODO.md, "BF16 row-grid tiles of 128 × 128 (the FP8/NVFP4 shape) instead of 64 × 64" and "BF16 row grids staged by tensor maps").
-const MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 1;
-/// Warps along the rows of the 64 × 64 row-grid tile (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps").
-const MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
-/// Warps along the output columns of the 64 × 64 row-grid tile, measured fastest against 2 × 2 warps (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps").
-const MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
-/// Row fragments per warp of the 128 × 128 FP8, NVFP4 and large-call BF16 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
-const MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 8;
-/// Column fragments per warp of the 128 × 128 FP8, NVFP4 and large-call BF16 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
-const MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 2;
-/// Warps along the rows of the 128 × 128 FP8, NVFP4 and large-call BF16 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
-const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
-/// Warps along the output columns of the 128 × 128 FP8, NVFP4 and large-call BF16 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
-const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
-/// Input bytes per staged row of one row-grid chunk: 256-byte chunks measured slower (TODO.md, "256-byte chunks"), and staged rows are exactly 128 bytes (commit `bf142ea`; TODO.md, "Staged rows are exactly 128 bytes").
-const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
-/// Chunk buffers of the BF16 and FP8 row-grid tiles: the most that fit the 99 KiB of shared memory per block for the FP8 128 × 128 tile (TODO.md, "Buffers: 3 for the BF16 and FP8 tiles").
-const MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 3;
-/// Warps of a row-grid block that only stage chunks: one warp issuing every copy held back the row-grid tiles; the 27B's 768-token prefill step measured 105.1 / 99.8 / 99.5 / 100.3 ms with 1 / 2 / 3 / 4 staging warps, the last three within 0.8% while one run's steps spread about 5%, so the fewest (TODO.md, "Row-grid tiles staged by two warps").
-const MMA_ROW_GRID_TILE_STAGING_WARPS: u32 = 2;
-/// Warps of a row-grid block staged by tensor maps that do no MMA: one warpgroup whose first thread issues every copy, the unit `setmaxnreg` moves registers between (PTX ISA 9.2, "setmaxnreg"), as the vendored CUTLASS v4.8.1 SM120 kernel loads with one (`NumLoadWarpGroups` in `cutlass/gemm/kernel/sm120_gemm_tma_warpspecialized_cooperative_asymmetric_dma.hpp`); the 27B's NVFP4 gate/up and down calls measured 767 / 366 µs with one MMA thread copying, 748 / 360 µs with the warpgroup, and 820 / 377 µs with one copying warp, at which ptxas capped the block at 168 registers and spilled (TODO.md, "a fourth of the block's warps as a copying warpgroup").
-const MMA_ROW_GRID_TILE_TMA_STAGING_WARPS: u32 = 4;
-/// Chunk buffers of the NVFP4 row-grid tile: a third would pass the 99 KiB of shared memory per block with the block scales (TODO.md, "2 for the NVFP4 tile").
-const MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
 /// MMA warps of one NVFP4 expert tile: 8 measured fastest at 64 concurrent requests against 2, 4 and 16 (TODO.md, "warps per block 2 / 4 / 8 / 16").
 const NVFP4_EXPERT_TILE_MMA_WARPS: u32 = 8;
 /// Row fragments of one NVFP4 expert tile, 32 rows: 35B prefill p50 291 ms against 313 and 301 ms for 1 and 2 fragments (TODO.md, "NVFP4 expert tiles hold up to 32 rows").
@@ -67,10 +21,6 @@ const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
 const NVFP4_EXPERT_TILE_CHUNK_BUFFERS: u32 = 2;
 /// Output segments of a split-output projection: the four pieces of a fused input projection, a delta-net layer's q|k|v, z, beta and decay (commit `6b9d801`) or a gated attention layer's queries, gates, keys and values (TODO.md, "one split-output projection with four output segments").
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
-/// Rows a rows-kernel warp projects from one weight fetch: 8-row groups measured slower at one request (TODO.md, "rows kernels project row groups of 4 per warp" and "8-row groups in the one-row kernels").
-const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
-/// Unpacked chunks a rows kernel fetches ahead, measured per format (commit `528c3a0`, "fetch 8 NVFP4 or 4 unpacked chunks ahead"; TODO.md, "per-format chunk prefetch with a halving cascade (NVFP4 8, unpacked 4)").
-const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
 /// The most experts the routing and grouping kernels hold: one per thread of a `MAX_THREADS_PER_BLOCK` block and one per bit of a 32-lane warp's 32-bit slot words, as `kernels/mixture_of_experts.cuh` and `kernels/group_expert_assignments.cu` assert.
 const MAX_EXPERT_COUNT: u32 = 1_024;
 /// The most experts routed per token: one per lane of a 32-thread warp, as `kernels/mixture_of_experts.cuh` asserts.
@@ -133,196 +83,42 @@ impl KernelCubins {
 
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
-            include_directories: Vec::new(),
+            include_directories: vec![PathBuf::from(PROJECTION_TILE_HEADERS_DIRECTORY)],
             system_include_directories: vec![PathBuf::from(VENDORED_CUTLASS_INCLUDE_DIRECTORY)],
-            macro_definitions: Self::all_kernel_macro_definitions(),
+            macro_definitions: [
+                PROJECTION_TILE_MACRO_DEFINITIONS.as_slice(),
+                &[
+                    MacroDefinition {
+                        name: "MIST_MAX_EXPERT_COUNT",
+                        value: MAX_EXPERT_COUNT,
+                    },
+                    MacroDefinition {
+                        name: "MIST_MAX_EXPERTS_PER_TOKEN",
+                        value: MAX_EXPERTS_PER_TOKEN,
+                    },
+                    MacroDefinition {
+                        name: "MIST_NVFP4_EXPERT_TILE_CHUNK_BUFFERS",
+                        value: NVFP4_EXPERT_TILE_CHUNK_BUFFERS,
+                    },
+                    MacroDefinition {
+                        name: "MIST_NVFP4_EXPERT_TILE_MMA_WARPS",
+                        value: NVFP4_EXPERT_TILE_MMA_WARPS,
+                    },
+                    MacroDefinition {
+                        name: "MIST_NVFP4_EXPERT_TILE_ROW_FRAGMENTS",
+                        value: NVFP4_EXPERT_TILE_ROW_FRAGMENTS,
+                    },
+                    MacroDefinition {
+                        name: "MIST_SPLIT_OUTPUT_SEGMENT_COUNT",
+                        value: SPLIT_OUTPUT_SEGMENT_COUNT,
+                    },
+                ],
+            ]
+            .concat(),
         }
         .build(cuda_toolkit, &self.out_dir)
         .map_err(KernelBuildScriptError::KernelPackageNotBuilt)
         .and_then(|()| self.write_generated_rust_constants(cuda_toolkit))
-    }
-
-    fn all_kernel_macro_definitions() -> Vec<MacroDefinition> {
-        [
-            Self::projection_macro_definitions(),
-            Self::mma_tile_macro_definitions(),
-        ]
-        .concat()
-    }
-
-    fn mma_tile_macro_definitions() -> Vec<MacroDefinition> {
-        vec![
-            MacroDefinition {
-                name: "MIST_MMA_OUTPUT_COLUMNS_PER_WARP",
-                value: MMA_OUTPUT_COLUMNS_PER_WARP,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP",
-                value: MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP",
-                value: MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS",
-                value: MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES",
-                value: MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS",
-                value: MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS",
-                value: MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_STAGING_WARPS",
-                value: MMA_ROW_GRID_TILE_STAGING_WARPS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_TMA_STAGING_WARPS",
-                value: MMA_ROW_GRID_TILE_TMA_STAGING_WARPS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS",
-                value: MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP",
-                value: MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP",
-                value: MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS",
-                value: MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS",
-                value: MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_ACTIVATION_ROWS_PER_FRAGMENT",
-                value: MMA_ACTIVATION_ROWS_PER_FRAGMENT,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_K_GROUP_ROW_BYTES",
-                value: MMA_K_GROUP_ROW_BYTES,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_CHAIN_SEGMENT_COUNT",
-                value: MMA_CHAIN_SEGMENT_COUNT,
-            },
-            MacroDefinition {
-                name: "MIST_NVFP4_EXPERT_TILE_MMA_WARPS",
-                value: NVFP4_EXPERT_TILE_MMA_WARPS,
-            },
-            MacroDefinition {
-                name: "MIST_NVFP4_EXPERT_TILE_CHUNK_BUFFERS",
-                value: NVFP4_EXPERT_TILE_CHUNK_BUFFERS,
-            },
-            MacroDefinition {
-                name: "MIST_NVFP4_EXPERT_TILE_ROW_FRAGMENTS",
-                value: NVFP4_EXPERT_TILE_ROW_FRAGMENTS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES",
-                value: MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_TALL_TILE_ROW_FRAGMENTS",
-                value: MMA_TALL_TILE_ROW_FRAGMENTS,
-            },
-            MacroDefinition {
-                name: "MIST_MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH",
-                value: MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH,
-            },
-        ]
-    }
-
-    fn projection_macro_definitions() -> Vec<MacroDefinition> {
-        vec![
-            MacroDefinition {
-                name: "MIST_MAX_EXPERT_COUNT",
-                value: MAX_EXPERT_COUNT,
-            },
-            MacroDefinition {
-                name: "MIST_MAX_EXPERTS_PER_TOKEN",
-                value: MAX_EXPERTS_PER_TOKEN,
-            },
-            MacroDefinition {
-                name: "MIST_SPLIT_OUTPUT_SEGMENT_COUNT",
-                value: SPLIT_OUTPUT_SEGMENT_COUNT,
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP",
-                value: PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP,
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS",
-                value: PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS,
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_TILE_ROWS",
-                value: PROJECTION_TILE_ROWS,
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_TILE_WARPS",
-                value: PROJECTION_TILE_WARPS,
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_TILE_COLUMNS_PER_WARP",
-                value: PROJECTION_TILE_COLUMNS_PER_WARP,
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_TILE_CHUNK_INPUT_COLUMNS",
-                value: PROJECTION_TILE_CHUNK_INPUT_COLUMNS,
-            },
-        ]
-    }
-
-    fn projection_tile_expression() -> String {
-        format!(
-            "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile_staged_by_tma: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_row_grid_chunk_input_column_bytes: {MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES}, nvfp4_expert_tile_mma_warps: {NVFP4_EXPERT_TILE_MMA_WARPS}, nvfp4_expert_tile_rows: {}, nvfp4_expert_tile_warps_with_staging: {} }}",
-            MMA_ACTIVATION_ROWS_PER_FRAGMENT,
-            MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
-            MMA_ACTIVATION_ROWS_PER_FRAGMENT
-                .saturating_mul(MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
-                .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS),
-            MMA_OUTPUT_COLUMNS_PER_WARP
-                .saturating_mul(MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
-                .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
-            MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS
-                .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
-                .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
-            MMA_ACTIVATION_ROWS_PER_FRAGMENT
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
-            MMA_OUTPUT_COLUMNS_PER_WARP
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
-            MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
-                .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
-            MMA_ACTIVATION_ROWS_PER_FRAGMENT
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
-            MMA_OUTPUT_COLUMNS_PER_WARP
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
-            MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
-                .saturating_add(MMA_ROW_GRID_TILE_TMA_STAGING_WARPS),
-            MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS),
-            NVFP4_EXPERT_TILE_MMA_WARPS.saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS)
-        )
     }
 
     fn write_generated_rust_constants(
@@ -330,53 +126,40 @@ impl KernelCubins {
         cuda_toolkit: CudaToolkit,
     ) -> Result<(), KernelBuildScriptError> {
         fs::write(
-                    self.out_dir.join("kernels_cuda_toolkit_version.rs"),
-                    format!(
-                        "CudaVersion {{ major: {}, minor: {} }}",
-                        cuda_toolkit.major_version(),
-                        cuda_toolkit.minor_version()
-                    ),
-                )
-                .map_err(KernelBuildScriptError::KernelsCudaToolkitVersionNotWritten)
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("projection_tile.rs"),
-                    Self::projection_tile_expression(),
-                )
-                .map_err(KernelBuildScriptError::ProjectionTileNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("mixture_of_experts_limits.rs"),
-                    format!(
-                        "MixtureOfExpertsLimits {{ max_expert_count: {MAX_EXPERT_COUNT}, max_experts_per_token: {MAX_EXPERTS_PER_TOKEN} }}"
-                    ),
-                )
-                .map_err(KernelBuildScriptError::MixtureOfExpertsLimitsNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("projection_rows_kernel_rows_per_group.rs"),
-                    format!("{PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP}"),
-                )
-                .map_err(KernelBuildScriptError::ProjectionRowsKernelRowsPerGroupNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("split_output_segment_count.rs"),
-                    format!("{SPLIT_OUTPUT_SEGMENT_COUNT}"),
-                )
-                .map_err(KernelBuildScriptError::SplitOutputSegmentCountNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("mma_chain_segment_count.rs"),
-                    format!(
-                        "NonZeroU32::MIN.saturating_add({})",
-                        MMA_CHAIN_SEGMENT_COUNT.saturating_sub(1)
-                    ),
-                )
-                .map_err(KernelBuildScriptError::MmaChainSegmentCountNotWritten)
-            })
+            self.out_dir.join("kernels_cuda_toolkit_version.rs"),
+            format!(
+                "CudaVersion {{ major: {}, minor: {} }}",
+                cuda_toolkit.major_version(),
+                cuda_toolkit.minor_version()
+            ),
+        )
+        .map_err(KernelBuildScriptError::KernelsCudaToolkitVersionNotWritten)
+        .and_then(|()| {
+            fs::write(
+                self.out_dir.join("nvfp4_expert_tile.rs"),
+                format!(
+                    "Nvfp4ExpertTile {{ mma_warps: {NVFP4_EXPERT_TILE_MMA_WARPS}, rows: {}, warps_with_staging: {} }}",
+                    MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS),
+                    NVFP4_EXPERT_TILE_MMA_WARPS.saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS)
+                ),
+            )
+            .map_err(KernelBuildScriptError::Nvfp4ExpertTileNotWritten)
+        })
+        .and_then(|()| {
+            fs::write(
+                self.out_dir.join("mixture_of_experts_limits.rs"),
+                format!(
+                    "MixtureOfExpertsLimits {{ max_expert_count: {MAX_EXPERT_COUNT}, max_experts_per_token: {MAX_EXPERTS_PER_TOKEN} }}"
+                ),
+            )
+            .map_err(KernelBuildScriptError::MixtureOfExpertsLimitsNotWritten)
+        })
+        .and_then(|()| {
+            fs::write(
+                self.out_dir.join("split_output_segment_count.rs"),
+                format!("{SPLIT_OUTPUT_SEGMENT_COUNT}"),
+            )
+            .map_err(KernelBuildScriptError::SplitOutputSegmentCountNotWritten)
+        })
     }
 }

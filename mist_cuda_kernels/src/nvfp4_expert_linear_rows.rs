@@ -9,29 +9,30 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
+use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
+use mist_cuda_projection_tile_shapes::mma_operand_start_alignment::MmaOperandStartAlignment;
+use mist_cuda_projection_tile_shapes::projection_grid::ProjectionGrid;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::constants::PROJECTION_TILE;
+use crate::constants::NVFP4_EXPERT_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::mma_operand_start_alignment::MmaOperandStartAlignment;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
-use crate::projection_grid::ProjectionGrid;
 
 const fn nvfp4_expert_tile_fixed_launch_shape(output_column_count: NonZeroU32) -> FixedLaunchShape {
     FixedLaunchShape {
         block_count_y: output_column_count.get().div_ceil(
             PROJECTION_TILE
                 .mma_output_columns_per_warp
-                .saturating_mul(PROJECTION_TILE.nvfp4_expert_tile_mma_warps),
+                .saturating_mul(NVFP4_EXPERT_TILE.mma_warps),
         ),
-        threads_per_block: PROJECTION_TILE
-            .nvfp4_expert_tile_warps_with_staging
+        threads_per_block: NVFP4_EXPERT_TILE
+            .warps_with_staging
             .saturating_mul(THREADS_PER_WARP),
         row_tiling: RowTiling::Unavailable,
     }
@@ -99,6 +100,7 @@ impl Nvfp4ExpertLinearRows {
             .and_then(|()| {
                 PROJECTION_TILE
                     .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
+                    .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
             })
             .and_then(|()| {
                 ProjectionGrid {
@@ -106,6 +108,7 @@ impl Nvfp4ExpertLinearRows {
                     fixed_shape,
                 }
                 .ensure_within_grid_limit()
+                .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
             })
             .and_then(|()| self.ensure_whole_tile_accumulator_scales())
             .and_then(|()| {
@@ -114,6 +117,7 @@ impl Nvfp4ExpertLinearRows {
                     operands: self.mma_operands(),
                 }
                 .ensure_starts_on_sixteen_byte_boundaries()
+                .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
             })
             .and_then(|()| {
                 self.buffer_requirements()
