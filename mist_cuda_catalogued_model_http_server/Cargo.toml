@@ -13,7 +13,7 @@ cuda = [
   "dep:mist_backend_cuda",
   "dep:mist_cuda_decision_http_server",
   "dep:mist_cuda_generation_http_server",
-  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_kernel_families",
   "dep:mist_device_profile",
   "dep:mist_http_node_lifecycle",
   "dep:mist_huggingface_pinned_repository",
@@ -26,14 +26,14 @@ cuda = [
   "mist_backend_cuda/cuda",
   "mist_cuda_decision_http_server/cuda",
   "mist_cuda_generation_http_server/cuda",
-  "mist_cuda_kernels/cuda",
+  "mist_cuda_kernel_families/cuda",
 ]
 
 [dependencies]
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_decision_http_server = { workspace = true, optional = true }
 mist_cuda_generation_http_server = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_http_node_lifecycle = { workspace = true, optional = true }
 mist_huggingface_pinned_repository = { workspace = true, optional = true }

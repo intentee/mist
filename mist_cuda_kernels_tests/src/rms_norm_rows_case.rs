@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_normalization_kernels::rms_norm_rows::RmsNormRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -25,7 +25,7 @@ impl RmsNormRowsCase {
     pub fn kernel_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let input_bytes = Bf16Dtype.encode_from_f32(&self.input_rows);
         let scale_bytes: Vec<u8> = self

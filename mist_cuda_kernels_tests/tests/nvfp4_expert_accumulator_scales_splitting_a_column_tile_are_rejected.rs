@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -12,7 +12,7 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 #[test]
 fn nvfp4_expert_accumulator_scales_splitting_a_column_tile_are_rejected() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
 
     assert!(matches!(
         Nvfp4ExpertProjectionCase {

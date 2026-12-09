@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_dense_projection_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use mist_cuda_dense_projection_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -47,7 +47,7 @@ impl Fp8E4m3SplitOutputLinearRowsCase {
     pub fn each_segment_alone_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
         let input_column_count = usize::try_from(self.projection.input_column_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
@@ -88,7 +88,7 @@ impl Fp8E4m3SplitOutputLinearRowsCase {
     pub fn split_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
         self.split_output_rows_of_launch(case_device_memory, kernels, |launch| {
             kernels
@@ -105,7 +105,7 @@ impl Fp8E4m3SplitOutputLinearRowsCase {
     pub fn split_output_rows_of_launch<TLaunchResult>(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: impl FnOnce(
             Fp8E4m3SplitOutputLinearRows,
         ) -> Result<TLaunchResult, CudaKernelsTestsError>,

@@ -3,12 +3,12 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::delta_rule_launch_shape::DeltaRuleLaunchShape;
 
 #[test]
 fn chunk_coefficient_derivation_of_a_key_dimension_not_whole_f32_vectors_is_rejected() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let allocation = kernels.device().allocate_memory(8).unwrap();
     let launches = DeltaRuleLaunchShape {
         placeholder_buffer: *allocation,

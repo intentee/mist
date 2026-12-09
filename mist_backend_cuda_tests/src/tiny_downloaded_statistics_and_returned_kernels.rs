@@ -1,9 +1,9 @@
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 
 use crate::tiny_downloaded_statistics::TinyDownloadedStatistics;
 
 #[derive(Debug)]
 pub struct TinyDownloadedStatisticsAndReturnedKernels {
-    pub kernels: CudaKernels,
+    pub kernels: KernelFamilies,
     pub statistics: TinyDownloadedStatistics,
 }

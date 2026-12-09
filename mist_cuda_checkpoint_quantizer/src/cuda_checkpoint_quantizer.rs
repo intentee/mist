@@ -12,7 +12,7 @@ use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
 use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_checkpoint_provenance_declaration::quantized_model_checkpoint::QuantizedModelCheckpoint;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_layer_by_layer_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
 use mist_cuda_layer_by_layer_quantization::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
 use mist_cuda_layer_by_layer_quantization::cuda_shard_quantization::CudaShardQuantization;
@@ -92,7 +92,7 @@ struct WholeModelBytesPerKvPageOfSourceAndTarget {
 }
 
 struct DeviceRun<TOutput> {
-    kernels: CudaKernels,
+    kernels: KernelFamilies,
     output: TOutput,
 }
 
@@ -354,7 +354,10 @@ impl CudaCheckpointQuantizer<'_> {
     }
 
     fn on_device<TOutput>(
-        run: impl FnOnce(CudaKernels, u64) -> Result<DeviceRun<TOutput>, CudaCheckpointQuantizerError>,
+        run: impl FnOnce(
+            KernelFamilies,
+            u64,
+        ) -> Result<DeviceRun<TOutput>, CudaCheckpointQuantizerError>,
     ) -> Result<TOutput, CudaCheckpointQuantizerError> {
         let supported_devices = SupportedDevices::default();
 
@@ -578,7 +581,7 @@ impl CudaCheckpointQuantizer<'_> {
             quantized_evaluation_requests,
         }: QuantizationRequestsInActivationStore<'_>,
         WholeModelBytesPerKvPageOfSourceAndTarget { source, target }: WholeModelBytesPerKvPageOfSourceAndTarget,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         memory_budget_bytes: u64,
         output_shard_path: &Path,
     ) -> Result<CudaKernelsAndEvaluationReadouts, CudaCheckpointQuantizerError> {

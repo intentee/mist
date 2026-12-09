@@ -6,7 +6,7 @@ use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjection
 use mist_cuda_dense_projection_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_dense_projection_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -16,7 +16,7 @@ use mist_dtype_f32::f32_dtype::F32Dtype;
 
 #[test]
 fn nvfp4_linear_rows_sharing_their_input_in_a_launch_list_equal_their_tensor_core_emulation() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

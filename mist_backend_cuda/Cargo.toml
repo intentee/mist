@@ -22,6 +22,7 @@ cuda = [
   "dep:mist_cuda_embedding_lookup_kernels",
   "dep:mist_cuda_forward_pass_builder",
   "dep:mist_cuda_gated_delta_rule_kernels",
+  "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_paged_attention_kernels",
   "dep:mist_cuda_step_metadata_builder",
@@ -44,6 +45,7 @@ cuda = [
   "mist_cuda_embedding_lookup_kernels/cuda",
   "mist_cuda_forward_pass_builder/cuda",
   "mist_cuda_gated_delta_rule_kernels/cuda",
+  "mist_cuda_kernel_families/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_paged_attention_kernels/cuda",
   "mist_cuda_step_metadata_builder/cuda",
@@ -62,6 +64,7 @@ mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }
 mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_gated_delta_rule_kernels = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_cuda_step_metadata_builder = { workspace = true, optional = true }

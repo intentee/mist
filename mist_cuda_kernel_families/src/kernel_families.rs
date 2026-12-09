@@ -10,7 +10,7 @@ use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels
 use mist_cuda_routed_experts_kernels::routed_experts_kernels::RoutedExpertsKernels;
 use mist_cuda_swiglu_kernels::swiglu_kernels::SwigluKernels;
 
-use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_families_error::KernelFamiliesError;
 
 macro_rules! load_kernel_families {
     ($device:expr, $loaded:expr, []) => {
@@ -24,7 +24,7 @@ macro_rules! load_kernel_families {
 }
 
 #[derive(Debug)]
-pub struct CudaKernels {
+pub struct KernelFamilies {
     activation_quantization: ActivationQuantizationKernels,
     dense_projection: DenseProjectionKernels,
     device: CudaDevice,
@@ -38,11 +38,11 @@ pub struct CudaKernels {
     swiglu: SwigluKernels,
 }
 
-impl CudaKernels {
+impl KernelFamilies {
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a context that cannot be made current, of a resident thread capacity the device does not report, of a module the driver does not load or of a kernel function missing from it.
-    pub fn load(device: CudaDevice) -> Result<Self, CudaKernelsError> {
+    /// Returns the [`KernelFamiliesError`] of a context that cannot be made current, of a resident thread capacity the device does not report, of a module the driver does not load or of a kernel function missing from it.
+    pub fn load(device: CudaDevice) -> Result<Self, KernelFamiliesError> {
         load_kernel_families!(
             &device,
             Self {
@@ -59,16 +59,16 @@ impl CudaKernels {
                 swiglu,
             },
             [
-                dense_projection: DenseProjectionKernels => CudaKernelsError::DenseProjectionKernelsNotLoaded,
-                activation_quantization: ActivationQuantizationKernels => CudaKernelsError::ActivationQuantizationKernelsNotLoaded,
-                embedding_lookup: EmbeddingLookupKernels => CudaKernelsError::EmbeddingLookupKernelsNotLoaded,
-                normalization: NormalizationKernels => CudaKernelsError::NormalizationKernelsNotLoaded,
-                swiglu: SwigluKernels => CudaKernelsError::SwigluKernelsNotLoaded,
-                logit_argmax: LogitArgmaxKernels => CudaKernelsError::LogitArgmaxKernelsNotLoaded,
-                quantization_calibration: QuantizationCalibrationKernels => CudaKernelsError::QuantizationCalibrationKernelsNotLoaded,
-                paged_attention: PagedAttentionKernels => CudaKernelsError::PagedAttentionKernelsNotLoaded,
-                gated_delta_rule: GatedDeltaRuleKernels => CudaKernelsError::GatedDeltaRuleKernelsNotLoaded,
-                routed_experts: RoutedExpertsKernels => CudaKernelsError::RoutedExpertsKernelsNotLoaded,
+                dense_projection: DenseProjectionKernels => KernelFamiliesError::DenseProjectionKernelsNotLoaded,
+                activation_quantization: ActivationQuantizationKernels => KernelFamiliesError::ActivationQuantizationKernelsNotLoaded,
+                embedding_lookup: EmbeddingLookupKernels => KernelFamiliesError::EmbeddingLookupKernelsNotLoaded,
+                normalization: NormalizationKernels => KernelFamiliesError::NormalizationKernelsNotLoaded,
+                swiglu: SwigluKernels => KernelFamiliesError::SwigluKernelsNotLoaded,
+                logit_argmax: LogitArgmaxKernels => KernelFamiliesError::LogitArgmaxKernelsNotLoaded,
+                quantization_calibration: QuantizationCalibrationKernels => KernelFamiliesError::QuantizationCalibrationKernelsNotLoaded,
+                paged_attention: PagedAttentionKernels => KernelFamiliesError::PagedAttentionKernelsNotLoaded,
+                gated_delta_rule: GatedDeltaRuleKernels => KernelFamiliesError::GatedDeltaRuleKernelsNotLoaded,
+                routed_experts: RoutedExpertsKernels => KernelFamiliesError::RoutedExpertsKernelsNotLoaded,
             ]
         )
     }
@@ -80,15 +80,15 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a context that cannot be made current or of a queued kernel that did not complete.
-    pub fn await_queued_kernels(&self) -> Result<(), CudaKernelsError> {
+    /// Returns the [`KernelFamiliesError`] of a context that cannot be made current or of a queued kernel that did not complete.
+    pub fn await_queued_kernels(&self) -> Result<(), KernelFamiliesError> {
         self.device
             .make_current()
-            .map_err(CudaKernelsError::ContextNotMadeCurrent)
+            .map_err(KernelFamiliesError::ContextNotMadeCurrent)
             .and_then(|()| {
                 self.device
                     .synchronize()
-                    .map_err(|source| CudaKernelsError::QueuedKernelsNotCompleted { source })
+                    .map_err(|source| KernelFamiliesError::QueuedKernelsNotCompleted { source })
             })
     }
 
@@ -144,8 +144,8 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a context that cannot be made current or of a module the driver does not unload.
-    pub fn unload(self) -> Result<CudaDevice, CudaKernelsError> {
+    /// Returns the [`KernelFamiliesError`] of a context that cannot be made current or of a module the driver does not unload.
+    pub fn unload(self) -> Result<CudaDevice, KernelFamiliesError> {
         let Self {
             activation_quantization,
             dense_projection,
@@ -164,34 +164,34 @@ impl CudaKernels {
         [
             dense_projection
                 .unload(&device)
-                .map_err(CudaKernelsError::DenseProjectionKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::DenseProjectionKernelsNotUnloaded),
             activation_quantization
                 .unload(&device)
-                .map_err(CudaKernelsError::ActivationQuantizationKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::ActivationQuantizationKernelsNotUnloaded),
             embedding_lookup
                 .unload(&device)
-                .map_err(CudaKernelsError::EmbeddingLookupKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::EmbeddingLookupKernelsNotUnloaded),
             normalization
                 .unload(&device)
-                .map_err(CudaKernelsError::NormalizationKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::NormalizationKernelsNotUnloaded),
             swiglu
                 .unload(&device)
-                .map_err(CudaKernelsError::SwigluKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::SwigluKernelsNotUnloaded),
             logit_argmax
                 .unload(&device)
-                .map_err(CudaKernelsError::LogitArgmaxKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::LogitArgmaxKernelsNotUnloaded),
             quantization_calibration
                 .unload(&device)
-                .map_err(CudaKernelsError::QuantizationCalibrationKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::QuantizationCalibrationKernelsNotUnloaded),
             paged_attention
                 .unload(&device)
-                .map_err(CudaKernelsError::PagedAttentionKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::PagedAttentionKernelsNotUnloaded),
             gated_delta_rule
                 .unload(&device)
-                .map_err(CudaKernelsError::GatedDeltaRuleKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::GatedDeltaRuleKernelsNotUnloaded),
             routed_experts
                 .unload(&device)
-                .map_err(CudaKernelsError::RoutedExpertsKernelsNotUnloaded),
+                .map_err(KernelFamiliesError::RoutedExpertsKernelsNotUnloaded),
         ]
         .into_iter()
         .fold(Ok(()), Result::and)

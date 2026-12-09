@@ -1,14 +1,14 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::output_segment_column_counts::OutputSegmentColumnCounts;
 use mist_cuda_kernels_tests::split_output_linear_rows_case::SplitOutputLinearRowsCase;
 
 #[test]
 fn split_output_linear_row_tiles_project_each_segment_as_linear_rows_does() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

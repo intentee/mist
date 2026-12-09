@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_argmax_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -25,7 +25,7 @@ impl HighestVocabularyLogitCase {
     /// Returns the [`CudaKernelsTestsError`] of a row count that does not fit u32, of device memory that cannot be allocated, written or read, of a kernel that does not run, or of output that is not whole rows.
     pub fn kernel_highest_logit_bit_patterns(
         &self,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<[u64; 3]>, CudaKernelsTestsError> {
         let case_device_memory = KernelCaseDeviceMemory {
             device: kernels.device(),

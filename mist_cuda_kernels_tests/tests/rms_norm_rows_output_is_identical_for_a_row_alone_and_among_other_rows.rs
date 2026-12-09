@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rms_norm_rows_case::RmsNormRowsCase;
 
@@ -23,7 +23,7 @@ fn rms_norm_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
         row_count: NonZeroU32::new(row_count).unwrap(),
         column_count: NonZeroU32::new(1496).unwrap(),
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let alone = case_of(row(0), 1)
         .kernel_output_rows(KernelCaseDeviceMemory { device }, &kernels)

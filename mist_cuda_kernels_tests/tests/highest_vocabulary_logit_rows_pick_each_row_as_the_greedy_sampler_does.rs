@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::highest_vocabulary_logit_case::HighestVocabularyLogitCase;
 
 #[test]
@@ -55,7 +55,7 @@ fn highest_vocabulary_logit_rows_pick_each_row_as_the_greedy_sampler_does() {
                 .collect(),
         },
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
 
     assert_eq!(
         case.kernel_highest_logit_bit_patterns(&kernels).unwrap(),

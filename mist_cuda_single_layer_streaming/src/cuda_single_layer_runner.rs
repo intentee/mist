@@ -25,7 +25,7 @@ use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -118,7 +118,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
     /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend that cannot be reserved, planned, loaded, reloaded or repurposed, of a backend state that names a tensor its layer's layout does not, of a cached backend state that names a canonical tensor the reloaded layer's layout canonicalization does not hold, of an engine it cannot create over a backend, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
     pub fn run<'passes, 'requests>(
         &mut self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         single_layer_layout: &DecoderLayout,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         first_pass: &mut CudaSingleLayerPass<'passes, 'requests>,
@@ -379,7 +379,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
 
     fn loaded_backend(
         &mut self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         reused_arena: Option<CudaDeviceAllocation>,
         single_layer_layout: &DecoderLayout,
         checkpoint: &ValidatedSafetensorsCheckpoint,

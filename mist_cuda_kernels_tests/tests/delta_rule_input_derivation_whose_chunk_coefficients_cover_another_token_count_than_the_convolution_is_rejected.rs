@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::delta_rule_input_case::DeltaRuleInputCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -10,7 +10,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 #[test]
 fn delta_rule_input_derivation_whose_chunk_coefficients_cover_another_token_count_than_the_convolution_is_rejected()
  {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::expert_routing_case::ExpertRoutingCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -18,7 +18,7 @@ fn expert_routing_past_the_kernel_limits_is_rejected() {
         },
     )
     .unwrap();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
 
     assert!(matches!(
         case.kernel_routed_tokens(

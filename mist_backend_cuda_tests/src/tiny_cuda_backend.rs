@@ -11,7 +11,7 @@ use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -62,7 +62,7 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
     let kernels = CudaDevice::open(0)
         .map_err(CudaBackendTestsError::DeviceNotOpened)
         .and_then(|device| {
-            CudaKernels::load(device).map_err(CudaBackendTestsError::KernelsNotLoaded)
+            KernelFamilies::load(device).map_err(CudaBackendTestsError::KernelsNotLoaded)
         })?;
     let checkpoint = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
         tensor_schemas,

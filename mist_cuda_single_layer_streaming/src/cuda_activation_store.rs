@@ -7,7 +7,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_transformer_decoder_tensor_inventory::embedding_layout::EmbeddingLayout;
@@ -25,7 +25,7 @@ impl CudaActivationStore {
     ///
     /// Returns the [`CudaSingleLayerStreamingError`] of an embedding that cannot be read or uploaded, of token ids that cannot be uploaded, or of rows the device cannot hold or gather.
     pub fn gathered_from_embedding(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         &EmbeddingLayout {
             row_count: embedding_row_count,
             width,

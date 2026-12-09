@@ -5,7 +5,7 @@ use mist_backend::backend_step::BackendStep;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_arena_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_calibration_statistics::TinyCalibrationStatistics;
@@ -29,7 +29,7 @@ impl TinySingleLayerStatisticsSetup<'_> {
     /// Returns the [`CudaBackendTestsError`] of statistics, a backend or a step the device cannot set up or run.
     pub fn calibration_statistics_of_backend_steps(
         &self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         layer_index: usize,
         steps: Vec<Vec<Vec<u32>>>,
     ) -> Result<TinyDownloadedStatisticsAndReturnedKernels, CudaBackendTestsError> {

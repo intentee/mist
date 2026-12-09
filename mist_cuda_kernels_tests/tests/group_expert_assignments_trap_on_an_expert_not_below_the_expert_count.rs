@@ -4,7 +4,7 @@ use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCuda
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -22,7 +22,7 @@ fn group_expert_assignments_trap_on_an_expert_not_below_the_expert_count() {
         },
         token_experts: vec![0, 3, 1, 4],
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_cuda_routed_experts_kernels::group_expert_assignments::GroupExpertAssignments;
 
@@ -46,7 +46,7 @@ impl ExpertAssignmentsCase {
     pub fn kernel_grouped_assignments(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<GroupedExpertAssignments, CudaKernelsTestsError> {
         let assignment_bytes = self.token_experts.len().saturating_mul(size_of::<u32>());
         let tile_bytes = usize::try_from(self.routing.expert_count.get())

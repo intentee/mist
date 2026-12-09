@@ -7,9 +7,9 @@ use mist_batch_dimension_expressions::batch_dimension_expressions_error::BatchDi
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
 use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DenseProjectionKernelsError;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
-use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
+use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
@@ -54,8 +54,8 @@ pub enum CudaKernelsError {
     LogitChunkNotLaunched(#[source] DenseProjectionKernelsError),
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
-    #[error("the primary context of the device cannot be made current")]
-    ContextNotMadeCurrent(#[source] CudaDriverError),
+    #[error("the launches the list queued did not complete")]
+    QueuedLaunchesNotCompleted(#[source] KernelFamiliesError),
     #[error(
         "a listed dense projection launch names geometry {geometry_index}, which the round's planned dense projection launches do not hold"
     )]
@@ -120,50 +120,8 @@ pub enum CudaKernelsError {
         "listed delta-rule input launches name geometry {geometry_index}, which the round's planned launches do not hold"
     )]
     DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index: usize },
-    #[error("the embedding lookup kernels cannot be loaded")]
-    EmbeddingLookupKernelsNotLoaded(#[source] EmbeddingLookupKernelsError),
-    #[error("the embedding lookup kernels cannot be unloaded")]
-    EmbeddingLookupKernelsNotUnloaded(#[source] EmbeddingLookupKernelsError),
-    #[error("the activation quantization kernels cannot be loaded")]
-    ActivationQuantizationKernelsNotLoaded(#[source] ActivationQuantizationKernelsError),
-    #[error("the activation quantization kernels cannot be unloaded")]
-    ActivationQuantizationKernelsNotUnloaded(#[source] ActivationQuantizationKernelsError),
-    #[error("the dense projection kernels cannot be loaded")]
-    DenseProjectionKernelsNotLoaded(#[source] DenseProjectionKernelsError),
-    #[error("the dense projection kernels cannot be unloaded")]
-    DenseProjectionKernelsNotUnloaded(#[source] DenseProjectionKernelsError),
-    #[error("the routed-experts kernels cannot be loaded")]
-    RoutedExpertsKernelsNotLoaded(#[source] RoutedExpertsKernelsError),
-    #[error("the routed-experts kernels cannot be unloaded")]
-    RoutedExpertsKernelsNotUnloaded(#[source] RoutedExpertsKernelsError),
-    #[error("the gated delta rule kernels cannot be loaded")]
-    GatedDeltaRuleKernelsNotLoaded(#[source] GatedDeltaRuleKernelsError),
-    #[error("the gated delta rule kernels cannot be unloaded")]
-    GatedDeltaRuleKernelsNotUnloaded(#[source] GatedDeltaRuleKernelsError),
-    #[error("the paged attention kernels cannot be loaded")]
-    PagedAttentionKernelsNotLoaded(#[source] PagedAttentionKernelsError),
-    #[error("the paged attention kernels cannot be unloaded")]
-    PagedAttentionKernelsNotUnloaded(#[source] PagedAttentionKernelsError),
-    #[error("the quantization calibration kernels cannot be loaded")]
-    QuantizationCalibrationKernelsNotLoaded(#[source] QuantizationCalibrationKernelsError),
-    #[error("the quantization calibration kernels cannot be unloaded")]
-    QuantizationCalibrationKernelsNotUnloaded(#[source] QuantizationCalibrationKernelsError),
     #[error("the highest-logit rows of a logit chunk cannot be used")]
     HighestLogitRowsRejected(#[source] LogitArgmaxKernelsError),
-    #[error("the logit argmax kernels cannot be loaded")]
-    LogitArgmaxKernelsNotLoaded(#[source] LogitArgmaxKernelsError),
-    #[error("the logit argmax kernels cannot be unloaded")]
-    LogitArgmaxKernelsNotUnloaded(#[source] LogitArgmaxKernelsError),
-    #[error("the SwiGLU kernels cannot be loaded")]
-    SwigluKernelsNotLoaded(#[source] SwigluKernelsError),
-    #[error("the SwiGLU kernels cannot be unloaded")]
-    SwigluKernelsNotUnloaded(#[source] SwigluKernelsError),
-    #[error("the normalization kernels cannot be loaded")]
-    NormalizationKernelsNotLoaded(#[source] NormalizationKernelsError),
-    #[error("the normalization kernels cannot be unloaded")]
-    NormalizationKernelsNotUnloaded(#[source] NormalizationKernelsError),
-    #[error("the queued kernels did not complete")]
-    QueuedKernelsNotCompleted { source: CudaDriverError },
     #[error("an embedding lookup kernel cannot be launched")]
     EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
     #[error("an activation quantization kernel cannot be launched")]

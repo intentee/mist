@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::fp8_e4m3_split_output_linear_rows_case::Fp8E4m3SplitOutputLinearRowsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
@@ -11,7 +11,7 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
 #[test]
 fn paired_fp8_e4m3_and_bf16_projections_equal_their_separate_launches_bit_for_bit() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

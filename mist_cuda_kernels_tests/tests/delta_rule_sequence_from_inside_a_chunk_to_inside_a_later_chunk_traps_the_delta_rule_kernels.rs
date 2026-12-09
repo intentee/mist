@@ -7,7 +7,7 @@ use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_gated_delta_rule_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernel::GatedDeltaRuleKernel;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::gated_delta_rule_case::GatedDeltaRuleCase;
@@ -44,7 +44,7 @@ fn delta_rule_sequence_from_inside_a_chunk_to_inside_a_later_chunk_traps_the_del
         key_dimension: NonZeroU32::new(32).unwrap(),
         value_dimension: NonZeroU32::new(32).unwrap(),
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

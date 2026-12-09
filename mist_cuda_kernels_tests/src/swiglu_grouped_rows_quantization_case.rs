@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_routed_experts_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_cuda_swiglu_kernels::swiglu_rows::SwigluRows;
 use mist_dtype::dtype::Dtype;
@@ -33,7 +33,7 @@ impl SwigluGroupedRowsQuantizationCase {
     pub fn fused_and_unfused_quantized_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<KernelAndEmulatedOutputs, CudaKernelsTestsError> {
         let assignment_count = u32::try_from(self.assignments.token_experts.len())
             .map_err(CudaKernelsTestsError::CaseKeyDimensionExceedsU32)

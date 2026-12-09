@@ -13,7 +13,7 @@ cuda = [
   "dep:mist_backend_cuda",
   "dep:mist_cuda_arena_layout",
   "dep:mist_cuda_forward_pass_builder",
-  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_kernel_families",
   "dep:mist_device_profile",
   "dep:mist_model_variant",
   "dep:mist_serving_capacity_plan",
@@ -23,14 +23,14 @@ cuda = [
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_forward_pass_builder/cuda",
-  "mist_cuda_kernels/cuda",
+  "mist_cuda_kernel_families/cuda",
 ]
 
 [dependencies]
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_forward_pass_builder = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }

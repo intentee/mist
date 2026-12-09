@@ -6,7 +6,7 @@ use mist_cuda_gated_delta_rule_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_gated_delta_rule_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStateFragments;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -68,7 +68,7 @@ impl ConvolutionCase {
     pub fn kernel_outputs(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         states: &CudaDeviceAllocation,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         case_device_memory
@@ -89,7 +89,7 @@ impl ConvolutionCase {
     pub fn kernel_outputs_saving_mid_segment_snapshots(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         states: &CudaDeviceAllocation,
         mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {

@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_paged_attention_kernels::attention_head_normalization::AttentionHeadNormalization;
 use mist_cuda_paged_attention_kernels::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use mist_cuda_paged_attention_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
@@ -44,7 +44,7 @@ impl NormalizeAndRotateAttentionHeadsCase {
     pub fn kernel_output(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<NormalizedAndRotatedAttentionHeads, CudaKernelsTestsError> {
         self.token_count().and_then(|token_count| {
             self.derived_rotary_cosines_and_sines(token_count, case_device_memory, kernels)
@@ -108,7 +108,7 @@ impl NormalizeAndRotateAttentionHeadsCase {
             head_count,
         }: &AttentionHeadRows,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         self.token_count().and_then(|token_count| {
             token_count
@@ -147,7 +147,7 @@ impl NormalizeAndRotateAttentionHeadsCase {
         &self,
         token_count: NonZeroU32,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<RotaryCosinesAndSines, CudaKernelsTestsError> {
         self.rotated_dimension_count()
             .and_then(|rotated_dimension_count| {

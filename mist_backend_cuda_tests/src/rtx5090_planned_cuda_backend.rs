@@ -5,7 +5,7 @@ use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_variant::model_variant::ModelVariant;
@@ -28,7 +28,7 @@ pub fn rtx5090_planned_cuda_backend(
     let kernels = CudaDevice::open(0)
         .map_err(CudaBackendTestsError::DeviceNotOpened)
         .and_then(|device| {
-            CudaKernels::load(device).map_err(CudaBackendTestsError::KernelsNotLoaded)
+            KernelFamilies::load(device).map_err(CudaBackendTestsError::KernelsNotLoaded)
         })?;
 
     CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())

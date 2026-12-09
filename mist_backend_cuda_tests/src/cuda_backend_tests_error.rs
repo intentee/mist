@@ -1,11 +1,10 @@
 use thiserror::Error;
 
-use mist_model_architecture::model_architecture_error::ModelArchitectureError;
-
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
 use mist_f64_transformer::reference_transformer_error::ReferenceTransformerError;
+use mist_model_architecture::model_architecture_error::ModelArchitectureError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
@@ -43,9 +42,9 @@ pub enum CudaBackendTestsError {
     #[error("the device cannot be opened")]
     DeviceNotOpened(#[source] CudaDriverError),
     #[error("the kernels cannot be loaded")]
-    KernelsNotLoaded(#[source] CudaKernelsError),
+    KernelsNotLoaded(#[source] KernelFamiliesError),
     #[error("the kernels cannot be unloaded")]
-    KernelsNotUnloaded(#[source] CudaKernelsError),
+    KernelsNotUnloaded(#[source] KernelFamiliesError),
     #[error("the reference values of the tiny synthetic shard cannot be read")]
     ReferenceValuesNotRead(#[source] ReferenceTransformerError),
     #[error("the tiny synthetic shard cannot be generated")]

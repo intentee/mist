@@ -6,9 +6,9 @@ use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjection
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_dense_projection_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_argmax_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 
-use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 
 #[derive(Clone, Copy, Debug)]
@@ -69,10 +69,10 @@ impl ChunkedLogitProjection {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of rows past the chunk's capacity or outside its logits, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`CudaKernels::await_queued_kernels`] waits for it.
+    /// Returns the [`CudaKernelsError`] of rows past the chunk's capacity or outside its logits, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`KernelFamilies::await_queued_kernels`] waits for it.
     pub fn find_highest_vocabulary_logits(
         &self,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         first_chunk_row: usize,
         row_count: NonZeroU32,
     ) -> Result<(), CudaKernelsError> {
@@ -138,10 +138,10 @@ impl ChunkedLogitProjection {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a chunk with more rows than the logits hold or with rows outside the input rows, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`CudaKernels::await_queued_kernels`] waits for it.
+    /// Returns the [`CudaKernelsError`] of a chunk with more rows than the logits hold or with rows outside the input rows, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`KernelFamilies::await_queued_kernels`] waits for it.
     pub fn launch_chunk(
         &self,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         first_input_row: usize,
         row_count: NonZeroU32,
     ) -> Result<(), CudaKernelsError> {

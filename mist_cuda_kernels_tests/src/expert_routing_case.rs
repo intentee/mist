@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_cuda_routed_experts_kernels::route_tokens::RouteTokens;
 use mist_dtype::dtype::Dtype;
@@ -61,7 +61,7 @@ impl ExpertRoutingCase {
     pub fn kernel_routed_tokens(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<RoutedToken>, CudaKernelsTestsError> {
         let assignments_per_token = self.routing.with_shared_expert().experts_per_token;
         let assignment_count = usize::try_from(

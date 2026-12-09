@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_activation_quantization_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -29,7 +29,7 @@ impl Nvfp4TokenRowsCase {
     pub fn downloaded_kernel_quantized_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<HostNvfp4QuantizedRows, CudaKernelsTestsError> {
         self.kernel_quantized_rows(case_device_memory, kernels)
             .and_then(
@@ -82,7 +82,7 @@ impl Nvfp4TokenRowsCase {
     pub fn kernel_quantized_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Nvfp4QuantizedRowAllocations, CudaKernelsTestsError> {
         let Nvfp4InputGlobalScale {
             global_scale,

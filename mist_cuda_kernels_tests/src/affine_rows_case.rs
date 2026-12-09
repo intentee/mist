@@ -1,5 +1,5 @@
 use mist_cuda_dense_projection_kernels::affine_rows::AffineRows;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 
@@ -35,7 +35,7 @@ impl AffineRowsCase {
     pub fn kernel_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let bias = case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.bias))?;
 

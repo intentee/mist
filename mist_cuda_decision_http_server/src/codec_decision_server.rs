@@ -3,7 +3,7 @@ use futures_util::future;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
 use mist_cuda_warmed_up_engine_thread::ready_cuda_engine::ReadyCudaEngine;
 use mist_decision_family_codec_trait::decision_codec::DecisionCodec;
@@ -41,7 +41,7 @@ where
     /// Returns the [`CudaDecisionServerError`] of an engine that cannot be loaded or started.
     pub async fn start(
         self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaDecisionServerError> {
         let Self {
             variant,

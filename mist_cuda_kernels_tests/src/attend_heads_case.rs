@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_paged_attention_kernels::attend_heads::AttendHeads;
 use mist_cuda_paged_attention_kernels::kv_cache_element::KvCacheElement;
 use mist_cuda_paged_attention_kernels::kv_cells::KvCells;
@@ -47,7 +47,7 @@ impl AttendHeadsCase {
     pub fn kernel_output_heads(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         key_splitting: AttendHeadsCaseKeySplitting,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         self.kernel_output_heads_over_cells(
@@ -68,7 +68,7 @@ impl AttendHeadsCase {
     pub fn kernel_output_heads_over_fp8_e4m3_cells(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         scales: Fp8E4m3KvScaleValues,
         key_splitting: AttendHeadsCaseKeySplitting,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
@@ -142,7 +142,7 @@ impl AttendHeadsCase {
 
     fn attend(
         &self,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         element: KvCacheElement,
         key_split_buffers: &AttendHeadsCaseKeySplitBuffers,
         [
@@ -210,7 +210,7 @@ impl AttendHeadsCase {
     fn kernel_output_heads_over_cells(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         [key_cell_bytes, value_cell_bytes]: [Vec<u8>; 2],
         element: KvCacheElement,
         key_splitting: AttendHeadsCaseKeySplitting,

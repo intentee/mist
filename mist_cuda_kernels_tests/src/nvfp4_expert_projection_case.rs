@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_routed_experts_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use mist_cuda_routed_experts_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
@@ -41,7 +41,7 @@ impl Nvfp4ExpertProjectionCase {
     pub fn kernel_and_emulated_outputs_of_gathered_token_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<KernelAndEmulatedOutputs, CudaKernelsTestsError> {
         let token_rows = Nvfp4TokenRowsCase {
             input_rows: self.seeded_rows(self.assignments.token_count, 59)?,
@@ -100,7 +100,7 @@ impl Nvfp4ExpertProjectionCase {
     pub fn kernel_and_emulated_outputs_of_grouped_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<KernelAndEmulatedOutputs, CudaKernelsTestsError> {
         let assignment_count = self.assignment_count()?;
         let expert_input_global_scales = (0..self.assignments.routing.expert_count.get())
@@ -288,7 +288,7 @@ impl Nvfp4ExpertProjectionCase {
     fn kernel_and_emulated_outputs(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         grouped: &GroupedExpertAssignments,
         input_rows: Nvfp4ExpertInputRows<NonZeroU32>,
         expert_input_global_scales: &[Nvfp4InputGlobalScale],

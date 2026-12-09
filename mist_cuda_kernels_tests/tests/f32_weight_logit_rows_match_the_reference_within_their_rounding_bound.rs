@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
@@ -29,7 +29,7 @@ fn f32_weight_logit_rows_match_the_reference_within_their_rounding_bound() {
         input_column_count: NonZeroU32::new(input_column_count).unwrap(),
         output_column_count: NonZeroU32::new(1100).unwrap(),
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let bound = RoundingErrorBound {
         rounded_operation_count: input_column_count,

@@ -1,13 +1,13 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_linear_rows_case::Nvfp4LinearRowsCase;
 
 #[test]
 fn nvfp4_linear_rows_filling_a_whole_row_grid_tile_equal_their_tensor_core_emulation() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case = Nvfp4LinearRowsCase::seeded(
         NonZeroU32::new(128).unwrap(),
         NonZeroU32::new(1280).unwrap(),

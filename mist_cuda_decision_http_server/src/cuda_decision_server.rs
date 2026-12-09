@@ -4,7 +4,7 @@ use futures_util::future;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
 use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_decision2::decision2_decision_codec::Decision2DecisionCodec;
@@ -49,7 +49,7 @@ impl CudaDecisionServer<'_> {
     pub async fn start_clef(
         self,
         variant: &dyn ClefModelVariant,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaDecisionServerError> {
         let Self {
             device_profile,
@@ -81,7 +81,7 @@ impl CudaDecisionServer<'_> {
     pub async fn start_decision2(
         self,
         variant: &dyn Decision2ModelVariant,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaDecisionServerError> {
         let Self {
             device_profile,
@@ -113,7 +113,7 @@ impl CudaDecisionServer<'_> {
     pub async fn start_kev(
         self,
         variant: &dyn KevModelVariant,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaDecisionServerError> {
         let Self {
             device_profile,
@@ -164,7 +164,7 @@ impl CudaDecisionServer<'_> {
     pub async fn start_openjev(
         self,
         variant: &dyn OpenJevModelVariant,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaDecisionServerError> {
         let Self {
             device_profile,
@@ -421,7 +421,7 @@ impl CudaDecisionServer<'_> {
         device_profile: &dyn DeviceProfile,
         checkpoint_file_paths: &CheckpointFilePaths,
         tokenizer: OpenedTokenizer,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaDecisionServerError> {
         future::ready(
             KevBackboneLayoutAndSchemas::new(base_architecture, lora_layout)

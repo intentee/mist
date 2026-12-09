@@ -6,7 +6,7 @@ use mist_atomic_directory_creation::staged_directory_error::StagedDirectoryError
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_checkpoint_location::checkpoint_location_error::CheckpointLocationError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
 use mist_cuda_layer_by_layer_quantization::cuda_shard_quantization_error::CudaShardQuantizationError;
 use mist_cuda_opened_device_with_kernels::cuda_serving_device_error::CudaServingDeviceError;
 use mist_cuda_primary_context_leak_check::cuda_device_release_check_error::CudaDeviceReleaseCheckError;
@@ -66,7 +66,7 @@ pub enum CudaCheckpointQuantizerError {
     #[error("the Kev codec cannot advance a record with its readouts")]
     KevReadoutsNotAdvanced(#[source] KevError),
     #[error("the kernels cannot be unloaded")]
-    KernelsNotUnloaded(#[source] CudaKernelsError),
+    KernelsNotUnloaded(#[source] KernelFamiliesError),
     #[error("the source checkpoint does not hold one Kev decision head")]
     KevDecisionHeadNotLocated(#[source] CheckpointFilePathsError),
     #[error("the Kev codec cannot be read")]

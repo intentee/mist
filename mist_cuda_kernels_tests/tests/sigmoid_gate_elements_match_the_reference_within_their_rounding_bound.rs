@@ -1,5 +1,5 @@
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::element_pair_case::ElementPairCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
@@ -21,7 +21,7 @@ fn sigmoid_gate_elements_match_the_reference_within_their_rounding_bound() {
         first: spread(7919, 1.0),
         second: spread(104_729, 8.0),
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let tolerance = RoundingErrorBound {
         rounded_operation_count: 9,

@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_dense_projection_kernels::split_output_linear_rows::SplitOutputLinearRows;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
@@ -47,7 +47,7 @@ impl SplitOutputLinearRowsCase {
     pub fn each_segment_alone_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
         let input_column_count = usize::try_from(self.projection.input_column_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
@@ -92,7 +92,7 @@ impl SplitOutputLinearRowsCase {
     pub fn split_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
         self.split_output_rows_launched_by(case_device_memory, |split_output_linear_rows| {
             kernels

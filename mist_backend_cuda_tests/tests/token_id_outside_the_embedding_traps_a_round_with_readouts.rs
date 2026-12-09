@@ -9,7 +9,7 @@ use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
 
 #[test]
 fn token_id_outside_the_embedding_traps_a_round_with_readouts() {
@@ -33,7 +33,7 @@ fn token_id_outside_the_embedding_traps_a_round_with_readouts() {
         ),
         Err(
             CudaBackendError::WorkQueuedBeforeReadoutDownloadNotCompleted(
-                CudaKernelsError::QueuedKernelsNotCompleted {
+                KernelFamiliesError::QueuedKernelsNotCompleted {
                     source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 })
                 }
             )

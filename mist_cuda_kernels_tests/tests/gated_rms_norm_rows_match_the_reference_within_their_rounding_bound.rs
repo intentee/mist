@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
@@ -29,7 +29,7 @@ fn gated_rms_norm_rows_match_the_reference_within_their_rounding_bound() {
     let scale: Vec<f32> = (0_u16..1500)
         .map(|index| 1.0 + f32::from(index % 7) / 8.0)
         .collect();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let case_device_memory = KernelCaseDeviceMemory { device };
     let row_bytes = Bf16Dtype.encode_from_f32(&rows);

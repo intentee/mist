@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::convolution_case::ConvolutionCase;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -41,7 +41,7 @@ fn channel_convolutions_of_a_kernel_shorter_than_its_maximum_match_the_reference
         channel_count: NonZeroU32::new(96).unwrap(),
         kernel_size: NonZeroU32::new(kernel_size).unwrap(),
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let case_device_memory = KernelCaseDeviceMemory { device };
     let states = case.zeroed_states(case_device_memory).unwrap();

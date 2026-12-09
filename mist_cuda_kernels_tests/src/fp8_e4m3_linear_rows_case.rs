@@ -4,7 +4,7 @@ use std::num::NonZeroUsize;
 use mist_cuda_activation_quantization_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use mist_cuda_dense_projection_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use mist_cuda_dense_projection_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_dtype::dtype::Dtype;
@@ -77,7 +77,7 @@ impl Fp8E4m3LinearRowsCase {
     pub fn downloaded_kernel_quantized_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<HostFp8E4m3TokenRows, CudaKernelsTestsError> {
         self.device_rows_quantized_by_kernel(case_device_memory, kernels)
             .and_then(
@@ -133,7 +133,7 @@ impl Fp8E4m3LinearRowsCase {
     pub fn kernel_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let quantized = self.device_rows_quantized_by_kernel(case_device_memory, kernels)?;
         let weight_code_rows = case_device_memory.uploaded(&self.weight_codes)?;
@@ -202,7 +202,7 @@ impl Fp8E4m3LinearRowsCase {
     pub(crate) fn device_rows_quantized_by_kernel(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<DeviceFp8E4m3TokenRows, CudaKernelsTestsError> {
         let input_rows =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.input_rows))?;

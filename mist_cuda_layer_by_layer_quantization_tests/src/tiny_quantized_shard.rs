@@ -7,7 +7,7 @@ use tempfile::TempDir;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_layer_by_layer_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
 use mist_cuda_layer_by_layer_quantization::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
 use mist_cuda_layer_by_layer_quantization::cuda_shard_quantization::CudaShardQuantization;
@@ -62,7 +62,8 @@ impl TinyQuantizedShard {
         let kernels = CudaDevice::open(0)
             .map_err(CudaShardQuantizationTestsError::DeviceNotOpened)
             .and_then(|device| {
-                CudaKernels::load(device).map_err(CudaShardQuantizationTestsError::KernelsNotLoaded)
+                KernelFamilies::load(device)
+                    .map_err(CudaShardQuantizationTestsError::KernelsNotLoaded)
             })?;
         let CudaActivationStoreOfRequests {
             store,

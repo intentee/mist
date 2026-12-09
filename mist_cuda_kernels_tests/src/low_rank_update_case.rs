@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_dense_projection_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -82,7 +82,7 @@ impl LowRankUpdateCase {
     pub fn kernel_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let low_rank_rows =
             case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.low_rank_rows))?;

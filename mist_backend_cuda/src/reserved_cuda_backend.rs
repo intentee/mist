@@ -12,7 +12,7 @@ use mist_cuda_arena_layout::unplaced_layer_key_or_value_slice_of_every_kv_page::
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_transformer_decoder_tensor_inventory::decoder_layout::DecoderLayout;
 
 use crate::constants::MAX_BATCH_ROWS;
@@ -27,7 +27,7 @@ use crate::cuda_kernels_and_arena::CudaKernelsAndArena;
 const GRAPH_POOL_BYTES: u64 = 0;
 
 pub struct ReservedCudaBackend {
-    pub kernels: CudaKernels,
+    pub kernels: KernelFamilies,
     pub arena: CudaDeviceAllocation,
     pub fixed_memory: CudaFixedMemory,
 }
@@ -63,7 +63,7 @@ impl ReservedCudaBackend {
     ///
     /// Returns the [`CudaBackendError`] of a memory budget the device cannot allocate, of a layout that overflows, or of a decoder whose KV pages hold no bytes.
     pub fn reserve(
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         decoder_layout: &DecoderLayout,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,

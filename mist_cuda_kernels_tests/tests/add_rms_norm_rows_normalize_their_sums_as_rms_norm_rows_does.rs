@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::add_rms_norm_rows_case::AddRmsNormRowsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
@@ -10,7 +10,7 @@ fn add_rms_norm_rows_normalize_their_sums_as_rms_norm_rows_does() {
     let case =
         AddRmsNormRowsCase::seeded(NonZeroU32::new(3).unwrap(), NonZeroU32::new(1496).unwrap())
             .unwrap();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

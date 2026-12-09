@@ -10,7 +10,7 @@ use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
@@ -23,7 +23,7 @@ use crate::tiny_capacity_plan::tiny_capacity_plan;
 ///
 /// Returns the [`CudaBackendTestsError`] of a layer outside the decoder, or of a single-layer backend that cannot be reserved or loaded.
 pub fn tiny_single_layer_backend(
-    kernels: CudaKernels,
+    kernels: KernelFamilies,
     CudaModelWeights {
         decoder_layout,
         checkpoint,

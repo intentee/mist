@@ -1,5 +1,5 @@
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::attention_head_rotation_fixture::attention_head_rotation_case;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::normalized_and_rotated_attention_heads::NormalizedAndRotatedAttentionHeads;
@@ -7,7 +7,7 @@ use mist_cuda_kernels_tests::normalized_and_rotated_attention_heads::NormalizedA
 #[test]
 fn normalize_and_rotate_attention_heads_normalize_their_unrotated_columns_as_rms_norm_rows_does() {
     let case = attention_head_rotation_case(&[0, 13, 29], vec![0, 7, 16_000]);
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

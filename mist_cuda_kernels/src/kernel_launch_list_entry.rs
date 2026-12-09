@@ -11,6 +11,7 @@ use mist_cuda_gated_delta_rule_kernels::delta_rule_input_planned_launches::Delta
 use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernel::GatedDeltaRuleKernel;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKernel;
@@ -22,7 +23,6 @@ use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
-use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::round_planned_launches::RoundPlannedLaunches;
 
@@ -73,7 +73,7 @@ pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
 impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> {
     pub fn enqueue(
         &self,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         round_counts: &TCountExpression::RoundCounts,
         RoundPlannedLaunches {
             activation_quantization_launches,
@@ -188,7 +188,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_activation_quantization(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &ActivationQuantizationLaunch,
         activation_quantization_launches: &[PlannedKernelLaunch<ActivationQuantizationKernel>],
         geometry_index: usize,
@@ -211,7 +211,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_delta_rule_inputs(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         arguments: &DeriveDeltaRuleInputs,
         delta_rule_inputs: &[DeltaRuleInputPlannedLaunches],
         geometry_index: usize,
@@ -233,7 +233,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_dense_projection(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &DenseProjectionRecordedLaunch<TCountExpression>,
         round_counts: &TCountExpression::RoundCounts,
         dense_projection_launches: &[PlannedKernelLaunch<DenseProjectionKernel>],
@@ -256,7 +256,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_embedding_lookup(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &EmbeddingLookupLaunch,
         embedding_lookup_launches: &[PlannedKernelLaunch<EmbeddingLookupKernel>],
         geometry_index: usize,
@@ -278,7 +278,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_gated_delta_rule(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &GatedDeltaRuleLaunch,
         gated_delta_rule_launches: &[PlannedKernelLaunch<GatedDeltaRuleKernel>],
         geometry_index: usize,
@@ -300,7 +300,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_normalization(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &NormalizationLaunch,
         normalization_launches: &[PlannedKernelLaunch<NormalizationKernel>],
         geometry_index: usize,
@@ -321,7 +321,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_paged_attention(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &PagedAttentionLaunch,
         paged_attention_launches: &[PlannedKernelLaunch<PagedAttentionKernel>],
         geometry_index: usize,
@@ -343,7 +343,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_quantization_calibration(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &QuantizationCalibrationLaunch,
         quantization_calibration_launches: &[PlannedKernelLaunch<QuantizationCalibrationKernel>],
         geometry_index: usize,
@@ -365,7 +365,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_routed_experts(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &RoutedExpertsLaunch,
         routed_experts_launches: &[PlannedKernelLaunch<RoutedExpertsKernel>],
         geometry_index: usize,
@@ -385,7 +385,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn enqueue_swiglu(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         launch: &SwigluLaunch,
         swiglu_launches: &[PlannedKernelLaunch<SwigluKernel>],
         geometry_index: usize,

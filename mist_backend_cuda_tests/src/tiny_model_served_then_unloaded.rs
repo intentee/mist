@@ -3,7 +3,7 @@ use std::slice;
 
 use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -19,7 +19,7 @@ pub struct TinyModelServedThenUnloaded {
     pub shard: WrittenShard,
     pub model_weights: CudaModelWeights,
     pub whole_model_bytes_per_kv_page: NonZeroU64,
-    pub kernels: CudaKernels,
+    pub kernels: KernelFamilies,
 }
 
 impl TinyModelServedThenUnloaded {

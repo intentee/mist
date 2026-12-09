@@ -12,7 +12,7 @@ use mist_cuda_arena_layout::cuda_activation_store_and_kv_page_size::CudaActivati
 use mist_cuda_arena_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 
@@ -35,7 +35,7 @@ fn a_single_layer_backend_repurposed_for_serving_is_rejected() {
         )
         .unwrap(),
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let activation_row_count = NonZeroU32::new(8).unwrap();
     let store = kernels
         .device()

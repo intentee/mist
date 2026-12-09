@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_routed_experts_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -55,7 +55,7 @@ impl CombineExpertOutputsCase {
     pub fn kernel_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let token_expert_routing_weights = case_device_memory
             .uploaded(&F32Dtype.encode_from_f32(&self.token_expert_routing_weights))?;

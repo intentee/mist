@@ -1,4 +1,4 @@
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 use mist_transformer_decoder_tensor_inventory::embedding_layout::EmbeddingLayout;
@@ -18,7 +18,7 @@ impl CudaActivationStoreOfRequests {
     ///
     /// Returns the [`CudaSingleLayerStreamingError`] of rendered requests that exceed 32-bit store rows, of a checkpoint without the embedding, or of an embedding the device cannot hold or gather.
     pub fn gathered(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         embedding: &EmbeddingLayout,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         rendered_requests: &[DecisionRowsRequest],

@@ -30,8 +30,8 @@ use mist_cuda_decision_head_launch_plan::cuda_returned_readout_plane::CudaReturn
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_step_metadata_builder::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use mist_cuda_step_metadata_builder::cuda_sequence_slots::CudaSequenceSlots;
 use mist_cuda_step_metadata_builder::delta_rule_chunking::DeltaRuleChunking;
@@ -66,7 +66,7 @@ use crate::reserved_cuda_backend::ReservedCudaBackend;
 
 #[derive(Debug)]
 pub struct CudaBackend {
-    kernels: CudaKernels,
+    kernels: KernelFamilies,
     arena: CudaDeviceAllocation,
     memory: CudaMemoryLayout,
     profile: BackendProfile,
@@ -351,7 +351,7 @@ impl CudaBackend {
     /// # Errors
     ///
     /// Returns the [`CudaBackendError`] of an arena the device does not free.
-    pub fn unload(self) -> Result<CudaKernels, CudaBackendError> {
+    pub fn unload(self) -> Result<KernelFamilies, CudaBackendError> {
         let CudaKernelsAndArena { kernels, arena } = self.into_kernels_and_arena();
 
         kernels
@@ -620,7 +620,7 @@ impl CudaBackend {
     }
 
     fn prepare_device_memory(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         memory: &CudaMemoryLayout,
         vocabulary_token_ids: &AllowedTokenIdSet,
@@ -1122,7 +1122,7 @@ impl CudaBackend {
     }
 
     fn upload_vocabulary_token_bits(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         CudaMemoryLayout { logit_regions, .. }: &CudaMemoryLayout,
         AllowedTokenIdSet { bit_words }: &AllowedTokenIdSet,
     ) -> Result<(), CudaBackendError> {
@@ -1149,7 +1149,7 @@ impl CudaBackend {
     }
 
     fn upload_weights(
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         weight_uploads: &[WeightUpload],
         weight_upload_encoder: &mut WeightUploadEncoder,

@@ -1,7 +1,7 @@
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_dense_projection_kernels::paired_bf16_projection::PairedBf16Projection;
 use mist_cuda_dense_projection_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
@@ -24,7 +24,7 @@ impl PairedFp8E4m3AndBf16ProjectionsCase {
     pub fn output_rows_of_paired_launch(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<PairedOutputRows, CudaKernelsTestsError> {
         self.fp8_e4m3
             .split_output_rows_of_launch(case_device_memory, kernels, |fp8_e4m3| {
@@ -73,7 +73,7 @@ impl PairedFp8E4m3AndBf16ProjectionsCase {
     pub fn output_rows_of_separate_launches(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<PairedOutputRows, CudaKernelsTestsError> {
         self.fp8_e4m3
             .split_output_rows(case_device_memory, kernels)

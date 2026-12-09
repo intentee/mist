@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
 use mist_cuda_kernels_tests::attend_heads_case_key_splitting::AttendHeadsCaseKeySplitting;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -79,7 +79,7 @@ fn attend_heads_over_several_key_splits_match_the_reference_within_their_roundin
     }
     .rounding_error_bound()
     .unwrap();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let kernel_output_heads = case
         .kernel_output_heads(
             KernelCaseDeviceMemory {

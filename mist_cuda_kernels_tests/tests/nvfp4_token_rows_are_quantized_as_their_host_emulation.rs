@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_token_rows_case::Nvfp4TokenRowsCase;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
@@ -29,7 +29,7 @@ fn nvfp4_token_rows_are_quantized_as_their_host_emulation() {
         row_bytes: Nvfp4RowBytes::of_input_columns(NonZeroU32::new(512).unwrap()).unwrap(),
         input_global_scale: Nvfp4InputGlobalScale::of_global_scale(131.0),
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
 
     assert_eq!(
         case.downloaded_kernel_quantized_rows(

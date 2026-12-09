@@ -18,7 +18,7 @@ use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequ
 use mist_continuous_batching_engine::output_constraint::OutputConstraint;
 use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
 use mist_cuda_warmed_up_engine_thread::ready_cuda_engine::ReadyCudaEngine;
 use mist_device_profile::device_profile::DeviceProfile;
@@ -42,7 +42,6 @@ use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas
 
 use crate::cuda_generation_server_error::CudaGenerationServerError;
 use crate::generation_text_token_ids::GenerationTextTokenIds;
-
 use crate::loaded_generation_server::LoadedGenerationServer;
 
 pub struct CudaGenerationServer<'model> {
@@ -58,7 +57,7 @@ impl CudaGenerationServer<'_> {
     /// Returns the [`CudaGenerationServerError`] of a weights checkpoint that does not validate or cannot be described, of an end-of-generation, chat marker or warm-up token outside the vocabulary, of a grammar compiler or JSON-object output format that cannot be built, or of an engine that cannot be loaded or started.
     pub async fn start(
         self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaGenerationServerError> {
         let served_model_id = self.variant.served_model_id();
         let chat_dialect = self.variant.chat_dialect();
@@ -134,7 +133,7 @@ impl CudaGenerationServer<'_> {
 
     fn loaded(
         self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<LoadedGenerationServer, CudaGenerationServerError> {
         let Self {
             variant,

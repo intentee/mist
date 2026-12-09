@@ -4,7 +4,7 @@ use mist_cuda_activation_quantization_kernels::quantize_nvfp4_token_rows::Quanti
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::add_rms_norm_rows_case::AddRmsNormRowsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_normalization_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
@@ -21,7 +21,7 @@ fn nvfp4_rows_quantized_while_normalizing_equal_rows_quantized_after_normalizing
     let row_count = NonZeroU32::new(5).unwrap();
     let column_count = NonZeroU32::new(1040).unwrap();
     let case = AddRmsNormRowsCase::seeded(row_count, column_count).unwrap();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

@@ -15,7 +15,7 @@ cuda = [
   "dep:mist_checkpoint_location",
   "dep:mist_checkpoint_provenance_declaration",
   "dep:mist_cuda_driver_api",
-  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_layer_by_layer_quantization",
   "dep:mist_cuda_opened_device_with_kernels",
   "dep:mist_cuda_primary_context_leak_check",
@@ -37,7 +37,7 @@ cuda = [
   "dep:mist_tokenizer",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
-  "mist_cuda_kernels/cuda",
+  "mist_cuda_kernel_families/cuda",
   "mist_cuda_layer_by_layer_quantization/cuda",
   "mist_cuda_opened_device_with_kernels/cuda",
   "mist_cuda_primary_context_leak_check/cuda",
@@ -50,7 +50,7 @@ mist_backend_cuda = { workspace = true, optional = true }
 mist_checkpoint_location = { workspace = true, optional = true }
 mist_checkpoint_provenance_declaration = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_layer_by_layer_quantization = { workspace = true, optional = true }
 mist_cuda_opened_device_with_kernels = { workspace = true, optional = true }
 mist_cuda_primary_context_leak_check = { workspace = true, optional = true }

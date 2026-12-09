@@ -16,7 +16,7 @@ cuda = [
   "dep:mist_backend_cuda_tests",
   "dep:mist_checkpoint_provenance_declaration",
   "dep:mist_cuda_driver_api",
-  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_layer_by_layer_quantization",
   "dep:mist_cuda_single_layer_streaming",
   "dep:mist_dtype",
@@ -35,7 +35,7 @@ cuda = [
   "mist_backend_cuda/cuda",
   "mist_backend_cuda_tests/cuda",
   "mist_cuda_driver_api/cuda",
-  "mist_cuda_kernels/cuda",
+  "mist_cuda_kernel_families/cuda",
   "mist_cuda_layer_by_layer_quantization/cuda",
   "mist_cuda_single_layer_streaming/cuda",
 ]
@@ -45,7 +45,7 @@ mist_backend_cuda = { workspace = true, optional = true }
 mist_backend_cuda_tests = { workspace = true, optional = true }
 mist_checkpoint_provenance_declaration = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_layer_by_layer_quantization = { workspace = true, optional = true }
 mist_cuda_single_layer_streaming = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }

@@ -23,6 +23,7 @@ cuda = [
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_gated_delta_rule_kernels",
   "dep:mist_cuda_kernel_buffer_argument_checks",
+  "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_logit_argmax_kernels",
   "dep:mist_cuda_normalization_kernels",
@@ -59,6 +60,7 @@ cuda = [
   "mist_cuda_driver_api/cuda",
   "mist_cuda_gated_delta_rule_kernels/cuda",
   "mist_cuda_kernel_buffer_argument_checks/cuda",
+  "mist_cuda_kernel_families/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_logit_argmax_kernels/cuda",
   "mist_cuda_normalization_kernels/cuda",
@@ -83,6 +85,7 @@ mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_gated_delta_rule_kernels = { workspace = true, optional = true }
 mist_cuda_kernel_buffer_argument_checks = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_logit_argmax_kernels = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }

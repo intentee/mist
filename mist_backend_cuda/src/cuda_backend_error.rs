@@ -11,6 +11,7 @@ use mist_cuda_decision_head_launch_plan::cuda_hidden_state_readout_launches_erro
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_builder_error::CudaForwardPassBuilderError;
+use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_step_metadata_builder::cuda_step_plan_error::CudaStepPlanError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
@@ -87,7 +88,7 @@ pub enum CudaBackendError {
     #[error("a readout gather launch is invalid at the step capacity")]
     ReadoutGatherLaunchInvalid(#[source] CudaKernelsError),
     #[error("the kernels of the backend cannot be unloaded")]
-    KernelsNotUnloaded(#[source] CudaKernelsError),
+    KernelsNotUnloaded(#[source] KernelFamiliesError),
     #[error(
         "a step reads out {requested_row_count} logit rows from a backend whose logit readout is disabled and which holds no LM head"
     )]
@@ -146,9 +147,9 @@ pub enum CudaBackendError {
     #[error("the readout rows of a step cannot be read from the device")]
     ReadoutNotRead(#[source] CudaDriverError),
     #[error("the work queued before a readout download did not complete")]
-    WorkQueuedBeforeReadoutDownloadNotCompleted(#[source] CudaKernelsError),
+    WorkQueuedBeforeReadoutDownloadNotCompleted(#[source] KernelFamiliesError),
     #[error("the work queued up to the end of a round did not complete")]
-    RoundWorkNotCompleted(#[source] CudaKernelsError),
+    RoundWorkNotCompleted(#[source] KernelFamiliesError),
     #[error(
         "a round saves {mid_segment_snapshot_count} snapshots inside its segments, past the step's {mid_segment_snapshot_capacity}"
     )]

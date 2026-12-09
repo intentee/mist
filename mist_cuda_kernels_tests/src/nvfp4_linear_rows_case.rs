@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 
 use mist_cuda_dense_projection_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_dense_projection_kernels::nvfp4_weight::Nvfp4Weight;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -79,7 +79,7 @@ impl Nvfp4LinearRowsCase {
     pub fn kernel_output_bytes(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<Vec<u8>, CudaKernelsTestsError> {
         let token_rows = self
             .token_rows

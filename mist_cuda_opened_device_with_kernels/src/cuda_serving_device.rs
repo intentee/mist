@@ -3,7 +3,7 @@ use mist_cuda_cubin_kernel_launcher::constants::CUBIN_CUDA_MINOR_VERSION;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_properties::CudaDeviceProperties;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_primary_context_leak_check::device_release_verified_after_failure::device_release_verified_after_failure;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_supported_devices::supported_devices::SupportedDevices;
@@ -12,7 +12,7 @@ use crate::cuda_serving_device_error::CudaServingDeviceError;
 
 #[derive(Debug)]
 pub struct CudaServingDevice<'devices> {
-    pub kernels: CudaKernels,
+    pub kernels: KernelFamilies,
     pub device_profile: &'devices dyn DeviceProfile,
 }
 
@@ -80,7 +80,7 @@ impl<'devices> CudaServingDevice<'devices> {
                 },
             )
             .and_then(|device_profile| {
-                CudaKernels::load(device)
+                KernelFamilies::load(device)
                     .map_err(CudaServingDeviceError::KernelsNotLoadable)
                     .map(|kernels| Self {
                         kernels,

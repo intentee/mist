@@ -13,7 +13,7 @@ cuda = [
   "dep:futures-util",
   "dep:mist_backend_cuda",
   "dep:mist_cuda_arena_layout",
-  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_loaded_engine",
   "dep:mist_cuda_warmed_up_engine_thread",
   "dep:mist_decision_clef",
@@ -42,7 +42,7 @@ cuda = [
   "dep:mist_transformer_decoder_tensor_inventory",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
-  "mist_cuda_kernels/cuda",
+  "mist_cuda_kernel_families/cuda",
   "mist_cuda_loaded_engine/cuda",
   "mist_cuda_warmed_up_engine_thread/cuda",
 ]
@@ -51,7 +51,7 @@ cuda = [
 futures-util = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_loaded_engine = { workspace = true, optional = true }
 mist_cuda_warmed_up_engine_thread = { workspace = true, optional = true }
 mist_decision_clef = { workspace = true, optional = true }

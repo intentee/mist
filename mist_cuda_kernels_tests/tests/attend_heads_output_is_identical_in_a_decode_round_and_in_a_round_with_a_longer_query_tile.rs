@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
 use mist_cuda_kernels_tests::attend_heads_case_key_splitting::AttendHeadsCaseKeySplitting;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -36,7 +36,7 @@ fn attend_heads_output_is_identical_in_a_decode_round_and_in_a_round_with_a_long
         head_dimension: NonZeroU32::new(head_dimension).unwrap(),
         scale: 0.125,
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

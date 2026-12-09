@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_quantization_calibration_kernels::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_split_mix64::split_mix64::SplitMix64;
@@ -60,7 +60,7 @@ fn column_gram_adds_each_launch_fused_sum_into_the_f64_upper_triangle() {
     let initial_gram: Vec<f64> = (0..COLUMN_COUNT * COLUMN_COUNT)
         .map(|_| f64::from(generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive()))
         .collect();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let gram_allocation = device.allocate_memory(initial_gram.len() * 8).unwrap();
     let mut gram_bytes = vec![0_u8; initial_gram.len() * 8];

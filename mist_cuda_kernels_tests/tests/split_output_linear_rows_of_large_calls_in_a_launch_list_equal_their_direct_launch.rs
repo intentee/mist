@@ -5,7 +5,7 @@ use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
 use mist_cuda_dense_projection_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
@@ -33,7 +33,7 @@ fn split_output_linear_rows_of_large_calls_in_a_launch_list_equal_their_direct_l
         .unwrap(),
         segment_column_counts,
     };
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };

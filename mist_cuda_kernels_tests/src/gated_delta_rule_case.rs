@@ -13,7 +13,7 @@ use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSn
 use mist_cuda_gated_delta_rule_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -185,7 +185,7 @@ impl GatedDeltaRuleCase {
     pub fn run_kernels(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         states: &DeltaRuleCaseStates,
     ) -> Result<DeltaRuleKernelResults, CudaKernelsTestsError> {
         case_device_memory
@@ -209,7 +209,7 @@ impl GatedDeltaRuleCase {
     pub fn run_kernels_saving_mid_segment_snapshots(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
         &DeltaRuleCaseStates {
             fragments,
             first_open_chunk_rows_fragment,
@@ -459,7 +459,7 @@ impl GatedDeltaRuleCase {
     fn derived_token_gates(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<CudaDeviceRegion, CudaKernelsTestsError> {
         let companion_convolution = ConvolutionCase::zeroed_with_one_channel(
             self.token_count,

@@ -9,7 +9,7 @@ use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -37,7 +37,7 @@ impl LoadedCudaEngine {
             checkpoint,
         }: &CudaModelWeights,
         tokenizer_json: &TokenizerJson,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
     ) -> Result<Self, LoadedCudaEngineError> {

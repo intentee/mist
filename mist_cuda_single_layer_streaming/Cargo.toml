@@ -19,7 +19,7 @@ cuda = [
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_embedding_lookup_kernels",
   "dep:mist_cuda_forward_pass_builder",
-  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_kernel_families",
   "dep:mist_dense_float_dtype",
   "dep:mist_model_variant",
   "dep:mist_safetensors_checkpoint",
@@ -33,7 +33,7 @@ cuda = [
   "mist_cuda_driver_api/cuda",
   "mist_cuda_embedding_lookup_kernels/cuda",
   "mist_cuda_forward_pass_builder/cuda",
-  "mist_cuda_kernels/cuda",
+  "mist_cuda_kernel_families/cuda",
 ]
 
 [dependencies]
@@ -46,7 +46,7 @@ mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }
 mist_cuda_forward_pass_builder = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_dense_float_dtype = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }

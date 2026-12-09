@@ -1,6 +1,6 @@
 use mist_cuda_decision_http_server::cuda_decision_server::CudaDecisionServer;
 use mist_cuda_generation_http_server::cuda_generation_server::CudaGenerationServer;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
 use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
@@ -23,7 +23,7 @@ impl CudaModelServer<'_> {
     /// Returns [`CudaModelServerError::GenerationServerNotStarted`] or [`CudaModelServerError::DecisionServerNotStarted`] with the reason the model's server cannot start.
     pub async fn start(
         self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<StartedCudaModelServer, CudaModelServerError> {
         let Self {
             supported_model,

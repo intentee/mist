@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernels_tests::expert_routing_case::ExpertRoutingCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::routed_token::RoutedToken;
@@ -17,7 +17,7 @@ fn route_tokens_select_the_highest_logits_with_ties_to_the_lower_expert() {
         },
     )
     .unwrap();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
     let experts_of = |routed_tokens: Vec<RoutedToken>| {
         routed_tokens
             .into_iter()

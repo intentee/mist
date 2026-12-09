@@ -12,7 +12,7 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_gptq::cuda_gptq_solver::CudaGptqSolver;
 use mist_cuda_gptq::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_cuda_single_layer_streaming::cuda_single_layer_pass::CudaSingleLayerPass;
@@ -62,7 +62,7 @@ struct RunnerPurposesAndRequests<'requests> {
 }
 
 struct ReadoutsOfLayerPasses {
-    kernels: CudaKernels,
+    kernels: KernelFamilies,
     source_layer_readout_vectors_of_each_request: Vec<Vec<DecisionRowReadoutVectors>>,
     quantized_layer_readout_vectors_of_each_request: Vec<Vec<DecisionRowReadoutVectors>>,
 }
@@ -90,7 +90,7 @@ impl CudaShardQuantization<'_> {
     /// Returns the [`CudaShardQuantizationError`] of calibration that does not fit the device, of a layer that cannot be calibrated, quantized or advanced, or of a shard that cannot be written.
     pub fn quantize_and_read_out_evaluation_requests(
         &self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
     ) -> Result<CudaKernelsAndEvaluationReadouts, CudaShardQuantizationError> {
         self.output_shard_with_copied_tensors()
             .and_then(|mut writer| {
@@ -147,7 +147,7 @@ impl CudaShardQuantization<'_> {
 
     fn advance_passes_through_quantized_layer<'pass, 'requests>(
         runner: &mut CudaSingleLayerRunner<'_>,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         quantized_single_layer_layout: &DecoderLayout,
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
         mut quantized_evaluation_pass: CudaSingleLayerPass<'pass, 'requests>,
@@ -175,7 +175,7 @@ impl CudaShardQuantization<'_> {
     fn every_layer_quantized(
         &self,
         mut runner_purposes_and_requests: RunnerPurposesAndRequests<'_>,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         statistics_and_gptq_solver: &mut CalibrationStatisticsAndGptqSolver,
         writer: &mut SafetensorsShardWriter,
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
@@ -354,7 +354,7 @@ impl CudaShardQuantization<'_> {
             evaluation_requests_without_hidden_state_readouts,
             evaluation_requests_with_hidden_state_readouts,
         }: &mut RunnerPurposesAndRequests<'_>,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         layer: &LayerQuantizationPlan,
         CalibrationStatisticsAndGptqSolver {
             statistics,
@@ -461,7 +461,7 @@ impl CudaShardQuantization<'_> {
 
     fn quantize_layer_by_layer(
         &self,
-        kernels: CudaKernels,
+        kernels: KernelFamilies,
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
         statistics_and_gptq_solver: &mut CalibrationStatisticsAndGptqSolver,
         writer: &mut SafetensorsShardWriter,
@@ -542,7 +542,7 @@ impl CudaShardQuantization<'_> {
 
     fn reserved_calibration_statistics_and_gptq_solver(
         &self,
-        kernels: &CudaKernels,
+        kernels: &KernelFamilies,
     ) -> Result<CalibrationStatisticsAndGptqSolver, CudaShardQuantizationError> {
         self.statistic_widths()
             .and_then(|widths| CudaCalibrationStatistics::reserved(kernels.device(), widths))

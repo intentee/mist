@@ -2,7 +2,7 @@ use thiserror::Error;
 
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
 use mist_cuda_primary_context_leak_check::cuda_device_release_check_error::CudaDeviceReleaseCheckError;
 use mist_supported_devices::supported_devices_error::SupportedDevicesError;
 
@@ -33,5 +33,5 @@ pub enum CudaServingDeviceError {
         kernels_cuda_version: CudaVersion,
     },
     #[error("the kernels cannot be loaded on the device")]
-    KernelsNotLoadable(#[source] CudaKernelsError),
+    KernelsNotLoadable(#[source] KernelFamiliesError),
 }
