@@ -21,12 +21,13 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
     pub fn load(device: &CudaDevice) -> Result<Self, LoadedCudaKernelFamilyError<TKernel>> {
         device
             .make_current()
-            .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)?;
-
-        TKernel::all()
-            .iter()
-            .map(|&kernel| LoadedCudaKernel::load(device, kernel))
-            .collect::<Result<Vec<_>, _>>()
+            .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)
+            .and_then(|()| {
+                TKernel::all()
+                    .iter()
+                    .map(|&kernel| LoadedCudaKernel::load(device, kernel))
+                    .collect::<Result<Vec<_>, _>>()
+            })
             .map(|kernels| Self { kernels })
     }
 
@@ -41,15 +42,15 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
         PlannedKernelLaunch { kernel, shape }: PlannedKernelLaunch<TKernel>,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), LoadedCudaKernelFamilyError<TKernel>> {
-        let loaded = self
-            .kernels
+        self.kernels
             .get(kernel.ordinal())
-            .ok_or(LoadedCudaKernelFamilyError::KernelAbsentFromLoadedKernels { kernel })?;
-
-        device
-            .make_current()
-            .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)?;
-        loaded.launch(shape, kernel_parameters)
+            .ok_or(LoadedCudaKernelFamilyError::KernelAbsentFromLoadedKernels { kernel })
+            .and_then(|loaded| {
+                device
+                    .make_current()
+                    .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)
+                    .and_then(|()| loaded.launch(shape, kernel_parameters))
+            })
     }
 
     /// # Errors
@@ -61,12 +62,14 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
         planned: PlannedKernelLaunch<TKernel>,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), LoadedCudaKernelFamilyError<TKernel>> {
-        self.launch(device, planned, kernel_parameters)?;
-        device
-            .synchronize()
-            .map_err(|source| LoadedCudaKernelFamilyError::KernelNotCompleted {
-                kernel: planned.kernel,
-                source,
+        self.launch(device, planned, kernel_parameters)
+            .and_then(|()| {
+                device.synchronize().map_err(|source| {
+                    LoadedCudaKernelFamilyError::KernelNotCompleted {
+                        kernel: planned.kernel,
+                        source,
+                    }
+                })
             })
     }
 
@@ -78,11 +81,12 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
     pub fn unload(self, device: &CudaDevice) -> Result<(), LoadedCudaKernelFamilyError<TKernel>> {
         device
             .make_current()
-            .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)?;
-
-        self.kernels
-            .into_iter()
-            .map(LoadedCudaKernel::unload)
-            .fold(Ok(()), Result::and)
+            .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)
+            .and_then(|()| {
+                self.kernels
+                    .into_iter()
+                    .map(LoadedCudaKernel::unload)
+                    .fold(Ok(()), Result::and)
+            })
     }
 }

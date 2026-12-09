@@ -99,34 +99,31 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernel<TKernel> {
         module: &CudaModule,
     ) -> Result<c_uint, LoadedCudaKernelFamilyError<TKernel>> {
         let mut size_bytes = [0_u8; size_of::<c_uint>()];
-        let symbol = module
+        module
             .global(DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL)
-            .map_err(|source| {
-                LoadedCudaKernelFamilyError::DynamicSharedMemoryBytesSymbolNotFound {
+            .map_err(
+                |source| LoadedCudaKernelFamilyError::DynamicSharedMemoryBytesSymbolNotFound {
                     kernel,
                     source,
-                }
-            })?;
-
-        (symbol.byte_count == size_bytes.len())
-            .then_some(())
-            .ok_or(
+                },
+            )
+            .and_then(|symbol| {
+                (symbol.byte_count == size_bytes.len())
+                    .then_some(symbol)
+                    .ok_or(
                 LoadedCudaKernelFamilyError::DynamicSharedMemoryBytesSymbolStorageSizeMismatch {
                     kernel,
                     symbol_storage_byte_count: symbol.byte_count,
                     expected_symbol_storage_byte_count: size_bytes.len(),
                 },
-            )?;
-        device
-            .copy_from_device(&symbol, 0, &mut size_bytes)
-            .map_err(
-                |source| LoadedCudaKernelFamilyError::DynamicSharedMemoryBytesNotRead {
-                    kernel,
-                    source,
-                },
-            )?;
-
-        Ok(c_uint::from_ne_bytes(size_bytes))
+                    )
+            })
+            .and_then(|symbol| {
+                device
+                    .copy_from_device(&symbol, 0, &mut size_bytes)
+                    .map_err(LoadedCudaKernelFamilyError::DynamicSharedMemoryBytesNotRead)
+            })
+            .map(|()| c_uint::from_ne_bytes(size_bytes))
     }
 
     fn raised_dynamic_shared_memory_limit(

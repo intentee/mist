@@ -12,11 +12,8 @@ pub enum LoadedCudaKernelFamilyError<TKernel> {
         "the dynamic shared memory size of {bytes} bytes of the {kernel:?} module does not fit a driver attribute value"
     )]
     DynamicSharedMemoryBytesNotRepresentableAsAttributeValue { kernel: TKernel, bytes: c_uint },
-    #[error("the dynamic shared memory size symbol of the {kernel:?} module cannot be read")]
-    DynamicSharedMemoryBytesNotRead {
-        kernel: TKernel,
-        source: CudaDriverError,
-    },
+    #[error("the dynamic shared memory size symbol of a kernel module cannot be read")]
+    DynamicSharedMemoryBytesNotRead(#[source] CudaDriverError),
     #[error("the {kernel:?} module has no dynamic shared memory size symbol")]
     DynamicSharedMemoryBytesSymbolNotFound {
         kernel: TKernel,
