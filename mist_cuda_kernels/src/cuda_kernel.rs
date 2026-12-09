@@ -1,14 +1,15 @@
 use std::ffi::CStr;
 
-use crate::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
+use mist_cuda_loaded_kernels::cuda_kernel_image::CudaKernelImage;
+use mist_cuda_loaded_kernels::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
+use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
 
 include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
 
 macro_rules! kernel_cubins_and_function_names {
     ([$($variant:ident => $kernel_name:tt),* $(,)?]) => {
         impl CudaKernel {
-            #[must_use]
-            pub const fn cubin(self) -> &'static [u8] {
+            const fn cubin(self) -> &'static [u8] {
                 match self {
                     $(Self::$variant => {
                         include_bytes!(concat!(env!("OUT_DIR"), "/", $kernel_name, ".cubin"))
@@ -16,8 +17,7 @@ macro_rules! kernel_cubins_and_function_names {
                 }
             }
 
-            #[must_use]
-            pub const fn function_name(self) -> &'static CStr {
+            const fn function_name(self) -> &'static CStr {
                 match self {
                     $(Self::$variant => kernel_function_name!($kernel_name),)*
                 }
@@ -166,9 +166,37 @@ pub enum CudaKernel {
 }
 
 impl CudaKernel {
-    #[must_use]
-    pub const fn all() -> [Self; 66] {
-        [
+    const fn dynamic_shared_memory(self) -> KernelDynamicSharedMemory {
+        if matches!(
+            self,
+            Self::AttendHeadsOverBf16KvCells
+                | Self::AttendHeadsOverBf16KvCellsInRowBlockPairs
+                | Self::AttendHeadsOverFp8E4m3KvCells
+                | Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles
+                | Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma
+                | Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles
+                | Self::LinearMmaRowGridTiles
+                | Self::LogitMmaRowGridTiles
+                | Self::Nvfp4LinearMmaRowGridTiles
+                | Self::Nvfp4LinearMmaRowGridTilesStagedByTma
+                | Self::Nvfp4ExpertLinearMmaTiles
+                | Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
+                | Self::Fp8E4m3LinearMmaRowGridTilesStagedByTma
+                | Self::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma
+                | Self::SplitOutputLinearMmaRowGridTiles
+                | Self::LinearMmaLargeRowGridTilesStagedByTma
+                | Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma
+        ) {
+            KernelDynamicSharedMemory::SizedByModuleSymbol
+        } else {
+            KernelDynamicSharedMemory::Unused
+        }
+    }
+}
+
+impl LoadableCudaKernel for CudaKernel {
+    fn all() -> &'static [Self] {
+        &[
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
             Self::AddRmsNormRows,
@@ -238,36 +266,15 @@ impl CudaKernel {
         ]
     }
 
-    #[must_use]
-    pub const fn dynamic_shared_memory(self) -> KernelDynamicSharedMemory {
-        if matches!(
-            self,
-            Self::AttendHeadsOverBf16KvCells
-                | Self::AttendHeadsOverBf16KvCellsInRowBlockPairs
-                | Self::AttendHeadsOverFp8E4m3KvCells
-                | Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles
-                | Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma
-                | Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles
-                | Self::LinearMmaRowGridTiles
-                | Self::LogitMmaRowGridTiles
-                | Self::Nvfp4LinearMmaRowGridTiles
-                | Self::Nvfp4LinearMmaRowGridTilesStagedByTma
-                | Self::Nvfp4ExpertLinearMmaTiles
-                | Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
-                | Self::Fp8E4m3LinearMmaRowGridTilesStagedByTma
-                | Self::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma
-                | Self::SplitOutputLinearMmaRowGridTiles
-                | Self::LinearMmaLargeRowGridTilesStagedByTma
-                | Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma
-        ) {
-            KernelDynamicSharedMemory::SizedByModuleSymbol
-        } else {
-            KernelDynamicSharedMemory::Unused
+    fn image(self) -> CudaKernelImage {
+        CudaKernelImage {
+            cubin: self.cubin(),
+            function_name: self.function_name(),
+            dynamic_shared_memory: self.dynamic_shared_memory(),
         }
     }
 
-    #[must_use]
-    pub const fn ordinal(self) -> usize {
+    fn ordinal(self) -> usize {
         match self {
             Self::AddRmsNormAndQuantizeFp8E4m3Rows => 0,
             Self::AddRmsNormAndQuantizeNvfp4Rows => 1,
@@ -341,6 +348,8 @@ impl CudaKernel {
 
 #[cfg(test)]
 mod tests {
+    use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
+
     use super::CudaKernel;
 
     #[test]

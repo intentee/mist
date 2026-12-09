@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 
@@ -17,7 +18,6 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_row_blocks::Nvfp4RowBlocks;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::token_row_columns::TokenRowColumns;
 use crate::without_buffers::WithoutBuffers;
 
@@ -70,7 +70,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         fixed_shape.planned_launch(
             CudaKernel::SwigluAndQuantizeNvfp4GroupedRows,
             self.routing.max_tile_count(self.assignment_count),

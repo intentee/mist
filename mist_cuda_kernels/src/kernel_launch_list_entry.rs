@@ -1,4 +1,7 @@
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
@@ -12,7 +15,6 @@ use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::round_planned_launches::RoundPlannedLaunches;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
@@ -206,9 +208,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     }
 
     fn planned_launch_of_geometry(
-        single_launches: &[PlannedKernelLaunch],
+        single_launches: &[PlannedKernelLaunch<CudaKernel>],
         geometry_index: usize,
-    ) -> Result<PlannedKernelLaunch, CudaKernelsError> {
+    ) -> Result<PlannedKernelLaunch<CudaKernel>, CudaKernelsError> {
         single_launches
             .get(geometry_index)
             .copied()

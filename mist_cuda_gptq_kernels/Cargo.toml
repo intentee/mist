@@ -14,14 +14,17 @@ doctest = false
 cuda = [
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_loaded_kernels",
   "dep:mist_weight_quantization_grid",
   "dep:thiserror",
   "mist_cuda_driver_api/cuda",
+  "mist_cuda_loaded_kernels/cuda",
 ]
 
 [dependencies]
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_loaded_kernels = { workspace = true, optional = true }
 mist_weight_quantization_grid = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

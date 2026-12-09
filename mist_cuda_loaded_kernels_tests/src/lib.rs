@@ -1,0 +1,16 @@
+#[cfg(feature = "cuda")]
+pub mod constants;
+#[cfg(feature = "cuda")]
+pub mod kernel_named_after_a_function_absent_from_its_module;
+#[cfg(feature = "cuda")]
+pub mod kernel_past_its_ordinal;
+#[cfg(feature = "cuda")]
+pub mod kernel_with_dynamic_shared_memory_bytes_past_an_attribute_value;
+#[cfg(feature = "cuda")]
+pub mod kernel_with_dynamic_shared_memory_bytes_past_the_device;
+#[cfg(feature = "cuda")]
+pub mod kernel_with_dynamic_shared_memory_bytes_stored_in_eight_bytes;
+#[cfg(feature = "cuda")]
+pub mod kernel_without_dynamic_shared_memory_bytes;
+#[cfg(feature = "cuda")]
+pub mod trapping_kernel;

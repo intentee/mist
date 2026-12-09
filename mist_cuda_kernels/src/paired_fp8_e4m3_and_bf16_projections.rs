@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::constants::BF16_ELEMENT_BYTES;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
@@ -9,13 +10,13 @@ use crate::constants::PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS;
 use crate::constants::PAIRED_FP8_E4M3_SPLIT_OUTPUT_BUFFER_NAMES;
 use crate::constants::PROJECTION_TILE;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::linear_rows::LinearRows;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::row_tiling::RowTiling;
 use crate::tensor_map_layout::TensorMapLayout;
@@ -50,7 +51,10 @@ impl PairedFp8E4m3AndBf16Projections {
         )
     }
 
-    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
+    pub(crate) fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch<CudaKernel> {
         fixed_shape.planned_projection_launch(
             PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
             self.fp8_e4m3.row_count,

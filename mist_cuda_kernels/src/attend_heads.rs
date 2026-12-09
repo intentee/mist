@@ -3,6 +3,8 @@ use std::num::NonZeroU32;
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_loaded_kernels::launch_shape::LaunchShape;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::attention_kernel_choice::AttentionKernelChoice;
 use crate::attention_key_splits::AttentionKeySplits;
@@ -11,12 +13,11 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::ATTENTION_TILING;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
-use crate::launch_shape::LaunchShape;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::token_key_ranges::TokenKeyRanges;
 use crate::without_buffers::WithoutBuffers;
 
@@ -105,7 +106,7 @@ impl AttendHeads {
         FixedLaunchShape {
             threads_per_block, ..
         }: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         let &Self {
             query_head_count,
             token_count,

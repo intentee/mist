@@ -1,30 +1,38 @@
-use std::ffi::CStr;
+use mist_cuda_loaded_kernels::cuda_kernel_image::CudaKernelImage;
+use mist_cuda_loaded_kernels::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
+use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
 
 include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
 
-macro_rules! gptq_kernel_cubins_and_function_names {
+macro_rules! loadable_gptq_kernels {
     ([$($variant:ident => $kernel_name:tt),* $(,)?]) => {
-        impl GptqKernel {
-            #[must_use]
-            pub const fn cubin(self) -> &'static [u8] {
-                match self {
-                    $(Self::$variant => {
-                        include_bytes!(concat!(env!("OUT_DIR"), "/", $kernel_name, ".cubin"))
-                    })*
+        impl LoadableCudaKernel for GptqKernel {
+            fn all() -> &'static [Self] {
+                &[$(Self::$variant,)*]
+            }
+
+            fn image(self) -> CudaKernelImage {
+                CudaKernelImage {
+                    cubin: match self {
+                        $(Self::$variant => {
+                            include_bytes!(concat!(env!("OUT_DIR"), "/", $kernel_name, ".cubin"))
+                        })*
+                    },
+                    function_name: match self {
+                        $(Self::$variant => kernel_function_name!($kernel_name),)*
+                    },
+                    dynamic_shared_memory: KernelDynamicSharedMemory::Unused,
                 }
             }
 
-            #[must_use]
-            pub const fn function_name(self) -> &'static CStr {
-                match self {
-                    $(Self::$variant => kernel_function_name!($kernel_name),)*
-                }
+            fn ordinal(self) -> usize {
+                self as usize
             }
         }
     };
 }
 
-gptq_kernel_cubins_and_function_names!([
+loadable_gptq_kernels!([
     AccumulateGptqBlockErrorsIntoPendingUpdates => "accumulate_gptq_block_errors_into_pending_updates",
     FactorCholeskyDiagonalBlock => "factor_cholesky_diagonal_block",
     RoundDoublesToFloats => "round_doubles_to_floats",
@@ -45,36 +53,10 @@ pub enum GptqKernel {
     UpdateCholeskyTrailingRows,
 }
 
-impl GptqKernel {
-    #[must_use]
-    pub const fn all() -> [Self; 7] {
-        [
-            Self::AccumulateGptqBlockErrorsIntoPendingUpdates,
-            Self::FactorCholeskyDiagonalBlock,
-            Self::RoundDoublesToFloats,
-            Self::SolveCholeskyPanel,
-            Self::SweepGptqColumnBlockToFp8E4m3,
-            Self::SweepGptqColumnBlockToNvfp4,
-            Self::UpdateCholeskyTrailingRows,
-        ]
-    }
-
-    #[must_use]
-    pub const fn ordinal(self) -> usize {
-        match self {
-            Self::AccumulateGptqBlockErrorsIntoPendingUpdates => 0,
-            Self::FactorCholeskyDiagonalBlock => 1,
-            Self::RoundDoublesToFloats => 2,
-            Self::SolveCholeskyPanel => 3,
-            Self::SweepGptqColumnBlockToFp8E4m3 => 4,
-            Self::SweepGptqColumnBlockToNvfp4 => 5,
-            Self::UpdateCholeskyTrailingRows => 6,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
+
     use super::GptqKernel;
 
     #[test]

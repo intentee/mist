@@ -1,6 +1,9 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
+use mist_cuda_loaded_kernels::constants::THREADS_PER_WARP;
+use mist_cuda_loaded_kernels::launch_shape::LaunchShape;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::ATTENTION_TILING;
@@ -15,14 +18,11 @@ use crate::constants::PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOC
 use crate::constants::PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP;
 use crate::constants::PROJECTION_ROWS_KERNEL_WARPS;
 use crate::constants::PROJECTION_TILE;
-use crate::constants::THREADS_PER_WARP;
 use crate::constants::WARP_SCHEDULERS_PER_MULTIPROCESSOR;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::launch_shape::LaunchShape;
 use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
 use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernels::ProjectionKernels;
 use crate::row_tiling::RowTiling;
 
@@ -314,7 +314,7 @@ impl FixedLaunchShape {
         self,
         kernel: CudaKernel,
         element_count: NonZeroU32,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         self.planned_launch(kernel, element_count.get().div_ceil(self.threads_per_block))
     }
 
@@ -322,7 +322,7 @@ impl FixedLaunchShape {
         self,
         kernel: CudaKernel,
         block_count_x: c_uint,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         let Self {
             block_count_y,
             threads_per_block,
@@ -345,7 +345,7 @@ impl FixedLaunchShape {
         row_count: NonZeroU32,
         input_column_count: NonZeroU32,
         output_column_count: NonZeroU32,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         match kernels {
             ProjectionKernels::RowsAndRowTiles {
                 rows_kernel,
@@ -389,16 +389,10 @@ impl FixedLaunchShape {
                         .saturating_mul(output_column_count.get().div_ceil(tile.columns))
                         >= min_tiles
                 {
-                    PlannedKernelLaunch::of_row_grid_tiles(
-                        kernel,
-                        tile,
-                        row_count,
-                        output_column_count,
-                    )
+                    tile.planned_launch(kernel, row_count, output_column_count)
                 } else {
-                    PlannedKernelLaunch::of_row_grid_tiles(
+                    row_grid_tile.planned_launch(
                         row_grid_tiles_kernel,
-                        row_grid_tile,
                         row_count,
                         output_column_count,
                     )
@@ -411,7 +405,7 @@ impl FixedLaunchShape {
         self,
         row_count: NonZeroU32,
         rows_kernel: CudaKernel,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         self.planned_launch(
             rows_kernel,
             row_count
@@ -425,7 +419,7 @@ impl FixedLaunchShape {
         row_count: NonZeroU32,
         rows_kernel: CudaKernel,
         row_tiles_kernel: CudaKernel,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         match self.row_tiling {
             RowTiling::Available { column_block_count }
                 if row_count.get().saturating_mul(column_block_count)

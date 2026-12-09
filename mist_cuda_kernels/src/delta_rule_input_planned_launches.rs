@@ -1,10 +1,12 @@
-use crate::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+
+use crate::cuda_kernel::CudaKernel;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeltaRuleInputPlannedLaunches {
     ConvolutionThenChunkCoefficients {
-        convolution_and_token_gates: PlannedKernelLaunch,
-        head_normalization_and_chunk_coefficients: PlannedKernelLaunch,
+        convolution_and_token_gates: PlannedKernelLaunch<CudaKernel>,
+        head_normalization_and_chunk_coefficients: PlannedKernelLaunch<CudaKernel>,
     },
-    OneNewTokenPerSequence(PlannedKernelLaunch),
+    OneNewTokenPerSequence(PlannedKernelLaunch<CudaKernel>),
 }

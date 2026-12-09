@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
+use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
 
 #[test]
 fn kernel_compilation_database_lists_every_kernel_source_once() {
@@ -22,7 +23,7 @@ fn kernel_compilation_database_lists_every_kernel_source_once() {
             .collect();
     let mut kernel_sources: Vec<String> = CudaKernel::all()
         .iter()
-        .map(|kernel| format!("{}.cu", kernel.function_name().to_str().unwrap()))
+        .map(|kernel| format!("{}.cu", kernel.image().function_name.to_str().unwrap()))
         .collect();
 
     compiled_sources.sort();

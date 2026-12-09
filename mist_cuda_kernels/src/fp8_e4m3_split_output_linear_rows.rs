@@ -2,18 +2,19 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
 use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments::ProjectionOutputSegments;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
@@ -70,7 +71,10 @@ impl<TCount> Fp8E4m3SplitOutputLinearRows<TCount> {
 }
 
 impl Fp8E4m3SplitOutputLinearRows {
-    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
+    pub(crate) fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch<CudaKernel> {
         fixed_shape.planned_projection_launch(
             FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
             self.row_count,

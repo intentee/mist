@@ -1,13 +1,14 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::fixed_launch_shape::FixedLaunchShape;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::segment_chunks::SegmentChunks;
 use crate::without_buffers::WithoutBuffers;
 
@@ -40,7 +41,7 @@ impl ConvolveChannelsAndDeriveTokenGates {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         fixed_shape.planned_launch(
             CudaKernel::ConvolveChannelsAndDeriveTokenGates,
             self.saturating_block_count_x(fixed_shape),

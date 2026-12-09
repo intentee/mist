@@ -5,7 +5,7 @@ HEISENBERG_WORKSPACE_ARGUMENTS := --cargo-home "$(CARGO_HOME)" --sysroot "$(RUST
 
 .DELETE_ON_ERROR:
 
-target/cuda_lint/compile_commands.json: $(wildcard mist_cuda_kernels/kernels/*) $(wildcard mist_cuda_kernels/build/*.rs) $(wildcard mist_cuda_gptq_kernels/kernels/*) $(wildcard mist_cuda_gptq_kernels/build/*.rs) $(wildcard mist_cuda_build/src/*.rs) $(wildcard mist_cuda_build/headers/*) mist_cuda_kernels_tests/bin/cuda_kernel_compilation_database.rs
+target/cuda_lint/compile_commands.json: $(wildcard mist_cuda_kernels/kernels/*) $(wildcard mist_cuda_kernels/build/*.rs) $(wildcard mist_cuda_gptq_kernels/kernels/*) $(wildcard mist_cuda_gptq_kernels/build/*.rs) $(wildcard mist_cuda_loaded_kernels_tests/kernels/*) $(wildcard mist_cuda_loaded_kernels_tests/build/*.rs) $(wildcard mist_cuda_build/src/*.rs) $(wildcard mist_cuda_build/headers/*) mist_cuda_kernels_tests/bin/cuda_kernel_compilation_database.rs
 	mkdir -p target/cuda_lint
 	cargo run --quiet --package mist_cuda_kernels_tests --bin cuda_kernel_compilation_database --features cuda > $@
 
@@ -39,7 +39,7 @@ heisenberg.check: target/fetched/Cargo.lock
 
 .PHONY: lint.cuda
 lint.cuda: target/cuda_lint/compile_commands.json
-	clang-tidy -p target/cuda_lint --extra-arg=--cuda-path=$(CUDA_PATH) $(wildcard mist_cuda_kernels/kernels/*.cu) $(wildcard mist_cuda_gptq_kernels/kernels/*.cu)
+	clang-tidy -p target/cuda_lint --extra-arg=--cuda-path=$(CUDA_PATH) $(wildcard mist_cuda_kernels/kernels/*.cu) $(wildcard mist_cuda_gptq_kernels/kernels/*.cu) $(wildcard mist_cuda_loaded_kernels_tests/kernels/*.cu)
 
 .PHONY: test
 test: target/fetched/Cargo.lock

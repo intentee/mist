@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
 
@@ -19,7 +20,6 @@ use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 use crate::token_row_columns::TokenRowColumns;
@@ -101,7 +101,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         fixed_shape.planned_launch(
             CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
             self.chunks.chunk_count.get(),

@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_loaded_kernels::loaded_cuda_kernels_error::LoadedCudaKernelsError;
 
 use crate::gptq_buffer_argument::GptqBufferArgument;
 use crate::gptq_kernel::GptqKernel;
@@ -66,33 +66,10 @@ pub enum CudaGptqKernelsError {
     },
     #[error("the bytes the {argument:?} buffer must hold do not fit usize")]
     BufferRequiredByteCountOverflow { argument: GptqBufferArgument },
-    #[error("the context of the GPTQ kernels cannot be made current")]
-    ContextNotMadeCurrent(#[source] CudaDriverError),
-    #[error("{kernel:?} is not among the loaded GPTQ kernels")]
-    KernelAbsentFromLoadedKernels { kernel: GptqKernel },
-    #[error("the {kernel:?} function is not in its module")]
-    KernelFunctionNotFound {
-        kernel: GptqKernel,
-        source: CudaDriverError,
-    },
-    #[error("the {kernel:?} module cannot be loaded")]
-    KernelModuleNotLoaded {
-        kernel: GptqKernel,
-        source: CudaDriverError,
-    },
-    #[error("the {kernel:?} module cannot be unloaded")]
-    KernelModuleNotUnloaded {
-        kernel: GptqKernel,
-        source: CudaDriverError,
-    },
-    #[error("{kernel:?} did not complete")]
-    KernelNotCompleted {
-        kernel: GptqKernel,
-        source: CudaDriverError,
-    },
-    #[error("{kernel:?} cannot be launched")]
-    KernelNotLaunched {
-        kernel: GptqKernel,
-        source: CudaDriverError,
-    },
+    #[error("a GPTQ kernel cannot be run")]
+    KernelNotRun(#[source] LoadedCudaKernelsError<GptqKernel>),
+    #[error("the GPTQ kernels cannot be loaded")]
+    KernelsNotLoaded(#[source] LoadedCudaKernelsError<GptqKernel>),
+    #[error("the GPTQ kernels cannot be unloaded")]
+    KernelsNotUnloaded(#[source] LoadedCudaKernelsError<GptqKernel>),
 }

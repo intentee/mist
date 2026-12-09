@@ -21,10 +21,6 @@ mod gptq_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod gptq_kernel_shapes;
 #[cfg(feature = "cuda")]
-mod gptq_planned_launch;
-#[cfg(feature = "cuda")]
-mod loaded_gptq_kernel;
-#[cfg(feature = "cuda")]
 pub mod round_doubles_to_floats;
 #[cfg(feature = "cuda")]
 pub mod sweep_gptq_column_block;

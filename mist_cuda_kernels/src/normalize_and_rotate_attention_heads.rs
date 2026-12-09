@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::attention_head_normalization::AttentionHeadNormalization;
 use crate::buffer_requirement::BufferRequirement;
@@ -12,7 +13,6 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,7 +66,7 @@ impl NormalizeAndRotateAttentionHeads {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         fixed_shape.planned_launch(
             CudaKernel::NormalizeAndRotateAttentionHeads,
             self.token_count.get(),

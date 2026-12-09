@@ -18,6 +18,8 @@ cuda = [
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_gptq_kernels",
   "dep:mist_cuda_kernels",
+  "dep:mist_cuda_loaded_kernels",
+  "dep:mist_cuda_loaded_kernels_tests",
   "dep:mist_delta_rule_token_gate",
   "dep:mist_dtype",
   "dep:mist_dtype_bf16",
@@ -42,6 +44,8 @@ cuda = [
   "mist_cuda_driver_api/cuda",
   "mist_cuda_gptq_kernels/cuda",
   "mist_cuda_kernels/cuda",
+  "mist_cuda_loaded_kernels/cuda",
+  "mist_cuda_loaded_kernels_tests/cuda",
   "mist_segment_chunk/cuda",
 ]
 
@@ -52,6 +56,8 @@ mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_gptq_kernels = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_loaded_kernels = { workspace = true, optional = true }
+mist_cuda_loaded_kernels_tests = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }

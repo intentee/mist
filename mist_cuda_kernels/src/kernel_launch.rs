@@ -1,5 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
@@ -32,7 +34,6 @@ use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHead
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::rms_norm_rows::RmsNormRows;
@@ -269,7 +270,10 @@ impl KernelLaunch {
         }
     }
 
-    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
+    pub(crate) fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch<CudaKernel> {
         match self {
             Self::AddRmsNormAndQuantizeRows(arguments) => {
                 fixed_shape.planned_launch(arguments.kernel(), arguments.norm.token_count.get())

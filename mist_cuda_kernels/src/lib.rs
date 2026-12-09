@@ -109,8 +109,6 @@ pub mod highest_vocabulary_logit_rows;
 #[cfg(feature = "cuda")]
 pub mod kernel_buffer_argument;
 #[cfg(feature = "cuda")]
-pub mod kernel_dynamic_shared_memory;
-#[cfg(feature = "cuda")]
 pub mod kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch_list;
@@ -125,8 +123,6 @@ pub mod kv_cells;
 #[cfg(feature = "cuda")]
 mod launch_geometry;
 #[cfg(feature = "cuda")]
-mod launch_shape;
-#[cfg(feature = "cuda")]
 mod layer_norm_kernel;
 #[cfg(feature = "cuda")]
 pub mod layer_norm_rows;
@@ -136,8 +132,6 @@ pub mod linear_rows;
 mod listed_geometry;
 #[cfg(feature = "cuda")]
 mod listed_tensor_map;
-#[cfg(feature = "cuda")]
-mod loaded_kernel;
 #[cfg(feature = "cuda")]
 pub mod logit_projection_weight_dtype;
 #[cfg(feature = "cuda")]
@@ -190,8 +184,6 @@ pub mod paired_bf16_projection;
 pub mod paired_fp8_e4m3_and_bf16_projections;
 #[cfg(feature = "cuda")]
 mod paired_projection_tensor_maps;
-#[cfg(feature = "cuda")]
-mod planned_kernel_launch;
 #[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]

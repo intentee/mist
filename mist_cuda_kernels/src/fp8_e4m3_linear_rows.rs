@@ -3,16 +3,17 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernel::ProjectionKernel;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::row_tiling::RowTiling;
@@ -70,7 +71,7 @@ impl Fp8E4m3LinearRows {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         fixed_shape.planned_projection_launch(
             FP8_E4M3_LINEAR_ROWS_KERNEL.kernels,
             self.row_count,

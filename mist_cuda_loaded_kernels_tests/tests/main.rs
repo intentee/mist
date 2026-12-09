@@ -1,0 +1,12 @@
+#![cfg(feature = "cuda")]
+
+mod a_kernel_launched_after_a_trapped_one_is_not_launched;
+mod a_kernel_named_after_a_function_absent_from_its_module_is_not_loaded;
+mod a_kernel_past_its_ordinal_is_not_launched;
+mod a_kernel_sized_by_a_symbol_absent_from_its_module_is_not_loaded;
+mod a_kernel_sized_in_eight_bytes_is_not_loaded;
+mod a_kernel_sized_past_an_attribute_value_is_not_loaded;
+mod a_kernel_sized_past_the_device_is_not_loaded;
+mod a_trapping_kernel_does_not_complete;
+mod kernels_loaded_into_a_context_a_kernel_trapped_in_are_not_loaded;
+mod kernels_unloaded_after_a_trapped_one_report_their_first_module_not_unloaded;

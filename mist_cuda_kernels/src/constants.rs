@@ -1,4 +1,3 @@
-use std::ffi::CStr;
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
@@ -59,8 +58,6 @@ pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
 /// Rows of one gated RMS norm thread block, a warp each: 4 / 8 / 16 / 32 rows measured 49.4 / 49.7 / 50.8 / 71.7 µs per call on the 27B and 14.0 / 13.8 / 14.0 / 18.9 µs on the 0.8B at 2,048 tokens (TODO.md, "Gated RMS norm a warp per row").
 pub(crate) const GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK: NonZeroU32 =
     NonZeroU32::MIN.saturating_add(7);
-/// Threads per warp: `warp_size` = 32 in CUDA 13.2's CCCL `cuda/__device/arch_traits.h`.
-pub const THREADS_PER_WARP: c_uint = 32;
 /// Warp schedulers per multiprocessor: each SM has four sub partitions with a warp scheduler each (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Streaming Multiprocessor").
 pub(crate) const WARP_SCHEDULERS_PER_MULTIPROCESSOR: c_uint = 4;
 /// The build script's `ATTENTION_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
@@ -71,7 +68,6 @@ pub(crate) const BF16_ELEMENT_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add
 /// The alignment of a tensor map's row stride, which must be a multiple of 16 bytes (`globalStrides` of `cuTensorMapEncodeTiled` in CUDA 13.2's `cuda.h`).
 pub(crate) const TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES: NonZeroU32 =
     NonZeroU32::MIN.saturating_add(15);
-pub(crate) const DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL: &CStr = c"dynamic_shared_memory_bytes";
 /// Warps of a one-row projection block, one per output column: two columns cannot launch the 248,320-column LM head within the grid, and four and eight measured the same (commit `1dd52ce`; TODO.md, "the one-row kernel runs 8 columns per block").
 pub(crate) const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 /// The most rows × row-tile column blocks a projection runs on the rows kernel: the measured crossover to the row-tile kernel (commit `5d07a3f`; TODO.md, "row tiles run only when rows × column blocks > 512").

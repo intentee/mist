@@ -1,5 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use crate::constants::COLUMN_GRAM_KERNEL_SHAPES;
@@ -7,7 +9,6 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::row_tiling::RowTiling;
 use crate::scatter_rows::ScatterRows;
 use crate::without_buffers::WithoutBuffers;
@@ -55,7 +56,7 @@ impl CalibrationKernelLaunch {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         match self {
             Self::AccumulateGram(arguments) => fixed_shape.planned_launch(
                 CudaKernel::AccumulateUpperTriangleOfColumnGram,

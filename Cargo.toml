@@ -35,6 +35,8 @@ members = [
   "mist_cuda_kernels",
   "mist_cuda_kernels_tests",
   "mist_cuda_loaded_engine",
+  "mist_cuda_loaded_kernels",
+  "mist_cuda_loaded_kernels_tests",
   "mist_cuda_memory_layout",
   "mist_cuda_memory_layout_tests",
   "mist_cuda_model_server",
@@ -223,6 +225,8 @@ mist_cuda_hidden_state_readout_launches = { path = "mist_cuda_hidden_state_reado
 mist_cuda_kernels = { path = "mist_cuda_kernels" }
 mist_cuda_kernels_tests = { path = "mist_cuda_kernels_tests" }
 mist_cuda_loaded_engine = { path = "mist_cuda_loaded_engine" }
+mist_cuda_loaded_kernels = { path = "mist_cuda_loaded_kernels" }
+mist_cuda_loaded_kernels_tests = { path = "mist_cuda_loaded_kernels_tests" }
 mist_cuda_memory_layout = { path = "mist_cuda_memory_layout" }
 mist_cuda_model_server = { path = "mist_cuda_model_server" }
 mist_cuda_model_server_tests = { path = "mist_cuda_model_server_tests" }
@@ -421,6 +425,7 @@ test_crates = [
   "mist_cuda_device_release_check_tests",
   "mist_cuda_gptq_tests",
   "mist_cuda_kernels_tests",
+  "mist_cuda_loaded_kernels_tests",
   "mist_cuda_memory_layout_tests",
   "mist_cuda_shard_quantization_tests",
   "mist_cuda_single_layer_streaming_tests",

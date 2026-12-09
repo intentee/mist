@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use mist_cuda_gptq_kernels::constants::GPTQ_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_gptq_kernels::gptq_kernel::GptqKernel;
+use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
 
 #[test]
 fn gptq_kernel_compilation_database_lists_every_kernel_source_once() {
@@ -22,7 +23,7 @@ fn gptq_kernel_compilation_database_lists_every_kernel_source_once() {
             .collect();
     let mut kernel_sources: Vec<String> = GptqKernel::all()
         .iter()
-        .map(|kernel| format!("{}.cu", kernel.function_name().to_str().unwrap()))
+        .map(|kernel| format!("{}.cu", kernel.image().function_name.to_str().unwrap()))
         .collect();
 
     compiled_sources.sort();

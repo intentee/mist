@@ -1,4 +1,3 @@
-use std::ffi::c_uint;
 use std::num::NonZeroU32;
 use std::num::TryFromIntError;
 
@@ -8,6 +7,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
+use mist_cuda_loaded_kernels::loaded_cuda_kernels_error::LoadedCudaKernelsError;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -268,8 +268,6 @@ pub enum CudaKernelsError {
         "{byte_count} bytes of highest vocabulary logits are not whole rows of the kernel's output"
     )]
     HighestVocabularyLogitBytesNotWholeRows { byte_count: usize },
-    #[error("the {kernel:?} kernel is not among the loaded kernels")]
-    KernelAbsentFromLoadedKernels { kernel: CudaKernel },
     #[error(
         "a listed launch names geometry {geometry_index}, which the round's planned launches do not hold"
     )]
@@ -541,11 +539,6 @@ pub enum CudaKernelsError {
         argument: KernelBufferArgument,
         alignment_bytes: u32,
     },
-    #[error("the {kernel:?} function is not in its module")]
-    KernelFunctionNotFound {
-        kernel: CudaKernel,
-        source: CudaDriverError,
-    },
     #[error("a tensor map of {byte_rows:?} cannot be encoded")]
     TensorMapNotEncoded {
         byte_rows: CudaTensorMapByteRows,
@@ -575,41 +568,10 @@ pub enum CudaKernelsError {
     SplitOutputLinearRowsTensorMapsAbsent,
     #[error("the NVFP4 projection tiles staged by TMA were launched without their tensor maps")]
     Nvfp4LinearTensorMapsAbsent,
-    #[error("the {kernel:?} module has no dynamic shared memory size symbol")]
-    DynamicSharedMemoryBytesSymbolNotFound {
-        kernel: CudaKernel,
-        source: CudaDriverError,
-    },
-    #[error(
-        "the dynamic shared memory size symbol of the {kernel:?} module is stored in {symbol_storage_byte_count} bytes, not in the {expected_symbol_storage_byte_count} bytes of one size"
-    )]
-    DynamicSharedMemoryBytesSymbolStorageSizeMismatch {
-        kernel: CudaKernel,
-        symbol_storage_byte_count: usize,
-        expected_symbol_storage_byte_count: usize,
-    },
-    #[error("the dynamic_shared_memory_bytes symbol of a kernel module cannot be read")]
-    DynamicSharedMemoryBytesNotRead(#[source] CudaDriverError),
-    #[error(
-        "the dynamic shared memory size of {bytes} bytes of the {kernel:?} module does not fit a driver attribute value"
-    )]
-    DynamicSharedMemoryBytesNotRepresentableAsAttributeValue { kernel: CudaKernel, bytes: c_uint },
-    #[error("the {kernel:?} function cannot be allowed {bytes} bytes of dynamic shared memory")]
-    DynamicSharedMemoryLimitNotRaised {
-        kernel: CudaKernel,
-        bytes: c_uint,
-        source: CudaDriverError,
-    },
-    #[error("the {kernel:?} module cannot be loaded")]
-    KernelModuleNotLoaded {
-        kernel: CudaKernel,
-        source: CudaDriverError,
-    },
-    #[error("the {kernel:?} module cannot be unloaded")]
-    KernelModuleNotUnloaded {
-        kernel: CudaKernel,
-        source: CudaDriverError,
-    },
+    #[error("the kernels cannot be loaded")]
+    KernelsNotLoaded(#[source] LoadedCudaKernelsError<CudaKernel>),
+    #[error("the kernels cannot be unloaded")]
+    KernelsNotUnloaded(#[source] LoadedCudaKernelsError<CudaKernel>),
     #[error("the queued kernels did not complete")]
     QueuedKernelsNotCompleted { source: CudaDriverError },
     #[error("{kernel:?} did not complete")]
@@ -617,9 +579,6 @@ pub enum CudaKernelsError {
         kernel: CudaKernel,
         source: CudaDriverError,
     },
-    #[error("{kernel:?} cannot be launched")]
-    KernelNotLaunched {
-        kernel: CudaKernel,
-        source: CudaDriverError,
-    },
+    #[error("a kernel cannot be launched")]
+    KernelNotLaunched(#[source] LoadedCudaKernelsError<CudaKernel>),
 }

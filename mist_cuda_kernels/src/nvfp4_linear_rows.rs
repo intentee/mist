@@ -5,6 +5,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_driver_api::cuda_tensor_map_swizzle::CudaTensorMapSwizzle;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::buffer_requirement::BufferRequirement;
@@ -20,7 +21,6 @@ use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::nvfp4_operand_tensor_maps::Nvfp4OperandTensorMaps;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::tensor_map_box::TensorMapBox;
 use crate::tensor_map_global_rows::TensorMapGlobalRows;
 use crate::tensor_map_layout::TensorMapLayout;
@@ -73,7 +73,7 @@ impl Nvfp4LinearRows {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    ) -> PlannedKernelLaunch<CudaKernel> {
         if self.row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
             fixed_shape.planned_launch(CudaKernel::Nvfp4LinearMmaShortTiles, 1)
         } else if self.row_count.get() <= PROJECTION_TILE.mma_tall_tiles_max_call_rows {
@@ -84,16 +84,16 @@ impl Nvfp4LinearRows {
                     .div_ceil(PROJECTION_TILE.mma_tall_tile_rows),
             )
         } else if self.operand_rows_admit_tensor_maps() {
-            PlannedKernelLaunch::of_row_grid_tiles(
-                CudaKernel::Nvfp4LinearMmaRowGridTilesStagedByTma,
-                PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
-                self.row_count,
-                self.output_column_count,
-            )
+            PROJECTION_TILE
+                .mma_large_row_grid_tile_staged_by_tma
+                .planned_launch(
+                    CudaKernel::Nvfp4LinearMmaRowGridTilesStagedByTma,
+                    self.row_count,
+                    self.output_column_count,
+                )
         } else {
-            PlannedKernelLaunch::of_row_grid_tiles(
+            PROJECTION_TILE.mma_large_row_grid_tile.planned_launch(
                 CudaKernel::Nvfp4LinearMmaRowGridTiles,
-                PROJECTION_TILE.mma_large_row_grid_tile,
                 self.row_count,
                 self.output_column_count,
             )

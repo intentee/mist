@@ -1,15 +1,12 @@
-use std::ffi::c_int;
-use std::ffi::c_uint;
 use std::ffi::c_void;
 use std::num::NonZeroU32;
 use std::ptr;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_driver_api::cuda_function::CudaFunction;
-use mist_cuda_driver_api::cuda_kernel_execution_configuration::CudaKernelExecutionConfiguration;
-use mist_cuda_driver_api::cuda_module::CudaModule;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
+use mist_cuda_loaded_kernels::loaded_cuda_kernels::LoadedCudaKernels;
+use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
@@ -21,7 +18,6 @@ use crate::attention_key_splits::AttentionKeySplits;
 use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::combine_expert_outputs::CombineExpertOutputs;
-use crate::constants::DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL;
 use crate::convolution_states::ConvolutionStates;
 use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use crate::cuda_kernel::CudaKernel;
@@ -47,13 +43,10 @@ use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
 use crate::group_expert_assignments::GroupExpertAssignments;
 use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
-use crate::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
 use crate::kernel_launch::KernelLaunch;
 use crate::kv_cells::KvCells;
-use crate::launch_shape::LaunchShape;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
-use crate::loaded_kernel::LoadedKernel;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
@@ -68,20 +61,18 @@ use crate::nvfp4_weight::Nvfp4Weight;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
-use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
-use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
-use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
-
 use crate::route_tokens::RouteTokens;
+use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::scatter_rows::ScatterRows;
 use crate::segment_chunks::SegmentChunks;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
+use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
 use crate::tensor_map_layout::TensorMapLayout;
@@ -92,7 +83,7 @@ use crate::write_kv_cells::WriteKvCells;
 #[derive(Debug)]
 pub struct CudaKernels {
     device: CudaDevice,
-    loaded_kernels: Vec<LoadedKernel>,
+    kernels: LoadedCudaKernels<CudaKernel>,
     resident_thread_capacity: NonZeroU32,
 }
 
@@ -110,13 +101,11 @@ impl CudaKernels {
                     .map_err(CudaKernelsError::ResidentThreadCapacityNotQueried)
             })
             .and_then(|resident_thread_capacity| {
-                CudaKernel::all()
-                    .into_iter()
-                    .map(|kernel| Self::load_kernel(&device, kernel))
-                    .collect::<Result<Vec<LoadedKernel>, CudaKernelsError>>()
-                    .map(|loaded_kernels| Self {
+                LoadedCudaKernels::load(&device)
+                    .map_err(CudaKernelsError::KernelsNotLoaded)
+                    .map(|kernels| Self {
                         device,
-                        loaded_kernels,
+                        kernels,
                         resident_thread_capacity,
                     })
             })
@@ -602,14 +591,9 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a context that cannot be made current or of a module the driver does not unload.
     pub fn unload(self) -> Result<CudaDevice, CudaKernelsError> {
-        self.device
-            .make_current()
-            .map_err(CudaKernelsError::ContextNotMadeCurrent)
-            .and_then(|()| {
-                self.loaded_kernels
-                    .into_iter()
-                    .try_for_each(Self::unload_kernel)
-            })
+        self.kernels
+            .unload(&self.device)
+            .map_err(CudaKernelsError::KernelsNotUnloaded)
             .map(|()| self.device)
     }
 
@@ -639,7 +623,7 @@ impl CudaKernels {
             running_maximum,
             ..
         }: AccumulateRunningAbsoluteMaximumOfRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut rows_pointer = rows.device_pointer;
         let mut column_count_argument = column_count.get();
@@ -663,7 +647,7 @@ impl CudaKernels {
             column_count,
             gram,
         }: AccumulateUpperTriangleOfColumnGram,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut rows_pointer = rows.device_pointer;
         let mut row_count_argument = row_count.get();
@@ -697,7 +681,7 @@ impl CudaKernels {
                 },
             quantization,
         }: AddRmsNormAndQuantizeRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut residual_rows_pointer = residual_rows.device_pointer;
@@ -760,7 +744,7 @@ impl CudaKernels {
             normalized_rows,
             ..
         }: AddRmsNormRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut residual_rows_pointer = residual_rows.device_pointer;
@@ -826,7 +810,7 @@ impl CudaKernels {
             output,
             ..
         }: &AttendHeads,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut queries_pointer = queries.device_pointer;
         let mut key_cells_pointer = key_cells.device_pointer;
@@ -892,7 +876,7 @@ impl CudaKernels {
     pub(crate) fn launch_calibration_kernel(
         &self,
         launch: CalibrationKernelLaunch,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         match launch {
             CalibrationKernelLaunch::AccumulateGram(arguments) => {
@@ -918,7 +902,7 @@ impl CudaKernels {
             token_count,
             output_rows,
         }: CombineExpertOutputs,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut token_expert_routing_weights_pointer = token_expert_routing_weights.device_pointer;
         let mut assignment_grouped_row_indices_pointer =
@@ -995,7 +979,7 @@ impl CudaKernels {
                     ..
                 },
         }: &ConvolveChannelsAndDeriveTokenGates,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut inputs_pointer = inputs.device_pointer;
         let mut channel_kernels_pointer = channel_kernels.device_pointer;
@@ -1071,7 +1055,7 @@ impl CudaKernels {
                 },
             head_normalization_and_chunk_coefficients: chunk_coefficients,
         }: &DeriveDeltaRuleInputs,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let convolution_fragments = convolution.states.fragments;
         let delta_rule_fragments = chunk_coefficients.states.fragments;
@@ -1166,7 +1150,7 @@ impl CudaKernels {
             rotary_sines,
             ..
         }: DeriveRotaryCosinesAndSines,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut positions_pointer = positions.device_pointer;
         let mut inverse_frequencies_pointer = inverse_frequencies.device_pointer;
@@ -1200,7 +1184,7 @@ impl CudaKernels {
                 },
             bias,
         }: AffineRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
@@ -1227,7 +1211,7 @@ impl CudaKernels {
     pub(crate) fn launch_f32_layer_norm_rows(
         &self,
         f32_layer_norm_rows: LayerNormRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         self.launch_layer_norm(f32_layer_norm_rows, planned)
     }
@@ -1235,7 +1219,7 @@ impl CudaKernels {
     pub(crate) fn launch_f32_weight_logit_rows(
         &self,
         f32_weight_logit_rows: LinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         self.launch_projection(f32_weight_logit_rows, planned)
     }
@@ -1259,7 +1243,7 @@ impl CudaKernels {
             output_rows,
         }: Fp8E4m3LinearRows,
         &tensor_maps: &RowGridOperandTensorMaps,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
         let mut token_scales_pointer = token_scales.device_pointer;
@@ -1320,7 +1304,7 @@ impl CudaKernels {
             output_segments,
         }: Fp8E4m3SplitOutputLinearRows,
         &tensor_maps: &RowGridOperandTensorMaps,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
         let mut token_scales_pointer = token_scales.device_pointer;
@@ -1413,7 +1397,7 @@ impl CudaKernels {
             mid_segment_snapshot_saves,
             outputs,
         }: &GatedDeltaRuleHeads,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_pointers = [
             queries.device_pointer,
@@ -1530,7 +1514,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: GatedRmsNormRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         let column_count = column_count.get();
@@ -1561,7 +1545,7 @@ impl CudaKernels {
     pub(crate) fn launch_gather_embedding_rows(
         &self,
         gather_embedding_rows: GatherEmbeddingRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         self.launch_gather(gather_embedding_rows, planned)
     }
@@ -1569,7 +1553,7 @@ impl CudaKernels {
     pub(crate) fn launch_gather_f32_embedding_rows(
         &self,
         gather_f32_embedding_rows: GatherEmbeddingRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         self.launch_gather(gather_f32_embedding_rows, planned)
     }
@@ -1594,7 +1578,7 @@ impl CudaKernels {
                     count: tile_count,
                 },
         }: GroupExpertAssignments,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut token_experts_pointer = token_experts.device_pointer;
         let mut token_count_argument = token_count.get();
@@ -1637,7 +1621,7 @@ impl CudaKernels {
             highest_logits,
             ..
         }: HighestVocabularyLogitRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut logit_rows_pointer = logit_rows.device_pointer;
         let mut vocabulary_token_bits_pointer = vocabulary_token_bits.device_pointer;
@@ -1658,7 +1642,7 @@ impl CudaKernels {
     pub(crate) fn launch_kernel(
         &self,
         launch: &KernelLaunch,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         match *launch {
@@ -1761,7 +1745,7 @@ impl CudaKernels {
     pub(crate) fn launch_layer_norm_rows(
         &self,
         layer_norm_rows: LayerNormRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         self.launch_layer_norm(layer_norm_rows, planned)
     }
@@ -1770,7 +1754,7 @@ impl CudaKernels {
         &self,
         arguments: LinearRows,
         tensor_maps: Option<&RowGridOperandTensorMaps>,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         if planned.kernel == CudaKernel::LinearMmaLargeRowGridTilesStagedByTma {
             let LinearRows {
@@ -1822,7 +1806,7 @@ impl CudaKernels {
             rank,
             scale,
         }: LowRankUpdatedLinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
@@ -1863,7 +1847,7 @@ impl CudaKernels {
             rotated_pair_count,
             ..
         }: NormalizeAndRotateAttentionHeads,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut query_input_rows_pointer = query_heads.input_rows.device_pointer;
         let mut key_input_rows_pointer = key_heads.input_rows.device_pointer;
@@ -1957,7 +1941,7 @@ impl CudaKernels {
                     decays_since_chunk_start,
                 },
         }: &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut columns = [row_column_count.get(), first_query_column, first_key_column];
@@ -2078,7 +2062,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: Nvfp4ExpertLinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let input_column_count = input_row_bytes.columns();
 
@@ -2174,7 +2158,7 @@ impl CudaKernels {
             output_rows,
         }: Nvfp4LinearRows,
         tensor_maps: Option<&Nvfp4LinearTensorMaps>,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let input_column_count = input_row_bytes.columns();
 
@@ -2261,7 +2245,7 @@ impl CudaKernels {
                 },
         }: PairedFp8E4m3AndBf16Projections,
         &PairedProjectionTensorMaps { fp8_e4m3, bf16 }: &PairedProjectionTensorMaps,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
         let mut token_scales_pointer = token_scales.device_pointer;
@@ -2326,7 +2310,7 @@ impl CudaKernels {
             output_column_count,
             output_rows,
         }: LinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
@@ -2360,7 +2344,7 @@ impl CudaKernels {
                 },
             ..
         }: QuantizeFp8E4m3TokenRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
@@ -2394,7 +2378,7 @@ impl CudaKernels {
                     block_scale_rows,
                 },
         }: QuantizeNvfp4TokenRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let column_count = row_bytes.columns();
 
@@ -2428,7 +2412,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: RmsNormRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
@@ -2475,7 +2459,7 @@ impl CudaKernels {
             token_experts,
             token_expert_routing_weights,
         }: RouteTokens,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut router_logits_pointer = router_logits.device_pointer;
         let mut router_logit_row_column_count_argument = router_logit_row_column_count.get();
@@ -2523,7 +2507,7 @@ impl CudaKernels {
             destination_row_count,
             ..
         }: ScatterRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut rows_pointer = rows.device_pointer;
         let mut column_count_argument = column_count.get();
@@ -2551,7 +2535,7 @@ impl CudaKernels {
             element_count,
             output,
         }: SigmoidGateElements,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         self.launch_element_pair([values, gates, output], element_count, planned)
     }
@@ -2566,7 +2550,7 @@ impl CudaKernels {
             output_segments,
         }: SplitOutputLinearRows,
         tensor_maps: Option<&RowGridOperandTensorMaps>,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
@@ -2627,7 +2611,7 @@ impl CudaKernels {
                 },
             ..
         }: SwigluAndQuantizeNvfp4GroupedRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let column_count = row_bytes.columns();
 
@@ -2690,7 +2674,7 @@ impl CudaKernels {
                     block_scale_rows,
                 },
         }: SwigluAndQuantizeNvfp4Rows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         let column_count = row_bytes.columns();
@@ -2746,7 +2730,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: SwigluRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut gate_rows_pointer = gate.rows.device_pointer;
@@ -2808,7 +2792,7 @@ impl CudaKernels {
                 },
             ..
         }: WriteKvCells,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut new_keys_pointer = new_keys.device_pointer;
         let mut new_values_pointer = new_values.device_pointer;
@@ -2849,65 +2833,21 @@ impl CudaKernels {
         self.resident_thread_capacity
     }
 
-    fn kernel_function(
-        kernel: CudaKernel,
-        module: &CudaModule,
-    ) -> Result<CudaFunction, CudaKernelsError> {
-        module
-            .function(kernel.function_name())
-            .map_err(|source| CudaKernelsError::KernelFunctionNotFound { kernel, source })
-    }
-
     fn launch(
         &self,
-        PlannedKernelLaunch {
-            kernel,
-            shape:
-                LaunchShape {
-                    block_count_x,
-                    block_count_y,
-                    threads_per_block,
-                },
-        }: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), CudaKernelsError> {
-        self.loaded_kernels
-            .get(kernel.ordinal())
-            .ok_or(CudaKernelsError::KernelAbsentFromLoadedKernels { kernel })
-            .and_then(
-                |&LoadedKernel {
-                     function,
-                     dynamic_shared_memory_bytes,
-                     ..
-                 }| {
-                    self.device
-                        .make_current()
-                        .map_err(CudaKernelsError::ContextNotMadeCurrent)
-                        .and_then(|()| {
-                            function
-                                .launch_as_programmatic_dependent(
-                                    CudaKernelExecutionConfiguration {
-                                        block_count_x,
-                                        block_count_y,
-                                        threads_per_block,
-                                        dynamic_shared_memory_bytes,
-                                    },
-                                    kernel_parameters,
-                                )
-                                .map_err(|source| CudaKernelsError::KernelNotLaunched {
-                                    kernel,
-                                    source,
-                                })
-                        })
-                },
-            )
+        self.kernels
+            .launch(&self.device, planned, kernel_parameters)
+            .map_err(CudaKernelsError::KernelNotLaunched)
     }
 
     fn launch_element_pair(
         &self,
         [first, second, output]: [CudaDeviceRegion; 3],
         element_count: NonZeroU32,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let element_count = element_count.get();
         let mut first_pointer = first.device_pointer;
@@ -2929,7 +2869,7 @@ impl CudaKernels {
     fn launch_fp8_e4m3_linear_rows_encoding_tensor_maps(
         &self,
         arguments: Fp8E4m3LinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         arguments
             .tensor_maps(TensorMapLayout::encoded)
@@ -2941,7 +2881,7 @@ impl CudaKernels {
     fn launch_fp8_e4m3_split_output_linear_rows_encoding_tensor_maps(
         &self,
         arguments: Fp8E4m3SplitOutputLinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         arguments
             .tensor_maps(TensorMapLayout::encoded)
@@ -2960,7 +2900,7 @@ impl CudaKernels {
             gathered_rows,
             ..
         }: GatherEmbeddingRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut embedding_rows_pointer = embedding_rows.device_pointer;
         let mut embedding_row_count = embedding_row_count.get();
@@ -2991,7 +2931,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: LayerNormRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
@@ -3016,7 +2956,7 @@ impl CudaKernels {
     fn launch_linear_rows_encoding_tensor_maps(
         &self,
         arguments: LinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         arguments
             .tensor_maps_if_wide_enough_for_large_calls(TensorMapLayout::encoded)
@@ -3028,7 +2968,7 @@ impl CudaKernels {
     fn launch_nvfp4_linear_rows_encoding_tensor_maps(
         &self,
         arguments: Nvfp4LinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         arguments
             .tensor_maps(TensorMapLayout::encoded)
@@ -3040,7 +2980,7 @@ impl CudaKernels {
     fn launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
         &self,
         arguments: PairedFp8E4m3AndBf16Projections,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         arguments
             .tensor_maps(TensorMapLayout::encoded)
@@ -3052,109 +2992,13 @@ impl CudaKernels {
     fn launch_split_output_linear_rows_encoding_tensor_maps(
         &self,
         arguments: SplitOutputLinearRows,
-        planned: PlannedKernelLaunch,
+        planned: PlannedKernelLaunch<CudaKernel>,
     ) -> Result<(), CudaKernelsError> {
         arguments
             .tensor_maps_if_wide_enough_for_large_calls(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
                 self.launch_split_output_linear_rows(arguments, tensor_maps.as_ref(), planned)
             })
-    }
-
-    fn load_kernel(
-        device: &CudaDevice,
-        kernel: CudaKernel,
-    ) -> Result<LoadedKernel, CudaKernelsError> {
-        CudaModule::loaded(kernel.cubin())
-            .map_err(|source| CudaKernelsError::KernelModuleNotLoaded { kernel, source })
-            .and_then(|module| {
-                Self::kernel_function(kernel, &module).and_then(|function| {
-                    match kernel.dynamic_shared_memory() {
-                        KernelDynamicSharedMemory::Unused => Ok(0),
-                        KernelDynamicSharedMemory::SizedByModuleSymbol => {
-                            Self::module_dynamic_shared_memory_bytes(device, kernel, &module)
-                                .and_then(|bytes| {
-                                    Self::raise_dynamic_shared_memory_limit(kernel, function, bytes)
-                                })
-                        }
-                    }
-                    .map(|dynamic_shared_memory_bytes| LoadedKernel {
-                        kernel,
-                        module,
-                        function,
-                        dynamic_shared_memory_bytes,
-                    })
-                })
-            })
-    }
-
-    fn module_dynamic_shared_memory_bytes(
-        device: &CudaDevice,
-        kernel: CudaKernel,
-        module: &CudaModule,
-    ) -> Result<c_uint, CudaKernelsError> {
-        let mut size_bytes = [0_u8; size_of::<c_uint>()];
-
-        module
-            .global(DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL)
-            .map_err(
-                |source| CudaKernelsError::DynamicSharedMemoryBytesSymbolNotFound {
-                    kernel,
-                    source,
-                },
-            )
-            .and_then(|symbol| {
-                (symbol.byte_count == size_bytes.len())
-                    .then_some(symbol)
-                    .ok_or(
-                        CudaKernelsError::DynamicSharedMemoryBytesSymbolStorageSizeMismatch {
-                            kernel,
-                            symbol_storage_byte_count: symbol.byte_count,
-                            expected_symbol_storage_byte_count: size_bytes.len(),
-                        },
-                    )
-            })
-            .and_then(|symbol| {
-                device
-                    .copy_from_device(&symbol, 0, &mut size_bytes)
-                    .map_err(CudaKernelsError::DynamicSharedMemoryBytesNotRead)
-            })
-            .map(|()| c_uint::from_ne_bytes(size_bytes))
-    }
-
-    fn raise_dynamic_shared_memory_limit(
-        kernel: CudaKernel,
-        function: CudaFunction,
-        bytes: c_uint,
-    ) -> Result<c_uint, CudaKernelsError> {
-        c_int::try_from(bytes)
-            .ok()
-            .ok_or(
-                CudaKernelsError::DynamicSharedMemoryBytesNotRepresentableAsAttributeValue {
-                    kernel,
-                    bytes,
-                },
-            )
-            .and_then(|attribute_value| {
-                function
-                    .set_max_dynamic_shared_memory_bytes(attribute_value)
-                    .map(|()| bytes)
-                    .map_err(
-                        |source| CudaKernelsError::DynamicSharedMemoryLimitNotRaised {
-                            kernel,
-                            bytes,
-                            source,
-                        },
-                    )
-            })
-    }
-
-    fn unload_kernel(
-        LoadedKernel { kernel, module, .. }: LoadedKernel,
-    ) -> Result<(), CudaKernelsError> {
-        module
-            .unload()
-            .map_err(|source| CudaKernelsError::KernelModuleNotUnloaded { kernel, source })
     }
 
     fn validate_then_launch_and_await(
@@ -3168,82 +3012,5 @@ impl CudaKernels {
             .validate(fixed_shape)
             .and_then(|()| self.launch_kernel(launch, planned, DependentLaunch::AtCompletion))
             .and_then(|()| self.await_kernel(planned.kernel))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use mist_cuda_driver_api::cuda_device::CudaDevice;
-    use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
-    use mist_cuda_driver_api::cuda_module::CudaModule;
-    use mist_cuda_driver_api::cuda_status::CudaStatus;
-
-    use super::CudaKernels;
-    use crate::cuda_kernel::CudaKernel;
-    use crate::cuda_kernels_error::CudaKernelsError;
-
-    #[test]
-    fn a_kernel_function_absent_from_the_module_names_the_kernel() {
-        let device = CudaDevice::open(0).unwrap();
-
-        device.make_current().unwrap();
-
-        let module = CudaModule::loaded(CudaKernel::GatherEmbeddingRows.cubin()).unwrap();
-
-        assert!(matches!(
-            CudaKernels::kernel_function(CudaKernel::RmsNormRows, &module),
-            Err(CudaKernelsError::KernelFunctionNotFound {
-                kernel: CudaKernel::RmsNormRows,
-                source: CudaDriverError::ModuleFunctionNotFound(CudaStatus { code: 500 })
-            })
-        ));
-    }
-
-    #[test]
-    fn a_module_without_the_dynamic_shared_memory_symbol_names_the_kernel() {
-        let device = CudaDevice::open(0).unwrap();
-
-        device.make_current().unwrap();
-
-        let module = CudaModule::loaded(CudaKernel::GatherEmbeddingRows.cubin()).unwrap();
-
-        assert!(matches!(
-            CudaKernels::module_dynamic_shared_memory_bytes(
-                &device,
-                CudaKernel::GatherEmbeddingRows,
-                &module
-            ),
-            Err(CudaKernelsError::DynamicSharedMemoryBytesSymbolNotFound {
-                kernel: CudaKernel::GatherEmbeddingRows,
-                source: CudaDriverError::ModuleGlobalNotFound(CudaStatus { code: 500 })
-            })
-        ));
-    }
-
-    #[test]
-    fn a_dynamic_shared_memory_limit_past_the_device_names_the_kernel_and_its_bytes() {
-        let device = CudaDevice::open(0).unwrap();
-
-        device.make_current().unwrap();
-
-        let module = CudaModule::loaded(CudaKernel::AttendHeadsOverBf16KvCells.cubin()).unwrap();
-        let function = module
-            .function(CudaKernel::AttendHeadsOverBf16KvCells.function_name())
-            .unwrap();
-
-        assert!(matches!(
-            CudaKernels::raise_dynamic_shared_memory_limit(
-                CudaKernel::AttendHeadsOverBf16KvCells,
-                function,
-                1 << 20
-            ),
-            Err(CudaKernelsError::DynamicSharedMemoryLimitNotRaised {
-                kernel: CudaKernel::AttendHeadsOverBf16KvCells,
-                bytes: 1_048_576,
-                source: CudaDriverError::FunctionDynamicSharedMemoryLimitNotSet(CudaStatus {
-                    code: 1
-                })
-            })
-        ));
     }
 }
