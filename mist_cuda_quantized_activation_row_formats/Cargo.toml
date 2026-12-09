@@ -1,5 +1,6 @@
 [package]
 name = "mist_cuda_quantized_activation_row_formats"
+autotests = false
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true
@@ -7,6 +8,10 @@ version.workspace = true
 
 [lib]
 doctest = false
+
+[[test]]
+name = "mist_cuda_quantized_activation_row_formats"
+path = "tests/main.rs"
 
 [features]
 cuda = [
