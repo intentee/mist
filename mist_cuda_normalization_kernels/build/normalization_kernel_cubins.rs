@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
-use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
 
 use crate::normalization_kernel_build_script_error::NormalizationKernelBuildScriptError;
 
@@ -37,17 +36,12 @@ impl NormalizationKernelCubins {
     pub fn compile(&self) -> Result<(), NormalizationKernelBuildScriptError> {
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
+            include_directories: Vec::new(),
             system_include_directories: Vec::new(),
-            macro_definitions: vec![
-                MacroDefinition {
-                    name: "MIST_MAX_THREADS_PER_BLOCK".to_owned(),
-                    value: i64::from(MAX_THREADS_PER_BLOCK),
-                },
-                MacroDefinition {
-                    name: "MIST_RMS_NORM_MAX_VECTORS_PER_THREAD".to_owned(),
-                    value: i64::from(RMS_NORM_MAX_VECTORS_PER_THREAD),
-                },
-            ],
+            macro_definitions: vec![MacroDefinition {
+                name: "MIST_RMS_NORM_MAX_VECTORS_PER_THREAD",
+                value: RMS_NORM_MAX_VECTORS_PER_THREAD,
+            }],
         }
         .build(CudaToolkit::Cuda13_2, &self.out_dir)
         .map_err(NormalizationKernelBuildScriptError::KernelPackageNotBuilt)

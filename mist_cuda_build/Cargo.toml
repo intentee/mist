@@ -10,6 +10,8 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_cuda_cubin_kernel_launcher = { workspace = true }
+mist_cuda_kernel_buffer_argument_checks = { workspace = true }
 mist_dtype_f4_e2m1 = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
 mist_fp8_e4m3_token_quantization = { workspace = true }

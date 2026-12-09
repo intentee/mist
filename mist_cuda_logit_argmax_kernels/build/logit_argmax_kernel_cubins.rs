@@ -24,6 +24,7 @@ impl LogitArgmaxKernelCubins {
     pub fn compile(&self) -> Result<(), LogitArgmaxKernelBuildScriptError> {
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
+            include_directories: Vec::new(),
             system_include_directories: Vec::new(),
             macro_definitions: Vec::new(),
         }

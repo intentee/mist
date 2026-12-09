@@ -36,19 +36,20 @@ impl QuantizationCalibrationKernelCubins {
     pub fn compile(&self) -> Result<(), QuantizationCalibrationKernelBuildScriptError> {
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
+            include_directories: Vec::new(),
             system_include_directories: Vec::new(),
             macro_definitions: vec![
                 MacroDefinition {
-                    name: "MIST_GRAM_TILE_COLUMNS".to_owned(),
-                    value: i64::from(GRAM_TILE_COLUMNS),
+                    name: "MIST_GRAM_TILE_COLUMNS",
+                    value: GRAM_TILE_COLUMNS,
                 },
                 MacroDefinition {
-                    name: "MIST_GRAM_STAGED_ROWS".to_owned(),
-                    value: i64::from(GRAM_STAGED_ROWS),
+                    name: "MIST_GRAM_STAGED_ROWS",
+                    value: GRAM_STAGED_ROWS,
                 },
                 MacroDefinition {
-                    name: "MIST_GRAM_THREADS_PER_TILE_SIDE".to_owned(),
-                    value: i64::from(GRAM_THREADS_PER_TILE_SIDE),
+                    name: "MIST_GRAM_THREADS_PER_TILE_SIDE",
+                    value: GRAM_THREADS_PER_TILE_SIDE,
                 },
             ],
         }

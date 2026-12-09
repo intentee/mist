@@ -1,7 +1,7 @@
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MacroDefinition {
-    pub name: String,
-    pub value: i64,
+    pub name: &'static str,
+    pub value: u32,
 }
 
 impl MacroDefinition {

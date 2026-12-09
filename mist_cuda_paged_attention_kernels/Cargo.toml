@@ -39,7 +39,6 @@ thiserror = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.build-dependencies]
 mist_cuda_build = { workspace = true }
-mist_cuda_cubin_kernel_launcher = { workspace = true }
 
 [[test]]
 name = "mist_cuda_paged_attention_kernels"

@@ -2,6 +2,10 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 
+use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
+use mist_cuda_cubin_kernel_launcher::constants::RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK;
+use mist_cuda_cubin_kernel_launcher::constants::SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR;
+use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
 use mist_dtype_f4_e2m1::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
@@ -23,6 +27,7 @@ pub struct NvccCubinCompilation {
     pub gpu_architecture: CudaGpuArchitecture,
     pub cuda_toolkit: CudaToolkit,
     pub cpp_standard: CudaCppStandard,
+    pub include_directories: Vec<PathBuf>,
     pub system_include_directories: Vec<PathBuf>,
     pub macro_definitions: Vec<MacroDefinition>,
     pub temporary_directory: PathBuf,
@@ -53,6 +58,16 @@ impl NvccCubinCompilation {
             ]
             .into_iter()
             .chain(
+                self.include_directories
+                    .iter()
+                    .flat_map(|include_directory| {
+                        [
+                            "-I".to_owned(),
+                            directory.join(include_directory).display().to_string(),
+                        ]
+                    }),
+            )
+            .chain(
                 self.system_include_directories
                     .iter()
                     .flat_map(|system_include_directory| {
@@ -69,16 +84,16 @@ impl NvccCubinCompilation {
             .chain(
                 [
                     MacroDefinition {
-                        name: "MIST_CLANG_MAJOR".to_owned(),
-                        value: i64::from(clang_version.major_version()),
+                        name: "MIST_CLANG_MAJOR",
+                        value: clang_version.major_version(),
                     },
                     MacroDefinition {
-                        name: "MIST_CLANG_MINOR".to_owned(),
-                        value: i64::from(clang_version.minor_version()),
+                        name: "MIST_CLANG_MINOR",
+                        value: clang_version.minor_version(),
                     },
                     MacroDefinition {
-                        name: "MIST_CLANG_PATCHLEVEL".to_owned(),
-                        value: i64::from(clang_version.patch_version()),
+                        name: "MIST_CLANG_PATCHLEVEL",
+                        value: clang_version.patch_version(),
                     },
                 ]
                 .iter()
@@ -110,6 +125,11 @@ impl NvccCubinCompilation {
             .arg("-I")
             .arg(Path::new(SHARED_DEVICE_HEADERS_DIRECTORY))
             .args(
+                self.include_directories
+                    .iter()
+                    .flat_map(|include_directory| ["-I".as_ref(), include_directory.as_os_str()]),
+            )
+            .args(
                 self.system_include_directories
                     .iter()
                     .flat_map(|system_include_directory| {
@@ -136,24 +156,40 @@ impl NvccCubinCompilation {
     fn macro_arguments(&self) -> Vec<String> {
         [
             MacroDefinition {
-                name: "MIST_CUDART_VERSION".to_owned(),
-                value: i64::from(self.cuda_toolkit.cudart_version()),
+                name: "MIST_CUDART_VERSION",
+                value: self.cuda_toolkit.cudart_version(),
             },
             MacroDefinition {
-                name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS".to_owned(),
-                value: i64::from(F8E4m3Dtype::max_finite_magnitude().to_bits()),
+                name: "MIST_MAX_THREADS_PER_BLOCK",
+                value: MAX_THREADS_PER_BLOCK,
             },
             MacroDefinition {
-                name: "MIST_FP8_E4M3_MINIMUM_ALLOWED_TOKEN_SCALE_F32_BITS".to_owned(),
-                value: i64::from(Fp8E4m3TokenRow::minimum_allowed_scale().to_bits()),
+                name: "MIST_RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK",
+                value: RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK,
             },
             MacroDefinition {
-                name: "MIST_NVFP4_RECIPROCAL_OF_LARGEST_E2M1_MAGNITUDE_F32_BITS".to_owned(),
-                value: i64::from(reciprocal_of_largest_e2m1_magnitude().to_bits()),
+                name: "MIST_SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR",
+                value: SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR,
+            },
+            MacroDefinition {
+                name: "MIST_VECTOR_ACCESS_BYTES",
+                value: u32::from(VECTOR_ACCESS_BYTES),
+            },
+            MacroDefinition {
+                name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS",
+                value: F8E4m3Dtype::max_finite_magnitude().to_bits(),
+            },
+            MacroDefinition {
+                name: "MIST_FP8_E4M3_MINIMUM_ALLOWED_TOKEN_SCALE_F32_BITS",
+                value: Fp8E4m3TokenRow::minimum_allowed_scale().to_bits(),
+            },
+            MacroDefinition {
+                name: "MIST_NVFP4_RECIPROCAL_OF_LARGEST_E2M1_MAGNITUDE_F32_BITS",
+                value: reciprocal_of_largest_e2m1_magnitude().to_bits(),
             },
         ]
         .into_iter()
-        .chain(self.macro_definitions.iter().cloned())
+        .chain(self.macro_definitions.iter().copied())
         .map(|macro_definition| macro_definition.definition_argument())
         .collect()
     }

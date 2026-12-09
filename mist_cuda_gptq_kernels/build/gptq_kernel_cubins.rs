@@ -51,6 +51,7 @@ impl GptqKernelCubins {
     pub fn compile(&self) -> Result<(), GptqKernelBuildScriptError> {
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
+            include_directories: Vec::new(),
             system_include_directories: Vec::new(),
             macro_definitions: Self::macro_definitions(),
         }
@@ -66,28 +67,28 @@ impl GptqKernelCubins {
     fn macro_definitions() -> Vec<MacroDefinition> {
         vec![
             MacroDefinition {
-                name: "MIST_CHOLESKY_BLOCK_COLUMNS".to_owned(),
-                value: i64::from(Self::cholesky_block_columns()),
+                name: "MIST_CHOLESKY_BLOCK_COLUMNS",
+                value: Self::cholesky_block_columns(),
             },
             MacroDefinition {
-                name: "MIST_CHOLESKY_TRAILING_TILE_COLUMNS".to_owned(),
-                value: i64::from(CHOLESKY_TRAILING_TILE_COLUMNS),
+                name: "MIST_CHOLESKY_TRAILING_TILE_COLUMNS",
+                value: CHOLESKY_TRAILING_TILE_COLUMNS,
             },
             MacroDefinition {
-                name: "MIST_CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE".to_owned(),
-                value: i64::from(CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE),
+                name: "MIST_CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE",
+                value: CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE,
             },
             MacroDefinition {
-                name: "MIST_GPTQ_PENDING_UPDATE_TILE_SIDE".to_owned(),
-                value: i64::from(GPTQ_PENDING_UPDATE_TILE_SIDE),
+                name: "MIST_GPTQ_PENDING_UPDATE_TILE_SIDE",
+                value: GPTQ_PENDING_UPDATE_TILE_SIDE,
             },
             MacroDefinition {
-                name: "MIST_GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS".to_owned(),
-                value: i64::from(GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS),
+                name: "MIST_GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS",
+                value: GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS,
             },
             MacroDefinition {
-                name: "MIST_GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE".to_owned(),
-                value: i64::from(GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE),
+                name: "MIST_GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE",
+                value: GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE,
             },
         ]
     }

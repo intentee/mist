@@ -51,43 +51,44 @@ impl GatedDeltaRuleKernelCubins {
     pub fn compile(&self) -> Result<(), GatedDeltaRuleKernelBuildScriptError> {
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
+            include_directories: Vec::new(),
             system_include_directories: vec![PathBuf::from(VENDORED_CUTLASS_INCLUDE_DIRECTORY)],
             macro_definitions: vec![
                 MacroDefinition {
-                    name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),
-                    value: i64::from(CONVOLUTION_TOKEN_CHUNK_TOKENS),
+                    name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS",
+                    value: CONVOLUTION_TOKEN_CHUNK_TOKENS,
                 },
                 MacroDefinition {
-                    name: "MIST_CONVOLUTION_MAX_KERNEL_SIZE".to_owned(),
-                    value: i64::from(CONVOLUTION_MAX_KERNEL_SIZE),
+                    name: "MIST_CONVOLUTION_MAX_KERNEL_SIZE",
+                    value: CONVOLUTION_MAX_KERNEL_SIZE,
                 },
                 MacroDefinition {
-                    name: "MIST_DELTA_RULE_CHUNK_TOKENS".to_owned(),
-                    value: i64::from(DELTA_RULE_CHUNK_TOKENS),
+                    name: "MIST_DELTA_RULE_CHUNK_TOKENS",
+                    value: DELTA_RULE_CHUNK_TOKENS,
                 },
                 MacroDefinition {
-                    name: "MIST_DELTA_RULE_WARPS_PER_TILE".to_owned(),
-                    value: i64::from(DELTA_RULE_WARPS_PER_TILE),
+                    name: "MIST_DELTA_RULE_WARPS_PER_TILE",
+                    value: DELTA_RULE_WARPS_PER_TILE,
                 },
                 MacroDefinition {
-                    name: "MIST_DELTA_RULE_TILE_COLUMNS".to_owned(),
-                    value: i64::from(DELTA_RULE_TILE_COLUMNS),
+                    name: "MIST_DELTA_RULE_TILE_COLUMNS",
+                    value: DELTA_RULE_TILE_COLUMNS,
                 },
                 MacroDefinition {
-                    name: "MIST_DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY".to_owned(),
-                    value: i64::from(DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY),
+                    name: "MIST_DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY",
+                    value: DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY,
                 },
                 MacroDefinition {
-                    name: "MIST_DELTA_RULE_LARGEST_STAGED_COPY_BYTES".to_owned(),
-                    value: i64::from(DELTA_RULE_LARGEST_STAGED_COPY_BYTES),
+                    name: "MIST_DELTA_RULE_LARGEST_STAGED_COPY_BYTES",
+                    value: DELTA_RULE_LARGEST_STAGED_COPY_BYTES,
                 },
                 MacroDefinition {
-                    name: "MIST_DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY".to_owned(),
-                    value: i64::from(DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY),
+                    name: "MIST_DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY",
+                    value: DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY,
                 },
                 MacroDefinition {
-                    name: "MIST_DELTA_RULE_MAX_KEY_DIMENSION".to_owned(),
-                    value: i64::from(DELTA_RULE_MAX_KEY_DIMENSION),
+                    name: "MIST_DELTA_RULE_MAX_KEY_DIMENSION",
+                    value: DELTA_RULE_MAX_KEY_DIMENSION,
                 },
             ],
         }

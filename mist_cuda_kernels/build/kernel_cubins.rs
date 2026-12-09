@@ -6,10 +6,6 @@ use mist_cuda_build::constants::VENDORED_CUTLASS_INCLUDE_DIRECTORY;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
-use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
-use mist_cuda_cubin_kernel_launcher::constants::RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK;
-use mist_cuda_cubin_kernel_launcher::constants::SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR;
-use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
 
@@ -137,6 +133,7 @@ impl KernelCubins {
 
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
+            include_directories: Vec::new(),
             system_include_directories: vec![PathBuf::from(VENDORED_CUTLASS_INCLUDE_DIRECTORY)],
             macro_definitions: Self::all_kernel_macro_definitions(),
         }
@@ -156,96 +153,96 @@ impl KernelCubins {
     fn mma_tile_macro_definitions() -> Vec<MacroDefinition> {
         vec![
             MacroDefinition {
-                name: "MIST_MMA_OUTPUT_COLUMNS_PER_WARP".to_owned(),
-                value: i64::from(MMA_OUTPUT_COLUMNS_PER_WARP),
+                name: "MIST_MMA_OUTPUT_COLUMNS_PER_WARP",
+                value: MMA_OUTPUT_COLUMNS_PER_WARP,
             },
             MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP".to_owned(),
-                value: i64::from(MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP),
+                name: "MIST_MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP",
+                value: MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP,
             },
             MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP".to_owned(),
-                value: i64::from(MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP),
+                name: "MIST_MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP",
+                value: MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP,
             },
             MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS".to_owned(),
-                value: i64::from(MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+                name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS",
+                value: MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS,
             },
             MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES".to_owned(),
-                value: i64::from(MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES),
+                name: "MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES",
+                value: MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
             },
             MacroDefinition {
-                name: "MIST_MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS".to_owned(),
-                value: i64::from(MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS),
+                name: "MIST_MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS",
+                value: MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS,
             },
             MacroDefinition {
-                name: "MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS".to_owned(),
-                value: i64::from(MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS),
+                name: "MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS",
+                value: MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS,
             },
             MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_STAGING_WARPS".to_owned(),
-                value: i64::from(MMA_ROW_GRID_TILE_STAGING_WARPS),
+                name: "MIST_MMA_ROW_GRID_TILE_STAGING_WARPS",
+                value: MMA_ROW_GRID_TILE_STAGING_WARPS,
             },
             MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_TMA_STAGING_WARPS".to_owned(),
-                value: i64::from(MMA_ROW_GRID_TILE_TMA_STAGING_WARPS),
+                name: "MIST_MMA_ROW_GRID_TILE_TMA_STAGING_WARPS",
+                value: MMA_ROW_GRID_TILE_TMA_STAGING_WARPS,
             },
             MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS".to_owned(),
-                value: i64::from(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+                name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS",
+                value: MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
             },
             MacroDefinition {
-                name: "MIST_MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP".to_owned(),
-                value: i64::from(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP),
+                name: "MIST_MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP",
+                value: MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP,
             },
             MacroDefinition {
-                name: "MIST_MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP".to_owned(),
-                value: i64::from(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP),
+                name: "MIST_MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP",
+                value: MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP,
             },
             MacroDefinition {
-                name: "MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS".to_owned(),
-                value: i64::from(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+                name: "MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS",
+                value: MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS,
             },
             MacroDefinition {
-                name: "MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS".to_owned(),
-                value: i64::from(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+                name: "MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS",
+                value: MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
             },
             MacroDefinition {
-                name: "MIST_MMA_ACTIVATION_ROWS_PER_FRAGMENT".to_owned(),
-                value: i64::from(MMA_ACTIVATION_ROWS_PER_FRAGMENT),
+                name: "MIST_MMA_ACTIVATION_ROWS_PER_FRAGMENT",
+                value: MMA_ACTIVATION_ROWS_PER_FRAGMENT,
             },
             MacroDefinition {
-                name: "MIST_MMA_K_GROUP_ROW_BYTES".to_owned(),
-                value: i64::from(MMA_K_GROUP_ROW_BYTES),
+                name: "MIST_MMA_K_GROUP_ROW_BYTES",
+                value: MMA_K_GROUP_ROW_BYTES,
             },
             MacroDefinition {
-                name: "MIST_MMA_CHAIN_SEGMENT_COUNT".to_owned(),
-                value: i64::from(MMA_CHAIN_SEGMENT_COUNT),
+                name: "MIST_MMA_CHAIN_SEGMENT_COUNT",
+                value: MMA_CHAIN_SEGMENT_COUNT,
             },
             MacroDefinition {
-                name: "MIST_NVFP4_EXPERT_TILE_MMA_WARPS".to_owned(),
-                value: i64::from(NVFP4_EXPERT_TILE_MMA_WARPS),
+                name: "MIST_NVFP4_EXPERT_TILE_MMA_WARPS",
+                value: NVFP4_EXPERT_TILE_MMA_WARPS,
             },
             MacroDefinition {
-                name: "MIST_NVFP4_EXPERT_TILE_CHUNK_BUFFERS".to_owned(),
-                value: i64::from(NVFP4_EXPERT_TILE_CHUNK_BUFFERS),
+                name: "MIST_NVFP4_EXPERT_TILE_CHUNK_BUFFERS",
+                value: NVFP4_EXPERT_TILE_CHUNK_BUFFERS,
             },
             MacroDefinition {
-                name: "MIST_NVFP4_EXPERT_TILE_ROW_FRAGMENTS".to_owned(),
-                value: i64::from(NVFP4_EXPERT_TILE_ROW_FRAGMENTS),
+                name: "MIST_NVFP4_EXPERT_TILE_ROW_FRAGMENTS",
+                value: NVFP4_EXPERT_TILE_ROW_FRAGMENTS,
             },
             MacroDefinition {
-                name: "MIST_MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES".to_owned(),
-                value: i64::from(MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES),
+                name: "MIST_MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES",
+                value: MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES,
             },
             MacroDefinition {
-                name: "MIST_MMA_TALL_TILE_ROW_FRAGMENTS".to_owned(),
-                value: i64::from(MMA_TALL_TILE_ROW_FRAGMENTS),
+                name: "MIST_MMA_TALL_TILE_ROW_FRAGMENTS",
+                value: MMA_TALL_TILE_ROW_FRAGMENTS,
             },
             MacroDefinition {
-                name: "MIST_MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH".to_owned(),
-                value: i64::from(MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH),
+                name: "MIST_MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH",
+                value: MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH,
             },
         ]
     }
@@ -253,56 +250,40 @@ impl KernelCubins {
     fn projection_macro_definitions() -> Vec<MacroDefinition> {
         vec![
             MacroDefinition {
-                name: "MIST_MAX_EXPERT_COUNT".to_owned(),
-                value: i64::from(MAX_EXPERT_COUNT),
+                name: "MIST_MAX_EXPERT_COUNT",
+                value: MAX_EXPERT_COUNT,
             },
             MacroDefinition {
-                name: "MIST_MAX_EXPERTS_PER_TOKEN".to_owned(),
-                value: i64::from(MAX_EXPERTS_PER_TOKEN),
+                name: "MIST_MAX_EXPERTS_PER_TOKEN",
+                value: MAX_EXPERTS_PER_TOKEN,
             },
             MacroDefinition {
-                name: "MIST_MAX_THREADS_PER_BLOCK".to_owned(),
-                value: i64::from(MAX_THREADS_PER_BLOCK),
+                name: "MIST_SPLIT_OUTPUT_SEGMENT_COUNT",
+                value: SPLIT_OUTPUT_SEGMENT_COUNT,
             },
             MacroDefinition {
-                name: "MIST_SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR".to_owned(),
-                value: i64::from(SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR),
+                name: "MIST_PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP",
+                value: PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP,
             },
             MacroDefinition {
-                name: "MIST_RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK".to_owned(),
-                value: i64::from(RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK),
+                name: "MIST_PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS",
+                value: PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS,
             },
             MacroDefinition {
-                name: "MIST_SPLIT_OUTPUT_SEGMENT_COUNT".to_owned(),
-                value: i64::from(SPLIT_OUTPUT_SEGMENT_COUNT),
+                name: "MIST_PROJECTION_TILE_ROWS",
+                value: PROJECTION_TILE_ROWS,
             },
             MacroDefinition {
-                name: "MIST_PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP".to_owned(),
-                value: i64::from(PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP),
+                name: "MIST_PROJECTION_TILE_WARPS",
+                value: PROJECTION_TILE_WARPS,
             },
             MacroDefinition {
-                name: "MIST_PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS".to_owned(),
-                value: i64::from(PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS),
+                name: "MIST_PROJECTION_TILE_COLUMNS_PER_WARP",
+                value: PROJECTION_TILE_COLUMNS_PER_WARP,
             },
             MacroDefinition {
-                name: "MIST_PROJECTION_TILE_ROWS".to_owned(),
-                value: i64::from(PROJECTION_TILE_ROWS),
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_TILE_WARPS".to_owned(),
-                value: i64::from(PROJECTION_TILE_WARPS),
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_TILE_COLUMNS_PER_WARP".to_owned(),
-                value: i64::from(PROJECTION_TILE_COLUMNS_PER_WARP),
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_TILE_CHUNK_INPUT_COLUMNS".to_owned(),
-                value: i64::from(PROJECTION_TILE_CHUNK_INPUT_COLUMNS),
-            },
-            MacroDefinition {
-                name: "MIST_VECTOR_ACCESS_BYTES".to_owned(),
-                value: i64::from(VECTOR_ACCESS_BYTES),
+                name: "MIST_PROJECTION_TILE_CHUNK_INPUT_COLUMNS",
+                value: PROJECTION_TILE_CHUNK_INPUT_COLUMNS,
             },
         ]
     }

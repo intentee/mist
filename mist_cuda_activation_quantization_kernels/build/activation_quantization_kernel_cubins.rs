@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
-use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
 
 use crate::activation_quantization_kernel_build_script_error::ActivationQuantizationKernelBuildScriptError;
 
@@ -29,16 +28,12 @@ impl ActivationQuantizationKernelCubins {
     pub fn compile(&self) -> Result<(), ActivationQuantizationKernelBuildScriptError> {
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
+            include_directories: Vec::new(),
             system_include_directories: Vec::new(),
             macro_definitions: vec![
                 MacroDefinition {
-                    name: "MIST_VECTOR_ACCESS_BYTES".to_owned(),
-                    value: i64::from(VECTOR_ACCESS_BYTES),
-                },
-                MacroDefinition {
-                    name: "MIST_FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD"
-                        .to_owned(),
-                    value: i64::from(FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD),
+                    name: "MIST_FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD",
+                    value: FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD,
                 },
             ],
         }

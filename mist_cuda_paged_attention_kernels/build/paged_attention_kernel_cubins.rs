@@ -6,7 +6,6 @@ use mist_cuda_build::constants::VENDORED_CUTLASS_INCLUDE_DIRECTORY;
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
-use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
 
 use crate::paged_attention_kernel_build_script_error::PagedAttentionKernelBuildScriptError;
 
@@ -53,43 +52,40 @@ impl PagedAttentionKernelCubins {
     pub fn compile(&self) -> Result<(), PagedAttentionKernelBuildScriptError> {
         CudaKernelPackage {
             kernel_names: KERNEL_NAMES.to_vec(),
+            include_directories: Vec::new(),
             system_include_directories: vec![PathBuf::from(VENDORED_CUTLASS_INCLUDE_DIRECTORY)],
             macro_definitions: vec![
-                MacroDefinition {
-                    name: "MIST_MAX_THREADS_PER_BLOCK".to_owned(),
-                    value: i64::from(MAX_THREADS_PER_BLOCK),
-                },
             MacroDefinition {
-                name: "MIST_ATTENTION_KEY_TILE_KEYS".to_owned(),
-                value: i64::from(ATTENTION_KEY_TILE_KEYS),
+                name: "MIST_ATTENTION_KEY_TILE_KEYS",
+                value: ATTENTION_KEY_TILE_KEYS,
             },
             MacroDefinition {
-                name: "MIST_ATTENTION_KEY_SPLIT_KEYS".to_owned(),
-                value: i64::from(ATTENTION_KEY_SPLIT_KEYS),
+                name: "MIST_ATTENTION_KEY_SPLIT_KEYS",
+                value: ATTENTION_KEY_SPLIT_KEYS,
             },
             MacroDefinition {
-                name: "MIST_ATTENTION_QUERY_TILE_MAX_TOKENS".to_owned(),
-                value: i64::from(ATTENTION_QUERY_TILE_MAX_TOKENS),
+                name: "MIST_ATTENTION_QUERY_TILE_MAX_TOKENS",
+                value: ATTENTION_QUERY_TILE_MAX_TOKENS,
             },
             MacroDefinition {
-                name: "MIST_ATTENTION_MAX_HEAD_DIMENSION".to_owned(),
-                value: i64::from(ATTENTION_MAX_HEAD_DIMENSION),
+                name: "MIST_ATTENTION_MAX_HEAD_DIMENSION",
+                value: ATTENTION_MAX_HEAD_DIMENSION,
             },
             MacroDefinition {
-                name: "MIST_ATTENTION_WARPS".to_owned(),
-                value: i64::from(ATTENTION_WARPS),
+                name: "MIST_ATTENTION_WARPS",
+                value: ATTENTION_WARPS,
             },
             MacroDefinition {
-                name: "MIST_ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK".to_owned(),
-                value: i64::from(ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK),
+                name: "MIST_ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK",
+                value: ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK,
             },
             MacroDefinition {
-                name: "MIST_ATTENTION_MMA_ROWS".to_owned(),
-                value: i64::from(ATTENTION_MMA_ROWS),
+                name: "MIST_ATTENTION_MMA_ROWS",
+                value: ATTENTION_MMA_ROWS,
             },
             MacroDefinition {
-                name: "MIST_ATTENTION_MMA_COLUMNS".to_owned(),
-                value: i64::from(ATTENTION_MMA_COLUMNS),
+                name: "MIST_ATTENTION_MMA_COLUMNS",
+                value: ATTENTION_MMA_COLUMNS,
             },
             ],
         }

@@ -2218,6 +2218,8 @@ dependencies = [
 name = "mist_cuda_build"
 version = "0.1.0"
 dependencies = [
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_kernel_buffer_argument_checks",
  "mist_dtype_f4_e2m1",
  "mist_dtype_f8_e4m3",
  "mist_fp8_e4m3_token_quantization",

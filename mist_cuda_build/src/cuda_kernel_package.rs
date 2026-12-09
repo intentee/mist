@@ -16,12 +16,13 @@ use crate::nvcc_cubin_compilation::NvccCubinCompilation;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaKernelPackage {
     pub kernel_names: Vec<&'static str>,
+    pub include_directories: Vec<PathBuf>,
     pub system_include_directories: Vec<PathBuf>,
     pub macro_definitions: Vec<MacroDefinition>,
 }
 
 impl CudaKernelPackage {
-    /// Tells cargo to rerun the build when a kernel source, an include directory or the pinned toolchain header changes, compiles every kernel into `<name>.cubin` in `out_dir`, and writes the kernels' clang compile commands to `compile_commands.json` and a `kernel_function_name!` macro mapping each name to its function name to `kernel_function_names.rs` there.
+    /// Tells cargo to rerun the build when a kernel source, an include directory, a system include directory or the pinned toolchain header changes, compiles every kernel into `<name>.cubin` in `out_dir`, and writes the kernels' clang compile commands to `compile_commands.json` and a `kernel_function_name!` macro mapping each name to its function name to `kernel_function_names.rs` there.
     ///
     /// # Errors
     ///
@@ -39,6 +40,7 @@ impl CudaKernelPackage {
                 gpu_architecture: CudaGpuArchitecture::Sm120a,
                 cuda_toolkit,
                 cpp_standard: CudaCppStandard::Cpp17,
+                include_directories: self.include_directories.clone(),
                 system_include_directories: self.system_include_directories.clone(),
                 macro_definitions: self.macro_definitions.clone(),
                 temporary_directory: temporary_directory.clone(),
@@ -83,8 +85,9 @@ impl CudaKernelPackage {
     fn declare_rerun_inputs(&self) {
         println!("cargo::rerun-if-changed=kernels");
         println!("cargo::rerun-if-changed={SHARED_DEVICE_HEADERS_DIRECTORY}");
-        self.system_include_directories
+        self.include_directories
             .iter()
+            .chain(&self.system_include_directories)
             .for_each(|directory| println!("cargo::rerun-if-changed={}", directory.display()));
     }
 
