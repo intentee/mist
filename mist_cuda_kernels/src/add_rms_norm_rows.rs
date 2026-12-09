@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
@@ -10,7 +11,6 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::rms_norm_vector_layout::RmsNormVectorLayout;
 use crate::rms_norm_vector_operand::RmsNormVectorOperand;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AddRmsNormRows<TCount = NonZeroU32> {

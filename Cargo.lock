@@ -2291,6 +2291,7 @@ dependencies = [
 name = "mist_cuda_cubin_kernel_launcher"
 version = "0.1.0"
 dependencies = [
+ "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "thiserror",
 ]

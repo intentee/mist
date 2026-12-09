@@ -1,7 +1,8 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
+
 use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
-use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::constants::PROJECTION_TILE;
 use crate::constants::RMS_NORM_MAX_VECTORS_PER_THREAD;
 use crate::cuda_kernel::CudaKernel;

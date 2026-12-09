@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
@@ -9,7 +10,6 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::token_row_columns::TokenRowColumns;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RouteTokens<TCount = NonZeroU32> {

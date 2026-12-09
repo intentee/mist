@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::kv_cache_element::KvCacheElement;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KvCells {

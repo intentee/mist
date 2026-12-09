@@ -1,8 +1,8 @@
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::cuda_kernel::CudaKernel;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_launch::KernelLaunch;
 
 #[derive(Clone, Copy, Debug)]

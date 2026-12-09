@@ -1,6 +1,11 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::constants::MAX_GRID_BLOCK_COUNT_Y;
+use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
@@ -10,7 +15,7 @@ use crate::constants::DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 use crate::constants::DELTA_RULE_LARGEST_STAGED_COPY_BYTES;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_TILE_COLUMNS;
-use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
+use crate::constants::DELTA_RULE_WARPS_PER_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
@@ -21,7 +26,6 @@ use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBuf
 use crate::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use crate::slotted_sequences::SlottedSequences;
 use crate::token_row_columns::TokenRowColumns;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
@@ -57,6 +61,26 @@ impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
 }
 
 impl GatedDeltaRuleHeads {
+    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        let DeltaRuleStates {
+            value_head_count,
+            value_dimension,
+            ..
+        } = self.states;
+
+        FixedLaunchShape {
+            block_count_y: value_head_count.get().saturating_mul(
+                value_dimension
+                    .get()
+                    .div_ceil(DELTA_RULE_TILE_COLUMNS.get()),
+            ),
+            threads_per_block: DELTA_RULE_WARPS_PER_TILE
+                .get()
+                .saturating_mul(THREADS_PER_WARP),
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) fn kernel(&self) -> CudaKernel {
         if self.token_inputs.token_count == self.sequences.sequence_count {
             CudaKernel::GatedDeltaRuleHeadsOfOneNewTokenPerSequence

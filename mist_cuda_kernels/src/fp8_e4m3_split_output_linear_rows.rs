@@ -1,7 +1,9 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 
@@ -11,16 +13,16 @@ use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
 use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
+use crate::projection_grid::ProjectionGrid;
+use crate::projection_launch_shape::ProjectionLaunchShape;
+use crate::projection_operand_alignment::ProjectionOperandAlignment;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments::ProjectionOutputSegments;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
-use crate::row_tiling::RowTiling;
 use crate::tensor_map_layout::TensorMapLayout;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fp8E4m3SplitOutputLinearRows<TCount = NonZeroU32> {
@@ -56,17 +58,18 @@ impl<TCount> Fp8E4m3SplitOutputLinearRows<TCount> {
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
         let output_column_count = self.output_segments.output_column_count();
 
-        FixedLaunchShape::of_projection(
+        ProjectionLaunchShape::of_output_columns(
             FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
             output_column_count,
-            RowTiling::of_projection_operands(
-                self.input_rows.code_rows,
-                self.weight.code_rows,
-                self.input_column_count,
+            ProjectionOperandAlignment {
+                input_rows: self.input_rows.code_rows,
+                weight: self.weight.code_rows,
+                input_column_count: self.input_column_count,
                 output_column_count,
-                FP8_E4M3_LINEAR_ROWS_KERNEL,
-            ),
+            }
+            .row_tiling(FP8_E4M3_LINEAR_ROWS_KERNEL),
         )
+        .fixed_shape
     }
 }
 
@@ -75,8 +78,11 @@ impl Fp8E4m3SplitOutputLinearRows {
         &self,
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch<CudaKernel> {
-        fixed_shape.planned_projection_launch(
-            FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
+        ProjectionLaunchShape {
+            kernels: FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
+            fixed_shape,
+        }
+        .planned_launch(
             self.row_count,
             self.input_column_count,
             self.output_segments.output_column_count(),
@@ -98,18 +104,22 @@ impl Fp8E4m3SplitOutputLinearRows {
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
-        fixed_shape
-            .ensure_projection_grid(
-                FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS
-                    .kernel_with_most_output_column_blocks(),
-            )
-            .and_then(|()| {
-                fixed_shape
-                    .ensure_projection_staging(FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS)
-            })
-            .and_then(|()| {
-                self.validate_buffers_reported_as(FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES)
-            })
+        ProjectionGrid {
+            kernel: FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS
+                .kernel_with_most_output_column_blocks(),
+            fixed_shape,
+        }
+        .ensure_within_grid_limit()
+        .and_then(|()| {
+            ProjectionLaunchShape {
+                kernels: FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
+                fixed_shape,
+            }
+            .ensure_staging()
+        })
+        .and_then(|()| {
+            self.validate_buffers_reported_as(FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES)
+        })
     }
     pub(crate) fn validate_buffers_reported_as(
         &self,

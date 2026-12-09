@@ -1,6 +1,10 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
+use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
@@ -9,11 +13,11 @@ use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
-use crate::row_tiling::RowTiling;
-use crate::without_buffers::WithoutBuffers;
+use crate::projection_grid::ProjectionGrid;
+use crate::projection_kernels::ProjectionKernels;
+use crate::projection_launch_shape::ProjectionLaunchShape;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LowRankUpdatedLinearRows<TCount = NonZeroU32> {
@@ -46,6 +50,27 @@ impl<TCount: CountExpression> LowRankUpdatedLinearRows<TCount> {
 }
 
 impl LowRankUpdatedLinearRows {
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch<CudaKernel> {
+        let LinearRows {
+            row_count,
+            input_column_count,
+            output_column_count,
+            ..
+        } = self.linear_rows;
+
+        ProjectionLaunchShape {
+            kernels: ProjectionKernels::RowsAndRowTiles {
+                rows_kernel: CudaKernel::LowRankUpdatedLinearRows,
+                row_tiles_kernel: CudaKernel::LowRankUpdatedLinearRowTiles,
+            },
+            fixed_shape,
+        }
+        .planned_launch(row_count, input_column_count, output_column_count)
+    }
+
     pub(crate) fn row_tiling(&self) -> RowTiling {
         let &Self {
             linear_rows,
@@ -95,54 +120,58 @@ impl LowRankUpdatedLinearRows {
             rank.get(),
         ];
 
-        fixed_shape
-            .ensure_projection_grid(CudaKernel::LowRankUpdatedLinearRows)
-            .and_then(|()| {
-                [
-                    BufferRequirement {
-                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsInputRows,
-                        allocation: input_rows,
-                        required_byte_count: checked_region_byte_count(
-                            &[row_count, input_column_count],
-                            size_of::<u16>(),
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsWeight,
-                        allocation: weight,
-                        required_byte_count: checked_region_byte_count(
-                            &[output_column_count_value, input_column_count],
-                            size_of::<u16>(),
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsLowRankRows,
-                        allocation: low_rank_rows,
-                        required_byte_count: checked_region_byte_count(
-                            &[row_count, rank],
-                            size_of::<f32>(),
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsUpWeight,
-                        allocation: up_weight,
-                        required_byte_count: checked_region_byte_count(
-                            &[output_column_count_value, rank],
-                            size_of::<f32>(),
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsOutputRows,
-                        allocation: output_rows,
-                        required_byte_count: checked_region_byte_count(
-                            &[row_count, output_column_count_value],
-                            size_of::<u16>(),
-                        ),
-                    },
-                ]
-                .into_iter()
-                .try_for_each(BufferRequirement::ensure_satisfied)
-            })
+        ProjectionGrid {
+            kernel: CudaKernel::LowRankUpdatedLinearRows,
+
+            fixed_shape,
+        }
+        .ensure_within_grid_limit()
+        .and_then(|()| {
+            [
+                BufferRequirement {
+                    argument: KernelBufferArgument::LowRankUpdatedLinearRowsInputRows,
+                    allocation: input_rows,
+                    required_byte_count: checked_region_byte_count(
+                        &[row_count, input_column_count],
+                        size_of::<u16>(),
+                    ),
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::LowRankUpdatedLinearRowsWeight,
+                    allocation: weight,
+                    required_byte_count: checked_region_byte_count(
+                        &[output_column_count_value, input_column_count],
+                        size_of::<u16>(),
+                    ),
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::LowRankUpdatedLinearRowsLowRankRows,
+                    allocation: low_rank_rows,
+                    required_byte_count: checked_region_byte_count(
+                        &[row_count, rank],
+                        size_of::<f32>(),
+                    ),
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::LowRankUpdatedLinearRowsUpWeight,
+                    allocation: up_weight,
+                    required_byte_count: checked_region_byte_count(
+                        &[output_column_count_value, rank],
+                        size_of::<f32>(),
+                    ),
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::LowRankUpdatedLinearRowsOutputRows,
+                    allocation: output_rows,
+                    required_byte_count: checked_region_byte_count(
+                        &[row_count, output_column_count_value],
+                        size_of::<u16>(),
+                    ),
+                },
+            ]
+            .into_iter()
+            .try_for_each(BufferRequirement::ensure_satisfied)
+        })
     }
 }
 

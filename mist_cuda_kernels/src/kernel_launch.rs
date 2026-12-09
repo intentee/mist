@@ -1,7 +1,9 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
@@ -17,9 +19,7 @@ use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::ROUTER_LOGIT_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::delta_rule_states::DeltaRuleStates;
 use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
@@ -34,6 +34,7 @@ use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHead
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
+use crate::projection_launch_shape::ProjectionLaunchShape;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::rms_norm_rows::RmsNormRows;
@@ -43,7 +44,6 @@ use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
-use crate::without_buffers::WithoutBuffers;
 use crate::write_kv_cells::WriteKvCells;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -188,18 +188,7 @@ impl KernelLaunch {
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.fixed_launch_shape(),
             Self::LogitRows(projection) => projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KERNEL),
-            Self::AttendHeads(AttendHeads {
-                query_head_count,
-                kv_cells:
-                    KvCells {
-                        key_value_head_count,
-                        ..
-                    },
-                ..
-            }) => FixedLaunchShape::attention_row_blocks_of_every_key_value_head(
-                *query_head_count,
-                *key_value_head_count,
-            ),
+            Self::AttendHeads(arguments) => arguments.fixed_launch_shape(),
             Self::DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines {
                 rotated_pair_count,
                 ..
@@ -215,10 +204,12 @@ impl KernelLaunch {
                 projection.fixed_launch_shape(F32_WEIGHT_LOGIT_ROWS_KERNEL)
             }
             Self::LinearRows(projection) => projection.fixed_launch_shape(LINEAR_ROWS_KERNEL),
-            Self::LowRankUpdatedLinearRows(arguments) => FixedLaunchShape::projection(
-                arguments.linear_rows.output_column_count,
-                arguments.row_tiling(),
-            ),
+            Self::LowRankUpdatedLinearRows(arguments) => {
+                ProjectionLaunchShape::rows_kernel_fixed_launch_shape(
+                    arguments.linear_rows.output_column_count,
+                    arguments.row_tiling(),
+                )
+            }
             Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
@@ -243,15 +234,7 @@ impl KernelLaunch {
                 FixedLaunchShape::warp_per_row(GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK)
             }
             Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.fixed_launch_shape(),
-            Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
-                states:
-                    DeltaRuleStates {
-                        value_head_count,
-                        value_dimension,
-                        ..
-                    },
-                ..
-            }) => FixedLaunchShape::delta_rule_tiles(*value_head_count, *value_dimension),
+            Self::GatedDeltaRuleHeads(arguments) => arguments.fixed_launch_shape(),
             Self::CombineExpertOutputs(CombineExpertOutputs { column_count, .. })
             | Self::GatherEmbeddingRows(GatherEmbeddingRows { column_count, .. })
             | Self::GatherF32EmbeddingRows(GatherEmbeddingRows { column_count, .. }) => {
@@ -338,14 +321,7 @@ impl KernelLaunch {
             Self::LinearRows(projection) => {
                 projection.planned_launch(LINEAR_ROWS_KERNEL, fixed_shape)
             }
-            Self::LowRankUpdatedLinearRows(LowRankUpdatedLinearRows {
-                linear_rows: LinearRows { row_count, .. },
-                ..
-            }) => fixed_shape.planned_rows_or_row_tiles_launch(
-                *row_count,
-                CudaKernel::LowRankUpdatedLinearRows,
-                CudaKernel::LowRankUpdatedLinearRowTiles,
-            ),
+            Self::LowRankUpdatedLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::Nvfp4LinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::Calibration(launch) => launch.planned_launch(fixed_shape),
             Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { token_count, .. }) => {

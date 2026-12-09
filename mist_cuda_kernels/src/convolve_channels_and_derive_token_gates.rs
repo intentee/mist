@@ -2,15 +2,39 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
+use crate::constants::CONVOLUTION_CHANNEL_BLOCK_THREADS;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::segment_chunks::SegmentChunks;
-use crate::without_buffers::WithoutBuffers;
+
+const fn convolution_channel_blocks_fixed_launch_shape(
+    channel_count: NonZeroU32,
+) -> FixedLaunchShape {
+    let channel_threads = if channel_count.get() < CONVOLUTION_CHANNEL_BLOCK_THREADS {
+        channel_count.get()
+    } else {
+        CONVOLUTION_CHANNEL_BLOCK_THREADS
+    };
+    let threads_per_block = if channel_threads < THREADS_PER_WARP {
+        THREADS_PER_WARP
+    } else {
+        channel_threads
+    };
+
+    FixedLaunchShape {
+        block_count_y: channel_count.get().div_ceil(threads_per_block),
+        threads_per_block,
+        row_tiling: RowTiling::Unavailable,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConvolveChannelsAndDeriveTokenGates<TCount = NonZeroU32> {
@@ -35,7 +59,7 @@ impl<TCount: CountExpression> ConvolveChannelsAndDeriveTokenGates<TCount> {
 
 impl ConvolveChannelsAndDeriveTokenGates {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::convolution_channel_blocks(self.convolution.states.channel_count)
+        convolution_channel_blocks_fixed_launch_shape(self.convolution.states.channel_count)
     }
 
     pub(crate) const fn planned_launch(

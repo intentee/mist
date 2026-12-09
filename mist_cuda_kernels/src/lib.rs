@@ -71,8 +71,6 @@ pub mod expert_routing;
 #[cfg(feature = "cuda")]
 pub mod expert_tiles;
 #[cfg(feature = "cuda")]
-mod fixed_launch_shape;
-#[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows;
 #[cfg(feature = "cuda")]
 mod fp8_e4m3_split_output_buffer_names;
@@ -173,9 +171,15 @@ pub mod paired_fp8_e4m3_and_bf16_projections;
 #[cfg(feature = "cuda")]
 mod paired_projection_tensor_maps;
 #[cfg(feature = "cuda")]
+mod projection_grid;
+#[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
 mod projection_kernels;
+#[cfg(feature = "cuda")]
+mod projection_launch_shape;
+#[cfg(feature = "cuda")]
+mod projection_operand_alignment;
 #[cfg(feature = "cuda")]
 pub mod projection_output_segment;
 #[cfg(feature = "cuda")]
@@ -202,8 +206,6 @@ mod round_planned_launches;
 pub mod route_tokens;
 #[cfg(feature = "cuda")]
 mod row_grid_operand_tensor_maps;
-#[cfg(feature = "cuda")]
-mod row_tiling;
 #[cfg(feature = "cuda")]
 pub mod scatter_rows;
 #[cfg(feature = "cuda")]
@@ -232,7 +234,5 @@ pub mod tensor_map_layout;
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]
 pub mod token_row_columns;
-#[cfg(feature = "cuda")]
-mod without_buffers;
 #[cfg(feature = "cuda")]
 pub mod write_kv_cells;

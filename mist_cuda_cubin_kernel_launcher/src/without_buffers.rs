@@ -1,6 +1,7 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 pub trait WithoutBuffers {
+    #[must_use]
     fn without_buffers(self) -> Self;
 }
 

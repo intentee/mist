@@ -45,6 +45,7 @@ thiserror = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.build-dependencies]
 mist_cuda_build = { workspace = true }
+mist_cuda_cubin_kernel_launcher = { workspace = true }
 mist_dtype_f4_e2m1 = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
 mist_fp8_e4m3_token_quantization = { workspace = true }

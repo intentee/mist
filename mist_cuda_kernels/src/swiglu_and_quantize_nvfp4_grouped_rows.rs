@@ -2,7 +2,12 @@ use std::iter;
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
+use mist_cuda_cubin_kernel_launcher::constants::WARP_SCHEDULERS_PER_MULTIPROCESSOR;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
@@ -14,12 +19,26 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_row_blocks::Nvfp4RowBlocks;
 use crate::token_row_columns::TokenRowColumns;
-use crate::without_buffers::WithoutBuffers;
+
+const fn thread_per_expert_tile_nvfp4_block_fixed_launch_shape(
+    row_bytes: Nvfp4RowBytes,
+) -> FixedLaunchShape {
+    let block_scale_byte_count = row_bytes.block_scale_byte_count();
+    let threads_per_block = WARP_SCHEDULERS_PER_MULTIPROCESSOR.saturating_mul(THREADS_PER_WARP);
+
+    FixedLaunchShape {
+        block_count_y: PROJECTION_TILE
+            .nvfp4_expert_tile_rows
+            .saturating_mul(block_scale_byte_count.get())
+            .div_ceil(threads_per_block),
+        threads_per_block,
+        row_tiling: RowTiling::Unavailable,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluAndQuantizeNvfp4GroupedRows<TCount = NonZeroU32> {
@@ -62,9 +81,7 @@ impl<TCount: CountExpression> SwigluAndQuantizeNvfp4GroupedRows<TCount> {
 
 impl SwigluAndQuantizeNvfp4GroupedRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::thread_per_expert_tile_nvfp4_block_in_blocks_of_one_warp_per_scheduler(
-            self.row_bytes,
-        )
+        thread_per_expert_tile_nvfp4_block_fixed_launch_shape(self.row_bytes)
     }
 
     pub(crate) const fn planned_launch(

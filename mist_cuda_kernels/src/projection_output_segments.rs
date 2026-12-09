@@ -1,9 +1,10 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
+
 use crate::constants::SPLIT_OUTPUT_SEGMENT_COUNT;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProjectionOutputSegments {

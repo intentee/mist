@@ -1,7 +1,12 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::constants::MAX_GRID_BLOCK_COUNT_Y;
+use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
@@ -11,19 +16,28 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY;
-use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use crate::delta_rule_states::DeltaRuleStates;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 use crate::token_row_columns::TokenRowColumns;
-use crate::without_buffers::WithoutBuffers;
+
+const fn delta_rule_chunk_warps_fixed_launch_shape(
+    query_key_head_count: NonZeroU32,
+) -> FixedLaunchShape {
+    FixedLaunchShape {
+        block_count_y: query_key_head_count.get(),
+        threads_per_block: DELTA_RULE_CHUNK_TOKENS
+            .get()
+            .saturating_mul(THREADS_PER_WARP),
+        row_tiling: RowTiling::Unavailable,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount = NonZeroU32> {
@@ -95,7 +109,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
     }
 
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::delta_rule_chunk_warps(self.states.query_key_head_count)
+        delta_rule_chunk_warps_fixed_launch_shape(self.states.query_key_head_count)
     }
 
     pub(crate) const fn planned_launch(

@@ -1,7 +1,10 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
@@ -13,12 +16,12 @@ use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::projection_grid::ProjectionGrid;
 use crate::projection_kernel::ProjectionKernel;
+use crate::projection_launch_shape::ProjectionLaunchShape;
+use crate::projection_operand_alignment::ProjectionOperandAlignment;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
-use crate::row_tiling::RowTiling;
 use crate::tensor_map_layout::TensorMapLayout;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LinearRows<TCount = NonZeroU32> {
@@ -58,11 +61,12 @@ impl LinearRows {
         &self,
         projection_kernel: ProjectionKernel,
     ) -> FixedLaunchShape {
-        FixedLaunchShape::of_projection(
+        ProjectionLaunchShape::of_output_columns(
             projection_kernel.kernels,
             self.output_column_count,
             self.row_tiling(projection_kernel),
         )
+        .fixed_shape
     }
 
     pub(crate) const fn planned_launch(
@@ -70,8 +74,11 @@ impl LinearRows {
         ProjectionKernel { kernels, .. }: ProjectionKernel,
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch<CudaKernel> {
-        fixed_shape.planned_projection_launch(
+        ProjectionLaunchShape {
             kernels,
+            fixed_shape,
+        }
+        .planned_launch(
             self.row_count,
             self.input_column_count,
             self.output_column_count,
@@ -79,13 +86,13 @@ impl LinearRows {
     }
 
     pub(crate) fn row_tiling(&self, projection_kernel: ProjectionKernel) -> RowTiling {
-        RowTiling::of_projection_operands(
-            self.input_rows,
-            self.weight,
-            self.input_column_count,
-            self.output_column_count,
-            projection_kernel,
-        )
+        ProjectionOperandAlignment {
+            input_rows: self.input_rows,
+            weight: self.weight,
+            input_column_count: self.input_column_count,
+            output_column_count: self.output_column_count,
+        }
+        .row_tiling(projection_kernel)
     }
 
     pub(crate) fn tensor_maps_if_wide_enough_for_large_calls(
@@ -164,39 +171,49 @@ impl LinearRows {
             output_column_count.get(),
         ];
 
-        fixed_shape
-            .ensure_projection_grid(kernels.kernel_with_most_output_column_blocks())
-            .and_then(|()| fixed_shape.ensure_projection_staging(kernels))
-            .and_then(|()| {
-                [
-                    BufferRequirement {
-                        argument: input_rows_argument,
-                        allocation: input_rows,
-                        required_byte_count: checked_region_byte_count(
-                            &[row_count, input_column_count],
-                            input_element_bytes,
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: weight_argument,
-                        allocation: weight,
-                        required_byte_count: checked_region_byte_count(
-                            &[output_column_count, input_column_count],
-                            weight_element_bytes,
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: output_rows_argument,
-                        allocation: output_rows,
-                        required_byte_count: checked_region_byte_count(
-                            &[row_count, output_column_count],
-                            output_element_bytes,
-                        ),
-                    },
-                ]
-                .into_iter()
-                .try_for_each(BufferRequirement::ensure_satisfied)
-            })
+        ProjectionGrid {
+            kernel: kernels.kernel_with_most_output_column_blocks(),
+
+            fixed_shape,
+        }
+        .ensure_within_grid_limit()
+        .and_then(|()| {
+            ProjectionLaunchShape {
+                kernels,
+                fixed_shape,
+            }
+            .ensure_staging()
+        })
+        .and_then(|()| {
+            [
+                BufferRequirement {
+                    argument: input_rows_argument,
+                    allocation: input_rows,
+                    required_byte_count: checked_region_byte_count(
+                        &[row_count, input_column_count],
+                        input_element_bytes,
+                    ),
+                },
+                BufferRequirement {
+                    argument: weight_argument,
+                    allocation: weight,
+                    required_byte_count: checked_region_byte_count(
+                        &[output_column_count, input_column_count],
+                        weight_element_bytes,
+                    ),
+                },
+                BufferRequirement {
+                    argument: output_rows_argument,
+                    allocation: output_rows,
+                    required_byte_count: checked_region_byte_count(
+                        &[row_count, output_column_count],
+                        output_element_bytes,
+                    ),
+                },
+            ]
+            .into_iter()
+            .try_for_each(BufferRequirement::ensure_satisfied)
+        })
     }
 }
 

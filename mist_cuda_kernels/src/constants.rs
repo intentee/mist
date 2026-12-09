@@ -34,14 +34,9 @@ const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
         kernel: CudaKernel::SplitOutputLinearMmaLargeRowGridTilesStagedByTma,
         ..LINEAR_LARGE_CALL_ROW_GRID_TILES
     };
-/// The most thread blocks along grid y: `max_grid_dim_y` = 64 × 1024 − 1 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
-pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 /// The build script's `GRAM_*` shape constants (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const COLUMN_GRAM_KERNEL_SHAPES: ColumnGramKernelShapes =
     include!(concat!(env!("OUT_DIR"), "/column_gram_kernel_shapes.rs"));
-/// The build script's `MAX_THREADS_PER_BLOCK` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
-    include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 /// The build script's `RMS_NORM_MAX_VECTORS_PER_THREAD` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const RMS_NORM_MAX_VECTORS_PER_THREAD: c_uint = include!(concat!(
     env!("OUT_DIR"),
@@ -58,8 +53,6 @@ pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
 /// Rows of one gated RMS norm thread block, a warp each: 4 / 8 / 16 / 32 rows measured 49.4 / 49.7 / 50.8 / 71.7 µs per call on the 27B and 14.0 / 13.8 / 14.0 / 18.9 µs on the 0.8B at 2,048 tokens (TODO.md, "Gated RMS norm a warp per row").
 pub(crate) const GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK: NonZeroU32 =
     NonZeroU32::MIN.saturating_add(7);
-/// Warp schedulers per multiprocessor: each SM has four sub partitions with a warp scheduler each (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Streaming Multiprocessor").
-pub(crate) const WARP_SCHEDULERS_PER_MULTIPROCESSOR: c_uint = 4;
 /// The build script's `ATTENTION_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const ATTENTION_TILING: AttentionTiling =
     include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));

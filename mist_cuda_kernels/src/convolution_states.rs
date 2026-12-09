@@ -1,7 +1,8 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
+
 use crate::recurrent_state_fragments::RecurrentStateFragments;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConvolutionStates {

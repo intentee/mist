@@ -1,7 +1,11 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
@@ -12,12 +16,25 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
-use crate::without_buffers::WithoutBuffers;
+use crate::projection_grid::ProjectionGrid;
+
+const fn nvfp4_expert_tile_fixed_launch_shape(output_column_count: NonZeroU32) -> FixedLaunchShape {
+    FixedLaunchShape {
+        block_count_y: output_column_count.get().div_ceil(
+            PROJECTION_TILE
+                .mma_output_columns_per_warp
+                .saturating_mul(PROJECTION_TILE.nvfp4_expert_tile_mma_warps),
+        ),
+        threads_per_block: PROJECTION_TILE
+            .nvfp4_expert_tile_warps_with_staging
+            .saturating_mul(THREADS_PER_WARP),
+        row_tiling: RowTiling::Unavailable,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Nvfp4ExpertLinearRows<TCount = NonZeroU32> {
@@ -60,7 +77,7 @@ impl<TCount: CountExpression> Nvfp4ExpertLinearRows<TCount> {
 
 impl Nvfp4ExpertLinearRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::nvfp4_expert_tile_projection(self.output_column_count)
+        nvfp4_expert_tile_fixed_launch_shape(self.output_column_count)
     }
 
     pub(crate) const fn planned_launch(
@@ -82,7 +99,13 @@ impl Nvfp4ExpertLinearRows {
                 PROJECTION_TILE
                     .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
             })
-            .and_then(|()| fixed_shape.ensure_projection_grid(kernel))
+            .and_then(|()| {
+                ProjectionGrid {
+                    kernel,
+                    fixed_shape,
+                }
+                .ensure_within_grid_limit()
+            })
             .and_then(|()| self.ensure_whole_tile_accumulator_scales())
             .and_then(|()| {
                 PROJECTION_TILE.ensure_mma_operands_vector_aligned(kernel, &self.mma_operands())

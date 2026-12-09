@@ -1,8 +1,8 @@
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 
 use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
-use crate::fixed_launch_shape::FixedLaunchShape;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DeltaRuleInputGeometry<TCountExpression: CountExpression> {

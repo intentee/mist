@@ -2,7 +2,9 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
@@ -14,17 +16,17 @@ use crate::constants::PROJECTION_TILE;
 use crate::constants::TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::nvfp4_operand_tensor_maps::Nvfp4OperandTensorMaps;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
+use crate::projection_grid::ProjectionGrid;
+use crate::projection_launch_shape::ProjectionLaunchShape;
 use crate::tensor_map_box::TensorMapBox;
 use crate::tensor_map_global_rows::TensorMapGlobalRows;
 use crate::tensor_map_layout::TensorMapLayout;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
@@ -67,7 +69,7 @@ impl<TCount: CountExpression> Nvfp4LinearRows<TCount> {
 
 impl Nvfp4LinearRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::warp_per_chain_segment_projection(self.output_column_count)
+        ProjectionLaunchShape::chain_segment_fixed_launch_shape(self.output_column_count)
     }
 
     pub(crate) const fn planned_launch(
@@ -186,7 +188,13 @@ impl Nvfp4LinearRows {
 
         PROJECTION_TILE
             .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
-            .and_then(|()| fixed_shape.ensure_projection_grid(kernel))
+            .and_then(|()| {
+                ProjectionGrid {
+                    kernel,
+                    fixed_shape,
+                }
+                .ensure_within_grid_limit()
+            })
             .and_then(|()| {
                 PROJECTION_TILE.ensure_mma_operands_vector_aligned(
                     kernel,

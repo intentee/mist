@@ -1,11 +1,13 @@
 use std::env;
-use std::path::PathBuf;
-
 use std::fs;
+use std::path::PathBuf;
 
 use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
+use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
+use mist_cuda_cubin_kernel_launcher::constants::RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK;
+use mist_cuda_cubin_kernel_launcher::constants::SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR;
 use mist_dtype_f4_e2m1::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
@@ -114,12 +116,6 @@ const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
 /// Unpacked chunks a rows kernel fetches ahead, measured per format (commit `528c3a0`, "fetch 8 NVFP4 or 4 unpacked chunks ahead"; TODO.md, "per-format chunk prefetch with a halving cascade (NVFP4 8, unpacked 4)").
 const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
-/// The most threads of one thread block: `max_threads_per_block` = 1024 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
-const MAX_THREADS_PER_BLOCK: u32 = 1_024;
-/// Shared memory of one multiprocessor: `max_shared_memory_per_multiprocessor` = 100 KiB of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `arch_traits<arch_id::sm_120>`), as the RTX 5090 reports.
-const SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR: u32 = 102_400;
-/// Shared memory the driver reserves for each block: `reserved_shared_memory_per_block` = 1,024 of the same traits for compute capability 8.0 and later (`__common_arch_traits`), as the RTX 5090 reports.
-const RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK: u32 = 1_024;
 /// The most experts the routing and grouping kernels hold: one per thread of a `MAX_THREADS_PER_BLOCK` block and one per bit of a 32-lane warp's 32-bit slot words, as `kernels/mixture_of_experts.cuh` and `kernels/group_expert_assignments.cu` assert.
 const MAX_EXPERT_COUNT: u32 = 1_024;
 /// The most experts routed per token: one per lane of a 32-thread warp, as `kernels/mixture_of_experts.cuh` asserts.
@@ -576,13 +572,6 @@ impl KernelCubins {
                     ),
                 )
                 .map_err(KernelBuildScriptError::MixtureOfExpertsLimitsNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("max_threads_per_block.rs"),
-                    format!("{MAX_THREADS_PER_BLOCK}"),
-                )
-                .map_err(KernelBuildScriptError::MaxThreadsPerBlockNotWritten)
             })
             .and_then(|()| self.write_generated_rust_constants_of_sequence_mixers())
             .and_then(|()| {

@@ -1,4 +1,3 @@
-#[cfg(feature = "cuda")]
 pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernel_family;
@@ -6,6 +5,8 @@ pub mod cuda_kernel_family;
 pub mod dynamic_shared_memory_sizing;
 #[cfg(feature = "cuda")]
 pub mod embedded_kernel_cubin;
+#[cfg(feature = "cuda")]
+pub mod fixed_launch_shape;
 #[cfg(feature = "cuda")]
 pub mod grid_and_block_dimensions;
 #[cfg(feature = "cuda")]
@@ -16,3 +17,7 @@ pub mod loaded_cuda_kernel_family;
 pub mod loaded_cuda_kernel_family_error;
 #[cfg(feature = "cuda")]
 pub mod planned_kernel_launch;
+#[cfg(feature = "cuda")]
+pub mod row_tiling;
+#[cfg(feature = "cuda")]
+pub mod without_buffers;

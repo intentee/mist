@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
@@ -8,11 +9,11 @@ use crate::constants::VOCABULARY_LOGIT_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::linear_rows::LinearRows;
 use crate::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 use crate::projection_kernel::ProjectionKernel;
+use crate::projection_launch_shape::ProjectionLaunchShape;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkedLogitProjection {
@@ -170,8 +171,11 @@ impl ChunkedLogitProjection {
                     ..self.projection
                 };
 
-                let planned = self.fixed_shape.planned_projection_launch(
-                    Self::projection_kernel_of(self.weight_dtype).kernels,
+                let planned = ProjectionLaunchShape {
+                    kernels: Self::projection_kernel_of(self.weight_dtype).kernels,
+                    fixed_shape: self.fixed_shape,
+                }
+                .planned_launch(
                     row_count,
                     self.projection.input_column_count,
                     self.projection.output_column_count,

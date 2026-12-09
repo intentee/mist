@@ -1,7 +1,10 @@
 use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 
 use crate::constants::BF16_ELEMENT_BYTES;
@@ -12,15 +15,14 @@ use crate::constants::PAIRED_FP8_E4M3_SPLIT_OUTPUT_BUFFER_NAMES;
 use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::linear_rows::LinearRows;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
+use crate::projection_launch_shape::ProjectionLaunchShape;
+use crate::projection_operand_alignment::ProjectionOperandAlignment;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
-use crate::row_tiling::RowTiling;
 use crate::tensor_map_layout::TensorMapLayout;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PairedFp8E4m3AndBf16Projections<TCount = NonZeroU32> {
@@ -42,21 +44,25 @@ impl<TCount: CountExpression> PairedFp8E4m3AndBf16Projections<TCount> {
 
 impl PairedFp8E4m3AndBf16Projections {
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::of_projection(
+        ProjectionLaunchShape::of_output_columns(
             PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
             self.fp8_e4m3_tile_columns_then_bf16_columns(
                 PROJECTION_TILE.mma_output_columns_per_warp,
             ),
             self.row_tiling(),
         )
+        .fixed_shape
     }
 
     pub(crate) fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch<CudaKernel> {
-        fixed_shape.planned_projection_launch(
-            PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
+        ProjectionLaunchShape {
+            kernels: PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
+            fixed_shape,
+        }
+        .planned_launch(
             self.fp8_e4m3.row_count,
             self.fp8_e4m3.input_column_count,
             self.fp8_e4m3_tile_columns_then_bf16_columns(
@@ -137,20 +143,20 @@ impl PairedFp8E4m3AndBf16Projections {
             .fp8_e4m3_tile_columns_then_bf16_columns(PROJECTION_TILE.mma_output_columns_per_warp);
 
         match (
-            RowTiling::of_projection_operands(
-                self.fp8_e4m3.input_rows.code_rows,
-                self.fp8_e4m3.weight.code_rows,
-                self.fp8_e4m3.input_column_count,
-                column_count,
-                FP8_E4M3_LINEAR_ROWS_KERNEL,
-            ),
-            RowTiling::of_projection_operands(
-                self.bf16.input_rows,
-                self.bf16.weight,
-                self.fp8_e4m3.input_column_count,
-                column_count,
-                PAIRED_BF16_PROJECTION_KERNEL,
-            ),
+            ProjectionOperandAlignment {
+                input_rows: self.fp8_e4m3.input_rows.code_rows,
+                weight: self.fp8_e4m3.weight.code_rows,
+                input_column_count: self.fp8_e4m3.input_column_count,
+                output_column_count: column_count,
+            }
+            .row_tiling(FP8_E4M3_LINEAR_ROWS_KERNEL),
+            ProjectionOperandAlignment {
+                input_rows: self.bf16.input_rows,
+                weight: self.bf16.weight,
+                input_column_count: self.fp8_e4m3.input_column_count,
+                output_column_count: column_count,
+            }
+            .row_tiling(PAIRED_BF16_PROJECTION_KERNEL),
         ) {
             (row_tiling @ RowTiling::Available { .. }, RowTiling::Available { .. }) => row_tiling,
             (RowTiling::Unavailable, _) | (_, RowTiling::Unavailable) => RowTiling::Unavailable,

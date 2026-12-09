@@ -1,5 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
+
 use crate::attention_kernel_choice::AttentionKernelChoice;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::ATTENTION_TILING;
@@ -7,7 +9,6 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::static_kv_cache_scales::StaticKvCacheScales;
-use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KvCacheElement {
