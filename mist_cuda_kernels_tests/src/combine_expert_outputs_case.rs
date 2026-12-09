@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_routed_experts_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -75,16 +75,20 @@ impl CombineExpertOutputsCase {
         )?;
 
         kernels
-            .combine_expert_outputs(CombineExpertOutputs {
-                token_expert_routing_weights: *token_expert_routing_weights,
-                assignment_grouped_row_indices: *assignment_grouped_row_indices,
-                expert_output_rows: *expert_output_rows,
-                experts_per_token: self.assignments.routing.experts_per_token,
-                column_count: self.column_count,
-                token_count: self.assignments.token_count,
-                output_rows: *output_rows,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            .routed_experts()
+            .combine_expert_outputs(
+                kernels.device(),
+                CombineExpertOutputs {
+                    token_expert_routing_weights: *token_expert_routing_weights,
+                    assignment_grouped_row_indices: *assignment_grouped_row_indices,
+                    expert_output_rows: *expert_output_rows,
+                    experts_per_token: self.assignments.routing.experts_per_token,
+                    column_count: self.column_count,
+                    token_count: self.assignments.token_count,
+                    output_rows: *output_rows,
+                },
+            )
+            .map_err(CudaKernelsTestsError::RoutedExpertsKernelNotRun)?;
 
         case_device_memory.downloaded(&output_rows, &Bf16Dtype)
     }

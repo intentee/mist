@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 
 use crate::constants::MIXTURE_OF_EXPERTS_LIMITS;
 use crate::constants::NVFP4_EXPERT_TILE;
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
+use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExpertRouting {
@@ -39,7 +39,7 @@ impl ExpertRouting {
             .div_euclid(NVFP4_EXPERT_TILE.rows)
     }
 
-    pub(crate) const fn validate(self) -> Result<(), CudaKernelsError> {
+    pub(crate) const fn validate(self) -> Result<(), RoutedExpertsKernelsError> {
         let MixtureOfExpertsLimits {
             max_expert_count,
             max_experts_per_token,
@@ -53,7 +53,7 @@ impl ExpertRouting {
             || experts_per_token.get() > max_experts_per_token
             || experts_per_token.get() > expert_count.get()
         {
-            Err(CudaKernelsError::ExpertRoutingPastKernelLimits {
+            Err(RoutedExpertsKernelsError::ExpertRoutingPastKernelLimits {
                 expert_count: expert_count.get(),
                 experts_per_token: experts_per_token.get(),
                 max_expert_count,

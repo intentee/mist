@@ -2,10 +2,10 @@ use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
-use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
-use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
+use mist_cuda_routed_experts_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
+use mist_cuda_routed_experts_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
+use mist_cuda_routed_experts_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -336,22 +336,27 @@ impl Nvfp4ExpertProjectionCase {
         )?;
 
         kernels
-            .nvfp4_expert_linear_rows(Nvfp4ExpertLinearRows {
-                input_rows,
-                weights: Nvfp4ExpertWeights {
-                    packed_rows: *packed_rows,
-                    block_scale_rows: *block_scale_rows,
-                    accumulator_scales: *accumulator_scale_values,
-                    output_columns_per_accumulator_scale: self.output_columns_per_accumulator_scale,
+            .routed_experts()
+            .nvfp4_expert_linear_rows(
+                kernels.device(),
+                Nvfp4ExpertLinearRows {
+                    input_rows,
+                    weights: Nvfp4ExpertWeights {
+                        packed_rows: *packed_rows,
+                        block_scale_rows: *block_scale_rows,
+                        accumulator_scales: *accumulator_scale_values,
+                        output_columns_per_accumulator_scale: self
+                            .output_columns_per_accumulator_scale,
+                    },
+                    routing: self.assignments.routing,
+                    expert_tiles: grouped.expert_tiles(),
+                    assignment_count: self.assignment_count()?,
+                    input_row_bytes: self.input_row_bytes,
+                    output_column_count: self.output_column_count,
+                    output_rows: *output_rows,
                 },
-                routing: self.assignments.routing,
-                expert_tiles: grouped.expert_tiles(),
-                assignment_count: self.assignment_count()?,
-                input_row_bytes: self.input_row_bytes,
-                output_column_count: self.output_column_count,
-                output_rows: *output_rows,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            )
+            .map_err(CudaKernelsTestsError::RoutedExpertsKernelNotRun)?;
 
         Ok(KernelAndEmulatedOutputs {
             kernel_output_bytes: case_device_memory.downloaded_bytes(&output_rows)?,

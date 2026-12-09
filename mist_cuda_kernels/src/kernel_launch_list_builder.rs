@@ -10,6 +10,7 @@ use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleL
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
+use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -36,6 +37,7 @@ pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
         Vec<LaunchGeometry<QuantizationCalibrationLaunch<TCountExpression>>>,
     paged_attention_geometries: Vec<LaunchGeometry<PagedAttentionLaunch<TCountExpression>>>,
     gated_delta_rule_geometries: Vec<LaunchGeometry<GatedDeltaRuleLaunch<TCountExpression>>>,
+    routed_experts_geometries: Vec<LaunchGeometry<RoutedExpertsLaunch<TCountExpression>>>,
     unsplit_launch_geometries: Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     launches: Vec<KernelLaunchListEntry<TCountExpression>>,
     listed_tensor_maps: Vec<ListedTensorMap>,
@@ -54,6 +56,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             quantization_calibration_geometries: Vec::new(),
             paged_attention_geometries: Vec::new(),
             gated_delta_rule_geometries: Vec::new(),
+            routed_experts_geometries: Vec::new(),
             unsplit_launch_geometries: Vec::new(),
             launches: Vec::new(),
             listed_tensor_maps: Vec::new(),
@@ -72,6 +75,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             quantization_calibration_geometries,
             paged_attention_geometries,
             gated_delta_rule_geometries,
+            routed_experts_geometries,
             unsplit_launch_geometries,
             launches,
             ..
@@ -87,6 +91,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             quantization_calibration_geometries,
             paged_attention_geometries,
             gated_delta_rule_geometries,
+            routed_experts_geometries,
             unsplit_launch_geometries,
             launches,
         }
@@ -108,6 +113,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             }
             KernelLaunch::PagedAttention(launch) => self.push_paged_attention(launch),
             KernelLaunch::GatedDeltaRule(launch) => self.push_gated_delta_rule(launch),
+            KernelLaunch::RoutedExperts(launch) => self.push_routed_experts(launch),
             KernelLaunch::Unsplit(launch) => self.push_unsplit(*launch),
         }
     }
@@ -372,6 +378,41 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                         launch: Box::new(launch),
                         geometry_index,
                     });
+            })
+    }
+
+    fn push_routed_experts(
+        &mut self,
+        launch: RoutedExpertsLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            geometry: LaunchGeometry { fixed_shape, .. },
+        } = ListedGeometry::found_or_appended(
+            &mut self.routed_experts_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+
+        launch
+            .resolve(&self.step_capacity)
+            .validate(fixed_shape)
+            .map_err(CudaKernelsError::RoutedExpertsLaunchInvalidAtStepCapacity)
+            .map(|()| {
+                self.launches.push(KernelLaunchListEntry::RoutedExperts {
+                    launch: Box::new(launch),
+                    geometry_index,
+                });
             })
     }
 

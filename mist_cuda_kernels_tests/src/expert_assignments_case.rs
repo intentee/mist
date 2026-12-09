@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::expert_routing::ExpertRouting;
-use mist_cuda_kernels::group_expert_assignments::GroupExpertAssignments;
+use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
+use mist_cuda_routed_experts_kernels::group_expert_assignments::GroupExpertAssignments;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::grouped_expert_assignments::GroupedExpertAssignments;
@@ -70,15 +70,19 @@ impl ExpertAssignmentsCase {
         };
 
         kernels
-            .group_expert_assignments(GroupExpertAssignments {
-                token_experts: *token_experts,
-                routing: self.routing,
-                token_count: self.token_count,
-                grouped_row_token_indices: *grouped.grouped_row_token_indices,
-                assignment_grouped_row_indices: *grouped.assignment_grouped_row_indices,
-                expert_tiles: grouped.expert_tiles(),
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)
+            .routed_experts()
+            .group_expert_assignments(
+                kernels.device(),
+                GroupExpertAssignments {
+                    token_experts: *token_experts,
+                    routing: self.routing,
+                    token_count: self.token_count,
+                    grouped_row_token_indices: *grouped.grouped_row_token_indices,
+                    assignment_grouped_row_indices: *grouped.assignment_grouped_row_indices,
+                    expert_tiles: grouped.expert_tiles(),
+                },
+            )
+            .map_err(CudaKernelsTestsError::RoutedExpertsKernelNotRun)
             .map(|()| grouped)
     }
 

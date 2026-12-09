@@ -10,6 +10,7 @@ use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
+use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
 use mist_nvfp4_activation_quantization::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
@@ -71,6 +72,8 @@ pub enum CudaKernelsTestsError {
     DeviceMemoryNotWritten(#[source] CudaDriverError),
     #[error("a kernel case cannot be run")]
     KernelNotRun(#[source] CudaKernelsError),
+    #[error("a routed-experts launch of a kernel case cannot be run")]
+    RoutedExpertsKernelNotRun(#[source] RoutedExpertsKernelsError),
     #[error("a gated delta rule launch of a kernel case cannot be run")]
     GatedDeltaRuleKernelNotRun(#[source] GatedDeltaRuleKernelsError),
     #[error("a paged attention launch of a kernel case cannot be run")]

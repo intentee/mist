@@ -2,11 +2,11 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels_tests::combine_expert_outputs_case::CombineExpertOutputsCase;
 use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 
 #[test]
 fn combine_expert_outputs_match_the_reference_within_their_rounding_bound() {

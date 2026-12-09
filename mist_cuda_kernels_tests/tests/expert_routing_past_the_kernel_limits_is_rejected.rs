@@ -2,11 +2,11 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::expert_routing_case::ExpertRoutingCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
+use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
 #[test]
 fn expert_routing_past_the_kernel_limits_is_rejected() {
@@ -27,8 +27,8 @@ fn expert_routing_past_the_kernel_limits_is_rejected() {
             },
             &kernels
         ),
-        Err(CudaKernelsTestsError::KernelNotRun(
-            CudaKernelsError::ExpertRoutingPastKernelLimits {
+        Err(CudaKernelsTestsError::RoutedExpertsKernelNotRun(
+            RoutedExpertsKernelsError::ExpertRoutingPastKernelLimits {
                 expert_count: 64,
                 experts_per_token: 33,
                 max_expert_count: 1_024,

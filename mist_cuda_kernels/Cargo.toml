@@ -27,8 +27,8 @@ cuda = [
   "dep:mist_cuda_projection_tile_shapes",
   "dep:mist_cuda_quantization_calibration_kernels",
   "dep:mist_cuda_quantized_activation_row_formats",
+  "dep:mist_cuda_routed_experts_kernels",
   "dep:mist_cuda_swiglu_kernels",
-  "dep:mist_nvfp4_activation_quantization",
   "dep:mist_nvfp4_row_bytes",
   "dep:thiserror",
   "mist_batch_dimension_expressions/cuda",
@@ -44,6 +44,7 @@ cuda = [
   "mist_cuda_projection_tile_shapes/cuda",
   "mist_cuda_quantization_calibration_kernels/cuda",
   "mist_cuda_quantized_activation_row_formats/cuda",
+  "mist_cuda_routed_experts_kernels/cuda",
   "mist_cuda_swiglu_kernels/cuda",
 ]
 
@@ -63,8 +64,8 @@ mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_cuda_projection_tile_shapes = { workspace = true, optional = true }
 mist_cuda_quantization_calibration_kernels = { workspace = true, optional = true }
 mist_cuda_quantized_activation_row_formats = { workspace = true, optional = true }
+mist_cuda_routed_experts_kernels = { workspace = true, optional = true }
 mist_cuda_swiglu_kernels = { workspace = true, optional = true }
-mist_nvfp4_activation_quantization = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
@@ -74,7 +75,6 @@ thiserror = { workspace = true }
 [target.'cfg(target_os = "linux")'.build-dependencies]
 mist_cuda_build = { workspace = true }
 mist_cuda_projection_tile_headers = { workspace = true }
-mist_cuda_projection_tile_shapes = { workspace = true }
 
 [[test]]
 name = "mist_cuda_kernels"

@@ -73,30 +73,21 @@ use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStat
 use mist_cuda_gated_delta_rule_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
-use mist_cuda_kernels::expert_routing::ExpertRouting;
-use mist_cuda_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use mist_cuda_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
-use mist_cuda_kernels::group_expert_assignments::GroupExpertAssignments;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
-use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
-use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
-use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::paired_bf16_projection::PairedBf16Projection;
 use mist_cuda_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
-use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
-use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_normalization_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_normalization_kernels::add_rms_norm_rows::AddRmsNormRows;
@@ -122,6 +113,16 @@ use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch:
 use mist_cuda_quantization_calibration_kernels::scatter_rows::ScatterRows;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
+use mist_cuda_routed_experts_kernels::combine_expert_outputs::CombineExpertOutputs;
+use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
+use mist_cuda_routed_experts_kernels::expert_tiles::ExpertTiles;
+use mist_cuda_routed_experts_kernels::group_expert_assignments::GroupExpertAssignments;
+use mist_cuda_routed_experts_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
+use mist_cuda_routed_experts_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
+use mist_cuda_routed_experts_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
+use mist_cuda_routed_experts_kernels::route_tokens::RouteTokens;
+use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
+use mist_cuda_routed_experts_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_cuda_swiglu_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 use mist_cuda_swiglu_kernels::swiglu_rows::SwigluRows;
@@ -371,8 +372,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
     ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace.mixture_of_experts;
 
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::CombineExpertOutputs(CombineExpertOutputs {
+        self.push_launch(KernelLaunch::RoutedExperts(
+            RoutedExpertsLaunch::CombineExpertOutputs(CombineExpertOutputs {
                 token_expert_routing_weights: workspace.token_expert_routing_weights,
                 assignment_grouped_row_indices: workspace.assignment_grouped_row_indices,
                 expert_output_rows: workspace.expert_outputs,
@@ -381,7 +382,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                 token_count: ROUND_TOKENS,
                 output_rows: *output_rows,
             }),
-        )))
+        ))
     }
 
     fn convolution_and_token_gates_arguments(
@@ -2049,8 +2050,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                  input_row_bytes,
              }: &CudaNvfp4ExpertWeightRegions,
              output_rows: CudaDeviceRegion| {
-                self.push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
+                self.push_launch(KernelLaunch::RoutedExperts(
+                    RoutedExpertsLaunch::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
                         input_rows,
                         weights: Nvfp4ExpertWeights {
                             packed_rows,
@@ -2065,7 +2066,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                         output_column_count,
                         output_rows,
                     }),
-                )))
+                ))
             };
         let gate_and_up_columns = |first_column: u32| TokenRowColumns {
             rows: workspace.expert_gate_and_up_outputs,
@@ -2099,8 +2100,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             )
         })
         .and_then(|()| {
-            self.push_launch(KernelLaunch::Unsplit(Box::new(
-                UnsplitKernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(
+            self.push_launch(KernelLaunch::RoutedExperts(
+                RoutedExpertsLaunch::SwigluAndQuantizeNvfp4GroupedRows(
                     SwigluAndQuantizeNvfp4GroupedRows {
                         gate: gate_and_up_columns(0),
                         up: gate_and_up_columns(expert_intermediate_width.columns().get()),
@@ -2112,7 +2113,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                         quantized_rows: down_inputs,
                     },
                 ),
-            )))
+            ))
         })
         .and_then(|()| {
             expert_projection(
@@ -2559,8 +2560,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             }),
         )))
         .and_then(|()| {
-            self.push_launch(KernelLaunch::Unsplit(Box::new(
-                UnsplitKernelLaunch::RouteTokens(RouteTokens {
+            self.push_launch(KernelLaunch::RoutedExperts(
+                RoutedExpertsLaunch::RouteTokens(RouteTokens {
                     router_logits: logit_columns(0),
                     shared_expert_gate_logits: logit_columns(routing.expert_count.get()),
                     routing,
@@ -2568,11 +2569,11 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                     token_experts: workspace.token_experts,
                     token_expert_routing_weights: workspace.token_expert_routing_weights,
                 }),
-            )))
+            ))
         })
         .and_then(|()| {
-            self.push_launch(KernelLaunch::Unsplit(Box::new(
-                UnsplitKernelLaunch::GroupExpertAssignments(GroupExpertAssignments {
+            self.push_launch(KernelLaunch::RoutedExperts(
+                RoutedExpertsLaunch::GroupExpertAssignments(GroupExpertAssignments {
                     token_experts: workspace.token_experts,
                     routing: routing_with_shared_expert,
                     token_count: ROUND_TOKENS,
@@ -2580,7 +2581,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                     assignment_grouped_row_indices: workspace.assignment_grouped_row_indices,
                     expert_tiles: self.expert_tiles(),
                 }),
-            )))
+            ))
         })
     }
 

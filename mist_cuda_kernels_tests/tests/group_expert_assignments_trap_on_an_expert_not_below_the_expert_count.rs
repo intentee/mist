@@ -1,15 +1,16 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
-use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
+use mist_cuda_routed_experts_kernels::routed_experts_kernel::RoutedExpertsKernel;
+use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
 #[test]
 fn group_expert_assignments_trap_on_an_expert_not_below_the_expert_count() {
@@ -28,11 +29,13 @@ fn group_expert_assignments_trap_on_an_expert_not_below_the_expert_count() {
 
     assert!(matches!(
         case.kernel_grouped_assignments(case_device_memory, &kernels),
-        Err(CudaKernelsTestsError::KernelNotRun(
-            CudaKernelsError::KernelNotCompleted {
-                kernel: CudaKernel::GroupExpertAssignments,
-                source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 }),
-            }
+        Err(CudaKernelsTestsError::RoutedExpertsKernelNotRun(
+            RoutedExpertsKernelsError::KernelNotRun(
+                LoadedCudaKernelFamilyError::KernelNotCompleted {
+                    kernel: RoutedExpertsKernel::GroupExpertAssignments,
+                    source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 }),
+                }
+            )
         ))
     ));
 }

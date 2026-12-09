@@ -7,9 +7,9 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
+use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RouteTokens<TCount = NonZeroU32> {
@@ -45,7 +45,7 @@ impl<TCount: CountExpression> RouteTokens<TCount> {
 }
 
 impl RouteTokens {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), RoutedExpertsKernelsError> {
         let &Self {
             router_logits,
             shared_expert_gate_logits,
@@ -69,33 +69,33 @@ impl RouteTokens {
             .and_then(|()| {
                 router_logits
                     .ensure_holds(
-                        KernelBufferArgument::RouteTokensRouterLogits,
+                        RoutedExpertsBufferArgument::RouteTokensRouterLogits,
                         token_count,
                         u64::from(routing.expert_count.get()),
                         size_of::<f32>(),
                     )
-                    .map_err(CudaKernelsError::BufferArgumentRejected)
+                    .map_err(RoutedExpertsKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 shared_expert_gate_logits
                     .ensure_holds(
-                        KernelBufferArgument::RouteTokensSharedExpertGateLogits,
+                        RoutedExpertsBufferArgument::RouteTokensSharedExpertGateLogits,
                         token_count,
                         1,
                         size_of::<f32>(),
                     )
-                    .map_err(CudaKernelsError::BufferArgumentRejected)
+                    .map_err(RoutedExpertsKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 [
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::RouteTokensTokenExperts,
+                        argument: RoutedExpertsBufferArgument::RouteTokensTokenExperts,
                         allocation: token_experts,
                         required_byte_count: assignment_count
                             .and_then(|count| count.checked_mul(size_of::<u32>())),
                     },
                     BufferArgumentRequiredBytes {
-                        argument: KernelBufferArgument::RouteTokensTokenExpertRoutingWeights,
+                        argument: RoutedExpertsBufferArgument::RouteTokensTokenExpertRoutingWeights,
                         allocation: token_expert_routing_weights,
                         required_byte_count: assignment_count
                             .and_then(|count| count.checked_mul(size_of::<f32>())),
@@ -103,7 +103,7 @@ impl RouteTokens {
                 ]
                 .into_iter()
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(RoutedExpertsKernelsError::BufferArgumentRejected)
             })
     }
 }

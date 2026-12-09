@@ -5,7 +5,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExpertTiles {
@@ -24,8 +24,8 @@ impl ExpertTiles {
             tile_first_rows_argument,
             tile_row_counts_argument,
             tile_count_argument,
-        ]: [KernelBufferArgument; 4],
-    ) -> [BufferArgumentRequiredBytes<KernelBufferArgument>; 4] {
+        ]: [RoutedExpertsBufferArgument; 4],
+    ) -> [BufferArgumentRequiredBytes<RoutedExpertsBufferArgument>; 4] {
         let Self {
             experts,
             first_rows,

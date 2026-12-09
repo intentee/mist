@@ -6,8 +6,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
+use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CombineExpertOutputs<TCount = NonZeroU32> {
@@ -46,7 +46,7 @@ impl<TCount: CountExpression> CombineExpertOutputs<TCount> {
 }
 
 impl CombineExpertOutputs {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), RoutedExpertsKernelsError> {
         let &Self {
             token_expert_routing_weights,
             assignment_grouped_row_indices,
@@ -64,7 +64,8 @@ impl CombineExpertOutputs {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CombineExpertOutputsTokenExpertRoutingWeights,
+                argument:
+                    RoutedExpertsBufferArgument::CombineExpertOutputsTokenExpertRoutingWeights,
                 allocation: token_expert_routing_weights,
                 required_byte_count: checked_region_byte_count(
                     &[token_count, experts_per_token],
@@ -72,7 +73,8 @@ impl CombineExpertOutputs {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CombineExpertOutputsAssignmentGroupedRowIndices,
+                argument:
+                    RoutedExpertsBufferArgument::CombineExpertOutputsAssignmentGroupedRowIndices,
                 allocation: assignment_grouped_row_indices,
                 required_byte_count: checked_region_byte_count(
                     &[token_count, experts_per_token],
@@ -80,7 +82,7 @@ impl CombineExpertOutputs {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CombineExpertOutputsExpertOutputRows,
+                argument: RoutedExpertsBufferArgument::CombineExpertOutputsExpertOutputRows,
                 allocation: expert_output_rows,
                 required_byte_count: checked_region_byte_count(
                     &[token_count, experts_per_token, column_count],
@@ -88,7 +90,7 @@ impl CombineExpertOutputs {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::CombineExpertOutputsOutputRows,
+                argument: RoutedExpertsBufferArgument::CombineExpertOutputsOutputRows,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
                     &[token_count, column_count],
@@ -98,7 +100,7 @@ impl CombineExpertOutputs {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(RoutedExpertsKernelsError::BufferArgumentRejected)
     }
 }
 

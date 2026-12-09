@@ -16,13 +16,13 @@ use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::NVFP4_EXPERT_TILE;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
-use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
+use crate::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
+use crate::routed_experts_kernel::RoutedExpertsKernel;
+use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
 const fn nvfp4_expert_tile_fixed_launch_shape(output_column_count: NonZeroU32) -> FixedLaunchShape {
     FixedLaunchShape {
@@ -85,14 +85,17 @@ impl Nvfp4ExpertLinearRows {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<RoutedExpertsKernel> {
         fixed_shape.planned_launch(
             self.kernel(),
             self.routing.max_tile_count(self.assignment_count),
         )
     }
 
-    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> Result<(), RoutedExpertsKernelsError> {
         let kernel = self.kernel();
 
         self.routing
@@ -100,7 +103,7 @@ impl Nvfp4ExpertLinearRows {
             .and_then(|()| {
                 PROJECTION_TILE
                     .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
-                    .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
+                    .map_err(RoutedExpertsKernelsError::ExpertProjectionOutsideTileShapes)
             })
             .and_then(|()| {
                 ProjectionGrid {
@@ -108,7 +111,7 @@ impl Nvfp4ExpertLinearRows {
                     fixed_shape,
                 }
                 .ensure_within_grid_limit()
-                .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
+                .map_err(RoutedExpertsKernelsError::ExpertProjectionOutsideTileShapes)
             })
             .and_then(|()| self.ensure_whole_tile_accumulator_scales())
             .and_then(|()| {
@@ -117,7 +120,7 @@ impl Nvfp4ExpertLinearRows {
                     operands: self.mma_operands(),
                 }
                 .ensure_starts_on_sixteen_byte_boundaries()
-                .map_err(CudaKernelsError::ProjectionLaunchOutsideTileShapes)
+                .map_err(RoutedExpertsKernelsError::ExpertProjectionOutsideTileShapes)
             })
             .and_then(|()| {
                 self.buffer_requirements()
@@ -125,18 +128,18 @@ impl Nvfp4ExpertLinearRows {
                     .chain(self.expert_tiles.requirements(
                         self.routing.max_tile_count(self.assignment_count),
                         [
-                            KernelBufferArgument::Nvfp4ExpertLinearRowsTileExperts,
-                            KernelBufferArgument::Nvfp4ExpertLinearRowsTileFirstRows,
-                            KernelBufferArgument::Nvfp4ExpertLinearRowsTileRowCounts,
-                            KernelBufferArgument::Nvfp4ExpertLinearRowsTileCount,
+                            RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsTileExperts,
+                            RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsTileFirstRows,
+                            RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsTileRowCounts,
+                            RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsTileCount,
                         ],
                     ))
                     .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-                    .map_err(CudaKernelsError::BufferArgumentRejected)
+                    .map_err(RoutedExpertsKernelsError::BufferArgumentRejected)
             })
     }
 
-    fn buffer_requirements(&self) -> Vec<BufferArgumentRequiredBytes<KernelBufferArgument>> {
+    fn buffer_requirements(&self) -> Vec<BufferArgumentRequiredBytes<RoutedExpertsBufferArgument>> {
         let &Self {
             input_rows,
             weights:
@@ -170,7 +173,7 @@ impl Nvfp4ExpertLinearRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsPackedInputRows,
+                argument: RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsPackedInputRows,
                 allocation: packed_code_rows,
                 required_byte_count: checked_region_byte_count(
                     &[input_row_count.get(), packed_byte_count.get()],
@@ -178,7 +181,7 @@ impl Nvfp4ExpertLinearRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsInputBlockScaleRows,
+                argument: RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsInputBlockScaleRows,
                 allocation: input_block_scale_rows,
                 required_byte_count: checked_region_byte_count(
                     &[input_row_count.get(), block_scale_byte_count.get()],
@@ -186,7 +189,7 @@ impl Nvfp4ExpertLinearRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsPackedWeightRows,
+                argument: RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsPackedWeightRows,
                 allocation: packed_rows,
                 required_byte_count: checked_region_byte_count(
                     &[expert_weight_rows, packed_byte_count.get()],
@@ -194,7 +197,7 @@ impl Nvfp4ExpertLinearRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsBlockScaleRows,
+                argument: RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsBlockScaleRows,
                 allocation: block_scale_rows,
                 required_byte_count: checked_region_byte_count(
                     &[expert_weight_rows, block_scale_byte_count.get()],
@@ -202,7 +205,7 @@ impl Nvfp4ExpertLinearRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsAccumulatorScales,
+                argument: RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsAccumulatorScales,
                 allocation: accumulator_scales,
                 required_byte_count: checked_region_byte_count(
                     &[
@@ -213,7 +216,7 @@ impl Nvfp4ExpertLinearRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsOutputRows,
+                argument: RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsOutputRows,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
                     &[assignment_count.get(), output_column_count.get()],
@@ -226,7 +229,7 @@ impl Nvfp4ExpertLinearRows {
         .collect()
     }
 
-    fn ensure_whole_tile_accumulator_scales(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_whole_tile_accumulator_scales(&self) -> Result<(), RoutedExpertsKernelsError> {
         let [
             output_columns_per_accumulator_scale,
             output_column_count,
@@ -241,7 +244,7 @@ impl Nvfp4ExpertLinearRows {
             && output_columns_per_accumulator_scale.is_multiple_of(tile_column_count))
         .then_some(())
         .ok_or(
-            CudaKernelsError::Nvfp4ExpertAccumulatorScaleColumnsNotWholeColumnTiles {
+            RoutedExpertsKernelsError::Nvfp4ExpertAccumulatorScaleColumnsNotWholeColumnTiles {
                 output_columns_per_accumulator_scale,
                 output_column_count,
                 tile_column_count,
@@ -251,14 +254,14 @@ impl Nvfp4ExpertLinearRows {
 
     fn grouped_row_token_indices_requirement(
         &self,
-    ) -> Option<BufferArgumentRequiredBytes<KernelBufferArgument>> {
+    ) -> Option<BufferArgumentRequiredBytes<RoutedExpertsBufferArgument>> {
         match self.input_rows {
             Nvfp4ExpertInputRows::GroupedRows(_) => None,
             Nvfp4ExpertInputRows::TokenRows {
                 grouped_row_token_indices,
                 ..
             } => Some(BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsGroupedRowTokenIndices,
+                argument: RoutedExpertsBufferArgument::Nvfp4ExpertLinearRowsGroupedRowTokenIndices,
                 allocation: grouped_row_token_indices,
                 required_byte_count: checked_region_byte_count(
                     &[self.assignment_count.get()],
@@ -275,11 +278,11 @@ impl Nvfp4ExpertLinearRows {
         }
     }
 
-    const fn kernel(&self) -> CudaKernel {
+    const fn kernel(&self) -> RoutedExpertsKernel {
         match self.input_rows {
-            Nvfp4ExpertInputRows::GroupedRows(_) => CudaKernel::Nvfp4ExpertLinearMmaTiles,
+            Nvfp4ExpertInputRows::GroupedRows(_) => RoutedExpertsKernel::Nvfp4ExpertLinearMmaTiles,
             Nvfp4ExpertInputRows::TokenRows { .. } => {
-                CudaKernel::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
+                RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
             }
         }
     }

@@ -2,8 +2,8 @@ use std::num::NonZeroU32;
 
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::expert_routing::ExpertRouting;
-use mist_cuda_kernels::route_tokens::RouteTokens;
+use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
+use mist_cuda_routed_experts_kernels::route_tokens::RouteTokens;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_f64_transformer::reference_token_routing::ReferenceTokenRouting;
@@ -96,15 +96,19 @@ impl ExpertRoutingCase {
             case_device_memory.allocated(assignment_count.saturating_mul(size_of::<f32>()))?;
 
         kernels
-            .route_tokens(RouteTokens {
-                router_logits: logit_columns(0),
-                shared_expert_gate_logits: logit_columns(self.routing.expert_count.get()),
-                routing: self.routing,
-                token_count: self.token_count,
-                token_experts: *token_experts,
-                token_expert_routing_weights: *token_expert_routing_weights,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            .routed_experts()
+            .route_tokens(
+                kernels.device(),
+                RouteTokens {
+                    router_logits: logit_columns(0),
+                    shared_expert_gate_logits: logit_columns(self.routing.expert_count.get()),
+                    routing: self.routing,
+                    token_count: self.token_count,
+                    token_experts: *token_experts,
+                    token_expert_routing_weights: *token_expert_routing_weights,
+                },
+            )
+            .map_err(CudaKernelsTestsError::RoutedExpertsKernelNotRun)?;
 
         let experts = case_device_memory.downloaded_u32s(&token_experts)?;
         let weights = case_device_memory.downloaded(&token_expert_routing_weights, &F32Dtype)?;

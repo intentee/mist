@@ -2,19 +2,20 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::expert_routing::ExpertRouting;
-use mist_cuda_kernels::expert_tiles::ExpertTiles;
-use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
-use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
+use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
+use mist_cuda_routed_experts_kernels::expert_tiles::ExpertTiles;
+use mist_cuda_routed_experts_kernels::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
+use mist_cuda_routed_experts_kernels::routed_experts_kernels::RoutedExpertsKernels;
+use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
+use mist_cuda_routed_experts_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 #[test]
 fn swiglu_and_quantize_nvfp4_grouped_rows_of_unaligned_arguments_are_rejected() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let allocation = kernels.device().allocate_memory(64).unwrap();
+    let device = CudaDevice::open(0).unwrap();
+    let kernels = RoutedExpertsKernels::load(&device).unwrap();
+    let allocation = device.allocate_memory(64).unwrap();
     let aligned_columns = TokenRowColumns {
         rows: *allocation,
         row_column_count: NonZeroU32::new(16).unwrap(),
@@ -32,8 +33,7 @@ fn swiglu_and_quantize_nvfp4_grouped_rows_of_unaligned_arguments_are_rejected() 
         |gate: TokenRowColumns,
          up: TokenRowColumns,
          quantized_rows: Nvfp4ActivationRowsAndBlockScales| {
-            match kernels.swiglu_and_quantize_nvfp4_grouped_rows(
-                SwigluAndQuantizeNvfp4GroupedRows {
+            match kernels.swiglu_and_quantize_nvfp4_grouped_rows(&device, SwigluAndQuantizeNvfp4GroupedRows {
                     gate,
                     up,
                     row_bytes: Nvfp4RowBytes::of_input_columns(NonZeroU32::new(16).unwrap())
@@ -54,7 +54,7 @@ fn swiglu_and_quantize_nvfp4_grouped_rows_of_unaligned_arguments_are_rejected() 
                 },
             ) {
                 Err(
-                    CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
+                    RoutedExpertsKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
                         argument,
                     },
                 ) => Some(argument),
@@ -84,9 +84,9 @@ fn swiglu_and_quantize_nvfp4_grouped_rows_of_unaligned_arguments_are_rejected() 
             ),
         ],
         [
-            Some(KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsGateRows),
-            Some(KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows),
-            Some(KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsPackedCodeRows),
+            Some(RoutedExpertsBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsGateRows),
+            Some(RoutedExpertsBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows),
+            Some(RoutedExpertsBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsPackedCodeRows),
         ]
     );
 }

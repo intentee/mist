@@ -1,5 +1,5 @@
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::expert_tiles::ExpertTiles;
+use mist_cuda_routed_experts_kernels::expert_tiles::ExpertTiles;
 
 pub struct GroupedExpertAssignments {
     pub grouped_row_token_indices: CudaDeviceAllocation,

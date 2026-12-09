@@ -2,10 +2,10 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels_tests::expert_routing_case::ExpertRoutingCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::routed_token::RoutedToken;
+use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 
 #[test]
 fn route_tokens_select_the_highest_logits_with_ties_to_the_lower_expert() {

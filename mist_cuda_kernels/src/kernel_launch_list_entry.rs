@@ -14,6 +14,8 @@ use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKer
 use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernel::QuantizationCalibrationKernel;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
+use mist_cuda_routed_experts_kernels::routed_experts_kernel::RoutedExpertsKernel;
+use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
@@ -24,6 +26,10 @@ use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
+    RoutedExperts {
+        launch: Box<RoutedExpertsLaunch<TCountExpression>>,
+        geometry_index: usize,
+    },
     DeltaRuleInputs {
         arguments: Box<DeriveDeltaRuleInputs<TCountExpression>>,
         geometry_index: usize,
@@ -154,6 +160,15 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 kernels,
                 &launch.resolve(round_counts),
                 &round_planned_launches.gated_delta_rules,
+                *geometry_index,
+            ),
+            Self::RoutedExperts {
+                launch,
+                geometry_index,
+            } => Self::enqueue_routed_experts(
+                kernels,
+                &launch.resolve(round_counts),
+                &round_planned_launches.routed_expertss,
                 *geometry_index,
             ),
             Self::Unsplit(entry) => entry.enqueue(kernels, round_counts, round_planned_launches),
@@ -289,6 +304,26 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                     .quantization_calibration()
                     .launch(kernels.device(), launch, planned)
                     .map_err(CudaKernelsError::QuantizationCalibrationKernelNotLaunched)
+            })
+    }
+
+    fn enqueue_routed_experts(
+        kernels: &CudaKernels,
+        launch: &RoutedExpertsLaunch,
+        routed_expertss: &[PlannedKernelLaunch<RoutedExpertsKernel>],
+        geometry_index: usize,
+    ) -> Result<(), CudaKernelsError> {
+        routed_expertss
+            .get(geometry_index)
+            .copied()
+            .ok_or(
+                CudaKernelsError::RoutedExpertsGeometryNotInRoundPlannedLaunches { geometry_index },
+            )
+            .and_then(|planned| {
+                kernels
+                    .routed_experts()
+                    .launch(kernels.device(), launch, planned)
+                    .map_err(CudaKernelsError::RoutedExpertsKernelNotLaunched)
             })
     }
 

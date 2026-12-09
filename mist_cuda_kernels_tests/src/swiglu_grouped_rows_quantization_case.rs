@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
+use mist_cuda_routed_experts_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_cuda_swiglu_kernels::swiglu_rows::SwigluRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -104,17 +104,21 @@ impl SwigluGroupedRowsQuantizationCase {
             .map_err(CudaKernelsTestsError::SwigluKernelNotRun)
             .and_then(|()| {
                 kernels
-                    .swiglu_and_quantize_nvfp4_grouped_rows(SwigluAndQuantizeNvfp4GroupedRows {
-                        gate: gate_and_up_columns(0),
-                        up: gate_and_up_columns(column_count.get()),
-                        row_bytes: self.row_bytes,
-                        expert_down_input_global_scales: *expert_input_global_scales,
-                        routing: self.assignments.routing,
-                        expert_tiles: grouped.expert_tiles(),
-                        assignment_count,
-                        quantized_rows: quantized_rows.regions(),
-                    })
-                    .map_err(CudaKernelsTestsError::KernelNotRun)
+                    .routed_experts()
+                    .swiglu_and_quantize_nvfp4_grouped_rows(
+                        kernels.device(),
+                        SwigluAndQuantizeNvfp4GroupedRows {
+                            gate: gate_and_up_columns(0),
+                            up: gate_and_up_columns(column_count.get()),
+                            row_bytes: self.row_bytes,
+                            expert_down_input_global_scales: *expert_input_global_scales,
+                            routing: self.assignments.routing,
+                            expert_tiles: grouped.expert_tiles(),
+                            assignment_count,
+                            quantized_rows: quantized_rows.regions(),
+                        },
+                    )
+                    .map_err(CudaKernelsTestsError::RoutedExpertsKernelNotRun)
             })?;
 
         Ok(KernelAndEmulatedOutputs {

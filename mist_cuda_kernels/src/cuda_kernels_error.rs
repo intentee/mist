@@ -17,7 +17,7 @@ use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationK
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
 use mist_cuda_projection_tile_shapes::projection_tile_shapes_error::ProjectionTileShapesError;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
-use mist_cuda_quantized_activation_row_formats::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
+use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 
 use crate::cuda_kernel::CudaKernel;
@@ -56,15 +56,6 @@ pub enum CudaKernelsError {
     LogitChunkRowCountExceedsUsize(#[source] TryFromIntError),
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
-    #[error(
-        "the expert kernels route {experts_per_token} of {expert_count} experts per token, but hold at most {max_experts_per_token} of {max_expert_count}"
-    )]
-    ExpertRoutingPastKernelLimits {
-        expert_count: u32,
-        experts_per_token: u32,
-        max_expert_count: u32,
-        max_experts_per_token: u32,
-    },
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
     #[error(
@@ -81,6 +72,12 @@ pub enum CudaKernelsError {
         "a listed activation quantization names geometry {geometry_index}, which the round's planned activation quantizations do not hold"
     )]
     ActivationQuantizationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error(
+        "a listed routed-experts launch names geometry {geometry_index}, which the round's planned routed-experts launches do not hold"
+    )]
+    RoutedExpertsGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error("a routed-experts launch is invalid at the step capacity")]
+    RoutedExpertsLaunchInvalidAtStepCapacity(#[source] RoutedExpertsKernelsError),
     #[error(
         "a listed gated delta rule launch names geometry {geometry_index}, which the round's planned gated delta rule launches do not hold"
     )]
@@ -123,28 +120,12 @@ pub enum CudaKernelsError {
     DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index: usize },
     #[error("a buffer argument of a kernel launch cannot be used")]
     BufferArgumentRejected(#[source] KernelBufferArgumentCheckError<KernelBufferArgument>),
-    #[error(
-        "swiglu_and_quantize_nvfp4_grouped_rows loads whole vectors and stores whole code vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
-    )]
-    SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
-    #[error(
-        "an NVFP4 expert projection shares each accumulator scale among {output_columns_per_accumulator_scale} of its {output_column_count} output columns, which is not a whole number of tiles of {tile_column_count} columns dividing them"
-    )]
-    Nvfp4ExpertAccumulatorScaleColumnsNotWholeColumnTiles {
-        output_columns_per_accumulator_scale: u32,
-        output_column_count: u32,
-        tile_column_count: u32,
-    },
     #[error("a projection launch does not fit its tile shapes")]
     ProjectionLaunchOutsideTileShapes(#[source] ProjectionTileShapesError<CudaKernel>),
     #[error(
         "the operands of {kernel:?} are not 16-byte aligned rows, which its tensor-core tiles stage"
     )]
     MmaOperandsNotVectorAligned { kernel: CudaKernel },
-    #[error("quantized activation rows of a kernel launch cannot be used")]
-    QuantizedActivationRowsRejected(
-        #[source] QuantizedActivationRowFormatsError<KernelBufferArgument>,
-    ),
     #[error("a tensor map of {byte_rows:?} cannot be encoded")]
     TensorMapNotEncoded {
         byte_rows: CudaTensorMapByteRows,
@@ -186,6 +167,10 @@ pub enum CudaKernelsError {
     ActivationQuantizationKernelsNotLoaded(#[source] ActivationQuantizationKernelsError),
     #[error("the activation quantization kernels cannot be unloaded")]
     ActivationQuantizationKernelsNotUnloaded(#[source] ActivationQuantizationKernelsError),
+    #[error("the routed-experts kernels cannot be loaded")]
+    RoutedExpertsKernelsNotLoaded(#[source] RoutedExpertsKernelsError),
+    #[error("the routed-experts kernels cannot be unloaded")]
+    RoutedExpertsKernelsNotUnloaded(#[source] RoutedExpertsKernelsError),
     #[error("the gated delta rule kernels cannot be loaded")]
     GatedDeltaRuleKernelsNotLoaded(#[source] GatedDeltaRuleKernelsError),
     #[error("the gated delta rule kernels cannot be unloaded")]
@@ -225,6 +210,8 @@ pub enum CudaKernelsError {
     EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
     #[error("an activation quantization kernel cannot be launched")]
     ActivationQuantizationKernelNotLaunched(#[source] ActivationQuantizationKernelsError),
+    #[error("a routed-experts kernel cannot be launched")]
+    RoutedExpertsKernelNotLaunched(#[source] RoutedExpertsKernelsError),
     #[error("a gated delta rule kernel cannot be launched")]
     GatedDeltaRuleKernelNotLaunched(#[source] GatedDeltaRuleKernelsError),
     #[error("a paged attention kernel cannot be launched")]
