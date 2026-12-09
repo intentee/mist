@@ -1,5 +1,5 @@
 [package]
-name = "mist_model_variant_decision2_eos_0_8b"
+name = "mist_model_variant_decision2_eos_0_8b_bf16"
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true
@@ -15,7 +15,6 @@ mist_dense_float_dtype = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
 mist_dtype_f32 = { workspace = true }
 mist_huggingface_pinned_repository = { workspace = true }
-mist_kev_suites_pinned_dataset = { workspace = true }
 mist_model_architecture = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_variant = { workspace = true }

@@ -17,10 +17,9 @@ use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5Projecti
 use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 use mist_model_variant::model_variant::ModelVariant;
+use mist_model_variant_decision2_eos_0_8b_bf16::decision2_eos0_8b::Decision2Eos0_8b;
 use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
-
-use crate::decision2_eos0_8b::Decision2Eos0_8b;
 
 #[derive(Clone, Debug)]
 pub struct Decision2Eos0_8bNvfp4 {

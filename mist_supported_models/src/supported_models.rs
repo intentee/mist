@@ -1,7 +1,7 @@
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_clef_flash::clef_flash::ClefFlash;
-use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;
-use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
+use mist_model_variant_decision2_eos_0_8b_bf16::decision2_eos0_8b::Decision2Eos0_8b;
+use mist_model_variant_decision2_eos_0_8b_nvfp4::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
 use mist_model_variant_decision2_kai_0_6b::decision2_kai0_6b::Decision2Kai0_6b;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
 use mist_model_variant_kev_27b::kev27b_nvfp4::Kev27bNvfp4;

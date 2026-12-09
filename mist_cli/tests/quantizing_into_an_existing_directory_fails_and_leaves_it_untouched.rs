@@ -8,7 +8,7 @@ use mist_cli::mist_quantize::MistQuantize;
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
 use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_end_to_end_check_macro::model_trial;
-use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
+use mist_model_variant_decision2_eos_0_8b_nvfp4::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
 
 #[model_trial(models = [Decision2Eos0_8bNvfp4], fixture = Checkpoint)]
 fn quantizing_into_an_existing_directory_fails_and_leaves_it_untouched(

@@ -1,5 +1,5 @@
 use mist_end_to_end_check_macro::model_trial;
-use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
+use mist_model_variant_decision2_eos_0_8b_nvfp4::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
 use mist_model_variant_kev_27b::kev27b_nvfp4::Kev27bNvfp4;
 use mist_quantization_fidelity::accuracy_difference_interval::AccuracyDifferenceInterval;
 use mist_quantization_fidelity::quantization_fidelity::QuantizationFidelity;

@@ -1,6 +1,6 @@
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
-use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
+use mist_model_variant_decision2_eos_0_8b_nvfp4::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend_profile;
 
