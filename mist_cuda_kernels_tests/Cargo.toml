@@ -40,6 +40,7 @@ cuda = [
   "dep:serde_json",
   "dep:thiserror",
   "mist_attention_query_tile/cuda",
+  "mist_batch_dimension_expressions/cuda",
   "mist_cuda_cubin_kernel_launcher/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",

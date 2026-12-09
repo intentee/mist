@@ -16,6 +16,7 @@ cuda = [
   "dep:mist_cuda_kernels",
   "dep:mist_decision_head_program_ir",
   "dep:thiserror",
+  "mist_batch_dimension_expressions/cuda",
   "mist_cuda_kernels/cuda",
 ]
 

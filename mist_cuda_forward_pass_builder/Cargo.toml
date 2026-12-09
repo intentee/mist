@@ -18,6 +18,7 @@ cuda = [
   "dep:mist_nvfp4_row_bytes",
   "dep:mist_transformer_decoder_tensor_inventory",
   "dep:thiserror",
+  "mist_batch_dimension_expressions/cuda",
   "mist_cuda_kernels/cuda",
 ]
 
