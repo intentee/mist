@@ -1,4 +1,5 @@
 #![cfg(test)]
+
 mod byte_range_reaching_past_the_end_of_its_tensor_is_rejected;
 mod consumed_tensor_absent_from_every_shard_is_reported_missing;
 mod header_beyond_the_safetensors_limit_is_rejected;
@@ -12,6 +13,7 @@ mod looking_up_a_tensor_the_checkpoint_does_not_consume_fails;
 mod metadata_that_is_not_a_string_map_is_rejected;
 mod nonexistent_shard_is_unreadable;
 mod shard_truncated_inside_its_header_is_unreadable;
+mod synthetic_mixture_of_experts_shard_validates_against_its_architecture;
 mod synthetic_nvfp4_shard_validates_against_its_architecture;
 mod synthetic_shard_validates_against_its_architecture;
 mod tensor_entry_with_an_unknown_field_is_rejected;

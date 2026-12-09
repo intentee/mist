@@ -17,7 +17,6 @@ mist_transformer_decoder_tensor_inventory = { workspace = true }
 
 [dev-dependencies]
 mist_dtype_f32 = { workspace = true }
-mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_model_architecture_qwen3_tests = { workspace = true }
 mist_quantization_plan = { workspace = true }
 mist_tensor_schema = { workspace = true }

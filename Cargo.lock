@@ -3566,9 +3566,6 @@ dependencies = [
  "mist_dtype_bf16",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant_qwen3_5_0_8b",
- "mist_safetensors_checkpoint",
- "mist_safetensors_checkpoint_tests",
- "mist_synthetic_safetensors_shard",
  "mist_tensor_schema",
  "mist_transformer_decoder_tensor_inventory",
 ]
