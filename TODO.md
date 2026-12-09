@@ -46,6 +46,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - **For the user to decide:**
   - OpenJev's calibration (0.85, 1.829074, 0, the 1e-4 clamp) is constant in `OpenJev1_1Fp4::calibration`, citing `helper/SERVE.md` and `helper/shim.py`. `mist_decision.md` says temperatures come from the checkpoint, but the repository publishes them only as prose and Python defaults (whose own defaults differ: 1.1 and 3.0), which mist cannot read without heuristics. Either the spec says the served values come from the catalogue entry, or the authors publish a structured file.
   - `rms_norm_rows` and the add-and-RMS-norm kernels now take only rows of whole 8-column vectors, at most 8,192 columns (every catalogued width qualifies).
+  - Splitting `mist_cuda_kernels` by kernel family (goal 14): it holds 136 source files (16k lines), 103 kernels and one 103-variant `CudaKernelsError`, tied together by `KernelLaunch`, the enum every launch list holds, and by `CudaKernels`, which loads one module and launches all of them. A split puts the launcher and `KernelLaunch` in a base crate, each family's argument types, validation and errors in its own crate below it, and `KernelLaunch` wrapping each family's launch and error; 147 test files and every CUDA crate change their imports. It is a few days' work and an architecture choice, so it waits for a decision.
 
 ## Crate splits along error boundaries, 2026-12-08 (goal 14)
 
