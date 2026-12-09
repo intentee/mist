@@ -1,7 +1,7 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-/// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024 (TODO.md, "Convolution channel blocks of 128 threads").
+/// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024.
 pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
 /// The build script's `DELTA_RULE_TILE_COLUMNS` (`build/gated_delta_rule_kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_TILE_COLUMNS: NonZeroU32 =

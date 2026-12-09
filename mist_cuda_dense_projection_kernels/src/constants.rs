@@ -11,7 +11,7 @@ use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
 use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
 
-/// The fewest rows of a BF16 linear or split-output call on the 128 × 128 tiles staged by tensor maps: the 35B's q|k|v|z and output projections took 271 / 112 µs per call on 64 × 64 tiles against 265 / 95 on them at 1,024 rows, but 140 / 58 against 158 / 94 at 512 (TODO.md, "BF16 row grids staged by tensor maps").
+/// The fewest rows of a BF16 linear or split-output call on the 128 × 128 tiles staged by tensor maps: the 35B's q|k|v|z and output projections took 271 / 112 µs per call on 64 × 64 tiles against 265 / 95 on them at 1,024 rows, but 140 / 58 against 158 / 94 at 512.
 const BF16_LARGE_CALL_ROW_GRID_MIN_CALL_ROWS: u32 = 1_024;
 /// The fewest input columns of a BF16 call on those tiles: at 2,048 rows the 0.8B's split output and gate/up (1,024 input columns) took 182 / 156 µs on 64 × 64 tiles against 203 / 159 on them, the 35B's q|k|v|z and output projections (2,048 and 4,096) 555 / 199 against 521 / 190 (same entry).
 const BF16_LARGE_CALL_ROW_GRID_MIN_INPUT_COLUMNS: u32 = 2_048;
@@ -34,14 +34,14 @@ pub(crate) const BF16_ELEMENT_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add
 /// The alignment of a tensor map's row stride, which must be a multiple of 16 bytes (`globalStrides` of `cuTensorMapEncodeTiled` in CUDA 13.2's `cuda.h`).
 pub(crate) const TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES: NonZeroU32 =
     NonZeroU32::MIN.saturating_add(15);
-/// Warps of a one-row projection block, one per output column: two columns cannot launch the 248,320-column LM head within the grid, and four and eight measured the same (commit `1dd52ce`; TODO.md, "the one-row kernel runs 8 columns per block").
+/// Warps of a one-row projection block, one per output column: two columns cannot launch the 248,320-column LM head within the grid, and four and eight measured the same.
 pub(crate) const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
-/// The most rows × row-tile column blocks a projection runs on the rows kernel: the measured crossover to the row-tile kernel (commit `5d07a3f`; TODO.md, "row tiles run only when rows × column blocks > 512").
+/// The most rows × row-tile column blocks a projection runs on the rows kernel, the measured crossover to the row-tile kernel: the router's 8 column blocks run fastest on the rows kernel up to 64 rows, the LM head's 7,760 switch at one row, and the 64 of attention o and BF16 out after 8–12 rows.
 pub(crate) const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS: c_uint = 512;
 /// The build script's `SPLIT_OUTPUT_SEGMENT_COUNT` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const SPLIT_OUTPUT_SEGMENT_COUNT: usize =
     include!(concat!(env!("OUT_DIR"), "/split_output_segment_count.rs"));
-/// The most rows a linear or FP8 projection call runs on tall tiles: row-grid tiles from 33 rows lost 17% at 64 concurrent requests on the 0.8B (TODO.md, "32-row tall, crossover 64" and "Row-grid tiles from 33 rows for the linear family").
+/// The most rows a linear or FP8 projection call runs on tall tiles: row-grid tiles from 33 rows lost 17% at 64 concurrent requests on the 0.8B.
 pub(crate) const MMA_TALL_TILES_MAX_CALL_ROWS: c_uint = 64;
 pub(crate) const F32_AFFINE_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
     kernels: DenseProjectionKernelSelector::RowsAndRowTiles {

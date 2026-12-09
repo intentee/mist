@@ -12,11 +12,11 @@ use mist_cuda_projection_tile_shapes::constants::MMA_ROW_GRID_TILE_STAGING_WARPS
 
 use crate::routed_experts_kernel_build_script_error::RoutedExpertsKernelBuildScriptError;
 
-/// MMA warps of one NVFP4 expert tile: 8 measured fastest at 64 concurrent requests against 2, 4 and 16 (TODO.md, "warps per block 2 / 4 / 8 / 16").
+/// MMA warps of one NVFP4 expert tile: 8 measured fastest at 64 concurrent requests against 2, 4 and 16.
 const NVFP4_EXPERT_TILE_MMA_WARPS: u32 = 8;
-/// Row fragments of one NVFP4 expert tile, 32 rows: 35B prefill p50 291 ms against 313 and 301 ms for 1 and 2 fragments (TODO.md, "NVFP4 expert tiles hold up to 32 rows").
+/// Row fragments of one NVFP4 expert tile, 32 rows: 35B prefill p50 291 ms against 313 and 301 ms for 1 and 2 fragments.
 const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
-/// Chunk buffers of one NVFP4 expert tile: three leave one block per SM and measured slower (TODO.md, "Buffers: 2 (`NVFP4_EXPERT_TILE_CHUNK_BUFFERS`)").
+/// Chunk buffers of one NVFP4 expert tile: three leave one block per SM and measured slower.
 const NVFP4_EXPERT_TILE_CHUNK_BUFFERS: u32 = 2;
 /// The most experts the routing and grouping kernels hold: one per thread of a `MAX_THREADS_PER_BLOCK` block and one per bit of a 32-lane warp's 32-bit slot words, as `kernels/mixture_of_experts.cuh` and `kernels/group_expert_assignments.cu` assert.
 const MAX_EXPERT_COUNT: u32 = 1_024;

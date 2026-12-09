@@ -8,17 +8,17 @@ use mist_cuda_build::macro_definition::MacroDefinition;
 
 use crate::paged_attention_kernel_build_script_error::PagedAttentionKernelBuildScriptError;
 
-/// Keys of one attention key tile, folded at absolute positions, as chosen with tensor-core attention (commit `9c56d4f`; TODO.md, "keys are folded in 64-key tiles at absolute positions").
+/// Keys of one attention key tile, folded at absolute positions so a key's score is summed in the same tile whatever else shares the block.
 const ATTENTION_KEY_TILE_KEYS: u32 = 64;
-/// Keys of one attention key split: 512 cost 1% of prefill against 256 for half its workspace, and 1,024 was slower (TODO.md, "Split size sweep on the 0.8B").
+/// Keys of one attention key split: 512 cost 1% of prefill against 256 for half its workspace, and 1,024 was slower.
 const ATTENTION_KEY_SPLIT_KEYS: u32 = 512;
-/// The most tokens of one attention query tile, cut at positions that are multiples of 16 so a tile never spans two key tiles (commit `9c56d4f`; TODO.md, "cuts a segment where positions are multiples of 16").
+/// The most tokens of one attention query tile, cut at positions that are multiples of 16 so a tile never spans two key tiles.
 const ATTENTION_QUERY_TILE_MAX_TOKENS: u32 = 16;
-/// The largest head dimension attention holds, the catalogue's largest (TODO.md, "head dimensions up to 256, the catalogue's largest").
+/// The largest head dimension attention holds, the catalogue's largest.
 const ATTENTION_MAX_HEAD_DIMENSION: u32 = 256;
-/// Warps of one attention block, as chosen with tensor-core attention (commit `9c56d4f`; TODO.md, "A block of 4 warps attends a row block of up to 16 rows").
+/// Warps of one attention block, which attends a row block of up to 16 rows, the M extent of its MMA.
 const ATTENTION_WARPS: u32 = 4;
-/// Query row blocks of a paired attention thread block, which attends both over each staged key and value tile; a BF16 cache's rounds with a multi-token query tile use it: 272 against 355 µs per call for one row block on the 0.8B's 1,856-token prefill step, while an FP8 cache keeps one, a pair measuring 823 against 772 µs on the 27B (TODO.md, "Attention row-block pairs").
+/// Query row blocks of a paired attention thread block, which attends both over each staged key and value tile; a BF16 cache's rounds with a multi-token query tile use it: 272 against 355 µs per call for one row block on the 0.8B's 1,856-token prefill step, while an FP8 cache keeps one, a pair measuring 823 against 772 µs on the 27B.
 const ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK: u32 = 2;
 /// Rows of one attention MMA: the M extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 const ATTENTION_MMA_ROWS: u32 = 16;

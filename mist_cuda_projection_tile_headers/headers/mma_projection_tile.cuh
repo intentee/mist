@@ -202,7 +202,7 @@ struct MmaShortTileShape {
     static constexpr std::uint32_t vector_elements = sizeof(uint4) / sizeof(Element);
     static constexpr std::uint32_t chunk_input_column_vectors = chunk_input_columns / vector_elements;
     static constexpr std::uint32_t staged_row_stride_elements = chunk_input_columns + vector_elements;
-    /// A short tile holds one 8-row fragment (commit `420901c`; TODO.md, "short (≤ 8 rows; one warp per segment").
+    /// A short tile holds one 8-row fragment: calls of at most 8 rows run on short tiles.
     static constexpr std::uint32_t row_fragments = 1;
     static constexpr std::uint32_t rows = mma_activation_rows_per_fragment;
     static constexpr std::uint32_t columns = mma_output_columns_per_warp;

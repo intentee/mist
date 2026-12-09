@@ -21,7 +21,7 @@ constexpr std::uint32_t projection_tile_columns_per_warp = MIST_PROJECTION_TILE_
 constexpr std::uint32_t projection_tile_threads = projection_tile_warps * threads_per_warp;
 constexpr std::uint32_t projection_tile_columns =
     projection_tile_warps * projection_tile_columns_per_warp;
-/// Chunks staged per row tile, two in flight while one is summed: three beat two, and four measured slower (commit `d1ebf01`; TODO.md, "three staged chunks per row tile" and "Four staged chunks").
+/// Chunks staged per row tile, two in flight while one is summed: three beat two, and four measured slower.
 constexpr std::uint32_t projection_tile_staged_chunks = 3;
 constexpr std::uint32_t projection_tile_warp_outputs = projection_tile_rows * projection_tile_columns_per_warp;
 constexpr std::uint32_t projection_tile_lane_outputs = projection_tile_warp_outputs / threads_per_warp;
@@ -143,7 +143,7 @@ struct ConsecutiveVectorPlacement {
 };
 
 struct RowXorSwizzledVectorPlacement {
-    /// The 16-byte vectors of one 128-byte staged row, whose slots the swizzle permutes (commit `bf142ea`; TODO.md, "Staged rows are exactly 128 bytes").
+    /// The 16-byte vectors of one 128-byte staged row, whose slots the swizzle permutes so `ldmatrix` reads the unpadded row without bank conflicts.
     static constexpr std::uint32_t vectors_per_row = 8;
 
     __device__ static std::uint32_t staged_slot_in_row(const ChunkVectorCoordinate coordinate)

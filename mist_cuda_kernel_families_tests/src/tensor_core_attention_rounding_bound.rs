@@ -3,9 +3,9 @@ use mist_cuda_paged_attention_kernels::constants::ATTENTION_TILING;
 use crate::kernel_families_tests_error::KernelFamiliesTestsError;
 use crate::rounding_error_bound::RoundingErrorBound;
 
-/// The roundings one MMA instruction counts: each of its `ATTENTION_TILING.mma_k` products and its incoming accumulator is truncated below 2^(E − 25) for the largest term exponent E (`FUSED_SUM_FRACTION_BITS` of `mist_mma_reference`, from MMA-Sim), half the F32 unit roundoff 2^-24 relative to that term, so they count (K + 1) / 2 roundings rounded up, and the final rounding toward zero to F32, within one ulp, counts 2: 11 for its K of 16, as `TODO.md` records for `TensorCoreAttentionRoundingBound`.
+/// The roundings one MMA instruction counts: each of its `ATTENTION_TILING.mma_k` products and its incoming accumulator is truncated below 2^(E − 25) for the largest term exponent E (`FUSED_SUM_FRACTION_BITS` of `mist_mma_reference`, from MMA-Sim), half the F32 unit roundoff 2^-24 relative to that term, so they count (K + 1) / 2 roundings rounded up, and the final rounding toward zero to F32, within one ulp, counts 2: 11 for its K of 16.
 const MMA_FUSED_SUM_ROUNDED_OPERATION_COUNT: u32 = (ATTENTION_TILING.mma_k + 1).div_ceil(2) + 2;
-/// The roundings an `expf` counts: CUDA documents `expf` within 2 ulp (CUDA Programming Guide 5.6.7), and a k-ulp function counts 2k + 1 roundings (`TODO.md`, "Error model").
+/// The roundings an `expf` counts: CUDA documents `expf` within 2 ulp (CUDA Programming Guide 5.6.7), and a k-ulp function counts 2k + 1 roundings.
 const EXPONENTIAL_ROUNDED_OPERATION_COUNT: u32 = 5;
 /// The roundings of an `attend_heads` output: the `__fdiv_rn` of its weighted values by its weight sum, then the `__fmul_rn` by an FP8 cache's value scale in `scaled_by_value_scale`.
 const DIVISION_AND_VALUE_SCALE_ROUNDED_OPERATION_COUNT: u32 = 2;

@@ -8,9 +8,9 @@ use mist_cuda_build::macro_definition::MacroDefinition;
 
 use crate::gated_delta_rule_kernel_build_script_error::GatedDeltaRuleKernelBuildScriptError;
 
-/// Tokens of one delta-rule chunk, the K of the BF16 `mma.sync.m16n8k16` its delta (T·R), output and state-update products run: 131–237 µs per 2,048-token call against 188–237 µs at 8 tokens, which leave the residual weights half a K step (TODO.md, "Tensor-core delta rule at 16-token chunks").
+/// Tokens of one delta-rule chunk, the K of the BF16 `mma.sync.m16n8k16` its delta (T·R), output and state-update products run: 131–237 µs per 2,048-token call against 188–237 µs at 8 tokens, which leave the residual weights half a K step.
 const DELTA_RULE_CHUNK_TOKENS: u32 = 16;
-/// Warps sharing one 16-column tile of a delta-rule head, each holding half of its keys: 162 / 168 / 237 µs per 2,048-token call (0.8B / 35B / 27B) and 71 / 125 / 183 µs for eight 256-token sequences, against 236–296 µs single-sequence for one or four (TODO.md, "Tensor-core delta rule at 16-token chunks").
+/// Warps sharing one 16-column tile of a delta-rule head, each holding half of its keys: 162 / 168 / 237 µs per 2,048-token call (0.8B / 35B / 27B) and 71 / 125 / 183 µs for eight 256-token sequences, against 236–296 µs single-sequence for one or four.
 const DELTA_RULE_WARPS_PER_TILE: u32 = 2;
 /// State columns of one delta-rule tile, the M of the BF16 `mma.sync.m16n8k16` its products run (`SM80_16x8x16_F32BF16BF16F32_TN`, vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
 const DELTA_RULE_TILE_COLUMNS: u32 = 16;
@@ -20,9 +20,9 @@ const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = 4;
 const DELTA_RULE_LARGEST_STAGED_COPY_BYTES: u32 = 16;
 /// Value heads one query-key head of a delta rule may group, the chunk-coefficient kernels' staging slots: the catalogue's largest group, Qwen3.8-27B's 48 value heads over 16 query-key heads (`mist_model_variant_qwen3_8_27b`).
 const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = 3;
-/// The largest key dimension of a delta-rule head, the catalogue's largest (commit `bd89cdf`; TODO.md, "the staged maximum of 128, the catalogue's largest"): every staged key and query row holds this many keys, and the warps of a tile hold its state between them.
+/// The largest key dimension of a delta-rule head, the catalogue's largest: every staged key and query row holds this many keys, and the warps of a tile hold its state between them.
 const DELTA_RULE_MAX_KEY_DIMENSION: u32 = 128;
-/// Tokens of one convolution chunk: 32 and 64 measured equal and 128 slower, and 64 launches fewer empty blocks (TODO.md, "Chunk sweep: 32 / 64 / 128 tokens").
+/// Tokens of one convolution chunk: 32 and 64 measured equal and 128 slower, and 64 launches fewer empty blocks.
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
 /// The longest convolution kernel a channel thread holds in registers: the catalogue's longest, 4 taps, which every linear-attention variant declares (`mist_model_variant_qwen3_5_0_8b`, `mist_model_variant_qwen3_6_35b_a3b`, `mist_model_variant_qwen3_8_27b`, `mist_model_variant_clef_flash`).
 const CONVOLUTION_MAX_KERNEL_SIZE: u32 = 4;

@@ -1,13 +1,13 @@
-/// Fraction bits the truncated fused dot-product-add of one BF16 m16n8k16 or FP8 E4M3 m16n8k32 RTX Blackwell tensor-core instruction keeps below its largest term exponent (MMA-Sim, Microsoft Research, arXiv 2511.10909, commit `b953d74`).
+/// Fraction bits the truncated fused dot-product-add of one BF16 m16n8k16 or FP8 E4M3 m16n8k32 RTX Blackwell tensor-core instruction keeps below its largest term exponent (MMA-Sim, Microsoft Research, arXiv 2511.10909).
 pub const FUSED_SUM_FRACTION_BITS: i32 = 25;
 
-/// Fraction bits the truncated fused dot-product-add of one block-scaled NVFP4 m16n8k64 RTX Blackwell tensor-core instruction keeps below its largest term exponent, its terms the scaled 16-element block products (MMA-Sim, Microsoft Research, arXiv 2511.10909, commit `b953d74`).
+/// Fraction bits the truncated fused dot-product-add of one block-scaled NVFP4 m16n8k64 RTX Blackwell tensor-core instruction keeps below its largest term exponent, its terms the scaled 16-element block products (MMA-Sim, Microsoft Research, arXiv 2511.10909).
 pub const BLOCK_SCALED_FUSED_SUM_FRACTION_BITS: i32 = 35;
 
-/// The exponent a zero term takes in the BF16 and FP8 E4M3 fused sums when they align to their largest term exponent (MMA-Sim, Microsoft Research, arXiv 2511.10909, commit `b953d74`).
+/// The exponent a zero term takes in the BF16 and FP8 E4M3 fused sums when they align to their largest term exponent (MMA-Sim, Microsoft Research, arXiv 2511.10909).
 pub const ZERO_TERM_ALIGNMENT_EXPONENT: i32 = -133;
 
-/// The exponent a zero term takes in the block-scaled NVFP4 fused sum when it aligns to its largest term exponent (MMA-Sim, Microsoft Research, arXiv 2511.10909, commit `b953d74`).
+/// The exponent a zero term takes in the block-scaled NVFP4 fused sum when it aligns to its largest term exponent (MMA-Sim, Microsoft Research, arXiv 2511.10909).
 pub const BLOCK_SCALED_ZERO_TERM_ALIGNMENT_EXPONENT: i32 = -139;
 
 /// The K of `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`, the instruction of CUTLASS's `SM80_16x8x16_F32BF16BF16F32_TN` atom that the BF16 projections run (`vendor/cutlass/include/cute/arch/mma_sm80.hpp`).

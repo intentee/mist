@@ -10,7 +10,7 @@ use mist_cuda_projection_tile_headers::constants::PROJECTION_TILE_MACRO_DEFINITI
 
 use crate::dense_projection_kernel_build_script_error::DenseProjectionKernelBuildScriptError;
 
-/// Output segments of a split-output projection: the four pieces of a fused input projection, a delta-net layer's q|k|v, z, beta and decay (commit `6b9d801`) or a gated attention layer's queries, gates, keys and values (TODO.md, "one split-output projection with four output segments").
+/// Output segments of a split-output projection: the four pieces of a fused input projection, a delta-net layer's q|k|v, z, beta and decay or a gated attention layer's queries, gates, keys and values.
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 
 const KERNEL_NAMES: [&str; 30] = [

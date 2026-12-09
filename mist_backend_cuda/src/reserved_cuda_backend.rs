@@ -23,7 +23,7 @@ use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::kernel_families_and_arena::KernelFamiliesAndArena;
 
-/// The device memory reserved for CUDA graphs: none, because the backend captures no CUDA graphs, which measured slower on the RTX 5090 (TODO.md, "E, CUDA graphs: closed by measurement").
+/// The device memory reserved for CUDA graphs: none, because the backend captures no CUDA graphs, which measured slower than direct launches on the RTX 5090.
 const GRAPH_POOL_BYTES: u64 = 0;
 
 pub struct ReservedCudaBackend {

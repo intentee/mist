@@ -48,7 +48,7 @@ use crate::quantized_trial_checkpoint::QuantizedTrialCheckpoint;
 use crate::served_trial_fn::ServedTrialFn;
 use crate::trial_outcome::TrialOutcome;
 
-/// The time limit `heisenberg test` gives every test (`TEST_TIME_LIMIT` of Heisenberg's `heisenberg_test_run`), which the model trials, run outside it, apply to each trial themselves (`TODO.md`, "Not a nextest target").
+/// The time limit `heisenberg test` gives every test (`TEST_TIME_LIMIT` of Heisenberg's `heisenberg_test_run`), which the model trials, run outside it, apply to each trial themselves: Heisenberg forbids per-test overrides, so a trial run under it would time its model load.
 const TRIAL_TIME_LIMIT: Duration = Duration::from_secs(20);
 
 pub struct ModelTrialPlan<'models> {

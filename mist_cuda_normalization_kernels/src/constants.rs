@@ -11,7 +11,7 @@ pub(crate) const F32_LAYER_NORM_ROWS_FORMAT: LayerNormInputFormat = LayerNormInp
     bias_argument: NormalizationBufferArgument::F32LayerNormRowsBias,
     output_rows_argument: NormalizationBufferArgument::F32LayerNormRowsOutputRows,
 };
-/// Rows of one gated RMS norm thread block, a warp each: 4 / 8 / 16 / 32 rows measured 49.4 / 49.7 / 50.8 / 71.7 µs per call on the 27B and 14.0 / 13.8 / 14.0 / 18.9 µs on the 0.8B at 2,048 tokens (TODO.md, "Gated RMS norm a warp per row").
+/// Rows of one gated RMS norm thread block, a warp each: 4 / 8 / 16 / 32 rows measured 49.4 / 49.7 / 50.8 / 71.7 µs per call on the 27B and 14.0 / 13.8 / 14.0 / 18.9 µs on the 0.8B at 2,048 tokens.
 pub(crate) const GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK: NonZeroU32 =
     NonZeroU32::MIN.saturating_add(7);
 pub(crate) const LAYER_NORM_ROWS_FORMAT: LayerNormInputFormat = LayerNormInputFormat {
