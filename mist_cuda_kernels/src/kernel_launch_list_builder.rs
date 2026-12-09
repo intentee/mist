@@ -1,5 +1,6 @@
 use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_batch_dimension_expressions::round_counts::RoundCounts;
+use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
@@ -20,6 +21,8 @@ use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 #[derive(Clone, Debug)]
 pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     step_capacity: TCountExpression::RoundCounts,
+    activation_quantization_geometries:
+        Vec<LaunchGeometry<ActivationQuantizationLaunch<TCountExpression>>>,
     delta_rule_input_geometries: Vec<DeltaRuleInputGeometry<TCountExpression>>,
     embedding_lookup_geometries: Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
     unsplit_launch_geometries: Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
@@ -32,6 +35,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     pub fn new(step_capacity: TCountExpression::Counts) -> Self {
         Self {
             step_capacity: TCountExpression::RoundCounts::of_counts(step_capacity),
+            activation_quantization_geometries: Vec::new(),
             delta_rule_input_geometries: Vec::new(),
             embedding_lookup_geometries: Vec::new(),
             unsplit_launch_geometries: Vec::new(),
@@ -44,6 +48,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     pub fn finish(self) -> KernelLaunchList<TCountExpression> {
         let Self {
             step_capacity,
+            activation_quantization_geometries,
             delta_rule_input_geometries,
             embedding_lookup_geometries,
             unsplit_launch_geometries,
@@ -53,6 +58,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
 
         KernelLaunchList {
             step_capacity: step_capacity.counts(),
+            activation_quantization_geometries,
             delta_rule_input_geometries,
             embedding_lookup_geometries,
             unsplit_launch_geometries,
@@ -65,6 +71,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     /// Returns the [`CudaKernelsError`] of a launch whose arguments are invalid at the step capacity, which every round the list launches must fit.
     pub fn push(&mut self, launch: KernelLaunch<TCountExpression>) -> Result<(), CudaKernelsError> {
         match launch {
+            KernelLaunch::ActivationQuantization(launch) => {
+                self.push_activation_quantization(launch)
+            }
             KernelLaunch::EmbeddingLookup(launch) => self.push_embedding_lookup(launch),
             KernelLaunch::Unsplit(launch) => self.push_unsplit(*launch),
         }
@@ -146,6 +155,42 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                 },
                 Ok,
             )
+    }
+
+    fn push_activation_quantization(
+        &mut self,
+        launch: ActivationQuantizationLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            ..
+        } = ListedGeometry::found_or_appended(
+            &mut self.activation_quantization_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+
+        launch
+            .resolve(&self.step_capacity)
+            .validate()
+            .map_err(CudaKernelsError::ActivationQuantizationLaunchInvalidAtStepCapacity)
+            .map(|()| {
+                self.launches
+                    .push(KernelLaunchListEntry::ActivationQuantization {
+                        launch: Box::new(launch),
+                        geometry_index,
+                    });
+            })
     }
 
     fn push_embedding_lookup(

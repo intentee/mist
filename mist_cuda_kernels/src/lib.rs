@@ -175,10 +175,6 @@ pub(crate) mod projection_output_segments_parameter;
 #[cfg(feature = "cuda")]
 mod projection_tile;
 #[cfg(feature = "cuda")]
-pub mod quantize_fp8_e4m3_token_rows;
-#[cfg(feature = "cuda")]
-pub mod quantize_nvfp4_token_rows;
-#[cfg(feature = "cuda")]
 pub mod recurrent_state_fragments;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows;

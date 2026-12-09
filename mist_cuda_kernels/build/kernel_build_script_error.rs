@@ -70,10 +70,6 @@ pub enum KernelBuildScriptError {
     )]
     RmsNormMaxVectorsPerThreadNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
-    #[error(
-        "the most vectors per thread of the FP8 E4M3 token quantization kernel cannot be written for the library"
-    )]
-    Fp8E4m3TokenQuantizationMaxInputVectorsPerThreadNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
         "the row-group height of the projection rows kernels cannot be written for the library"

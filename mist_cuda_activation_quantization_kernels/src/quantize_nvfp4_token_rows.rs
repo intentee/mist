@@ -11,9 +11,9 @@ use mist_cuda_quantized_activation_row_formats::nvfp4_row_quantization::Nvfp4Row
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::activation_quantization_buffer_argument::ActivationQuantizationBufferArgument;
+use crate::activation_quantization_kernel::ActivationQuantizationKernel;
+use crate::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
@@ -49,9 +49,9 @@ impl QuantizeNvfp4TokenRows {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<ActivationQuantizationKernel> {
         fixed_shape.planned_launch(
-            CudaKernel::QuantizeNvfp4TokenRows,
+            ActivationQuantizationKernel::QuantizeNvfp4TokenRows,
             self.token_count
                 .get()
                 .saturating_mul(self.row_bytes.block_scale_byte_count().get())
@@ -59,7 +59,7 @@ impl QuantizeNvfp4TokenRows {
         )
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), ActivationQuantizationKernelsError> {
         let &Self {
             input_rows,
             token_count,
@@ -75,19 +75,20 @@ impl QuantizeNvfp4TokenRows {
             quantized_rows,
         }
         .validate([
-            KernelBufferArgument::QuantizeNvfp4TokenRowsInputRows,
-            KernelBufferArgument::QuantizeNvfp4TokenRowsPackedCodeRows,
-            KernelBufferArgument::QuantizeNvfp4TokenRowsBlockScaleRows,
+            ActivationQuantizationBufferArgument::QuantizeNvfp4TokenRowsInputRows,
+            ActivationQuantizationBufferArgument::QuantizeNvfp4TokenRowsPackedCodeRows,
+            ActivationQuantizationBufferArgument::QuantizeNvfp4TokenRowsBlockScaleRows,
         ])
-        .map_err(CudaKernelsError::QuantizedActivationRowsRejected)
+        .map_err(ActivationQuantizationKernelsError::QuantizedActivationRowsRejected)
         .and_then(|()| {
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::QuantizeNvfp4TokenRowsInputGlobalScale,
+                argument:
+                    ActivationQuantizationBufferArgument::QuantizeNvfp4TokenRowsInputGlobalScale,
                 allocation: input_global_scale,
                 required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(ActivationQuantizationKernelsError::BufferArgumentRejected)
         })
     }
 }

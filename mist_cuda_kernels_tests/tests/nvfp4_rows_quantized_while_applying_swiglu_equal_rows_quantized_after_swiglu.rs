@@ -1,10 +1,10 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_activation_quantization_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
@@ -87,13 +87,17 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
             })
             .unwrap();
         kernels
-            .quantize_nvfp4_token_rows(QuantizeNvfp4TokenRows {
-                input_rows: *swiglu_rows,
-                token_count: NonZeroU32::new(row_count).unwrap(),
-                row_bytes,
-                input_global_scale,
-                quantized_rows,
-            })
+            .activation_quantization()
+            .quantize_nvfp4_token_rows(
+                kernels.device(),
+                QuantizeNvfp4TokenRows {
+                    input_rows: *swiglu_rows,
+                    token_count: NonZeroU32::new(row_count).unwrap(),
+                    row_bytes,
+                    input_global_scale,
+                    quantized_rows,
+                },
+            )
             .unwrap();
 
         downloaded(quantized_rows)

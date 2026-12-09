@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_activation_quantization_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
@@ -7,7 +8,6 @@ use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
-use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use mist_cuda_kernels_tests::add_rms_norm_rows_case::AddRmsNormRowsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
@@ -48,12 +48,16 @@ fn fp8_e4m3_rows_quantized_while_normalizing_equal_rows_quantized_after_normaliz
 
         kernels.add_rms_norm_rows(norm).unwrap();
         kernels
-            .quantize_fp8_e4m3_token_rows(QuantizeFp8E4m3TokenRows {
-                input_rows: norm.normalized_rows,
-                token_count: row_count,
-                column_count,
-                quantized_rows,
-            })
+            .activation_quantization()
+            .quantize_fp8_e4m3_token_rows(
+                kernels.device(),
+                QuantizeFp8E4m3TokenRows {
+                    input_rows: norm.normalized_rows,
+                    token_count: row_count,
+                    column_count,
+                    quantized_rows,
+                },
+            )
             .unwrap();
 
         outputs_of(norm, quantized_rows)

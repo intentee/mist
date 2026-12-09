@@ -4,6 +4,7 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_batch_dimension_expressions::batch_dimension_expressions_error::BatchDimensionExpressionsError;
+use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
@@ -222,6 +223,12 @@ pub enum CudaKernelsError {
     #[error("an embedding lookup is invalid at the step capacity")]
     EmbeddingLookupLaunchInvalidAtStepCapacity(#[source] EmbeddingLookupKernelsError),
     #[error(
+        "a listed activation quantization names geometry {geometry_index}, which the round's planned activation quantizations do not hold"
+    )]
+    ActivationQuantizationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error("an activation quantization is invalid at the step capacity")]
+    ActivationQuantizationLaunchInvalidAtStepCapacity(#[source] ActivationQuantizationKernelsError),
+    #[error(
         "listed delta-rule input launches name geometry {geometry_index}, which the round's planned launches do not hold"
     )]
     DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index: usize },
@@ -282,24 +289,6 @@ pub enum CudaKernelsError {
         "swiglu_rows loads whole vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
     )]
     SwigluRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
-    #[error(
-        "quantize_fp8_e4m3_token_rows loads {columns_per_vector} columns at a time, so its {column_count} columns must be a whole number of such vectors"
-    )]
-    QuantizeFp8E4m3TokenRowsColumnCountNotWholeVectors {
-        column_count: u32,
-        columns_per_vector: u32,
-    },
-    #[error(
-        "a quantize_fp8_e4m3_token_rows block holds at most {max_column_count} columns of a row, fewer than the row's {column_count}"
-    )]
-    QuantizeFp8E4m3TokenRowsColumnsPastThreadBlockCapacity {
-        column_count: u32,
-        max_column_count: u32,
-    },
-    #[error(
-        "quantize_fp8_e4m3_token_rows loads and stores whole vectors, so {argument:?} must start, and its rows must fall, on vector boundaries"
-    )]
-    QuantizeFp8E4m3TokenRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
     #[error(
         "convolve_channels_and_derive_token_gates needs {channel_block_count} blocks of channels, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
@@ -512,6 +501,10 @@ pub enum CudaKernelsError {
     EmbeddingLookupKernelsNotLoaded(#[source] EmbeddingLookupKernelsError),
     #[error("the embedding lookup kernels cannot be unloaded")]
     EmbeddingLookupKernelsNotUnloaded(#[source] EmbeddingLookupKernelsError),
+    #[error("the activation quantization kernels cannot be loaded")]
+    ActivationQuantizationKernelsNotLoaded(#[source] ActivationQuantizationKernelsError),
+    #[error("the activation quantization kernels cannot be unloaded")]
+    ActivationQuantizationKernelsNotUnloaded(#[source] ActivationQuantizationKernelsError),
     #[error("the queued kernels did not complete")]
     QueuedKernelsNotCompleted { source: CudaDriverError },
     #[error("{kernel:?} did not complete")]
@@ -523,4 +516,6 @@ pub enum CudaKernelsError {
     KernelNotLaunched(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
     #[error("an embedding lookup kernel cannot be launched")]
     EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
+    #[error("an activation quantization kernel cannot be launched")]
+    ActivationQuantizationKernelNotLaunched(#[source] ActivationQuantizationKernelsError),
 }

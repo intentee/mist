@@ -41,12 +41,6 @@ pub(crate) const RMS_NORM_MAX_VECTORS_PER_THREAD: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/rms_norm_max_vectors_per_thread.rs"
 ));
-/// The build script's `FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: c_uint =
-    include!(concat!(
-        env!("OUT_DIR"),
-        "/fp8_e4m3_token_quantization_max_input_vectors_per_thread.rs"
-    ));
 /// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024 (TODO.md, "Convolution channel blocks of 128 threads").
 pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
 /// Rows of one gated RMS norm thread block, a warp each: 4 / 8 / 16 / 32 rows measured 49.4 / 49.7 / 50.8 / 71.7 µs per call on the 27B and 14.0 / 13.8 / 14.0 / 18.9 µs on the 0.8B at 2,048 tokens (TODO.md, "Gated RMS norm a warp per row").

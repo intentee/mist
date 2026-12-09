@@ -16,6 +16,7 @@ cuda = [
   "dep:mist_argmax_slice_reduction",
   "dep:mist_attention_query_tile",
   "dep:mist_batch_dimension_expressions",
+  "dep:mist_cuda_activation_quantization_kernels",
   "dep:mist_cuda_cubin_kernel_launcher",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
@@ -42,6 +43,7 @@ cuda = [
   "dep:thiserror",
   "mist_attention_query_tile/cuda",
   "mist_batch_dimension_expressions/cuda",
+  "mist_cuda_activation_quantization_kernels/cuda",
   "mist_cuda_cubin_kernel_launcher/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",
@@ -54,6 +56,7 @@ mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_argmax_slice_reduction = { workspace = true, optional = true }
 mist_attention_query_tile = { workspace = true, optional = true }
 mist_batch_dimension_expressions = { workspace = true, optional = true }
+mist_cuda_activation_quantization_kernels = { workspace = true, optional = true }
 mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }

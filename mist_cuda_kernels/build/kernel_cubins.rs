@@ -30,8 +30,6 @@ const MMA_K_GROUP_ROW_BYTES: u32 = 32;
 const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
 /// The most 16-byte vectors of 8 BF16 columns one thread of the kernels including `rms_norm_vectors.cuh` holds: the widest catalogued hidden row, `hidden_size` 5,120 of `mist_model_variant_qwen3_8_27b`, is 640 vectors, fewer than the `MAX_THREADS_PER_BLOCK` of 1,024.
 const RMS_NORM_MAX_VECTORS_PER_THREAD: u32 = 1;
-/// The most 16-byte input vectors one FP8 token-quantization thread holds: the 27B's 17,408-column MLP rows are 2,176 vectors over a 1,024-thread block (TODO.md, "Coefficient prefetch and vector FP8 quantization").
-const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: u32 = 3;
 /// K groups a tall-tile warp loads per batch: prefetch depth 4 measured fastest against 2, 6, 8 and 16, and a batch of 2 lost 16–30% (TODO.md, "prefetch depth 2 / 4 / 6 / 8 / 16 at 8 segments" and "Tall-tile register batch of 2 k groups").
 const MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 /// Input bytes per row of one staged short-tile chunk: 64-byte chunks and 256-byte chunks both measured slower (TODO.md, "Short-tile chunks of 64 bytes instead of 128" and "256-byte short-tile chunks lost 1–6%").
@@ -123,7 +121,7 @@ const GRAM_STAGED_ROWS: u32 = 16;
 /// Threads along each side of a Gram accumulation tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GRAM_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 64] = [
+const KERNEL_NAMES: [&str; 62] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -170,8 +168,6 @@ const KERNEL_NAMES: [&str; 64] = [
     "paired_fp8_e4m3_and_bf16_projections_mma_short_tiles",
     "paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles_staged_by_tma",
     "paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles",
-    "quantize_fp8_e4m3_token_rows",
-    "quantize_nvfp4_token_rows",
     "rms_norm_rows",
     "route_tokens",
     "split_output_linear_mma_short_tiles",
@@ -423,10 +419,6 @@ impl KernelCubins {
                 value: i64::from(RMS_NORM_MAX_VECTORS_PER_THREAD),
             },
             MacroDefinition {
-                name: "MIST_FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD".to_owned(),
-                value: i64::from(FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD),
-            },
-            MacroDefinition {
                 name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),
                 value: i64::from(CONVOLUTION_TOKEN_CHUNK_TOKENS),
             },
@@ -599,16 +591,6 @@ impl KernelCubins {
             format!("{RMS_NORM_MAX_VECTORS_PER_THREAD}"),
         )
         .map_err(KernelBuildScriptError::RmsNormMaxVectorsPerThreadNotWritten)
-        .and_then(|()| {
-            fs::write(
-                self.out_dir
-                    .join("fp8_e4m3_token_quantization_max_input_vectors_per_thread.rs"),
-                format!("{FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD}"),
-            )
-            .map_err(
-                KernelBuildScriptError::Fp8E4m3TokenQuantizationMaxInputVectorsPerThreadNotWritten,
-            )
-        })
     }
 
     fn write_generated_rust_constants_of_sequence_mixers(

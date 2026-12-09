@@ -1,5 +1,7 @@
 use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
+use mist_cuda_activation_quantization_kernels::activation_quantization_kernel::ActivationQuantizationKernel;
+use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
@@ -11,6 +13,10 @@ use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
+    ActivationQuantization {
+        launch: Box<ActivationQuantizationLaunch<TCountExpression>>,
+        geometry_index: usize,
+    },
     EmbeddingLookup {
         launch: Box<EmbeddingLookupLaunch<TCountExpression>>,
         geometry_index: usize,
@@ -27,6 +33,16 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         match self {
+            Self::ActivationQuantization {
+                launch,
+                geometry_index,
+            } => Self::enqueue_activation_quantization(
+                kernels,
+                &launch.resolve(round_counts),
+                &round_planned_launches.activation_quantizations,
+                *geometry_index,
+                dependent_launch,
+            ),
             Self::EmbeddingLookup {
                 launch,
                 geometry_index,
@@ -43,6 +59,29 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 dependent_launch,
             ),
         }
+    }
+
+    fn enqueue_activation_quantization(
+        kernels: &CudaKernels,
+        launch: &ActivationQuantizationLaunch,
+        activation_quantizations: &[PlannedKernelLaunch<ActivationQuantizationKernel>],
+        geometry_index: usize,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        activation_quantizations
+            .get(geometry_index)
+            .copied()
+            .ok_or(
+                CudaKernelsError::ActivationQuantizationGeometryNotInRoundPlannedLaunches {
+                    geometry_index,
+                },
+            )
+            .and_then(|planned| {
+                kernels
+                    .activation_quantization()
+                    .launch(kernels.device(), launch, planned, dependent_launch)
+                    .map_err(CudaKernelsError::ActivationQuantizationKernelNotLaunched)
+            })
     }
 
     fn enqueue_embedding_lookup(

@@ -1,6 +1,7 @@
 use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_batch_dimension_expressions::counts::Counts;
 use mist_batch_dimension_expressions::round_counts::RoundCounts;
+use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 
 use crate::cuda_kernels::CudaKernels;
@@ -14,6 +15,8 @@ use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
 #[derive(Clone, Debug)]
 pub struct KernelLaunchList<TCountExpression: CountExpression> {
     pub(crate) step_capacity: TCountExpression::Counts,
+    pub(crate) activation_quantization_geometries:
+        Vec<LaunchGeometry<ActivationQuantizationLaunch<TCountExpression>>>,
     pub(crate) delta_rule_input_geometries: Vec<DeltaRuleInputGeometry<TCountExpression>>,
     pub(crate) embedding_lookup_geometries:
         Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
@@ -37,6 +40,11 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
             .and_then(|()| {
                 let round_counts = TCountExpression::RoundCounts::of_counts(counts);
                 let round_planned_launches = RoundPlannedLaunches {
+                    activation_quantizations: self
+                        .activation_quantization_geometries
+                        .iter()
+                        .map(|geometry| geometry.round_planned_launch(&round_counts))
+                        .collect(),
                     delta_rule_inputs: self
                         .delta_rule_input_geometries
                         .iter()

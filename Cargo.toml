@@ -19,6 +19,7 @@ members = [
   "mist_cli",
   "mist_cli_machine_readable_status_lines",
   "mist_continuous_batching_engine",
+  "mist_cuda_activation_quantization_kernels",
   "mist_cuda_arena_layout",
   "mist_cuda_arena_layout_tests",
   "mist_cuda_build",
@@ -219,6 +220,7 @@ mist_checkpoint_location = { path = "mist_checkpoint_location" }
 mist_checkpoint_provenance_declaration = { path = "mist_checkpoint_provenance_declaration" }
 mist_cli_machine_readable_status_lines = { path = "mist_cli_machine_readable_status_lines" }
 mist_continuous_batching_engine = { path = "mist_continuous_batching_engine" }
+mist_cuda_activation_quantization_kernels = { path = "mist_cuda_activation_quantization_kernels" }
 mist_cuda_arena_layout = { path = "mist_cuda_arena_layout" }
 mist_cuda_build = { path = "mist_cuda_build" }
 mist_cuda_catalogued_model_http_server = { path = "mist_cuda_catalogued_model_http_server" }

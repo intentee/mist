@@ -3,15 +3,17 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
+use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
 use mist_nvfp4_activation_quantization::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 
-use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-
 #[derive(Debug, Error)]
 pub enum CudaKernelsTestsError {
+    #[error("an activation quantization of a kernel case cannot be run")]
+    ActivationQuantizationKernelNotRun(#[source] ActivationQuantizationKernelsError),
     #[error("the tensor-core emulation rejects the case operands")]
     TensorCoreEmulationRejected(#[source] MmaReferenceError),
     #[error("the input columns of an NVFP4 case are not whole NVFP4 blocks")]

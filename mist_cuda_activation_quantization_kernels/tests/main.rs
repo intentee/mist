@@ -1,0 +1,5 @@
+#![cfg(feature = "cuda")]
+
+mod fp8_e4m3_token_quantization_of_a_column_count_not_whole_vectors_is_rejected;
+mod fp8_e4m3_token_quantization_of_rows_wider_than_a_thread_block_holds_is_rejected;
+mod fp8_e4m3_token_quantization_with_unaligned_arguments_is_rejected;

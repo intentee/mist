@@ -34,8 +34,6 @@ use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::projection_launch_shape::ProjectionLaunchShape;
-use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
-use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
@@ -69,9 +67,7 @@ pub enum UnsplitKernelLaunch<TCount = NonZeroU32> {
     NormalizeAndRotateAttentionHeads(NormalizeAndRotateAttentionHeads<TCount>),
     Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
-    QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows<TCount>),
     SwigluAndQuantizeNvfp4GroupedRows(SwigluAndQuantizeNvfp4GroupedRows<TCount>),
-    QuantizeNvfp4TokenRows(QuantizeNvfp4TokenRows<TCount>),
     RmsNormRows(RmsNormRows<TCount>),
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
     RouteTokens(RouteTokens<TCount>),
@@ -147,14 +143,8 @@ impl<TCount: CountExpression> UnsplitKernelLaunch<TCount> {
                 UnsplitKernelLaunch::Nvfp4LinearRows(arguments.resolve(counts))
             }
             Self::Calibration(launch) => UnsplitKernelLaunch::Calibration(launch.resolve(counts)),
-            Self::QuantizeFp8E4m3TokenRows(arguments) => {
-                UnsplitKernelLaunch::QuantizeFp8E4m3TokenRows(arguments.resolve(counts))
-            }
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
                 UnsplitKernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments.resolve(counts))
-            }
-            Self::QuantizeNvfp4TokenRows(arguments) => {
-                UnsplitKernelLaunch::QuantizeNvfp4TokenRows(arguments.resolve(counts))
             }
             Self::RmsNormRows(arguments) => {
                 UnsplitKernelLaunch::RmsNormRows(arguments.resolve(counts))
@@ -185,9 +175,9 @@ impl UnsplitKernelLaunch {
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
         match self {
             Self::RouteTokens(_) => FixedLaunchShape::single_warp_blocks(),
-            Self::GroupExpertAssignments(_)
-            | Self::QuantizeNvfp4TokenRows(_)
-            | Self::SigmoidGateElements(_) => FixedLaunchShape::elementwise(),
+            Self::GroupExpertAssignments(_) | Self::SigmoidGateElements(_) => {
+                FixedLaunchShape::elementwise()
+            }
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.fixed_launch_shape(),
             Self::LogitRows(projection) => projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KERNEL),
@@ -217,7 +207,6 @@ impl UnsplitKernelLaunch {
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Calibration(launch) => launch.fixed_launch_shape(),
-            Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.fixed_launch_shape(),
             Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.fixed_launch_shape(),
             Self::AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows {
                 norm: AddRmsNormRows { column_count, .. },
@@ -319,13 +308,9 @@ impl UnsplitKernelLaunch {
             Self::LowRankUpdatedLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::Nvfp4LinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::Calibration(launch) => launch.planned_launch(fixed_shape),
-            Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { token_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::QuantizeFp8E4m3TokenRows, token_count.get())
-            }
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
                 arguments.planned_launch(fixed_shape)
             }
-            Self::QuantizeNvfp4TokenRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::RmsNormRows(RmsNormRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::RmsNormRows, token_count.get())
             }
@@ -378,9 +363,7 @@ impl UnsplitKernelLaunch {
             Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.validate(),
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::Calibration(launch) => launch.validate(),
-            Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.validate(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
-            Self::QuantizeNvfp4TokenRows(arguments) => arguments.validate(),
             Self::RmsNormRows(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::SigmoidGateElements(arguments) => arguments.validate(),
@@ -458,16 +441,10 @@ impl<TCount> WithoutBuffers for UnsplitKernelLaunch<TCount> {
             Self::Nvfp4LinearRows(nvfp4_linear_rows) => {
                 Self::Nvfp4LinearRows(nvfp4_linear_rows.without_buffers())
             }
-            Self::QuantizeFp8E4m3TokenRows(quantize_fp8_e4m3_token_rows) => {
-                Self::QuantizeFp8E4m3TokenRows(quantize_fp8_e4m3_token_rows.without_buffers())
-            }
             Self::SwigluAndQuantizeNvfp4GroupedRows(swiglu_and_quantize_nvfp4_grouped_rows) => {
                 Self::SwigluAndQuantizeNvfp4GroupedRows(
                     swiglu_and_quantize_nvfp4_grouped_rows.without_buffers(),
                 )
-            }
-            Self::QuantizeNvfp4TokenRows(quantize_nvfp4_token_rows) => {
-                Self::QuantizeNvfp4TokenRows(quantize_nvfp4_token_rows.without_buffers())
             }
             Self::RmsNormRows(rms_norm_rows) => Self::RmsNormRows(rms_norm_rows.without_buffers()),
             Self::SplitOutputLinearRows(split_output_linear_rows) => {

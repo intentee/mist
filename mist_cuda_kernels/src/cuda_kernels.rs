@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use std::ptr;
 
 use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
+use mist_cuda_activation_quantization_kernels::activation_quantization_kernels::ActivationQuantizationKernels;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
@@ -60,8 +61,6 @@ use crate::nvfp4_weight::Nvfp4Weight;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
-use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
-use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::route_tokens::RouteTokens;
@@ -82,6 +81,7 @@ use crate::write_kv_cells::WriteKvCells;
 
 #[derive(Debug)]
 pub struct CudaKernels {
+    activation_quantization: ActivationQuantizationKernels,
     device: CudaDevice,
     embedding_lookup: EmbeddingLookupKernels,
     kernels: LoadedCudaKernelFamily<CudaKernel>,
@@ -107,11 +107,18 @@ impl CudaKernels {
                     .and_then(|kernels| {
                         EmbeddingLookupKernels::load(&device)
                             .map_err(CudaKernelsError::EmbeddingLookupKernelsNotLoaded)
-                            .map(|embedding_lookup| Self {
-                                device,
-                                embedding_lookup,
-                                kernels,
-                                resident_thread_capacity,
+                            .and_then(|embedding_lookup| {
+                                ActivationQuantizationKernels::load(&device)
+                                    .map_err(
+                                        CudaKernelsError::ActivationQuantizationKernelsNotLoaded,
+                                    )
+                                    .map(|activation_quantization| Self {
+                                        activation_quantization,
+                                        device,
+                                        embedding_lookup,
+                                        kernels,
+                                        resident_thread_capacity,
+                                    })
                             })
                     })
             })
@@ -141,6 +148,11 @@ impl CudaKernels {
         self.validate_then_launch_and_await(&UnsplitKernelLaunch::Calibration(
             CalibrationKernelLaunch::AccumulateGram(accumulate_upper_triangle_of_column_gram),
         ))
+    }
+
+    #[must_use]
+    pub const fn activation_quantization(&self) -> &ActivationQuantizationKernels {
+        &self.activation_quantization
     }
 
     /// # Errors
@@ -482,30 +494,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its input rows, code rows or token scales, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn quantize_fp8_e4m3_token_rows(
-        &self,
-        quantize_fp8_e4m3_token_rows: QuantizeFp8E4m3TokenRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::QuantizeFp8E4m3TokenRows(
-            quantize_fp8_e4m3_token_rows,
-        ))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows that are not 16-byte aligned, of a buffer too small for its operands, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn quantize_nvfp4_token_rows(
-        &self,
-        quantize_nvfp4_token_rows: QuantizeNvfp4TokenRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::QuantizeNvfp4TokenRows(
-            quantize_nvfp4_token_rows,
-        ))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or weight, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn rms_norm_rows(&self, rms_norm_rows: RmsNormRows) -> Result<(), CudaKernelsError> {
         self.validate_then_launch_and_await(&UnsplitKernelLaunch::RmsNormRows(rms_norm_rows))
@@ -589,6 +577,7 @@ impl CudaKernels {
     /// Returns the [`CudaKernelsError`] of a context that cannot be made current or of a module the driver does not unload.
     pub fn unload(self) -> Result<CudaDevice, CudaKernelsError> {
         let Self {
+            activation_quantization,
             device,
             embedding_lookup,
             kernels,
@@ -600,9 +589,13 @@ impl CudaKernels {
         let embedding_lookup_unloaded = embedding_lookup
             .unload(&device)
             .map_err(CudaKernelsError::EmbeddingLookupKernelsNotUnloaded);
+        let activation_quantization_unloaded = activation_quantization
+            .unload(&device)
+            .map_err(CudaKernelsError::ActivationQuantizationKernelsNotUnloaded);
 
         kernels_unloaded
             .and(embedding_lookup_unloaded)
+            .and(activation_quantization_unloaded)
             .map(|()| device)
     }
 
@@ -1703,15 +1696,6 @@ impl CudaKernels {
             UnsplitKernelLaunch::Nvfp4LinearRows(arguments) => {
                 self.launch_nvfp4_linear_rows_encoding_tensor_maps(arguments, planned)
             }
-            UnsplitKernelLaunch::QuantizeFp8E4m3TokenRows(arguments) => {
-                self.launch_quantize_fp8_e4m3_token_rows(arguments, planned, dependent_launch)
-            }
-            UnsplitKernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
-                self.launch_swiglu_and_quantize_nvfp4_grouped_rows(arguments, planned)
-            }
-            UnsplitKernelLaunch::QuantizeNvfp4TokenRows(arguments) => {
-                self.launch_quantize_nvfp4_token_rows(arguments, planned)
-            }
             UnsplitKernelLaunch::RmsNormRows(arguments) => {
                 self.launch_rms_norm_rows(arguments, planned, dependent_launch)
             }
@@ -1724,6 +1708,9 @@ impl CudaKernels {
             }
             UnsplitKernelLaunch::SigmoidGateElements(arguments) => {
                 self.launch_sigmoid_gate_elements(arguments, planned)
+            }
+            UnsplitKernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
+                self.launch_swiglu_and_quantize_nvfp4_grouped_rows(arguments, planned)
             }
             UnsplitKernelLaunch::SwigluAndQuantizeNvfp4Rows(arguments) => {
                 self.launch_swiglu_and_quantize_nvfp4_rows(arguments, planned, dependent_launch)
@@ -2323,76 +2310,6 @@ impl CudaKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_quantize_fp8_e4m3_token_rows(
-        &self,
-        QuantizeFp8E4m3TokenRows {
-            input_rows,
-            column_count,
-            quantized_rows:
-                Fp8E4m3ActivationRowsAndRowScales {
-                    code_rows,
-                    row_scales,
-                },
-            ..
-        }: QuantizeFp8E4m3TokenRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-        dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut code_rows_pointer = code_rows.device_pointer;
-        let mut row_scales_pointer = row_scales.device_pointer;
-
-        let mut dependent_launch_argument = dependent_launch.kernel_parameter();
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut code_rows_pointer).cast(),
-                (&raw mut row_scales_pointer).cast(),
-                (&raw mut dependent_launch_argument).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_quantize_nvfp4_token_rows(
-        &self,
-        QuantizeNvfp4TokenRows {
-            input_rows,
-            token_count,
-            row_bytes,
-            input_global_scale,
-            quantized_rows:
-                Nvfp4ActivationRowsAndBlockScales {
-                    packed_code_rows,
-                    block_scale_rows,
-                },
-        }: QuantizeNvfp4TokenRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let column_count = row_bytes.columns();
-
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut row_count_argument = token_count.get();
-        let mut column_count_argument = column_count.get();
-        let mut input_global_scale_pointer = input_global_scale.device_pointer;
-        let mut packed_code_rows_pointer = packed_code_rows.device_pointer;
-        let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut input_global_scale_pointer).cast(),
-                (&raw mut packed_code_rows_pointer).cast(),
-                (&raw mut block_scale_rows_pointer).cast(),
             ],
         )
     }

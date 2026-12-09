@@ -1,4 +1,6 @@
 use mist_batch_dimension_expressions::count_expression::CountExpression;
+use mist_cuda_activation_quantization_kernels::activation_quantization_kernel::ActivationQuantizationKernel;
+use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
@@ -11,6 +13,19 @@ use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
 pub struct LaunchGeometry<TLaunch> {
     pub launch_without_buffers: TLaunch,
     pub fixed_shape: FixedLaunchShape,
+}
+
+impl<TCountExpression: CountExpression>
+    LaunchGeometry<ActivationQuantizationLaunch<TCountExpression>>
+{
+    pub fn round_planned_launch(
+        &self,
+        round_counts: &TCountExpression::RoundCounts,
+    ) -> PlannedKernelLaunch<ActivationQuantizationKernel> {
+        self.launch_without_buffers
+            .resolve(round_counts)
+            .planned_launch(self.fixed_shape)
+    }
 }
 
 impl<TCountExpression: CountExpression> LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>> {

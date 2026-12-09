@@ -3,6 +3,9 @@ use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
+use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
+use mist_cuda_activation_quantization_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
+use mist_cuda_activation_quantization_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_arena_layout::attention_widths::AttentionWidths;
 use mist_cuda_arena_layout::cuda_attention_norm_and_output_weight_regions::CudaAttentionNormAndOutputWeightRegions;
 use mist_cuda_arena_layout::cuda_attention_regions::CudaAttentionRegions;
@@ -100,8 +103,6 @@ use mist_cuda_kernels::paired_bf16_projection::PairedBf16Projection;
 use mist_cuda_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
-use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
-use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::route_tokens::RouteTokens;
@@ -606,14 +607,14 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
     ) -> Result<Fp8E4m3ActivationRowsAndRowScales, CudaForwardPassBuilderError> {
         let quantized_rows = self.fp8_e4m3_token_rows();
 
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows {
+        self.push_launch(KernelLaunch::ActivationQuantization(
+            ActivationQuantizationLaunch::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows {
                 input_rows: *input_rows,
                 token_count: row_count,
                 column_count,
                 quantized_rows,
             }),
-        )))
+        ))
         .map(|()| quantized_rows)
     }
 
@@ -967,15 +968,15 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
     ) -> Result<Nvfp4ActivationRowsAndBlockScales, CudaForwardPassBuilderError> {
         let quantized_rows = self.nvfp4_quantized_rows();
 
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::QuantizeNvfp4TokenRows(QuantizeNvfp4TokenRows {
+        self.push_launch(KernelLaunch::ActivationQuantization(
+            ActivationQuantizationLaunch::QuantizeNvfp4TokenRows(QuantizeNvfp4TokenRows {
                 input_rows: *input_rows,
                 token_count: row_count,
                 row_bytes,
                 input_global_scale,
                 quantized_rows,
             }),
-        )))
+        ))
         .map(|()| quantized_rows)
     }
 

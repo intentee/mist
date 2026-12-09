@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_activation_quantization_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -112,14 +112,18 @@ impl Nvfp4TokenRowsCase {
         };
 
         kernels
-            .quantize_nvfp4_token_rows(QuantizeNvfp4TokenRows {
-                input_rows: *input_rows,
-                token_count: self.row_count,
-                row_bytes: self.row_bytes,
-                input_global_scale: *input_global_scale,
-                quantized_rows: quantized_rows.regions(),
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)
+            .activation_quantization()
+            .quantize_nvfp4_token_rows(
+                kernels.device(),
+                QuantizeNvfp4TokenRows {
+                    input_rows: *input_rows,
+                    token_count: self.row_count,
+                    row_bytes: self.row_bytes,
+                    input_global_scale: *input_global_scale,
+                    quantized_rows: quantized_rows.regions(),
+                },
+            )
+            .map_err(CudaKernelsTestsError::ActivationQuantizationKernelNotRun)
             .map(|()| quantized_rows)
     }
 }

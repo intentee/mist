@@ -1,3 +1,4 @@
+use mist_cuda_activation_quantization_kernels::activation_quantization_kernel::ActivationQuantizationKernel;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
 
@@ -6,6 +7,7 @@ use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
 
 #[derive(Clone, Debug)]
 pub struct RoundPlannedLaunches {
+    pub activation_quantizations: Vec<PlannedKernelLaunch<ActivationQuantizationKernel>>,
     pub delta_rule_inputs: Vec<DeltaRuleInputPlannedLaunches>,
     pub embedding_lookups: Vec<PlannedKernelLaunch<EmbeddingLookupKernel>>,
     pub single_launches: Vec<PlannedKernelLaunch<CudaKernel>>,

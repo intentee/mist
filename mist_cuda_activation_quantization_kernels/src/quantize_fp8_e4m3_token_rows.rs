@@ -11,9 +11,9 @@ use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR
 use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 
+use crate::activation_quantization_buffer_argument::ActivationQuantizationBufferArgument;
+use crate::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
 use crate::constants::FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeFp8E4m3TokenRows<TCount = NonZeroU32> {
@@ -49,12 +49,12 @@ impl QuantizeFp8E4m3TokenRows {
         )
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), ActivationQuantizationKernelsError> {
         self.ensure_vector_loads()
             .and_then(|()| self.ensure_buffers())
     }
 
-    fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_buffers(&self) -> Result<(), ActivationQuantizationKernelsError> {
         let &Self {
             input_rows,
             token_count,
@@ -68,7 +68,7 @@ impl QuantizeFp8E4m3TokenRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
+                argument: ActivationQuantizationBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
                 allocation: input_rows,
                 required_byte_count: checked_region_byte_count(
                     &[token_count.get(), column_count.get()],
@@ -76,7 +76,7 @@ impl QuantizeFp8E4m3TokenRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsCodeRows,
+                argument: ActivationQuantizationBufferArgument::QuantizeFp8E4m3TokenRowsCodeRows,
                 allocation: code_rows,
                 required_byte_count: checked_region_byte_count(
                     &[token_count.get(), column_count.get()],
@@ -84,7 +84,7 @@ impl QuantizeFp8E4m3TokenRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsTokenScales,
+                argument: ActivationQuantizationBufferArgument::QuantizeFp8E4m3TokenRowsTokenScales,
                 allocation: row_scales,
                 required_byte_count: checked_region_byte_count(
                     &[token_count.get()],
@@ -94,10 +94,10 @@ impl QuantizeFp8E4m3TokenRows {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(ActivationQuantizationKernelsError::BufferArgumentRejected)
     }
 
-    fn ensure_vector_loads(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_vector_loads(&self) -> Result<(), ActivationQuantizationKernelsError> {
         let &Self {
             input_rows,
             column_count,
@@ -109,7 +109,9 @@ impl QuantizeFp8E4m3TokenRows {
             .saturating_mul(BF16_ELEMENTS_PER_VECTOR_ACCESS.get());
         let fp8_e4m3_code_bytes_per_vector = u64::from(BF16_ELEMENTS_PER_VECTOR_ACCESS.get());
         let argument_not_vector_aligned = |argument| {
-            CudaKernelsError::QuantizeFp8E4m3TokenRowsArgumentNotVectorAligned { argument }
+            ActivationQuantizationKernelsError::QuantizeFp8E4m3TokenRowsArgumentNotVectorAligned {
+                argument,
+            }
         };
 
         column_count
@@ -117,7 +119,7 @@ impl QuantizeFp8E4m3TokenRows {
             .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_ACCESS.get())
             .then_some(())
             .ok_or_else(
-                || CudaKernelsError::QuantizeFp8E4m3TokenRowsColumnCountNotWholeVectors {
+                || ActivationQuantizationKernelsError::QuantizeFp8E4m3TokenRowsColumnCountNotWholeVectors {
                     column_count: column_count.get(),
                     columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
                 },
@@ -126,7 +128,7 @@ impl QuantizeFp8E4m3TokenRows {
                 (column_count.get() <= max_column_count)
                     .then_some(())
                     .ok_or_else(|| {
-                        CudaKernelsError::QuantizeFp8E4m3TokenRowsColumnsPastThreadBlockCapacity {
+                        ActivationQuantizationKernelsError::QuantizeFp8E4m3TokenRowsColumnsPastThreadBlockCapacity {
                             column_count: column_count.get(),
                             max_column_count,
                         }
@@ -142,7 +144,7 @@ impl QuantizeFp8E4m3TokenRows {
                 .then_some(())
                 .ok_or_else(|| {
                     argument_not_vector_aligned(
-                        KernelBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
+                        ActivationQuantizationBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
                     )
                 })
             })
@@ -153,7 +155,7 @@ impl QuantizeFp8E4m3TokenRows {
                     .then_some(())
                     .ok_or_else(|| {
                         argument_not_vector_aligned(
-                            KernelBufferArgument::QuantizeFp8E4m3TokenRowsCodeRows,
+                            ActivationQuantizationBufferArgument::QuantizeFp8E4m3TokenRowsCodeRows,
                         )
                     })
             })
