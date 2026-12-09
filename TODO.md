@@ -30,6 +30,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - 0.8B 1,024 / 128, interleaved (`logs/ab-norm-vec-08b-1024x128/`): c = 32 6,654 / 6,629 → 6,753 / 6,709 tok/s, c = 64 8,021 / 7,961 → 8,108 / 8,079.
   - Batch invariance holds: 80 generations each of the 0.8B, 35B and 27B at c = 8 equal the same at c = 1 (`logs/identity-*-recompute-norm-vec-c{8,1}.json`, the new baseline). Against the previous baseline 70 / 16 / 14 of 80 are identical (random-token prompts).
   - Tests moved from 1,500 to 1,496 columns (rows must be whole vectors); new rejections for rows that are not whole vectors and for misaligned arguments.
+  - The 27B low-effort reasoning trial pins the new greedy reasoning text ("The user is asking for the capital of France and wants a one-word answer. The capital of France is Paris."); the answer and finish reason are unchanged.
 
 ## Crate splits along error boundaries, 2026-12-08 (goal 14)
 

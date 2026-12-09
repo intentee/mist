@@ -119,7 +119,9 @@ async fn qwen3_8_chat_completion_at_low_reasoning_effort_reasons_before_naming_t
                 response.field("/choices/0/message/content"),
                 response.field("/choices/0/finish_reason"),
             ] == [
-                Some(json!("The user asks for the capital of France in one word. The answer is Paris.\n")),
+                Some(json!(
+                    "The user is asking for the capital of France and wants a one-word answer. The capital of France is Paris.\n"
+                )),
                 Some(json!("\n\nParis")),
                 Some(json!("stop")),
             ]
