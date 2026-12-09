@@ -10,8 +10,8 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_dtype_f4_e2m1 = { workspace = true }
 mist_nvfp4_row_bytes = { workspace = true }
-mist_nvfp4_token_quantization = { workspace = true }
 mist_split_mix64 = { workspace = true }
 
 [lints]

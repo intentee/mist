@@ -1,7 +1,7 @@
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_model_architecture::model_architecture::ModelArchitecture;
-use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
+use mist_nvfp4_activation_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 use mist_transformer_decoder_tensor_inventory::decoder_layer_layout::DecoderLayerLayout;

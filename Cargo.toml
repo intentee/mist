@@ -70,6 +70,7 @@ members = [
   "mist_dtype",
   "mist_dtype_bf16",
   "mist_dtype_f32",
+  "mist_dtype_f4_e2m1",
   "mist_dtype_f8_e4m3",
   "mist_dtype_u8",
   "mist_end_of_generation_token_ids",
@@ -129,10 +130,10 @@ members = [
   "mist_model_variant_qwen3_5_0_8b",
   "mist_model_variant_qwen3_6_35b_a3b",
   "mist_model_variant_qwen3_8_27b",
+  "mist_nvfp4_activation_quantization",
   "mist_nvfp4_block_weight_scales",
   "mist_nvfp4_row_bytes",
   "mist_nvfp4_seeded_operand_fixtures",
-  "mist_nvfp4_token_quantization",
   "mist_output_validator_json_schema",
   "mist_philox",
   "mist_prefix_cache",
@@ -259,6 +260,7 @@ mist_device_profile_rtx_5090 = { path = "mist_device_profile_rtx_5090" }
 mist_dtype = { path = "mist_dtype" }
 mist_dtype_bf16 = { path = "mist_dtype_bf16" }
 mist_dtype_f32 = { path = "mist_dtype_f32" }
+mist_dtype_f4_e2m1 = { path = "mist_dtype_f4_e2m1" }
 mist_dtype_f8_e4m3 = { path = "mist_dtype_f8_e4m3" }
 mist_dtype_u8 = { path = "mist_dtype_u8" }
 mist_end_of_generation_token_ids = { path = "mist_end_of_generation_token_ids" }
@@ -315,10 +317,10 @@ mist_model_variant_openjev_1_1 = { path = "mist_model_variant_openjev_1_1" }
 mist_model_variant_qwen3_5_0_8b = { path = "mist_model_variant_qwen3_5_0_8b" }
 mist_model_variant_qwen3_6_35b_a3b = { path = "mist_model_variant_qwen3_6_35b_a3b" }
 mist_model_variant_qwen3_8_27b = { path = "mist_model_variant_qwen3_8_27b" }
+mist_nvfp4_activation_quantization = { path = "mist_nvfp4_activation_quantization" }
 mist_nvfp4_block_weight_scales = { path = "mist_nvfp4_block_weight_scales" }
 mist_nvfp4_row_bytes = { path = "mist_nvfp4_row_bytes" }
 mist_nvfp4_seeded_operand_fixtures = { path = "mist_nvfp4_seeded_operand_fixtures" }
-mist_nvfp4_token_quantization = { path = "mist_nvfp4_token_quantization" }
 mist_output_validator_json_schema = { path = "mist_output_validator_json_schema" }
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }

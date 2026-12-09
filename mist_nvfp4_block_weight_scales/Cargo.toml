@@ -10,9 +10,10 @@ doctest = false
 
 [dependencies]
 mist_dtype_bf16 = { workspace = true }
+mist_dtype_f4_e2m1 = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
+mist_nvfp4_activation_quantization = { workspace = true }
 mist_nvfp4_row_bytes = { workspace = true }
-mist_nvfp4_token_quantization = { workspace = true }
 mist_transformer_decoder_tensor_inventory = { workspace = true }
 mist_weight_quantization_grid = { workspace = true }
 thiserror = { workspace = true }

@@ -35,7 +35,7 @@ cuda = [
   "dep:mist_model_architecture_qwen3_5_tests",
   "dep:mist_model_architecture_qwen3_tests",
   "dep:mist_model_variant",
-  "dep:mist_nvfp4_token_quantization",
+  "dep:mist_nvfp4_activation_quantization",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_checkpoint_tests",
   "dep:mist_serving_capacity_plan",
@@ -75,7 +75,7 @@ mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true, optional = true }
 mist_model_architecture_qwen3_tests = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
-mist_nvfp4_token_quantization = { workspace = true, optional = true }
+mist_nvfp4_activation_quantization = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_checkpoint_tests = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }

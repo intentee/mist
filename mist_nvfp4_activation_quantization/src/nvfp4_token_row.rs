@@ -1,13 +1,13 @@
 use std::num::NonZeroUsize;
 
+use mist_dtype_f4_e2m1::nearest_e2m1_code::nearest_e2m1_code;
+use mist_dtype_f4_e2m1::packed_e2m1_codes::packed_e2m1_codes;
+use mist_dtype_f4_e2m1::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::nearest_e2m1_code::nearest_e2m1_code;
 use crate::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use crate::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
-use crate::packed_e2m1_codes::packed_e2m1_codes;
-use crate::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Nvfp4TokenRow {

@@ -7,8 +7,8 @@ use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
 use mist_cuda_kernels_tests::kernel_and_emulated_outputs::KernelAndEmulatedOutputs;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::swiglu_grouped_rows_quantization_case::SwigluGroupedRowsQuantizationCase;
+use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
-use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 
 #[test]
 fn nvfp4_grouped_rows_quantized_while_applying_swiglu_equal_swiglu_rows_quantized_with_their_experts_scales()

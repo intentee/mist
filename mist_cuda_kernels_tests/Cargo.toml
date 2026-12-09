@@ -28,9 +28,9 @@ cuda = [
   "dep:mist_f64_vector_math",
   "dep:mist_fp8_e4m3_token_quantization",
   "dep:mist_mma_reference",
+  "dep:mist_nvfp4_activation_quantization",
   "dep:mist_nvfp4_row_bytes",
   "dep:mist_nvfp4_seeded_operand_fixtures",
-  "dep:mist_nvfp4_token_quantization",
   "dep:mist_rotary_inverse_frequencies",
   "dep:mist_segment_chunk",
   "dep:mist_split_mix64",
@@ -62,9 +62,9 @@ mist_f64_transformer = { workspace = true, optional = true }
 mist_f64_vector_math = { workspace = true, optional = true }
 mist_fp8_e4m3_token_quantization = { workspace = true, optional = true }
 mist_mma_reference = { workspace = true, optional = true }
+mist_nvfp4_activation_quantization = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }
 mist_nvfp4_seeded_operand_fixtures = { workspace = true, optional = true }
-mist_nvfp4_token_quantization = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }
 mist_segment_chunk = { workspace = true, optional = true }
 mist_split_mix64 = { workspace = true, optional = true }

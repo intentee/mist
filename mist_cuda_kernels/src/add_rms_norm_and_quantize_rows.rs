@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
-use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::buffer_requirement::BufferRequirement;

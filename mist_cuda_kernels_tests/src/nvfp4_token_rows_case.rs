@@ -5,9 +5,9 @@ use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+use mist_nvfp4_activation_quantization::nvfp4_token_row::Nvfp4TokenRow;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
-use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
-use mist_nvfp4_token_quantization::nvfp4_token_row::Nvfp4TokenRow;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::host_nvfp4_quantized_rows::HostNvfp4QuantizedRows;

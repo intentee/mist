@@ -1,6 +1,5 @@
+use mist_dtype_f4_e2m1::largest_e2m1_magnitude::largest_e2m1_magnitude;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
-
-use crate::largest_e2m1_magnitude::largest_e2m1_magnitude;
 
 #[must_use]
 pub fn nvfp4_global_quantization_scale(absolute_maximum: f32) -> f32 {

@@ -7,7 +7,7 @@ use mist_cuda_arena_layout::tensor_row_ranges::TensorRowRanges;
 use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;

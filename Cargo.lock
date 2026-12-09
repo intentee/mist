@@ -1973,7 +1973,7 @@ dependencies = [
  "mist_model_variant_decision2_kai_0_6b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
- "mist_nvfp4_token_quantization",
+ "mist_nvfp4_activation_quantization",
  "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
  "mist_sequence_memory_reservations",
@@ -2163,8 +2163,8 @@ dependencies = [
  "mist_delta_rule_token_gate",
  "mist_dense_float_dtype",
  "mist_dtype",
+ "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
- "mist_nvfp4_token_quantization",
  "mist_segment_chunk",
  "mist_transformer_decoder_tensor_inventory",
  "thiserror",
@@ -2460,10 +2460,11 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_delta_rule_token_gate",
+ "mist_dtype_f4_e2m1",
  "mist_dtype_f8_e4m3",
  "mist_fp8_e4m3_token_quantization",
+ "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
- "mist_nvfp4_token_quantization",
  "mist_segment_chunk",
  "thiserror",
 ]
@@ -2488,9 +2489,9 @@ dependencies = [
  "mist_f64_vector_math",
  "mist_fp8_e4m3_token_quantization",
  "mist_mma_reference",
+ "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
  "mist_nvfp4_seeded_operand_fixtures",
- "mist_nvfp4_token_quantization",
  "mist_rotary_inverse_frequencies",
  "mist_segment_chunk",
  "mist_split_mix64",
@@ -2511,12 +2512,13 @@ dependencies = [
  "mist_cuda_gptq",
  "mist_cuda_kernels",
  "mist_cuda_single_layer_streaming",
+ "mist_dtype_f4_e2m1",
  "mist_fp8_e4m3_channel_scales",
  "mist_gptq_hessian_conditioning",
  "mist_model_variant",
+ "mist_nvfp4_activation_quantization",
  "mist_nvfp4_block_weight_scales",
  "mist_nvfp4_row_bytes",
- "mist_nvfp4_token_quantization",
  "mist_quantization_plan",
  "mist_safetensors_checkpoint",
  "mist_safetensors_shard_writer",
@@ -2977,6 +2979,10 @@ version = "0.1.0"
 dependencies = [
  "mist_dtype",
 ]
+
+[[package]]
+name = "mist_dtype_f4_e2m1"
+version = "0.1.0"
 
 [[package]]
 name = "mist_dtype_f8_e4m3"
@@ -3767,15 +3773,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_nvfp4_activation_quantization"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype_f4_e2m1",
+ "mist_dtype_f8_e4m3",
+ "mist_nvfp4_row_bytes",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_nvfp4_block_weight_scales"
 version = "0.1.0"
 dependencies = [
  "mist_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
+ "mist_dtype_f4_e2m1",
  "mist_dtype_f8_e4m3",
+ "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
- "mist_nvfp4_token_quantization",
  "mist_transformer_decoder_tensor_inventory",
  "mist_weight_quantization_grid",
  "thiserror",
@@ -3789,18 +3806,9 @@ version = "0.1.0"
 name = "mist_nvfp4_seeded_operand_fixtures"
 version = "0.1.0"
 dependencies = [
+ "mist_dtype_f4_e2m1",
  "mist_nvfp4_row_bytes",
- "mist_nvfp4_token_quantization",
  "mist_split_mix64",
-]
-
-[[package]]
-name = "mist_nvfp4_token_quantization"
-version = "0.1.0"
-dependencies = [
- "mist_dtype_f8_e4m3",
- "mist_nvfp4_row_bytes",
- "thiserror",
 ]
 
 [[package]]
@@ -4219,8 +4227,8 @@ dependencies = [
 name = "mist_weight_quantization_grid"
 version = "0.1.0"
 dependencies = [
+ "mist_dtype_f4_e2m1",
  "mist_dtype_f8_e4m3",
- "mist_nvfp4_token_quantization",
 ]
 
 [[package]]
@@ -4230,7 +4238,7 @@ dependencies = [
  "mist_cuda_arena_layout",
  "mist_dtype",
  "mist_dtype_f32",
- "mist_nvfp4_token_quantization",
+ "mist_nvfp4_activation_quantization",
  "mist_rotary_inverse_frequencies",
  "mist_safetensors_checkpoint",
  "mist_transformer_decoder_tensor_inventory",

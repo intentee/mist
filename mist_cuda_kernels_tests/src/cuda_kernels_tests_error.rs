@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
-use mist_nvfp4_token_quantization::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
+use mist_nvfp4_activation_quantization::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;

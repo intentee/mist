@@ -17,12 +17,13 @@ cuda = [
   "dep:mist_cuda_gptq",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_single_layer_streaming",
+  "dep:mist_dtype_f4_e2m1",
   "dep:mist_fp8_e4m3_channel_scales",
   "dep:mist_gptq_hessian_conditioning",
   "dep:mist_model_variant",
+  "dep:mist_nvfp4_activation_quantization",
   "dep:mist_nvfp4_block_weight_scales",
   "dep:mist_nvfp4_row_bytes",
-  "dep:mist_nvfp4_token_quantization",
   "dep:mist_quantization_plan",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_shard_writer",
@@ -47,12 +48,13 @@ mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_gptq = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_single_layer_streaming = { workspace = true, optional = true }
+mist_dtype_f4_e2m1 = { workspace = true, optional = true }
 mist_fp8_e4m3_channel_scales = { workspace = true, optional = true }
 mist_gptq_hessian_conditioning = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
+mist_nvfp4_activation_quantization = { workspace = true, optional = true }
 mist_nvfp4_block_weight_scales = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }
-mist_nvfp4_token_quantization = { workspace = true, optional = true }
 mist_quantization_plan = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_shard_writer = { workspace = true, optional = true }
