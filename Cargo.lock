@@ -2200,6 +2200,9 @@ dependencies = [
 name = "mist_cuda_build"
 version = "0.1.0"
 dependencies = [
+ "mist_dtype_f4_e2m1",
+ "mist_dtype_f8_e4m3",
+ "mist_fp8_e4m3_token_quantization",
  "serde",
  "serde_json",
  "thiserror",
@@ -2498,9 +2501,6 @@ dependencies = [
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_delta_rule_token_gate",
- "mist_dtype_f4_e2m1",
- "mist_dtype_f8_e4m3",
- "mist_fp8_e4m3_token_quantization",
  "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
  "mist_segment_chunk",

@@ -9,9 +9,6 @@ use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
 use mist_cuda_cubin_kernel_launcher::constants::RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK;
 use mist_cuda_cubin_kernel_launcher::constants::SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR;
 use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
-use mist_dtype_f4_e2m1::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
-use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
-use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
 
@@ -428,18 +425,6 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD".to_owned(),
                 value: i64::from(FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD),
-            },
-            MacroDefinition {
-                name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS".to_owned(),
-                value: i64::from(F8E4m3Dtype::max_finite_magnitude().to_bits()),
-            },
-            MacroDefinition {
-                name: "MIST_FP8_E4M3_MINIMUM_ALLOWED_TOKEN_SCALE_F32_BITS".to_owned(),
-                value: i64::from(Fp8E4m3TokenRow::minimum_allowed_scale().to_bits()),
-            },
-            MacroDefinition {
-                name: "MIST_NVFP4_RECIPROCAL_OF_LARGEST_E2M1_MAGNITUDE_F32_BITS".to_owned(),
-                value: i64::from(reciprocal_of_largest_e2m1_magnitude().to_bits()),
             },
             MacroDefinition {
                 name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),

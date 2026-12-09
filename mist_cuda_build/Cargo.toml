@@ -10,6 +10,9 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_dtype_f4_e2m1 = { workspace = true }
+mist_dtype_f8_e4m3 = { workspace = true }
+mist_fp8_e4m3_token_quantization = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

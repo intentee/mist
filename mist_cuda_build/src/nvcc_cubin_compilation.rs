@@ -1,7 +1,10 @@
-use std::iter;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
+
+use mist_dtype_f4_e2m1::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
+use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
+use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
 
 use crate::clang_compile_command::ClangCompileCommand;
 use crate::clang_version::ClangVersion;
@@ -131,10 +134,25 @@ impl NvccCubinCompilation {
     }
 
     fn macro_arguments(&self) -> Vec<String> {
-        iter::once(MacroDefinition {
-            name: "MIST_CUDART_VERSION".to_owned(),
-            value: i64::from(self.cuda_toolkit.cudart_version()),
-        })
+        [
+            MacroDefinition {
+                name: "MIST_CUDART_VERSION".to_owned(),
+                value: i64::from(self.cuda_toolkit.cudart_version()),
+            },
+            MacroDefinition {
+                name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS".to_owned(),
+                value: i64::from(F8E4m3Dtype::max_finite_magnitude().to_bits()),
+            },
+            MacroDefinition {
+                name: "MIST_FP8_E4M3_MINIMUM_ALLOWED_TOKEN_SCALE_F32_BITS".to_owned(),
+                value: i64::from(Fp8E4m3TokenRow::minimum_allowed_scale().to_bits()),
+            },
+            MacroDefinition {
+                name: "MIST_NVFP4_RECIPROCAL_OF_LARGEST_E2M1_MAGNITUDE_F32_BITS".to_owned(),
+                value: i64::from(reciprocal_of_largest_e2m1_magnitude().to_bits()),
+            },
+        ]
+        .into_iter()
         .chain(self.macro_definitions.iter().cloned())
         .map(|macro_definition| macro_definition.definition_argument())
         .collect()
