@@ -5,6 +5,7 @@ use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
@@ -27,6 +28,7 @@ pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     delta_rule_input_geometries: Vec<DeltaRuleInputGeometry<TCountExpression>>,
     embedding_lookup_geometries: Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
     normalization_geometries: Vec<LaunchGeometry<NormalizationLaunch<TCountExpression>>>,
+    swiglu_geometries: Vec<LaunchGeometry<SwigluLaunch<TCountExpression>>>,
     unsplit_launch_geometries: Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     launches: Vec<KernelLaunchListEntry<TCountExpression>>,
     listed_tensor_maps: Vec<ListedTensorMap>,
@@ -41,6 +43,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             delta_rule_input_geometries: Vec::new(),
             embedding_lookup_geometries: Vec::new(),
             normalization_geometries: Vec::new(),
+            swiglu_geometries: Vec::new(),
             unsplit_launch_geometries: Vec::new(),
             launches: Vec::new(),
             listed_tensor_maps: Vec::new(),
@@ -55,6 +58,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             delta_rule_input_geometries,
             embedding_lookup_geometries,
             normalization_geometries,
+            swiglu_geometries,
             unsplit_launch_geometries,
             launches,
             ..
@@ -66,6 +70,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             delta_rule_input_geometries,
             embedding_lookup_geometries,
             normalization_geometries,
+            swiglu_geometries,
             unsplit_launch_geometries,
             launches,
         }
@@ -81,6 +86,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             }
             KernelLaunch::EmbeddingLookup(launch) => self.push_embedding_lookup(launch),
             KernelLaunch::Normalization(launch) => self.push_normalization(launch),
+            KernelLaunch::Swiglu(launch) => self.push_swiglu(launch),
             KernelLaunch::Unsplit(launch) => self.push_unsplit(*launch),
         }
     }
@@ -263,6 +269,41 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             .map_err(CudaKernelsError::NormalizationLaunchInvalidAtStepCapacity)
             .map(|()| {
                 self.launches.push(KernelLaunchListEntry::Normalization {
+                    launch: Box::new(launch),
+                    geometry_index,
+                });
+            })
+    }
+
+    fn push_swiglu(
+        &mut self,
+        launch: SwigluLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            geometry: LaunchGeometry { fixed_shape, .. },
+        } = ListedGeometry::found_or_appended(
+            &mut self.swiglu_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+
+        launch
+            .resolve(&self.step_capacity)
+            .validate(fixed_shape)
+            .map_err(CudaKernelsError::SwigluLaunchInvalidAtStepCapacity)
+            .map(|()| {
+                self.launches.push(KernelLaunchListEntry::Swiglu {
                     launch: Box::new(launch),
                     geometry_index,
                 });

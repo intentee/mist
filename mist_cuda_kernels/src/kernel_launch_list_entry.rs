@@ -7,6 +7,8 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookup
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
+use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -15,6 +17,10 @@ use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
+    Swiglu {
+        launch: Box<SwigluLaunch<TCountExpression>>,
+        geometry_index: usize,
+    },
     Normalization {
         launch: Box<NormalizationLaunch<TCountExpression>>,
         geometry_index: usize,
@@ -68,12 +74,17 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 *geometry_index,
                 dependent_launch,
             ),
-            Self::Unsplit(entry) => entry.enqueue(
+            Self::Swiglu {
+                launch,
+                geometry_index,
+            } => Self::enqueue_swiglu(
                 kernels,
-                round_counts,
-                round_planned_launches,
+                &launch.resolve(round_counts),
+                &round_planned_launches.swiglus,
+                *geometry_index,
                 dependent_launch,
             ),
+            Self::Unsplit(entry) => entry.enqueue(kernels, round_counts, round_planned_launches),
         }
     }
 
@@ -140,6 +151,25 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                     .normalization()
                     .launch(kernels.device(), launch, planned, dependent_launch)
                     .map_err(CudaKernelsError::NormalizationKernelNotLaunched)
+            })
+    }
+
+    fn enqueue_swiglu(
+        kernels: &CudaKernels,
+        launch: &SwigluLaunch,
+        swiglus: &[PlannedKernelLaunch<SwigluKernel>],
+        geometry_index: usize,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        swiglus
+            .get(geometry_index)
+            .copied()
+            .ok_or(CudaKernelsError::SwigluGeometryNotInRoundPlannedLaunches { geometry_index })
+            .and_then(|planned| {
+                kernels
+                    .swiglu()
+                    .launch(kernels.device(), launch, planned, dependent_launch)
+                    .map_err(CudaKernelsError::SwigluKernelNotLaunched)
             })
     }
 }

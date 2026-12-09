@@ -13,9 +13,9 @@ use mist_cuda_quantized_activation_row_formats::nvfp4_row_blocks::Nvfp4RowBlocks
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::swiglu_buffer_argument::SwigluBufferArgument;
+use crate::swiglu_kernel::SwigluKernel;
+use crate::swiglu_kernels_error::SwigluKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluAndQuantizeNvfp4Rows<TCount = NonZeroU32> {
@@ -54,9 +54,9 @@ impl SwigluAndQuantizeNvfp4Rows {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<SwigluKernel> {
         fixed_shape.planned_launch(
-            CudaKernel::SwigluAndQuantizeNvfp4Rows,
+            SwigluKernel::SwigluAndQuantizeNvfp4Rows,
             self.token_count
                 .get()
                 .saturating_mul(self.row_bytes.block_scale_byte_count().get())
@@ -64,7 +64,7 @@ impl SwigluAndQuantizeNvfp4Rows {
         )
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), SwigluKernelsError> {
         let &Self {
             gate,
             up,
@@ -75,49 +75,49 @@ impl SwigluAndQuantizeNvfp4Rows {
         } = self;
 
         Nvfp4RowBlocks::of_rows(token_count, row_bytes)
-            .map_err(CudaKernelsError::QuantizedActivationRowsRejected)
+            .map_err(SwigluKernelsError::QuantizedActivationRowsRejected)
             .and_then(|blocks| self.ensure_vector_loads().map(|()| blocks))
             .and_then(|blocks| {
                 gate.ensure_holds(
-                    KernelBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
+                    SwigluBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
                     token_count,
                     u64::from(row_bytes.columns().get()),
                     size_of::<u16>(),
                 )
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(SwigluKernelsError::BufferArgumentRejected)
                 .and_then(|()| {
                     up.ensure_holds(
-                        KernelBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
+                        SwigluBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
                         token_count,
                         u64::from(row_bytes.columns().get()),
                         size_of::<u16>(),
                     )
-                    .map_err(CudaKernelsError::BufferArgumentRejected)
+                    .map_err(SwigluKernelsError::BufferArgumentRejected)
                 })
                 .and_then(|()| {
                     blocks
                         .ensure_held_by(
                             quantized_rows,
                             [
-                                KernelBufferArgument::SwigluAndQuantizeNvfp4RowsPackedCodeRows,
-                                KernelBufferArgument::SwigluAndQuantizeNvfp4RowsBlockScaleRows,
+                                SwigluBufferArgument::SwigluAndQuantizeNvfp4RowsPackedCodeRows,
+                                SwigluBufferArgument::SwigluAndQuantizeNvfp4RowsBlockScaleRows,
                             ],
                         )
-                        .map_err(CudaKernelsError::QuantizedActivationRowsRejected)
+                        .map_err(SwigluKernelsError::QuantizedActivationRowsRejected)
                 })
             })
             .and_then(|()| {
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsInputGlobalScale,
+                    argument: SwigluBufferArgument::SwigluAndQuantizeNvfp4RowsInputGlobalScale,
                     allocation: input_global_scale,
                     required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(SwigluKernelsError::BufferArgumentRejected)
             })
     }
 
-    fn ensure_vector_loads(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_vector_loads(&self) -> Result<(), SwigluKernelsError> {
         let &Self {
             gate,
             up,
@@ -128,16 +128,16 @@ impl SwigluAndQuantizeNvfp4Rows {
         gate.admits_sixteen_byte_access(size_of::<u16>())
             .then_some(())
             .ok_or(
-                CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
-                    argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
+                SwigluKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
+                    argument: SwigluBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
                 },
             )
             .and_then(|()| {
                 up.admits_sixteen_byte_access(size_of::<u16>())
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
-                            argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
+                        SwigluKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
+                            argument: SwigluBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
                         },
                     )
             })
@@ -148,8 +148,8 @@ impl SwigluAndQuantizeNvfp4Rows {
                 .starts_on_sixteen_byte_boundary()
                 .then_some(())
                 .ok_or(
-                    CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
-                        argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsPackedCodeRows,
+                    SwigluKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
+                        argument: SwigluBufferArgument::SwigluAndQuantizeNvfp4RowsPackedCodeRows,
                     },
                 )
             })

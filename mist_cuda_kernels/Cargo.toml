@@ -23,6 +23,7 @@ cuda = [
   "dep:mist_cuda_kernel_buffer_argument_checks",
   "dep:mist_cuda_normalization_kernels",
   "dep:mist_cuda_quantized_activation_row_formats",
+  "dep:mist_cuda_swiglu_kernels",
   "dep:mist_delta_rule_token_gate",
   "dep:mist_nvfp4_activation_quantization",
   "dep:mist_nvfp4_row_bytes",
@@ -36,6 +37,7 @@ cuda = [
   "mist_cuda_kernel_buffer_argument_checks/cuda",
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_quantized_activation_row_formats/cuda",
+  "mist_cuda_swiglu_kernels/cuda",
 ]
 
 [dependencies]
@@ -50,6 +52,7 @@ mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }
 mist_cuda_kernel_buffer_argument_checks = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_quantized_activation_row_formats = { workspace = true, optional = true }
+mist_cuda_swiglu_kernels = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }
 mist_nvfp4_activation_quantization = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }

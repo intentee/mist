@@ -2,7 +2,6 @@ use std::ffi::c_void;
 use std::num::NonZeroU32;
 use std::ptr;
 
-use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels::ActivationQuantizationKernels;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
@@ -14,6 +13,7 @@ use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
+use mist_cuda_swiglu_kernels::swiglu_kernels::SwigluKernels;
 
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
@@ -67,8 +67,6 @@ use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
-use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
-use crate::swiglu_rows::SwigluRows;
 use crate::tensor_map_layout::TensorMapLayout;
 use crate::token_key_ranges::TokenKeyRanges;
 use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
@@ -93,6 +91,7 @@ pub struct CudaKernels {
     kernels: LoadedCudaKernelFamily<CudaKernel>,
     normalization: NormalizationKernels,
     resident_thread_capacity: NonZeroU32,
+    swiglu: SwigluKernels,
 }
 
 impl CudaKernels {
@@ -118,12 +117,14 @@ impl CudaKernels {
                         kernels,
                         normalization,
                         resident_thread_capacity,
+                        swiglu,
                     },
                     [
                         kernels: LoadedCudaKernelFamily<CudaKernel> => CudaKernelsError::KernelsNotLoaded,
                         activation_quantization: ActivationQuantizationKernels => CudaKernelsError::ActivationQuantizationKernelsNotLoaded,
                         embedding_lookup: EmbeddingLookupKernels => CudaKernelsError::EmbeddingLookupKernelsNotLoaded,
                         normalization: NormalizationKernels => CudaKernelsError::NormalizationKernelsNotLoaded,
+                        swiglu: SwigluKernels => CudaKernelsError::SwigluKernelsNotLoaded,
                     ]
                 )
             })
@@ -489,6 +490,11 @@ impl CudaKernels {
         ))
     }
 
+    #[must_use]
+    pub const fn swiglu(&self) -> &SwigluKernels {
+        &self.swiglu
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of columns that are not whole NVFP4 blocks, of gate, up or code rows that are not vector aligned, of a buffer too small for its operands, expert input global scales or tiles, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
@@ -505,25 +511,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows or codes that are not vector aligned, of a buffer too small for its operands or input global scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn swiglu_and_quantize_nvfp4_rows(
-        &self,
-        swiglu_and_quantize_nvfp4_rows: SwigluAndQuantizeNvfp4Rows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::SwigluAndQuantizeNvfp4Rows(
-            swiglu_and_quantize_nvfp4_rows,
-        ))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn swiglu_rows(&self, swiglu_rows: SwigluRows) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::SwigluRows(swiglu_rows))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a context that cannot be made current or of a module the driver does not unload.
     pub fn unload(self) -> Result<CudaDevice, CudaKernelsError> {
         let Self {
@@ -532,6 +519,7 @@ impl CudaKernels {
             embedding_lookup,
             kernels,
             normalization,
+            swiglu,
             ..
         } = self;
 
@@ -548,6 +536,9 @@ impl CudaKernels {
             normalization
                 .unload(&device)
                 .map_err(CudaKernelsError::NormalizationKernelsNotUnloaded),
+            swiglu
+                .unload(&device)
+                .map_err(CudaKernelsError::SwigluKernelsNotUnloaded),
         ]
         .into_iter()
         .fold(Ok(()), Result::and)
@@ -1429,7 +1420,6 @@ impl CudaKernels {
         &self,
         launch: &UnsplitKernelLaunch,
         planned: PlannedKernelLaunch<CudaKernel>,
-        dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         match *launch {
             UnsplitKernelLaunch::Calibration(launch) => {
@@ -1492,12 +1482,6 @@ impl CudaKernels {
             }
             UnsplitKernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
                 self.launch_swiglu_and_quantize_nvfp4_grouped_rows(arguments, planned)
-            }
-            UnsplitKernelLaunch::SwigluAndQuantizeNvfp4Rows(arguments) => {
-                self.launch_swiglu_and_quantize_nvfp4_rows(arguments, planned, dependent_launch)
-            }
-            UnsplitKernelLaunch::SwigluRows(arguments) => {
-                self.launch_swiglu_rows(arguments, planned, dependent_launch)
             }
             UnsplitKernelLaunch::WriteKvCells(arguments) => {
                 self.launch_write_kv_cells(arguments, planned)
@@ -2312,114 +2296,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_swiglu_and_quantize_nvfp4_rows(
-        &self,
-        SwigluAndQuantizeNvfp4Rows {
-            gate,
-            up,
-            token_count,
-            row_bytes,
-            input_global_scale,
-            quantized_rows:
-                Nvfp4ActivationRowsAndBlockScales {
-                    packed_code_rows,
-                    block_scale_rows,
-                },
-        }: SwigluAndQuantizeNvfp4Rows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-        dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let column_count = row_bytes.columns();
-
-        let mut gate_rows_pointer = gate.rows.device_pointer;
-        let mut up_rows_pointer = up.rows.device_pointer;
-        let mut input_global_scale_pointer = input_global_scale.device_pointer;
-        let mut packed_code_rows_pointer = packed_code_rows.device_pointer;
-        let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
-        let mut counts = [
-            gate.row_column_count.get(),
-            gate.first_column,
-            up.row_column_count.get(),
-            up.first_column,
-            token_count.get(),
-            column_count.get(),
-        ];
-        let [
-            gate_token_row_column_count_argument,
-            first_gate_column_argument,
-            up_token_row_column_count_argument,
-            first_up_column_argument,
-            row_count_argument,
-            column_count_argument,
-        ] = &mut counts;
-
-        let mut dependent_launch_argument = dependent_launch.kernel_parameter();
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut gate_rows_pointer).cast(),
-                ptr::from_mut(gate_token_row_column_count_argument).cast(),
-                ptr::from_mut(first_gate_column_argument).cast(),
-                (&raw mut up_rows_pointer).cast(),
-                ptr::from_mut(up_token_row_column_count_argument).cast(),
-                ptr::from_mut(first_up_column_argument).cast(),
-                ptr::from_mut(row_count_argument).cast(),
-                ptr::from_mut(column_count_argument).cast(),
-                (&raw mut input_global_scale_pointer).cast(),
-                (&raw mut packed_code_rows_pointer).cast(),
-                (&raw mut block_scale_rows_pointer).cast(),
-                (&raw mut dependent_launch_argument).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_swiglu_rows(
-        &self,
-        SwigluRows {
-            gate,
-            up,
-            column_count,
-            output_rows,
-            ..
-        }: SwigluRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-        dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut gate_rows_pointer = gate.rows.device_pointer;
-        let mut up_rows_pointer = up.rows.device_pointer;
-        let mut output_rows_pointer = output_rows.device_pointer;
-        let mut counts = [
-            gate.row_column_count.get(),
-            gate.first_column,
-            up.row_column_count.get(),
-            up.first_column,
-            column_count.get(),
-        ];
-        let [
-            gate_token_row_column_count_argument,
-            first_gate_column_argument,
-            up_token_row_column_count_argument,
-            first_up_column_argument,
-            column_count_argument,
-        ] = &mut counts;
-
-        let mut dependent_launch_argument = dependent_launch.kernel_parameter();
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut gate_rows_pointer).cast(),
-                ptr::from_mut(gate_token_row_column_count_argument).cast(),
-                ptr::from_mut(first_gate_column_argument).cast(),
-                (&raw mut up_rows_pointer).cast(),
-                ptr::from_mut(up_token_row_column_count_argument).cast(),
-                ptr::from_mut(first_up_column_argument).cast(),
-                ptr::from_mut(column_count_argument).cast(),
-                (&raw mut output_rows_pointer).cast(),
-                (&raw mut dependent_launch_argument).cast(),
-            ],
-        )
-    }
-
     pub(crate) fn launch_write_kv_cells(
         &self,
         WriteKvCells {
@@ -2599,7 +2475,7 @@ impl CudaKernels {
 
         launch
             .validate(fixed_shape)
-            .and_then(|()| self.launch_kernel(launch, planned, DependentLaunch::AtCompletion))
+            .and_then(|()| self.launch_kernel(launch, planned))
             .and_then(|()| self.await_kernel(planned.kernel))
     }
 }

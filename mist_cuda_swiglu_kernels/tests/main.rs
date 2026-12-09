@@ -1,0 +1,6 @@
+#![cfg(feature = "cuda")]
+
+mod swiglu_and_quantize_nvfp4_rows_of_unaligned_arguments_are_rejected;
+mod swiglu_column_blocks_past_the_grid_limit_are_rejected;
+mod swiglu_rows_of_unaligned_arguments_are_rejected;
+mod swiglu_rows_whose_column_count_is_not_whole_vectors_are_rejected;

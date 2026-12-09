@@ -32,8 +32,6 @@ use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
-use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
-use crate::swiglu_rows::SwigluRows;
 use crate::write_kv_cells::WriteKvCells;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,8 +57,6 @@ pub enum UnsplitKernelLaunch<TCount = NonZeroU32> {
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
     RouteTokens(RouteTokens<TCount>),
     SigmoidGateElements(SigmoidGateElements<TCount>),
-    SwigluAndQuantizeNvfp4Rows(SwigluAndQuantizeNvfp4Rows<TCount>),
-    SwigluRows(SwigluRows<TCount>),
     WriteKvCells(WriteKvCells<TCount>),
 }
 
@@ -127,12 +123,6 @@ impl<TCount: CountExpression> UnsplitKernelLaunch<TCount> {
             Self::SigmoidGateElements(arguments) => {
                 UnsplitKernelLaunch::SigmoidGateElements(arguments.resolve(counts))
             }
-            Self::SwigluAndQuantizeNvfp4Rows(arguments) => {
-                UnsplitKernelLaunch::SwigluAndQuantizeNvfp4Rows(arguments.resolve(counts))
-            }
-            Self::SwigluRows(arguments) => {
-                UnsplitKernelLaunch::SwigluRows(arguments.resolve(counts))
-            }
             Self::WriteKvCells(arguments) => {
                 UnsplitKernelLaunch::WriteKvCells(arguments.resolve(counts))
             }
@@ -155,10 +145,6 @@ impl UnsplitKernelLaunch {
                 rotated_pair_count,
                 ..
             }) => FixedLaunchShape::grid(NonZeroU32::MIN, *rotated_pair_count),
-            Self::SwigluAndQuantizeNvfp4Rows(_) => {
-                FixedLaunchShape::elementwise_blocks_of_one_warp_per_scheduler()
-            }
-            Self::SwigluRows(arguments) => arguments.fixed_launch_shape(),
             Self::F32AffineRows(AffineRows { projection, .. }) => {
                 projection.fixed_launch_shape(F32_AFFINE_ROWS_KERNEL)
             }
@@ -243,10 +229,6 @@ impl UnsplitKernelLaunch {
             Self::SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::SigmoidGateElements(SigmoidGateElements { element_count, .. }) => fixed_shape
                 .planned_elementwise_launch(CudaKernel::SigmoidGateElements, *element_count),
-            Self::SwigluAndQuantizeNvfp4Rows(arguments) => arguments.planned_launch(fixed_shape),
-            Self::SwigluRows(SwigluRows { token_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::SwigluRows, token_count.get())
-            }
             Self::WriteKvCells(WriteKvCells {
                 token_count,
                 kv_cells: KvCells { element, .. },
@@ -285,8 +267,6 @@ impl UnsplitKernelLaunch {
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::SigmoidGateElements(arguments) => arguments.validate(),
-            Self::SwigluAndQuantizeNvfp4Rows(arguments) => arguments.validate(),
-            Self::SwigluRows(arguments) => arguments.validate(fixed_shape),
             Self::WriteKvCells(arguments) => arguments.validate(),
         }
     }
@@ -356,10 +336,6 @@ impl<TCount> WithoutBuffers for UnsplitKernelLaunch<TCount> {
             Self::SigmoidGateElements(sigmoid_gate_elements) => {
                 Self::SigmoidGateElements(sigmoid_gate_elements.without_buffers())
             }
-            Self::SwigluAndQuantizeNvfp4Rows(swiglu_and_quantize_nvfp4_rows) => {
-                Self::SwigluAndQuantizeNvfp4Rows(swiglu_and_quantize_nvfp4_rows.without_buffers())
-            }
-            Self::SwigluRows(swiglu_rows) => Self::SwigluRows(swiglu_rows.without_buffers()),
             Self::WriteKvCells(write_kv_cells) => {
                 Self::WriteKvCells(write_kv_cells.without_buffers())
             }

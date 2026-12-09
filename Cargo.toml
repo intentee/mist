@@ -53,6 +53,7 @@ members = [
   "mist_cuda_single_layer_streaming",
   "mist_cuda_single_layer_streaming_tests",
   "mist_cuda_step_metadata_builder",
+  "mist_cuda_swiglu_kernels",
   "mist_cuda_warmed_up_engine_thread",
   "mist_decision_clef",
   "mist_decision_clef_tests",
@@ -250,6 +251,7 @@ mist_cuda_primary_context_leak_check = { path = "mist_cuda_primary_context_leak_
 mist_cuda_quantized_activation_row_formats = { path = "mist_cuda_quantized_activation_row_formats" }
 mist_cuda_single_layer_streaming = { path = "mist_cuda_single_layer_streaming" }
 mist_cuda_step_metadata_builder = { path = "mist_cuda_step_metadata_builder" }
+mist_cuda_swiglu_kernels = { path = "mist_cuda_swiglu_kernels" }
 mist_cuda_warmed_up_engine_thread = { path = "mist_cuda_warmed_up_engine_thread" }
 mist_decision_clef = { path = "mist_decision_clef" }
 mist_decision_clef_tests = { path = "mist_decision_clef_tests" }

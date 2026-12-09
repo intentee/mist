@@ -185,10 +185,6 @@ pub mod static_kv_cache_scales;
 #[cfg(feature = "cuda")]
 pub mod swiglu_and_quantize_nvfp4_grouped_rows;
 #[cfg(feature = "cuda")]
-pub mod swiglu_and_quantize_nvfp4_rows;
-#[cfg(feature = "cuda")]
-pub mod swiglu_rows;
-#[cfg(feature = "cuda")]
 pub mod tensor_map_box;
 #[cfg(feature = "cuda")]
 pub mod tensor_map_global_rows;

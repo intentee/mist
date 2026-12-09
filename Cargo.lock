@@ -2307,6 +2307,7 @@ dependencies = [
  "mist_cuda_gptq_kernels",
  "mist_cuda_kernels",
  "mist_cuda_normalization_kernels",
+ "mist_cuda_swiglu_kernels",
  "serde_json",
 ]
 
@@ -2422,6 +2423,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_quantized_activation_row_formats",
+ "mist_cuda_swiglu_kernels",
  "mist_dense_float_dtype",
  "mist_nvfp4_row_bytes",
  "mist_transformer_decoder_tensor_inventory",
@@ -2527,6 +2529,7 @@ dependencies = [
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_cuda_normalization_kernels",
  "mist_cuda_quantized_activation_row_formats",
+ "mist_cuda_swiglu_kernels",
  "mist_delta_rule_token_gate",
  "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
@@ -2550,6 +2553,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_quantized_activation_row_formats",
+ "mist_cuda_swiglu_kernels",
  "mist_delta_rule_token_gate",
  "mist_dtype",
  "mist_dtype_bf16",
@@ -2756,6 +2760,22 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_kernels",
  "mist_segment_chunk",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_swiglu_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_batch_dimension_expressions",
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "mist_cuda_quantized_activation_row_formats",
+ "mist_nvfp4_activation_quantization",
+ "mist_nvfp4_row_bytes",
  "thiserror",
 ]
 

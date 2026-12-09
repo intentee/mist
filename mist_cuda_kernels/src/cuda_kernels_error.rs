@@ -14,6 +14,7 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::Embeddin
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_quantized_activation_row_formats::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
+use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -228,6 +229,12 @@ pub enum CudaKernelsError {
     )]
     ActivationQuantizationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
     #[error(
+        "a listed SwiGLU launch names geometry {geometry_index}, which the round's planned SwiGLU launches do not hold"
+    )]
+    SwigluGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error("a SwiGLU launch is invalid at the step capacity")]
+    SwigluLaunchInvalidAtStepCapacity(#[source] SwigluKernelsError),
+    #[error(
         "a listed normalization launch names geometry {geometry_index}, which the round's planned normalization launches do not hold"
     )]
     NormalizationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
@@ -245,28 +252,6 @@ pub enum CudaKernelsError {
         "swiglu_and_quantize_nvfp4_grouped_rows loads whole vectors and stores whole code vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
     )]
     SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
-    #[error(
-        "swiglu_and_quantize_nvfp4_rows loads whole vectors and stores whole code vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
-    )]
-    SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned { argument: KernelBufferArgument },
-    #[error(
-        "swiglu_rows needs {column_block_count} blocks of columns, past the grid's y-dimension limit of {max_grid_block_count_y}"
-    )]
-    SwigluRowsColumnBlocksPastGridLimit {
-        column_block_count: u32,
-        max_grid_block_count_y: u32,
-    },
-    #[error(
-        "swiglu_rows loads {columns_per_vector} columns at a time, so its {column_count} columns must be a whole number of such vectors"
-    )]
-    SwigluRowsColumnCountNotWholeVectors {
-        column_count: u32,
-        columns_per_vector: u32,
-    },
-    #[error(
-        "swiglu_rows loads whole vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
-    )]
-    SwigluRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
     #[error(
         "convolve_channels_and_derive_token_gates needs {channel_block_count} blocks of channels, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
@@ -474,6 +459,10 @@ pub enum CudaKernelsError {
     ActivationQuantizationKernelsNotLoaded(#[source] ActivationQuantizationKernelsError),
     #[error("the activation quantization kernels cannot be unloaded")]
     ActivationQuantizationKernelsNotUnloaded(#[source] ActivationQuantizationKernelsError),
+    #[error("the SwiGLU kernels cannot be loaded")]
+    SwigluKernelsNotLoaded(#[source] SwigluKernelsError),
+    #[error("the SwiGLU kernels cannot be unloaded")]
+    SwigluKernelsNotUnloaded(#[source] SwigluKernelsError),
     #[error("the normalization kernels cannot be loaded")]
     NormalizationKernelsNotLoaded(#[source] NormalizationKernelsError),
     #[error("the normalization kernels cannot be unloaded")]
@@ -491,6 +480,8 @@ pub enum CudaKernelsError {
     EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
     #[error("an activation quantization kernel cannot be launched")]
     ActivationQuantizationKernelNotLaunched(#[source] ActivationQuantizationKernelsError),
+    #[error("a SwiGLU kernel cannot be launched")]
+    SwigluKernelNotLaunched(#[source] SwigluKernelsError),
     #[error("a normalization kernel cannot be launched")]
     NormalizationKernelNotLaunched(#[source] NormalizationKernelsError),
 }

@@ -1,5 +1,4 @@
 use mist_batch_dimension_expressions::count_expression::CountExpression;
-use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::cuda_kernel::CudaKernel;
@@ -71,7 +70,6 @@ impl<TCountExpression: CountExpression> UnsplitKernelLaunchListEntry<TCountExpre
             single_launches,
             ..
         }: &RoundPlannedLaunches,
-        dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         match self {
             Self::DeltaRuleInputs {
@@ -151,11 +149,8 @@ impl<TCountExpression: CountExpression> UnsplitKernelLaunchListEntry<TCountExpre
             Self::Single {
                 launch,
                 geometry_index,
-            } => Self::planned_launch_of_geometry(single_launches, *geometry_index).and_then(
-                |planned| {
-                    kernels.launch_kernel(&launch.resolve(round_counts), planned, dependent_launch)
-                },
-            ),
+            } => Self::planned_launch_of_geometry(single_launches, *geometry_index)
+                .and_then(|planned| kernels.launch_kernel(&launch.resolve(round_counts), planned)),
             Self::SplitOutputLinearRows {
                 arguments,
                 tensor_maps,

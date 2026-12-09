@@ -3,10 +3,10 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_cuda_swiglu_kernels::swiglu_rows::SwigluRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_f64_transformer::silu::silu;
@@ -41,13 +41,17 @@ fn swiglu_rows_match_the_reference_within_their_rounding_bound() {
     };
 
     kernels
-        .swiglu_rows(SwigluRows {
-            gate: gate_and_up_columns(0),
-            up: gate_and_up_columns(column_count),
-            token_count: NonZeroU32::new(row_count).unwrap(),
-            column_count: NonZeroU32::new(column_count).unwrap(),
-            output_rows: *output_rows,
-        })
+        .swiglu()
+        .swiglu_rows(
+            kernels.device(),
+            SwigluRows {
+                gate: gate_and_up_columns(0),
+                up: gate_and_up_columns(column_count),
+                token_count: NonZeroU32::new(row_count).unwrap(),
+                column_count: NonZeroU32::new(column_count).unwrap(),
+                output_rows: *output_rows,
+            },
+        )
         .unwrap();
 
     let kernel_output = case_device_memory

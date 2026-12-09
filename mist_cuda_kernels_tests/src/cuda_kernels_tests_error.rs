@@ -7,6 +7,7 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_e
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
+use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
 use mist_nvfp4_activation_quantization::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
@@ -67,6 +68,8 @@ pub enum CudaKernelsTestsError {
     DeviceMemoryNotWritten(#[source] CudaDriverError),
     #[error("a kernel case cannot be run")]
     KernelNotRun(#[source] CudaKernelsError),
+    #[error("a SwiGLU of a kernel case cannot be run")]
+    SwigluKernelNotRun(#[source] SwigluKernelsError),
     #[error("a normalization of a kernel case cannot be run")]
     NormalizationKernelNotRun(#[source] NormalizationKernelsError),
     #[error("the query tile count of an attention case is zero or does not fit u32")]

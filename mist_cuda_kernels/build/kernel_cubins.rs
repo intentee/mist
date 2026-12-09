@@ -119,7 +119,7 @@ const GRAM_STAGED_ROWS: u32 = 16;
 /// Threads along each side of a Gram accumulation tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GRAM_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 55] = [
+const KERNEL_NAMES: [&str; 53] = [
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_fp8_e4m3_kv_cells",
     "combine_expert_outputs",
@@ -166,8 +166,6 @@ const KERNEL_NAMES: [&str; 55] = [
     "split_output_linear_mma_tall_tiles",
     "sigmoid_gate_elements",
     "swiglu_and_quantize_nvfp4_grouped_rows",
-    "swiglu_and_quantize_nvfp4_rows",
-    "swiglu_rows",
     "write_bf16_kv_cells",
     "write_fp8_e4m3_kv_cells",
     "accumulate_running_absolute_maximum_of_rows",

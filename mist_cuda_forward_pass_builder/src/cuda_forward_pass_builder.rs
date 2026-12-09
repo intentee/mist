@@ -109,8 +109,6 @@ use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_cuda_kernels::static_kv_cache_scales::StaticKvCacheScales;
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
-use mist_cuda_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
-use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_kernels::write_kv_cells::WriteKvCells;
@@ -122,6 +120,9 @@ use mist_cuda_normalization_kernels::normalized_rows_quantization::NormalizedRow
 use mist_cuda_normalization_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
+use mist_cuda_swiglu_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
+use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
+use mist_cuda_swiglu_kernels::swiglu_rows::SwigluRows;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_transformer_decoder_tensor_inventory::attention_heads_layout::AttentionHeadsLayout;
@@ -2250,7 +2251,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                     CudaForwardPassBuilderError::CalibrationStatisticsUnsupportedAtNvfp4DownProjectionInput,
                 )
                 .and_then(|()| {
-                    self.push_launch(KernelLaunch::Unsplit(Box::new(UnsplitKernelLaunch::SwigluAndQuantizeNvfp4Rows(
+                    self.push_launch(KernelLaunch::Swiglu(SwigluLaunch::SwigluAndQuantizeNvfp4Rows(
                         SwigluAndQuantizeNvfp4Rows {
                             gate,
                             up,
@@ -2259,7 +2260,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                             input_global_scale: nvfp4_weights.input_global_scale,
                             quantized_rows,
                         },
-                    ))))
+                    )))
                 })
                 .and_then(|()| {
                     self.project_nvfp4_quantized_rows(
@@ -2274,15 +2275,13 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                 })
             }
             CudaProjectionWeights::Bf16(_) | CudaProjectionWeights::Fp8E4m3(_) => self
-                .push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::SwigluRows(SwigluRows {
-                        gate,
-                        up,
-                        token_count: ROUND_TOKENS,
-                        column_count: intermediate_width,
-                        output_rows: swiglu_rows,
-                    }),
-                )))
+                .push_launch(KernelLaunch::Swiglu(SwigluLaunch::SwigluRows(SwigluRows {
+                    gate,
+                    up,
+                    token_count: ROUND_TOKENS,
+                    column_count: intermediate_width,
+                    output_rows: swiglu_rows,
+                })))
                 .and_then(|()| {
                     self.record_input_statistics(
                         |&CudaCalibrationStatisticRegions {

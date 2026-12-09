@@ -4,6 +4,7 @@ use mist_batch_dimension_expressions::round_counts::RoundCounts;
 use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -22,6 +23,7 @@ pub struct KernelLaunchList<TCountExpression: CountExpression> {
     pub(crate) embedding_lookup_geometries:
         Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
     pub(crate) normalization_geometries: Vec<LaunchGeometry<NormalizationLaunch<TCountExpression>>>,
+    pub(crate) swiglu_geometries: Vec<LaunchGeometry<SwigluLaunch<TCountExpression>>>,
     pub(crate) unsplit_launch_geometries:
         Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     pub(crate) launches: Vec<KernelLaunchListEntry<TCountExpression>>,
@@ -59,6 +61,11 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
                         .collect(),
                     normalizations: self
                         .normalization_geometries
+                        .iter()
+                        .map(|geometry| geometry.round_planned_launch(&round_counts))
+                        .collect(),
+                    swiglus: self
+                        .swiglu_geometries
                         .iter()
                         .map(|geometry| geometry.round_planned_launch(&round_counts))
                         .collect(),

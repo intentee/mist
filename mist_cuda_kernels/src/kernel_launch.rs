@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
 use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
 
@@ -11,5 +12,6 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     ActivationQuantization(ActivationQuantizationLaunch<TCount>),
     EmbeddingLookup(EmbeddingLookupLaunch<TCount>),
     Normalization(NormalizationLaunch<TCount>),
+    Swiglu(SwigluLaunch<TCount>),
     Unsplit(Box<UnsplitKernelLaunch<TCount>>),
 }

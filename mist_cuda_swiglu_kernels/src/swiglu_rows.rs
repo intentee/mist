@@ -11,8 +11,8 @@ use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR
 use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::swiglu_buffer_argument::SwigluBufferArgument;
+use crate::swiglu_kernels_error::SwigluKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluRows<TCount = NonZeroU32> {
@@ -53,7 +53,7 @@ impl<TCount> SwigluRows<TCount> {
 }
 
 impl SwigluRows {
-    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), SwigluKernelsError> {
         let FixedLaunchShape {
             block_count_y: column_block_count,
             ..
@@ -61,7 +61,7 @@ impl SwigluRows {
 
         (column_block_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
-            .ok_or(CudaKernelsError::SwigluRowsColumnBlocksPastGridLimit {
+            .ok_or(SwigluKernelsError::SwigluRowsColumnBlocksPastGridLimit {
                 column_block_count,
                 max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
             })
@@ -69,7 +69,7 @@ impl SwigluRows {
             .and_then(|()| self.ensure_buffers())
     }
 
-    fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_buffers(&self) -> Result<(), SwigluKernelsError> {
         let &Self {
             gate,
             up,
@@ -79,24 +79,24 @@ impl SwigluRows {
         } = self;
 
         gate.ensure_holds(
-            KernelBufferArgument::SwigluRowsGateRows,
+            SwigluBufferArgument::SwigluRowsGateRows,
             token_count,
             u64::from(column_count.get()),
             size_of::<u16>(),
         )
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(SwigluKernelsError::BufferArgumentRejected)
         .and_then(|()| {
             up.ensure_holds(
-                KernelBufferArgument::SwigluRowsUpRows,
+                SwigluBufferArgument::SwigluRowsUpRows,
                 token_count,
                 u64::from(column_count.get()),
                 size_of::<u16>(),
             )
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(SwigluKernelsError::BufferArgumentRejected)
         })
         .and_then(|()| {
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::SwigluRowsOutputRows,
+                argument: SwigluBufferArgument::SwigluRowsOutputRows,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
                     &[token_count.get(), column_count.get()],
@@ -104,11 +104,11 @@ impl SwigluRows {
                 ),
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(SwigluKernelsError::BufferArgumentRejected)
         })
     }
 
-    fn ensure_vector_loads(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_vector_loads(&self) -> Result<(), SwigluKernelsError> {
         let &Self {
             gate,
             up,
@@ -117,28 +117,30 @@ impl SwigluRows {
             ..
         } = self;
         let argument_not_vector_aligned =
-            |argument| CudaKernelsError::SwigluRowsArgumentNotVectorAligned { argument };
+            |argument| SwigluKernelsError::SwigluRowsArgumentNotVectorAligned { argument };
 
         column_count
             .get()
             .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_ACCESS.get())
             .then_some(())
-            .ok_or_else(|| CudaKernelsError::SwigluRowsColumnCountNotWholeVectors {
-                column_count: column_count.get(),
-                columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
-            })
+            .ok_or_else(
+                || SwigluKernelsError::SwigluRowsColumnCountNotWholeVectors {
+                    column_count: column_count.get(),
+                    columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
+                },
+            )
             .and_then(|()| {
                 gate.admits_sixteen_byte_access(size_of::<u16>())
                     .then_some(())
                     .ok_or_else(|| {
-                        argument_not_vector_aligned(KernelBufferArgument::SwigluRowsGateRows)
+                        argument_not_vector_aligned(SwigluBufferArgument::SwigluRowsGateRows)
                     })
             })
             .and_then(|()| {
                 up.admits_sixteen_byte_access(size_of::<u16>())
                     .then_some(())
                     .ok_or_else(|| {
-                        argument_not_vector_aligned(KernelBufferArgument::SwigluRowsUpRows)
+                        argument_not_vector_aligned(SwigluBufferArgument::SwigluRowsUpRows)
                     })
             })
             .and_then(|()| {
@@ -150,7 +152,7 @@ impl SwigluRows {
                 .admits_sixteen_byte_access()
                 .then_some(())
                 .ok_or_else(|| {
-                    argument_not_vector_aligned(KernelBufferArgument::SwigluRowsOutputRows)
+                    argument_not_vector_aligned(SwigluBufferArgument::SwigluRowsOutputRows)
                 })
             })
     }

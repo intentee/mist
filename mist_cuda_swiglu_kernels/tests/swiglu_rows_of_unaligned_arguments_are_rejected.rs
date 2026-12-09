@@ -3,15 +3,16 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
-use mist_cuda_kernels::swiglu_rows::SwigluRows;
+use mist_cuda_swiglu_kernels::swiglu_buffer_argument::SwigluBufferArgument;
+use mist_cuda_swiglu_kernels::swiglu_kernels::SwigluKernels;
+use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
+use mist_cuda_swiglu_kernels::swiglu_rows::SwigluRows;
 
 #[test]
 fn swiglu_rows_of_unaligned_arguments_are_rejected() {
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let allocation = kernels.device().allocate_memory(64).unwrap();
+    let device = CudaDevice::open(0).unwrap();
+    let kernels = SwigluKernels::load(&device).unwrap();
+    let allocation = device.allocate_memory(64).unwrap();
     let aligned_columns = TokenRowColumns {
         rows: *allocation,
         row_column_count: NonZeroU32::new(16).unwrap(),
@@ -23,14 +24,17 @@ fn swiglu_rows_of_unaligned_arguments_are_rejected() {
     };
     let rejected_argument =
         |gate: TokenRowColumns, up: TokenRowColumns, output_rows: CudaDeviceRegion| match kernels
-            .swiglu_rows(SwigluRows {
-                gate,
-                up,
-                token_count: NonZeroU32::MIN,
-                column_count: NonZeroU32::new(8).unwrap(),
-                output_rows,
-            }) {
-            Err(CudaKernelsError::SwigluRowsArgumentNotVectorAligned { argument }) => {
+            .swiglu_rows(
+                &device,
+                SwigluRows {
+                    gate,
+                    up,
+                    token_count: NonZeroU32::MIN,
+                    column_count: NonZeroU32::new(8).unwrap(),
+                    output_rows,
+                },
+            ) {
+            Err(SwigluKernelsError::SwigluRowsArgumentNotVectorAligned { argument }) => {
                 Some(argument)
             }
             _ => None,
@@ -55,9 +59,9 @@ fn swiglu_rows_of_unaligned_arguments_are_rejected() {
             ),
         ],
         [
-            Some(KernelBufferArgument::SwigluRowsGateRows),
-            Some(KernelBufferArgument::SwigluRowsUpRows),
-            Some(KernelBufferArgument::SwigluRowsOutputRows),
+            Some(SwigluBufferArgument::SwigluRowsGateRows),
+            Some(SwigluBufferArgument::SwigluRowsUpRows),
+            Some(SwigluBufferArgument::SwigluRowsOutputRows),
         ]
     );
 }
