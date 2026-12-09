@@ -2,10 +2,10 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_kernels_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_cuda_normalization_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_f64_transformer::gated_rms_norm::GatedRmsNorm;
@@ -48,16 +48,20 @@ fn gated_rms_norm_rows_match_the_reference_within_their_rounding_bound() {
     let output_rows = case_device_memory.allocated(row_bytes.len()).unwrap();
 
     kernels
-        .gated_rms_norm_rows(GatedRmsNormRows {
-            input_rows: *input_rows,
-            gate_rows: *gate_rows,
-            scale: *scale_values,
-            epsilon: f64::from(epsilon),
-            token_count: NonZeroU32::MIN,
-            heads_per_token: NonZeroU32::new(3).unwrap(),
-            column_count: NonZeroU32::new(column_count).unwrap(),
-            output_rows: *output_rows,
-        })
+        .normalization()
+        .gated_rms_norm_rows(
+            kernels.device(),
+            GatedRmsNormRows {
+                input_rows: *input_rows,
+                gate_rows: *gate_rows,
+                scale: *scale_values,
+                epsilon: f64::from(epsilon),
+                token_count: NonZeroU32::MIN,
+                heads_per_token: NonZeroU32::new(3).unwrap(),
+                column_count: NonZeroU32::new(column_count).unwrap(),
+                output_rows: *output_rows,
+            },
+        )
         .unwrap();
 
     let kernel_output = case_device_memory

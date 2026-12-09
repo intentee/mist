@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
+use mist_cuda_normalization_kernels::rms_norm_rows::RmsNormRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_f64_transformer::rms_norm::RmsNorm;
@@ -42,15 +42,19 @@ impl RmsNormRowsCase {
                         .allocated(input_bytes.len())
                         .and_then(|output_rows| {
                             kernels
-                                .rms_norm_rows(RmsNormRows {
-                                    input_rows: *input_rows,
-                                    scale: *scale,
-                                    epsilon: f64::from(self.epsilon),
-                                    token_count: self.row_count,
-                                    column_count: self.column_count,
-                                    output_rows: *output_rows,
-                                })
-                                .map_err(CudaKernelsTestsError::KernelNotRun)
+                                .normalization()
+                                .rms_norm_rows(
+                                    kernels.device(),
+                                    RmsNormRows {
+                                        input_rows: *input_rows,
+                                        scale: *scale,
+                                        epsilon: f64::from(self.epsilon),
+                                        token_count: self.row_count,
+                                        column_count: self.column_count,
+                                        output_rows: *output_rows,
+                                    },
+                                )
+                                .map_err(CudaKernelsTestsError::NormalizationKernelNotRun)
                                 .and_then(|()| {
                                     case_device_memory.downloaded(&output_rows, &Bf16Dtype)
                                 })

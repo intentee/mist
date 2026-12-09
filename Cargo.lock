@@ -2306,6 +2306,7 @@ dependencies = [
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_gptq_kernels",
  "mist_cuda_kernels",
+ "mist_cuda_normalization_kernels",
  "serde_json",
 ]
 
@@ -2336,6 +2337,7 @@ dependencies = [
  "mist_cuda_arena_layout",
  "mist_cuda_device_region",
  "mist_cuda_kernels",
+ "mist_cuda_normalization_kernels",
  "mist_decision_head_program_ir",
  "thiserror",
 ]
@@ -2417,6 +2419,7 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_kernels",
+ "mist_cuda_normalization_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_dense_float_dtype",
  "mist_nvfp4_row_bytes",
@@ -2520,6 +2523,7 @@ dependencies = [
  "mist_cuda_driver_api",
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_kernel_buffer_argument_checks",
+ "mist_cuda_normalization_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_delta_rule_token_gate",
  "mist_nvfp4_activation_quantization",
@@ -2541,6 +2545,7 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
+ "mist_cuda_normalization_kernels",
  "mist_cuda_quantized_activation_row_formats",
  "mist_delta_rule_token_gate",
  "mist_dtype",
@@ -2633,6 +2638,22 @@ dependencies = [
  "mist_token_byte_table",
  "mist_tokenizer_json_file",
  "mist_weight_upload_encoder",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_normalization_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_batch_dimension_expressions",
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "mist_cuda_quantized_activation_row_formats",
+ "mist_nvfp4_activation_quantization",
+ "mist_nvfp4_row_bytes",
  "thiserror",
 ]
 

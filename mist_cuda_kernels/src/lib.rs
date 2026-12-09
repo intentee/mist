@@ -3,10 +3,6 @@ pub mod accumulate_running_absolute_maximum_of_rows;
 #[cfg(feature = "cuda")]
 pub mod accumulate_upper_triangle_of_column_gram;
 #[cfg(feature = "cuda")]
-pub mod add_rms_norm_and_quantize_rows;
-#[cfg(feature = "cuda")]
-pub mod add_rms_norm_rows;
-#[cfg(feature = "cuda")]
 pub mod affine_rows;
 #[cfg(feature = "cuda")]
 pub mod attend_heads;
@@ -79,8 +75,6 @@ pub mod fp8_e4m3_weight;
 #[cfg(feature = "cuda")]
 pub mod gated_delta_rule_heads;
 #[cfg(feature = "cuda")]
-pub mod gated_rms_norm_rows;
-#[cfg(feature = "cuda")]
 pub mod group_expert_assignments;
 #[cfg(feature = "cuda")]
 pub mod highest_vocabulary_logit_rows;
@@ -100,10 +94,6 @@ pub mod kv_cache_element;
 pub mod kv_cells;
 #[cfg(feature = "cuda")]
 mod launch_geometry;
-#[cfg(feature = "cuda")]
-mod layer_norm_kernel;
-#[cfg(feature = "cuda")]
-pub mod layer_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod linear_rows;
 #[cfg(feature = "cuda")]
@@ -134,8 +124,6 @@ mod mma_tall_tiles_call_rows;
 pub mod normalize_and_rotate_attention_heads;
 #[cfg(feature = "cuda")]
 pub mod normalize_delta_rule_heads_and_derive_chunk_coefficients;
-#[cfg(feature = "cuda")]
-pub mod normalized_rows_quantization;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_expert_input_rows;
 #[cfg(feature = "cuda")]
@@ -176,12 +164,6 @@ pub(crate) mod projection_output_segments_parameter;
 mod projection_tile;
 #[cfg(feature = "cuda")]
 pub mod recurrent_state_fragments;
-#[cfg(feature = "cuda")]
-pub mod rms_norm_rows;
-#[cfg(feature = "cuda")]
-mod rms_norm_vector_layout;
-#[cfg(feature = "cuda")]
-mod rms_norm_vector_operand;
 #[cfg(feature = "cuda")]
 mod round_planned_launches;
 #[cfg(feature = "cuda")]

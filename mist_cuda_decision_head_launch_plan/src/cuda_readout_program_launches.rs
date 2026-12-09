@@ -10,9 +10,10 @@ use mist_cuda_kernels::affine_rows::AffineRows;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
-use mist_cuda_kernels::layer_norm_rows::LayerNormRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
+use mist_cuda_normalization_kernels::layer_norm_rows::LayerNormRows;
+use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_decision_head_program_ir::readout_plane::ReadoutPlane;
 use mist_decision_head_program_ir::readout_plane_disposition::ReadoutPlaneDisposition;
 
@@ -158,12 +159,12 @@ impl CudaReadoutProgramLaunches {
                 };
 
                 Ok(match input_rows {
-                    CudaReadoutPlaneRows::Bf16(input_rows) => KernelLaunch::Unsplit(Box::new(
-                        UnsplitKernelLaunch::LayerNormRows(layer_norm_rows(input_rows)),
-                    )),
-                    CudaReadoutPlaneRows::F32(input_rows) => KernelLaunch::Unsplit(Box::new(
-                        UnsplitKernelLaunch::F32LayerNormRows(layer_norm_rows(input_rows)),
-                    )),
+                    CudaReadoutPlaneRows::Bf16(input_rows) => KernelLaunch::Normalization(
+                        NormalizationLaunch::LayerNorm(layer_norm_rows(input_rows)),
+                    ),
+                    CudaReadoutPlaneRows::F32(input_rows) => KernelLaunch::Normalization(
+                        NormalizationLaunch::F32LayerNorm(layer_norm_rows(input_rows)),
+                    ),
                 })
             }
         }

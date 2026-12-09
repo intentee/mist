@@ -10,13 +10,12 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
+use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
-use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
-use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::attention_key_splits::AttentionKeySplits;
@@ -42,16 +41,13 @@ use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
-use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::group_expert_assignments::GroupExpertAssignments;
 use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kv_cells::KvCells;
-use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
-use crate::normalized_rows_quantization::NormalizedRowsQuantization;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
@@ -62,7 +58,6 @@ use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
-use crate::rms_norm_rows::RmsNormRows;
 use crate::route_tokens::RouteTokens;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::scatter_rows::ScatterRows;
@@ -79,12 +74,24 @@ use crate::token_row_columns::TokenRowColumns;
 use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
 use crate::write_kv_cells::WriteKvCells;
 
+macro_rules! with_loaded_kernel_families {
+    ($device:expr, $loaded:expr, []) => {
+        Ok($loaded)
+    };
+    ($device:expr, $loaded:expr, [$family:ident: $kernels:ty => $not_loaded:path $(, $rest:ident: $rest_kernels:ty => $rest_not_loaded:path)* $(,)?]) => {
+        <$kernels>::load($device).map_err($not_loaded).and_then(|$family| {
+            with_loaded_kernel_families!($device, $loaded, [$($rest: $rest_kernels => $rest_not_loaded),*])
+        })
+    };
+}
+
 #[derive(Debug)]
 pub struct CudaKernels {
     activation_quantization: ActivationQuantizationKernels,
     device: CudaDevice,
     embedding_lookup: EmbeddingLookupKernels,
     kernels: LoadedCudaKernelFamily<CudaKernel>,
+    normalization: NormalizationKernels,
     resident_thread_capacity: NonZeroU32,
 }
 
@@ -102,25 +109,23 @@ impl CudaKernels {
                     .map_err(CudaKernelsError::ResidentThreadCapacityNotQueried)
             })
             .and_then(|resident_thread_capacity| {
-                LoadedCudaKernelFamily::load(&device)
-                    .map_err(CudaKernelsError::KernelsNotLoaded)
-                    .and_then(|kernels| {
-                        EmbeddingLookupKernels::load(&device)
-                            .map_err(CudaKernelsError::EmbeddingLookupKernelsNotLoaded)
-                            .and_then(|embedding_lookup| {
-                                ActivationQuantizationKernels::load(&device)
-                                    .map_err(
-                                        CudaKernelsError::ActivationQuantizationKernelsNotLoaded,
-                                    )
-                                    .map(|activation_quantization| Self {
-                                        activation_quantization,
-                                        device,
-                                        embedding_lookup,
-                                        kernels,
-                                        resident_thread_capacity,
-                                    })
-                            })
-                    })
+                with_loaded_kernel_families!(
+                    &device,
+                    Self {
+                        activation_quantization,
+                        device,
+                        embedding_lookup,
+                        kernels,
+                        normalization,
+                        resident_thread_capacity,
+                    },
+                    [
+                        kernels: LoadedCudaKernelFamily<CudaKernel> => CudaKernelsError::KernelsNotLoaded,
+                        activation_quantization: ActivationQuantizationKernels => CudaKernelsError::ActivationQuantizationKernelsNotLoaded,
+                        embedding_lookup: EmbeddingLookupKernels => CudaKernelsError::EmbeddingLookupKernelsNotLoaded,
+                        normalization: NormalizationKernels => CudaKernelsError::NormalizationKernelsNotLoaded,
+                    ]
+                )
             })
     }
 
@@ -153,28 +158,6 @@ impl CudaKernels {
     #[must_use]
     pub const fn activation_quantization(&self) -> &ActivationQuantizationKernels {
         &self.activation_quantization
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, scale or quantized rows, of NVFP4 rows that are not whole blocks, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn add_rms_norm_and_quantize_rows(
-        &self,
-        add_rms_norm_and_quantize_rows: AddRmsNormAndQuantizeRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::AddRmsNormAndQuantizeRows(
-            add_rms_norm_and_quantize_rows,
-        ))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn add_rms_norm_rows(
-        &self,
-        add_rms_norm_rows: AddRmsNormRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::AddRmsNormRows(add_rms_norm_rows))
     }
 
     /// # Errors
@@ -287,18 +270,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its F32 rows, F32 weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn f32_layer_norm_rows(
-        &self,
-        f32_layer_norm_rows: LayerNormRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::F32LayerNormRows(
-            f32_layer_norm_rows,
-        ))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, F32 weight or F32 logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn f32_weight_logit_rows(
         &self,
@@ -347,18 +318,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, gates or scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn gated_rms_norm_rows(
-        &self,
-        gated_rms_norm_rows: GatedRmsNormRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::GatedRmsNormRows(
-            gated_rms_norm_rows,
-        ))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its assignments or expert tiles, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn group_expert_assignments(
         &self,
@@ -391,13 +350,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, F32 weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn layer_norm_rows(&self, layer_norm_rows: LayerNormRows) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::LayerNormRows(layer_norm_rows))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows or weight, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn linear_rows(&self, linear_rows: LinearRows) -> Result<(), CudaKernelsError> {
         self.validate_then_launch_and_await(&UnsplitKernelLaunch::LinearRows(linear_rows))
@@ -420,6 +372,11 @@ impl CudaKernels {
         self.validate_then_launch_and_await(&UnsplitKernelLaunch::LowRankUpdatedLinearRows(
             low_rank_updated_linear_rows,
         ))
+    }
+
+    #[must_use]
+    pub const fn normalization(&self) -> &NormalizationKernels {
+        &self.normalization
     }
 
     /// # Errors
@@ -490,13 +447,6 @@ impl CudaKernels {
         self.validate_then_launch_and_await(&UnsplitKernelLaunch::PairedFp8E4m3AndBf16Projections(
             paired_fp8_e4m3_and_bf16_projections,
         ))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or weight, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn rms_norm_rows(&self, rms_norm_rows: RmsNormRows) -> Result<(), CudaKernelsError> {
-        self.validate_then_launch_and_await(&UnsplitKernelLaunch::RmsNormRows(rms_norm_rows))
     }
 
     /// # Errors
@@ -581,22 +531,27 @@ impl CudaKernels {
             device,
             embedding_lookup,
             kernels,
+            normalization,
             ..
         } = self;
-        let kernels_unloaded = kernels
-            .unload(&device)
-            .map_err(CudaKernelsError::KernelsNotUnloaded);
-        let embedding_lookup_unloaded = embedding_lookup
-            .unload(&device)
-            .map_err(CudaKernelsError::EmbeddingLookupKernelsNotUnloaded);
-        let activation_quantization_unloaded = activation_quantization
-            .unload(&device)
-            .map_err(CudaKernelsError::ActivationQuantizationKernelsNotUnloaded);
 
-        kernels_unloaded
-            .and(embedding_lookup_unloaded)
-            .and(activation_quantization_unloaded)
-            .map(|()| device)
+        [
+            kernels
+                .unload(&device)
+                .map_err(CudaKernelsError::KernelsNotUnloaded),
+            activation_quantization
+                .unload(&device)
+                .map_err(CudaKernelsError::ActivationQuantizationKernelsNotUnloaded),
+            embedding_lookup
+                .unload(&device)
+                .map_err(CudaKernelsError::EmbeddingLookupKernelsNotUnloaded),
+            normalization
+                .unload(&device)
+                .map_err(CudaKernelsError::NormalizationKernelsNotUnloaded),
+        ]
+        .into_iter()
+        .fold(Ok(()), Result::and)
+        .map(|()| device)
     }
 
     /// # Errors
@@ -663,112 +618,6 @@ impl CudaKernels {
                 (&raw mut row_count_argument).cast(),
                 (&raw mut column_count_argument).cast(),
                 (&raw mut gram_pointer).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_add_rms_norm_and_quantize_rows(
-        &self,
-        AddRmsNormAndQuantizeRows {
-            norm:
-                AddRmsNormRows {
-                    residual_rows,
-                    branch_rows,
-                    sum_rows,
-                    scale,
-                    epsilon,
-                    column_count,
-                    normalized_rows,
-                    ..
-                },
-            quantization,
-        }: AddRmsNormAndQuantizeRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-        dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut residual_rows_pointer = residual_rows.device_pointer;
-        let mut branch_rows_pointer = branch_rows.device_pointer;
-        let mut scale_pointer = scale.device_pointer;
-        let mut epsilon = epsilon;
-        let mut column_count = column_count.get();
-        let mut sum_rows_pointer = sum_rows.device_pointer;
-        let mut normalized_rows_pointer = normalized_rows.device_pointer;
-        let mut quantized_pointers = match quantization {
-            NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3ActivationRowsAndRowScales {
-                code_rows,
-                row_scales,
-            }) => vec![code_rows.device_pointer, row_scales.device_pointer],
-            NormalizedRowsQuantization::Nvfp4 {
-                input_global_scale,
-                quantized_rows:
-                    Nvfp4ActivationRowsAndBlockScales {
-                        packed_code_rows,
-                        block_scale_rows,
-                    },
-                ..
-            } => vec![
-                input_global_scale.device_pointer,
-                packed_code_rows.device_pointer,
-                block_scale_rows.device_pointer,
-            ],
-        };
-        let mut dependent_launch_argument = dependent_launch.kernel_parameter();
-        let mut kernel_parameters: Vec<*mut c_void> = vec![
-            (&raw mut residual_rows_pointer).cast(),
-            (&raw mut branch_rows_pointer).cast(),
-            (&raw mut scale_pointer).cast(),
-            (&raw mut epsilon).cast(),
-            (&raw mut column_count).cast(),
-            (&raw mut sum_rows_pointer).cast(),
-            (&raw mut normalized_rows_pointer).cast(),
-        ];
-
-        kernel_parameters.extend(
-            quantized_pointers
-                .iter_mut()
-                .map(|pointer| ptr::from_mut(pointer).cast::<c_void>()),
-        );
-
-        kernel_parameters.push((&raw mut dependent_launch_argument).cast());
-
-        self.launch(planned, &mut kernel_parameters)
-    }
-
-    pub(crate) fn launch_add_rms_norm_rows(
-        &self,
-        AddRmsNormRows {
-            residual_rows,
-            branch_rows,
-            sum_rows,
-            scale,
-            epsilon,
-            column_count,
-            normalized_rows,
-            ..
-        }: AddRmsNormRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-        dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut residual_rows_pointer = residual_rows.device_pointer;
-        let mut branch_rows_pointer = branch_rows.device_pointer;
-        let mut scale_pointer = scale.device_pointer;
-        let mut epsilon = epsilon;
-        let mut column_count = column_count.get();
-        let mut sum_rows_pointer = sum_rows.device_pointer;
-        let mut normalized_rows_pointer = normalized_rows.device_pointer;
-
-        let mut dependent_launch_argument = dependent_launch.kernel_parameter();
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut residual_rows_pointer).cast(),
-                (&raw mut branch_rows_pointer).cast(),
-                (&raw mut scale_pointer).cast(),
-                (&raw mut epsilon).cast(),
-                (&raw mut column_count).cast(),
-                (&raw mut sum_rows_pointer).cast(),
-                (&raw mut normalized_rows_pointer).cast(),
-                (&raw mut dependent_launch_argument).cast(),
             ],
         )
     }
@@ -1210,14 +1059,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_f32_layer_norm_rows(
-        &self,
-        f32_layer_norm_rows: LayerNormRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        self.launch_layer_norm(f32_layer_norm_rows, planned)
-    }
-
     pub(crate) fn launch_f32_weight_logit_rows(
         &self,
         f32_weight_logit_rows: LinearRows,
@@ -1503,47 +1344,6 @@ impl CudaKernels {
         self.launch(planned, &mut kernel_parameters)
     }
 
-    pub(crate) fn launch_gated_rms_norm_rows(
-        &self,
-        GatedRmsNormRows {
-            input_rows,
-            gate_rows,
-            scale,
-            epsilon,
-            token_count,
-            heads_per_token,
-            column_count,
-            output_rows,
-            ..
-        }: GatedRmsNormRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-        dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let column_count = column_count.get();
-        let mut row_count_argument = token_count.get().saturating_mul(heads_per_token.get());
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut gate_rows_pointer = gate_rows.device_pointer;
-        let mut scale_pointer = scale.device_pointer;
-        let mut epsilon_argument = epsilon;
-        let mut column_count_argument = column_count;
-        let mut output_rows_pointer = output_rows.device_pointer;
-
-        let mut dependent_launch_argument = dependent_launch.kernel_parameter();
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut gate_rows_pointer).cast(),
-                (&raw mut scale_pointer).cast(),
-                (&raw mut epsilon_argument).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut output_rows_pointer).cast(),
-                (&raw mut dependent_launch_argument).cast(),
-            ],
-        )
-    }
-
     pub(crate) fn launch_group_expert_assignments(
         &self,
         GroupExpertAssignments {
@@ -1635,12 +1435,6 @@ impl CudaKernels {
             UnsplitKernelLaunch::Calibration(launch) => {
                 self.launch_calibration_kernel(launch, planned)
             }
-            UnsplitKernelLaunch::AddRmsNormAndQuantizeRows(arguments) => {
-                self.launch_add_rms_norm_and_quantize_rows(arguments, planned, dependent_launch)
-            }
-            UnsplitKernelLaunch::AddRmsNormRows(arguments) => {
-                self.launch_add_rms_norm_rows(arguments, planned, dependent_launch)
-            }
             UnsplitKernelLaunch::AttendHeads(arguments) => {
                 self.launch_attend_heads(&arguments, planned)
             }
@@ -1652,9 +1446,6 @@ impl CudaKernels {
             }
             UnsplitKernelLaunch::F32AffineRows(arguments) => {
                 self.launch_f32_affine_rows(arguments, planned)
-            }
-            UnsplitKernelLaunch::F32LayerNormRows(arguments) => {
-                self.launch_f32_layer_norm_rows(arguments, planned)
             }
             UnsplitKernelLaunch::F32WeightLogitRows(arguments) => {
                 self.launch_f32_weight_logit_rows(arguments, planned)
@@ -1671,14 +1462,8 @@ impl CudaKernels {
             UnsplitKernelLaunch::GatedDeltaRuleHeads(arguments) => {
                 self.launch_gated_delta_rule_heads(&arguments, planned)
             }
-            UnsplitKernelLaunch::GatedRmsNormRows(arguments) => {
-                self.launch_gated_rms_norm_rows(arguments, planned, dependent_launch)
-            }
             UnsplitKernelLaunch::GroupExpertAssignments(arguments) => {
                 self.launch_group_expert_assignments(arguments, planned)
-            }
-            UnsplitKernelLaunch::LayerNormRows(arguments) => {
-                self.launch_layer_norm_rows(arguments, planned)
             }
             UnsplitKernelLaunch::LinearRows(arguments) => {
                 self.launch_linear_rows_encoding_tensor_maps(arguments, planned)
@@ -1696,10 +1481,6 @@ impl CudaKernels {
             UnsplitKernelLaunch::Nvfp4LinearRows(arguments) => {
                 self.launch_nvfp4_linear_rows_encoding_tensor_maps(arguments, planned)
             }
-            UnsplitKernelLaunch::RmsNormRows(arguments) => {
-                self.launch_rms_norm_rows(arguments, planned, dependent_launch)
-            }
-
             UnsplitKernelLaunch::SplitOutputLinearRows(arguments) => {
                 self.launch_split_output_linear_rows_encoding_tensor_maps(arguments, planned)
             }
@@ -1722,14 +1503,6 @@ impl CudaKernels {
                 self.launch_write_kv_cells(arguments, planned)
             }
         }
-    }
-
-    pub(crate) fn launch_layer_norm_rows(
-        &self,
-        layer_norm_rows: LayerNormRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        self.launch_layer_norm(layer_norm_rows, planned)
     }
 
     pub(crate) fn launch_linear_rows(
@@ -2314,39 +2087,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_rms_norm_rows(
-        &self,
-        RmsNormRows {
-            input_rows,
-            scale,
-            epsilon,
-            column_count,
-            output_rows,
-            ..
-        }: RmsNormRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-        dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut scale_pointer = scale.device_pointer;
-        let mut epsilon = epsilon;
-        let mut column_count = column_count.get();
-        let mut output_rows_pointer = output_rows.device_pointer;
-
-        let mut dependent_launch_argument = dependent_launch.kernel_parameter();
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut scale_pointer).cast(),
-                (&raw mut epsilon).cast(),
-                (&raw mut column_count).cast(),
-                (&raw mut output_rows_pointer).cast(),
-                (&raw mut dependent_launch_argument).cast(),
-            ],
-        )
-    }
-
     pub(crate) fn launch_route_tokens(
         &self,
         RouteTokens {
@@ -2800,39 +2540,6 @@ impl CudaKernels {
             .and_then(|tensor_maps| {
                 self.launch_fp8_e4m3_split_output_linear_rows(arguments, &tensor_maps, planned)
             })
-    }
-
-    fn launch_layer_norm(
-        &self,
-        LayerNormRows {
-            input_rows,
-            weight,
-            bias,
-            epsilon,
-            column_count,
-            output_rows,
-            ..
-        }: LayerNormRows,
-        planned: PlannedKernelLaunch<CudaKernel>,
-    ) -> Result<(), CudaKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut weight_pointer = weight.device_pointer;
-        let mut bias_pointer = bias.device_pointer;
-        let mut epsilon = epsilon;
-        let mut column_count = column_count.get();
-        let mut output_rows_pointer = output_rows.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut weight_pointer).cast(),
-                (&raw mut bias_pointer).cast(),
-                (&raw mut epsilon).cast(),
-                (&raw mut column_count).cast(),
-                (&raw mut output_rows_pointer).cast(),
-            ],
-        )
     }
 
     fn launch_linear_rows_encoding_tensor_maps(

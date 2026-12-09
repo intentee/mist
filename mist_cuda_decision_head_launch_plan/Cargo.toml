@@ -14,10 +14,12 @@ cuda = [
   "dep:mist_cuda_arena_layout",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_kernels",
+  "dep:mist_cuda_normalization_kernels",
   "dep:mist_decision_head_program_ir",
   "dep:thiserror",
   "mist_batch_dimension_expressions/cuda",
   "mist_cuda_kernels/cuda",
+  "mist_cuda_normalization_kernels/cuda",
 ]
 
 [dependencies]
@@ -25,6 +27,7 @@ mist_batch_dimension_expressions = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_decision_head_program_ir = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

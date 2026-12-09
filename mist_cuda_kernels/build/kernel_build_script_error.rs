@@ -65,11 +65,6 @@ pub enum KernelBuildScriptError {
     MmaChainSegmentCountNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[cfg(target_os = "linux")]
-    #[error(
-        "the most vectors per thread of the RMS-norm kernels cannot be written for the library"
-    )]
-    RmsNormMaxVectorsPerThreadNotWritten(#[source] std::io::Error),
-    #[cfg(target_os = "linux")]
     #[cfg(target_os = "linux")]
     #[error(
         "the row-group height of the projection rows kernels cannot be written for the library"

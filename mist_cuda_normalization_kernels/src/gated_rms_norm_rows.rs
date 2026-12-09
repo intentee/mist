@@ -6,8 +6,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::normalization_buffer_argument::NormalizationBufferArgument;
+use crate::normalization_kernels_error::NormalizationKernelsError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GatedRmsNormRows<TCount = NonZeroU32> {
@@ -49,7 +49,7 @@ impl<TCount: CountExpression> GatedRmsNormRows<TCount> {
 }
 
 impl GatedRmsNormRows {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), NormalizationKernelsError> {
         let &Self {
             input_rows,
             gate_rows,
@@ -70,29 +70,29 @@ impl GatedRmsNormRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::GatedRmsNormRowsInputRows,
+                argument: NormalizationBufferArgument::GatedRmsNormRowsInputRows,
                 allocation: input_rows,
                 required_byte_count: rows_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::GatedRmsNormRowsGateRows,
+                argument: NormalizationBufferArgument::GatedRmsNormRowsGateRows,
                 allocation: gate_rows,
                 required_byte_count: rows_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::GatedRmsNormRowsOutputRows,
+                argument: NormalizationBufferArgument::GatedRmsNormRowsOutputRows,
                 allocation: output_rows,
                 required_byte_count: rows_byte_count,
             },
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::GatedRmsNormRowsScale,
+                argument: NormalizationBufferArgument::GatedRmsNormRowsScale,
                 allocation: scale,
                 required_byte_count: checked_region_byte_count(&[column_count], size_of::<f32>()),
             },
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(NormalizationKernelsError::BufferArgumentRejected)
     }
 }
 

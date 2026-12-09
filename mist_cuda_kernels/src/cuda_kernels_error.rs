@@ -12,6 +12,7 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
+use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_quantized_activation_row_formats::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
 
 use crate::cuda_kernel::CudaKernel;
@@ -226,6 +227,12 @@ pub enum CudaKernelsError {
         "a listed activation quantization names geometry {geometry_index}, which the round's planned activation quantizations do not hold"
     )]
     ActivationQuantizationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error(
+        "a listed normalization launch names geometry {geometry_index}, which the round's planned normalization launches do not hold"
+    )]
+    NormalizationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error("a normalization launch is invalid at the step capacity")]
+    NormalizationLaunchInvalidAtStepCapacity(#[source] NormalizationKernelsError),
     #[error("an activation quantization is invalid at the step capacity")]
     ActivationQuantizationLaunchInvalidAtStepCapacity(#[source] ActivationQuantizationKernelsError),
     #[error(
@@ -234,35 +241,6 @@ pub enum CudaKernelsError {
     DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index: usize },
     #[error("a buffer argument of a kernel launch cannot be used")]
     BufferArgumentRejected(#[source] KernelBufferArgumentCheckError<KernelBufferArgument>),
-    #[error("the {argument:?} of {kernel:?} is not aligned to {alignment_bytes} bytes")]
-    RmsNormArgumentNotVectorAligned {
-        kernel: CudaKernel,
-        argument: KernelBufferArgument,
-        alignment_bytes: u32,
-    },
-    #[error(
-        "{kernel:?} reads rows of {column_count} columns, not whole vectors of {columns_per_vector}"
-    )]
-    RmsNormColumnCountNotWholeVectors {
-        kernel: CudaKernel,
-        column_count: u32,
-        columns_per_vector: u32,
-    },
-    #[error(
-        "{kernel:?} holds at most {max_column_count} columns of a row per block, fewer than the row's {column_count}"
-    )]
-    RmsNormColumnsPastBlockCapacity {
-        kernel: CudaKernel,
-        column_count: u32,
-        max_column_count: u32,
-    },
-    #[error(
-        "the NVFP4 row bytes of add_rms_norm_and_quantize_nvfp4_rows are of {row_bytes_column_count} columns, not the normalized rows' {norm_column_count}"
-    )]
-    AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
-        norm_column_count: NonZeroU32,
-        row_bytes_column_count: NonZeroU32,
-    },
     #[error(
         "swiglu_and_quantize_nvfp4_grouped_rows loads whole vectors and stores whole code vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
     )]
@@ -505,6 +483,10 @@ pub enum CudaKernelsError {
     ActivationQuantizationKernelsNotLoaded(#[source] ActivationQuantizationKernelsError),
     #[error("the activation quantization kernels cannot be unloaded")]
     ActivationQuantizationKernelsNotUnloaded(#[source] ActivationQuantizationKernelsError),
+    #[error("the normalization kernels cannot be loaded")]
+    NormalizationKernelsNotLoaded(#[source] NormalizationKernelsError),
+    #[error("the normalization kernels cannot be unloaded")]
+    NormalizationKernelsNotUnloaded(#[source] NormalizationKernelsError),
     #[error("the queued kernels did not complete")]
     QueuedKernelsNotCompleted { source: CudaDriverError },
     #[error("{kernel:?} did not complete")]
@@ -518,4 +500,6 @@ pub enum CudaKernelsError {
     EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
     #[error("an activation quantization kernel cannot be launched")]
     ActivationQuantizationKernelNotLaunched(#[source] ActivationQuantizationKernelsError),
+    #[error("a normalization kernel cannot be launched")]
+    NormalizationKernelNotLaunched(#[source] NormalizationKernelsError),
 }

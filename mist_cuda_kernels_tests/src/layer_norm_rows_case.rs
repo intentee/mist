@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::layer_norm_rows::LayerNormRows;
+use mist_cuda_normalization_kernels::layer_norm_rows::LayerNormRows;
+use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_f64_vector_math::layer_norm::LayerNorm;
@@ -27,7 +27,7 @@ impl LayerNormRowsCase {
     pub fn kernel_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        launch: impl FnOnce(LayerNormRows) -> Result<(), CudaKernelsError>,
+        launch: impl FnOnce(LayerNormRows) -> Result<(), NormalizationKernelsError>,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let input_rows =
             case_device_memory.uploaded(&self.input_dtype.encode_from_f32(&self.input_rows))?;
@@ -49,7 +49,7 @@ impl LayerNormRowsCase {
             column_count: self.column_count,
             output_rows: *output_rows,
         })
-        .map_err(CudaKernelsTestsError::KernelNotRun)?;
+        .map_err(CudaKernelsTestsError::NormalizationKernelNotRun)?;
 
         case_device_memory.downloaded(&output_rows, &F32Dtype)
     }

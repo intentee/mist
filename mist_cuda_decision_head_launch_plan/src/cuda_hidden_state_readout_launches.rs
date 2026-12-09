@@ -6,7 +6,7 @@ use crate::cuda_readout_program_launches::CudaReadoutProgramLaunches;
 #[derive(Clone, Debug)]
 pub enum CudaHiddenStateReadoutLaunches {
     FinalHiddenStates,
-    Program(CudaReadoutProgramLaunches),
+    Program(Box<CudaReadoutProgramLaunches>),
 }
 
 impl CudaHiddenStateReadoutLaunches {
@@ -19,7 +19,8 @@ impl CudaHiddenStateReadoutLaunches {
         match regions {
             CudaHiddenStateReadoutRegions::FinalHiddenStates => Ok(Self::FinalHiddenStates),
             CudaHiddenStateReadoutRegions::Program(program_regions) => {
-                CudaReadoutProgramLaunches::of_regions(program_regions).map(Self::Program)
+                CudaReadoutProgramLaunches::of_regions(program_regions)
+                    .map(|launches| Self::Program(Box::new(launches)))
             }
         }
     }

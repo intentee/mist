@@ -5,6 +5,8 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_launch::A
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
+use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
+use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -13,6 +15,10 @@ use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
+    Normalization {
+        launch: Box<NormalizationLaunch<TCountExpression>>,
+        geometry_index: usize,
+    },
     ActivationQuantization {
         launch: Box<ActivationQuantizationLaunch<TCountExpression>>,
         geometry_index: usize,
@@ -51,6 +57,16 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 &launch.resolve(round_counts),
                 &round_planned_launches.embedding_lookups,
                 *geometry_index,
+            ),
+            Self::Normalization {
+                launch,
+                geometry_index,
+            } => Self::enqueue_normalization(
+                kernels,
+                &launch.resolve(round_counts),
+                &round_planned_launches.normalizations,
+                *geometry_index,
+                dependent_launch,
             ),
             Self::Unsplit(entry) => entry.enqueue(
                 kernels,
@@ -103,6 +119,27 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                     .embedding_lookup()
                     .launch(kernels.device(), launch, planned)
                     .map_err(CudaKernelsError::EmbeddingLookupKernelNotLaunched)
+            })
+    }
+
+    fn enqueue_normalization(
+        kernels: &CudaKernels,
+        launch: &NormalizationLaunch,
+        normalizations: &[PlannedKernelLaunch<NormalizationKernel>],
+        geometry_index: usize,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        normalizations
+            .get(geometry_index)
+            .copied()
+            .ok_or(
+                CudaKernelsError::NormalizationGeometryNotInRoundPlannedLaunches { geometry_index },
+            )
+            .and_then(|planned| {
+                kernels
+                    .normalization()
+                    .launch(kernels.device(), launch, planned, dependent_launch)
+                    .map_err(CudaKernelsError::NormalizationKernelNotLaunched)
             })
     }
 }

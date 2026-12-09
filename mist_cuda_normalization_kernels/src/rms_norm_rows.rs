@@ -6,9 +6,9 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::normalization_buffer_argument::NormalizationBufferArgument;
+use crate::normalization_kernel::NormalizationKernel;
+use crate::normalization_kernels_error::NormalizationKernelsError;
 use crate::rms_norm_vector_layout::RmsNormVectorLayout;
 use crate::rms_norm_vector_operand::RmsNormVectorOperand;
 
@@ -46,7 +46,7 @@ impl<TCount: CountExpression> RmsNormRows<TCount> {
 }
 
 impl RmsNormRows {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), NormalizationKernelsError> {
         let &Self {
             input_rows,
             scale,
@@ -60,21 +60,21 @@ impl RmsNormRows {
             checked_region_byte_count(&[token_count.get(), column_count.get()], size_of::<u16>());
 
         RmsNormVectorLayout {
-            kernel: CudaKernel::RmsNormRows,
+            kernel: NormalizationKernel::RmsNorm,
             column_count,
             operands: &[
                 RmsNormVectorOperand {
-                    argument: KernelBufferArgument::RmsNormRowsInputRows,
+                    argument: NormalizationBufferArgument::RmsNormRowsInputRows,
                     region: input_rows,
                     element_byte_count: size_of::<u16>(),
                 },
                 RmsNormVectorOperand {
-                    argument: KernelBufferArgument::RmsNormRowsScale,
+                    argument: NormalizationBufferArgument::RmsNormRowsScale,
                     region: scale,
                     element_byte_count: size_of::<f32>(),
                 },
                 RmsNormVectorOperand {
-                    argument: KernelBufferArgument::RmsNormRowsOutputRows,
+                    argument: NormalizationBufferArgument::RmsNormRowsOutputRows,
                     region: output_rows,
                     element_byte_count: size_of::<u16>(),
                 },
@@ -83,15 +83,15 @@ impl RmsNormRows {
         .validate()
         .and_then(|()| {
             BufferArgumentRequiredBytes {
-                argument: KernelBufferArgument::RmsNormRowsInputRows,
+                argument: NormalizationBufferArgument::RmsNormRowsInputRows,
                 allocation: input_rows,
                 required_byte_count: rows_byte_count,
             }
             .ensure_satisfied()
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(NormalizationKernelsError::BufferArgumentRejected)
             .and_then(|()| {
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::RmsNormRowsScale,
+                    argument: NormalizationBufferArgument::RmsNormRowsScale,
                     allocation: scale,
                     required_byte_count: checked_region_byte_count(
                         &[column_count.get()],
@@ -99,16 +99,16 @@ impl RmsNormRows {
                     ),
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(NormalizationKernelsError::BufferArgumentRejected)
             })
             .and_then(|()| {
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::RmsNormRowsOutputRows,
+                    argument: NormalizationBufferArgument::RmsNormRowsOutputRows,
                     allocation: output_rows,
                     required_byte_count: rows_byte_count,
                 }
                 .ensure_satisfied()
-                .map_err(CudaKernelsError::BufferArgumentRejected)
+                .map_err(NormalizationKernelsError::BufferArgumentRejected)
             })
         })
     }

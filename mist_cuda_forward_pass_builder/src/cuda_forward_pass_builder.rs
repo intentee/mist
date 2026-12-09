@@ -56,8 +56,6 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookup
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use mist_cuda_kernels::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
-use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
-use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
 use mist_cuda_kernels::attention_key_splits::AttentionKeySplits;
@@ -81,7 +79,6 @@ use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use mist_cuda_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
-use mist_cuda_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_kernels::group_expert_assignments::GroupExpertAssignments;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
@@ -93,7 +90,6 @@ use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use mist_cuda_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
-use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
 use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
@@ -104,7 +100,6 @@ use mist_cuda_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf1
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
-use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_cuda_kernels::scatter_rows::ScatterRows;
 use mist_cuda_kernels::segment_chunks::SegmentChunks;
@@ -119,6 +114,12 @@ use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_kernels::write_kv_cells::WriteKvCells;
+use mist_cuda_normalization_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
+use mist_cuda_normalization_kernels::add_rms_norm_rows::AddRmsNormRows;
+use mist_cuda_normalization_kernels::gated_rms_norm_rows::GatedRmsNormRows;
+use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
+use mist_cuda_normalization_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
+use mist_cuda_normalization_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
@@ -272,19 +273,19 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
 
         match input_quantization {
             ProjectionInputQuantization::Bf16 => self
-                .push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::AddRmsNormRows(norm),
-                )))
+                .push_launch(KernelLaunch::Normalization(
+                    NormalizationLaunch::AddRmsNorm(norm),
+                ))
                 .map(|()| ProjectionInput::Bf16(normalized_rows)),
             ProjectionInputQuantization::Fp8E4m3 => {
                 let fp8_e4m3_token_rows = self.fp8_e4m3_token_rows();
 
-                self.push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows {
+                self.push_launch(KernelLaunch::Normalization(
+                    NormalizationLaunch::AddRmsNormAndQuantize(AddRmsNormAndQuantizeRows {
                         norm,
                         quantization: NormalizedRowsQuantization::Fp8E4m3(fp8_e4m3_token_rows),
                     }),
-                )))
+                ))
                 .map(|()| ProjectionInput::Fp8E4m3 {
                     bf16_rows: normalized_rows,
                     fp8_e4m3_token_rows,
@@ -296,8 +297,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             } => {
                 let nvfp4_quantized_rows = self.nvfp4_quantized_rows();
 
-                self.push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows {
+                self.push_launch(KernelLaunch::Normalization(
+                    NormalizationLaunch::AddRmsNormAndQuantize(AddRmsNormAndQuantizeRows {
                         norm,
                         quantization: NormalizedRowsQuantization::Nvfp4 {
                             input_global_scale,
@@ -305,7 +306,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                             row_bytes: input_row_bytes,
                         },
                     }),
-                )))
+                ))
                 .map(|()| ProjectionInput::Nvfp4 {
                     bf16_rows: normalized_rows,
                     nvfp4_quantized_rows,
@@ -1386,8 +1387,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
     ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
 
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::GatedRmsNormRows(GatedRmsNormRows {
+        self.push_launch(KernelLaunch::Normalization(
+            NormalizationLaunch::GatedRmsNorm(GatedRmsNormRows {
                 input_rows: delta_net.delta_outputs,
                 gate_rows: delta_net.output_gates,
                 scale: *norm_scale,
@@ -1397,7 +1398,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                 column_count: *value_head_dimension,
                 output_rows: delta_net.normalized_outputs,
             }),
-        )))
+        ))
         .and_then(|()| {
             self.record_input_statistics(
                 |&CudaCalibrationStatisticRegions {
@@ -2518,15 +2519,15 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         column_count: NonZeroU32,
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaForwardPassBuilderError> {
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::RmsNormRows(RmsNormRows {
+        self.push_launch(KernelLaunch::Normalization(NormalizationLaunch::RmsNorm(
+            RmsNormRows {
                 input_rows: *input_rows,
                 scale: *scale,
                 epsilon,
                 token_count: row_count,
                 column_count,
                 output_rows: *output_rows,
-            }),
+            },
         )))
     }
 

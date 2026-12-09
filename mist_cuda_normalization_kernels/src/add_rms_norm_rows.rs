@@ -6,9 +6,9 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::normalization_buffer_argument::NormalizationBufferArgument;
+use crate::normalization_kernel::NormalizationKernel;
+use crate::normalization_kernels_error::NormalizationKernelsError;
 use crate::rms_norm_vector_layout::RmsNormVectorLayout;
 use crate::rms_norm_vector_operand::RmsNormVectorOperand;
 
@@ -52,7 +52,10 @@ impl<TCount: CountExpression> AddRmsNormRows<TCount> {
 }
 
 impl AddRmsNormRows {
-    pub(crate) fn validate_for_kernel(&self, kernel: CudaKernel) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate_for_kernel(
+        &self,
+        kernel: NormalizationKernel,
+    ) -> Result<(), NormalizationKernelsError> {
         let &Self {
             residual_rows,
             branch_rows,
@@ -76,18 +79,21 @@ impl AddRmsNormRows {
             column_count,
             operands: &[
                 bf16_operand(
-                    KernelBufferArgument::AddRmsNormRowsResidualRows,
+                    NormalizationBufferArgument::AddRmsNormRowsResidualRows,
                     residual_rows,
                 ),
-                bf16_operand(KernelBufferArgument::AddRmsNormRowsBranchRows, branch_rows),
-                bf16_operand(KernelBufferArgument::AddRmsNormRowsSumRows, sum_rows),
+                bf16_operand(
+                    NormalizationBufferArgument::AddRmsNormRowsBranchRows,
+                    branch_rows,
+                ),
+                bf16_operand(NormalizationBufferArgument::AddRmsNormRowsSumRows, sum_rows),
                 RmsNormVectorOperand {
-                    argument: KernelBufferArgument::AddRmsNormRowsScale,
+                    argument: NormalizationBufferArgument::AddRmsNormRowsScale,
                     region: scale,
                     element_byte_count: size_of::<f32>(),
                 },
                 bf16_operand(
-                    KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                    NormalizationBufferArgument::AddRmsNormRowsNormalizedRows,
                     normalized_rows,
                 ),
             ],
@@ -96,22 +102,22 @@ impl AddRmsNormRows {
         .and_then(|()| {
             [
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::AddRmsNormRowsResidualRows,
+                    argument: NormalizationBufferArgument::AddRmsNormRowsResidualRows,
                     allocation: residual_rows,
                     required_byte_count: rows_byte_count,
                 },
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::AddRmsNormRowsBranchRows,
+                    argument: NormalizationBufferArgument::AddRmsNormRowsBranchRows,
                     allocation: branch_rows,
                     required_byte_count: rows_byte_count,
                 },
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::AddRmsNormRowsSumRows,
+                    argument: NormalizationBufferArgument::AddRmsNormRowsSumRows,
                     allocation: sum_rows,
                     required_byte_count: rows_byte_count,
                 },
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::AddRmsNormRowsScale,
+                    argument: NormalizationBufferArgument::AddRmsNormRowsScale,
                     allocation: scale,
                     required_byte_count: checked_region_byte_count(
                         &[column_count.get()],
@@ -119,14 +125,14 @@ impl AddRmsNormRows {
                     ),
                 },
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                    argument: NormalizationBufferArgument::AddRmsNormRowsNormalizedRows,
                     allocation: normalized_rows,
                     required_byte_count: rows_byte_count,
                 },
             ]
             .into_iter()
             .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-            .map_err(CudaKernelsError::BufferArgumentRejected)
+            .map_err(NormalizationKernelsError::BufferArgumentRejected)
         })
     }
 }

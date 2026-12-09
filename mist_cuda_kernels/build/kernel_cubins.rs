@@ -28,8 +28,6 @@ const MMA_ACTIVATION_ROWS_PER_FRAGMENT: u32 = 8;
 const MMA_K_GROUP_ROW_BYTES: u32 = 32;
 /// Canonical chain segments of every projection output: 2, 4 and 16 segments measured slower than 8, 4 trading −3–6% at one request for +1.3% at 64 (TODO.md, "segments 2 / 4 / 8 / 16 with register loads" and "4 or 16 canonical chain segments instead of 8").
 const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
-/// The most 16-byte vectors of 8 BF16 columns one thread of the kernels including `rms_norm_vectors.cuh` holds: the widest catalogued hidden row, `hidden_size` 5,120 of `mist_model_variant_qwen3_8_27b`, is 640 vectors, fewer than the `MAX_THREADS_PER_BLOCK` of 1,024.
-const RMS_NORM_MAX_VECTORS_PER_THREAD: u32 = 1;
 /// K groups a tall-tile warp loads per batch: prefetch depth 4 measured fastest against 2, 6, 8 and 16, and a batch of 2 lost 16–30% (TODO.md, "prefetch depth 2 / 4 / 6 / 8 / 16 at 8 segments" and "Tall-tile register batch of 2 k groups").
 const MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 /// Input bytes per row of one staged short-tile chunk: 64-byte chunks and 256-byte chunks both measured slower (TODO.md, "Short-tile chunks of 64 bytes instead of 128" and "256-byte short-tile chunks lost 1–6%").
@@ -121,10 +119,7 @@ const GRAM_STAGED_ROWS: u32 = 16;
 /// Threads along each side of a Gram accumulation tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GRAM_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 62] = [
-    "add_rms_norm_and_quantize_fp8_e4m3_rows",
-    "add_rms_norm_and_quantize_nvfp4_rows",
-    "add_rms_norm_rows",
+const KERNEL_NAMES: [&str; 55] = [
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_fp8_e4m3_kv_cells",
     "combine_expert_outputs",
@@ -133,7 +128,6 @@ const KERNEL_NAMES: [&str; 62] = [
     "derive_rotary_cosines_and_sines",
     "f32_affine_row_tiles",
     "f32_affine_rows",
-    "f32_layer_norm_rows",
     "f32_weight_logit_row_tiles",
     "f32_weight_logit_rows",
     "fp8_e4m3_linear_mma_short_tiles",
@@ -144,10 +138,8 @@ const KERNEL_NAMES: [&str; 62] = [
     "fp8_e4m3_split_output_linear_mma_tall_tiles",
     "gated_delta_rule_heads",
     "gated_delta_rule_heads_of_one_new_token_per_sequence",
-    "gated_rms_norm_rows",
     "group_expert_assignments",
     "highest_vocabulary_logit_rows",
-    "layer_norm_rows",
     "linear_mma_short_tiles",
     "linear_mma_row_grid_tiles",
     "linear_mma_large_row_grid_tiles_staged_by_tma",
@@ -168,7 +160,6 @@ const KERNEL_NAMES: [&str; 62] = [
     "paired_fp8_e4m3_and_bf16_projections_mma_short_tiles",
     "paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles_staged_by_tma",
     "paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles",
-    "rms_norm_rows",
     "route_tokens",
     "split_output_linear_mma_short_tiles",
     "split_output_linear_mma_row_grid_tiles",
@@ -415,10 +406,6 @@ impl KernelCubins {
     fn projection_macro_definitions() -> Vec<MacroDefinition> {
         vec![
             MacroDefinition {
-                name: "MIST_RMS_NORM_MAX_VECTORS_PER_THREAD".to_owned(),
-                value: i64::from(RMS_NORM_MAX_VECTORS_PER_THREAD),
-            },
-            MacroDefinition {
                 name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),
                 value: i64::from(CONVOLUTION_TOKEN_CHUNK_TOKENS),
             },
@@ -572,7 +559,6 @@ impl KernelCubins {
                 )
                 .map_err(KernelBuildScriptError::MmaChainSegmentCountNotWritten)
             })
-            .and_then(|()| self.write_generated_rust_constants_of_row_kernels())
             .and_then(|()| {
                 fs::write(
                     self.out_dir.join("column_gram_kernel_shapes.rs"),
@@ -583,14 +569,6 @@ impl KernelCubins {
                 )
                 .map_err(KernelBuildScriptError::ColumnGramKernelShapesNotWritten)
             })
-    }
-
-    fn write_generated_rust_constants_of_row_kernels(&self) -> Result<(), KernelBuildScriptError> {
-        fs::write(
-            self.out_dir.join("rms_norm_max_vectors_per_thread.rs"),
-            format!("{RMS_NORM_MAX_VECTORS_PER_THREAD}"),
-        )
-        .map_err(KernelBuildScriptError::RmsNormMaxVectorsPerThreadNotWritten)
     }
 
     fn write_generated_rust_constants_of_sequence_mixers(

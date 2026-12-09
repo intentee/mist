@@ -6,18 +6,18 @@ use mist_cuda_kernel_buffer_argument_checks::constants::VECTOR_ACCESS_BYTES;
 use mist_cuda_kernel_buffer_argument_checks::row_buffer_sixteen_byte_access_check::RowBufferSixteenByteAccessCheck;
 
 use crate::constants::RMS_NORM_MAX_VECTORS_PER_THREAD;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
+use crate::normalization_kernel::NormalizationKernel;
+use crate::normalization_kernels_error::NormalizationKernelsError;
 use crate::rms_norm_vector_operand::RmsNormVectorOperand;
 
 pub struct RmsNormVectorLayout<'operands> {
-    pub kernel: CudaKernel,
+    pub kernel: NormalizationKernel,
     pub column_count: NonZeroU32,
     pub operands: &'operands [RmsNormVectorOperand],
 }
 
 impl RmsNormVectorLayout<'_> {
-    pub fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub fn validate(&self) -> Result<(), NormalizationKernelsError> {
         let &Self {
             kernel,
             column_count,
@@ -31,19 +31,23 @@ impl RmsNormVectorLayout<'_> {
             .get()
             .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_ACCESS.get())
             .then_some(())
-            .ok_or_else(|| CudaKernelsError::RmsNormColumnCountNotWholeVectors {
-                kernel,
-                column_count: column_count.get(),
-                columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
-            })
+            .ok_or_else(
+                || NormalizationKernelsError::RmsNormColumnCountNotWholeVectors {
+                    kernel,
+                    column_count: column_count.get(),
+                    columns_per_vector: BF16_ELEMENTS_PER_VECTOR_ACCESS.get(),
+                },
+            )
             .and_then(|()| {
                 (column_count.get() <= max_column_count)
                     .then_some(())
-                    .ok_or_else(|| CudaKernelsError::RmsNormColumnsPastBlockCapacity {
-                        kernel,
-                        column_count: column_count.get(),
-                        max_column_count,
-                    })
+                    .ok_or_else(
+                        || NormalizationKernelsError::RmsNormColumnsPastBlockCapacity {
+                            kernel,
+                            column_count: column_count.get(),
+                            max_column_count,
+                        },
+                    )
             })
             .and_then(|()| {
                 operands
@@ -63,7 +67,7 @@ impl RmsNormVectorLayout<'_> {
                         },
                     )
                     .map_or(Ok(()), |&RmsNormVectorOperand { argument, .. }| {
-                        Err(CudaKernelsError::RmsNormArgumentNotVectorAligned {
+                        Err(NormalizationKernelsError::RmsNormArgumentNotVectorAligned {
                             kernel,
                             argument,
                             alignment_bytes: u32::from(VECTOR_ACCESS_BYTES),

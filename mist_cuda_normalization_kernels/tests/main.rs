@@ -1,0 +1,7 @@
+#![cfg(feature = "cuda")]
+
+mod add_rms_norm_and_quantize_fp8_e4m3_rows_whose_code_rows_are_not_vector_aligned_are_rejected;
+mod add_rms_norm_and_quantize_nvfp4_rows_whose_row_bytes_are_of_other_columns_are_rejected;
+mod add_rms_norm_rows_whose_column_count_is_not_whole_vectors_are_rejected;
+mod add_rms_norm_rows_whose_residual_rows_are_not_vector_aligned_are_rejected;
+mod add_rms_norm_rows_wider_than_a_block_holds_are_rejected;

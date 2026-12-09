@@ -6,10 +6,10 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::constants::F32_LAYER_NORM_ROWS_KERNEL;
-use crate::constants::LAYER_NORM_ROWS_KERNEL;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::layer_norm_kernel::LayerNormKernel;
+use crate::constants::F32_LAYER_NORM_ROWS_FORMAT;
+use crate::constants::LAYER_NORM_ROWS_FORMAT;
+use crate::layer_norm_format::LayerNormFormat;
+use crate::normalization_kernels_error::NormalizationKernelsError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayerNormRows<TCount = NonZeroU32> {
@@ -48,24 +48,24 @@ impl<TCount: CountExpression> LayerNormRows<TCount> {
 }
 
 impl LayerNormRows {
-    pub(crate) fn validate_f32_layer_norm_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_layer_norm(F32_LAYER_NORM_ROWS_KERNEL)
+    pub(crate) fn validate_f32_layer_norm_rows(&self) -> Result<(), NormalizationKernelsError> {
+        self.validate_layer_norm(F32_LAYER_NORM_ROWS_FORMAT)
     }
 
-    pub(crate) fn validate_layer_norm_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_layer_norm(LAYER_NORM_ROWS_KERNEL)
+    pub(crate) fn validate_layer_norm_rows(&self) -> Result<(), NormalizationKernelsError> {
+        self.validate_layer_norm(LAYER_NORM_ROWS_FORMAT)
     }
 
     fn validate_layer_norm(
         &self,
-        LayerNormKernel {
+        LayerNormFormat {
             input_element_bytes,
             input_rows_argument,
             weight_argument,
             bias_argument,
             output_rows_argument,
-        }: LayerNormKernel,
-    ) -> Result<(), CudaKernelsError> {
+        }: LayerNormFormat,
+    ) -> Result<(), NormalizationKernelsError> {
         let &Self {
             input_rows,
             weight,
@@ -105,7 +105,7 @@ impl LayerNormRows {
         ]
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-        .map_err(CudaKernelsError::BufferArgumentRejected)
+        .map_err(NormalizationKernelsError::BufferArgumentRejected)
     }
 }
 

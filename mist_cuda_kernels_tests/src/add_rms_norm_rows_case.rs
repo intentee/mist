@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_normalization_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
@@ -88,17 +88,21 @@ impl AddRmsNormRowsCase {
         let normalized_rows = case_device_memory.allocated(residual_bytes.len())?;
 
         kernels
-            .add_rms_norm_rows(AddRmsNormRows {
-                residual_rows: *residual_rows,
-                branch_rows: *branch_rows,
-                sum_rows: *sum_rows,
-                scale: *scale,
-                epsilon: f64::from(self.epsilon),
-                token_count: self.row_count,
-                column_count: self.column_count,
-                normalized_rows: *normalized_rows,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            .normalization()
+            .add_rms_norm_rows(
+                kernels.device(),
+                AddRmsNormRows {
+                    residual_rows: *residual_rows,
+                    branch_rows: *branch_rows,
+                    sum_rows: *sum_rows,
+                    scale: *scale,
+                    epsilon: f64::from(self.epsilon),
+                    token_count: self.row_count,
+                    column_count: self.column_count,
+                    normalized_rows: *normalized_rows,
+                },
+            )
+            .map_err(CudaKernelsTestsError::NormalizationKernelNotRun)?;
 
         let sum_bytes = case_device_memory.downloaded_bytes(&sum_rows)?;
 

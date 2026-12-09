@@ -40,7 +40,11 @@ fn f32_layer_norm_rows_match_the_reference_within_their_rounding_bound() {
             KernelCaseDeviceMemory {
                 device: kernels.device(),
             },
-            |f32_layer_norm_rows| kernels.f32_layer_norm_rows(f32_layer_norm_rows),
+            |f32_layer_norm_rows| {
+                kernels
+                    .normalization()
+                    .f32_layer_norm_rows(kernels.device(), f32_layer_norm_rows)
+            },
         )
         .unwrap();
     let reference_output_rows = case.reference_output_rows().unwrap();

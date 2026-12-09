@@ -10,9 +10,9 @@ use mist_cuda_quantized_activation_row_formats::nvfp4_quantized_rows_layout::Nvf
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 
 use crate::add_rms_norm_rows::AddRmsNormRows;
-use crate::cuda_kernel::CudaKernel;
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::normalization_buffer_argument::NormalizationBufferArgument;
+use crate::normalization_kernel::NormalizationKernel;
+use crate::normalization_kernels_error::NormalizationKernelsError;
 use crate::normalized_rows_quantization::NormalizedRowsQuantization;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,14 +34,18 @@ impl<TCount: CountExpression> AddRmsNormAndQuantizeRows<TCount> {
 }
 
 impl AddRmsNormAndQuantizeRows {
-    pub(crate) const fn kernel(&self) -> CudaKernel {
+    pub(crate) const fn kernel(&self) -> NormalizationKernel {
         match self.quantization {
-            NormalizedRowsQuantization::Fp8E4m3(_) => CudaKernel::AddRmsNormAndQuantizeFp8E4m3Rows,
-            NormalizedRowsQuantization::Nvfp4 { .. } => CudaKernel::AddRmsNormAndQuantizeNvfp4Rows,
+            NormalizedRowsQuantization::Fp8E4m3(_) => {
+                NormalizationKernel::AddRmsNormAndQuantizeFp8E4m3
+            }
+            NormalizedRowsQuantization::Nvfp4 { .. } => {
+                NormalizationKernel::AddRmsNormAndQuantizeNvfp4
+            }
         }
     }
 
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self) -> Result<(), NormalizationKernelsError> {
         let &Self {
             norm:
                 norm @ AddRmsNormRows {
@@ -62,15 +66,15 @@ impl AddRmsNormAndQuantizeRows {
                     .device_pointer
                     .is_multiple_of(u64::from(fp8_e4m3_code_bytes_per_vector))
                     .then_some(())
-                    .ok_or(CudaKernelsError::RmsNormArgumentNotVectorAligned {
-                        kernel: CudaKernel::AddRmsNormAndQuantizeFp8E4m3Rows,
-                        argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
+                    .ok_or(NormalizationKernelsError::RmsNormArgumentNotVectorAligned {
+                        kernel: NormalizationKernel::AddRmsNormAndQuantizeFp8E4m3,
+                        argument: NormalizationBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
                         alignment_bytes: fp8_e4m3_code_bytes_per_vector,
                     })
                     .and_then(|()| {
                         [
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
+                    argument: NormalizationBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
                     allocation: code_rows,
                     required_byte_count: checked_region_byte_count(
                         &[token_count.get(), column_count.get()],
@@ -78,7 +82,7 @@ impl AddRmsNormAndQuantizeRows {
                     ),
                 },
                 BufferArgumentRequiredBytes {
-                    argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3TokenScales,
+                    argument: NormalizationBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3TokenScales,
                     allocation: row_scales,
                     required_byte_count: checked_region_byte_count(
                         &[token_count.get()],
@@ -88,7 +92,7 @@ impl AddRmsNormAndQuantizeRows {
             ]
             .into_iter()
             .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-.map_err(CudaKernelsError::BufferArgumentRejected)
+.map_err(NormalizationKernelsError::BufferArgumentRejected)
                     }),
                 NormalizedRowsQuantization::Nvfp4 {
                     input_global_scale,
@@ -100,7 +104,7 @@ impl AddRmsNormAndQuantizeRows {
                     (row_bytes_column_count == column_count)
                         .then_some(())
                         .ok_or(
-                            CudaKernelsError::AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
+                            NormalizationKernelsError::AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
                                 norm_column_count: column_count,
                                 row_bytes_column_count,
                             },
@@ -112,14 +116,14 @@ impl AddRmsNormAndQuantizeRows {
                                 quantized_rows,
                             }
                             .validate([
-                                KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
-                                KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
+                                NormalizationBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
+                                NormalizationBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
                             ])
-                            .map_err(CudaKernelsError::QuantizedActivationRowsRejected)
+                            .map_err(NormalizationKernelsError::QuantizedActivationRowsRejected)
                         })
                         .and_then(|()| {
                             let argument =
-                            KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale;
+                            NormalizationBufferArgument::AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale;
 
                             BufferArgumentRequiredBytes {
                                 argument,
@@ -127,7 +131,7 @@ impl AddRmsNormAndQuantizeRows {
                                 required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
                             }
                             .ensure_satisfied()
-                            .map_err(CudaKernelsError::BufferArgumentRejected)
+                            .map_err(NormalizationKernelsError::BufferArgumentRejected)
                         })
                 }
             })

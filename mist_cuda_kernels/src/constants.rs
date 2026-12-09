@@ -6,7 +6,6 @@ use crate::column_gram_kernel_shapes::ColumnGramKernelShapes;
 use crate::cuda_kernel::CudaKernel;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::layer_norm_kernel::LayerNormKernel;
 use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
 use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
 use crate::mma_row_grid_tile::MmaRowGridTile;
@@ -36,16 +35,8 @@ const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
 /// The build script's `GRAM_*` shape constants (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const COLUMN_GRAM_KERNEL_SHAPES: ColumnGramKernelShapes =
     include!(concat!(env!("OUT_DIR"), "/column_gram_kernel_shapes.rs"));
-/// The build script's `RMS_NORM_MAX_VECTORS_PER_THREAD` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const RMS_NORM_MAX_VECTORS_PER_THREAD: c_uint = include!(concat!(
-    env!("OUT_DIR"),
-    "/rms_norm_max_vectors_per_thread.rs"
-));
 /// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024 (TODO.md, "Convolution channel blocks of 128 threads").
 pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
-/// Rows of one gated RMS norm thread block, a warp each: 4 / 8 / 16 / 32 rows measured 49.4 / 49.7 / 50.8 / 71.7 µs per call on the 27B and 14.0 / 13.8 / 14.0 / 18.9 µs on the 0.8B at 2,048 tokens (TODO.md, "Gated RMS norm a warp per row").
-pub(crate) const GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK: NonZeroU32 =
-    NonZeroU32::MIN.saturating_add(7);
 /// The build script's `ATTENTION_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const ATTENTION_TILING: AttentionTiling =
     include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));
@@ -181,13 +172,6 @@ pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES: Fp8E4m3SplitOut
             KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsOutputChannelScales,
         output_segment_rows: KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsOutputSegmentRows,
     };
-pub(crate) const F32_LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
-    input_element_bytes: size_of::<f32>(),
-    input_rows_argument: KernelBufferArgument::F32LayerNormRowsInputRows,
-    weight_argument: KernelBufferArgument::F32LayerNormRowsWeight,
-    bias_argument: KernelBufferArgument::F32LayerNormRowsBias,
-    output_rows_argument: KernelBufferArgument::F32LayerNormRowsOutputRows,
-};
 pub(crate) const F32_WEIGHT_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernels: ProjectionKernels::RowsAndRowTiles {
         rows_kernel: CudaKernel::F32WeightLogitRows,
@@ -199,13 +183,6 @@ pub(crate) const F32_WEIGHT_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKern
     input_rows_argument: KernelBufferArgument::F32WeightLogitRowsInputRows,
     weight_argument: KernelBufferArgument::F32WeightLogitRowsWeight,
     output_rows_argument: KernelBufferArgument::F32WeightLogitRowsOutputRows,
-};
-pub(crate) const LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
-    input_element_bytes: size_of::<u16>(),
-    input_rows_argument: KernelBufferArgument::LayerNormRowsInputRows,
-    weight_argument: KernelBufferArgument::LayerNormRowsWeight,
-    bias_argument: KernelBufferArgument::LayerNormRowsBias,
-    output_rows_argument: KernelBufferArgument::LayerNormRowsOutputRows,
 };
 pub(crate) const LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernels: ProjectionKernels::MmaTiles {

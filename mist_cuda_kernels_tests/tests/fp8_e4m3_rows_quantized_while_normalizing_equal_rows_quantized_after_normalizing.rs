@@ -4,12 +4,12 @@ use mist_cuda_activation_quantization_kernels::quantize_fp8_e4m3_token_rows::Qua
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
-use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
 use mist_cuda_kernels_tests::add_rms_norm_rows_case::AddRmsNormRowsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_normalization_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
+use mist_cuda_normalization_kernels::add_rms_norm_rows::AddRmsNormRows;
+use mist_cuda_normalization_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 
 #[test]
@@ -46,7 +46,10 @@ fn fp8_e4m3_rows_quantized_while_normalizing_equal_rows_quantized_after_normaliz
         let norm = case.uploaded_launch(case_device_memory).unwrap();
         let quantized_rows = quantized_rows();
 
-        kernels.add_rms_norm_rows(norm).unwrap();
+        kernels
+            .normalization()
+            .add_rms_norm_rows(kernels.device(), norm)
+            .unwrap();
         kernels
             .activation_quantization()
             .quantize_fp8_e4m3_token_rows(
@@ -67,10 +70,14 @@ fn fp8_e4m3_rows_quantized_while_normalizing_equal_rows_quantized_after_normaliz
         let quantized_rows = quantized_rows();
 
         kernels
-            .add_rms_norm_and_quantize_rows(AddRmsNormAndQuantizeRows {
-                norm,
-                quantization: NormalizedRowsQuantization::Fp8E4m3(quantized_rows),
-            })
+            .normalization()
+            .add_rms_norm_and_quantize_rows(
+                kernels.device(),
+                AddRmsNormAndQuantizeRows {
+                    norm,
+                    quantization: NormalizedRowsQuantization::Fp8E4m3(quantized_rows),
+                },
+            )
             .unwrap();
 
         outputs_of(norm, quantized_rows)

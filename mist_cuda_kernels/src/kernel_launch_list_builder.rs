@@ -4,6 +4,7 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_launch::A
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
+use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
@@ -25,6 +26,7 @@ pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
         Vec<LaunchGeometry<ActivationQuantizationLaunch<TCountExpression>>>,
     delta_rule_input_geometries: Vec<DeltaRuleInputGeometry<TCountExpression>>,
     embedding_lookup_geometries: Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
+    normalization_geometries: Vec<LaunchGeometry<NormalizationLaunch<TCountExpression>>>,
     unsplit_launch_geometries: Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
     launches: Vec<KernelLaunchListEntry<TCountExpression>>,
     listed_tensor_maps: Vec<ListedTensorMap>,
@@ -38,6 +40,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             activation_quantization_geometries: Vec::new(),
             delta_rule_input_geometries: Vec::new(),
             embedding_lookup_geometries: Vec::new(),
+            normalization_geometries: Vec::new(),
             unsplit_launch_geometries: Vec::new(),
             launches: Vec::new(),
             listed_tensor_maps: Vec::new(),
@@ -51,6 +54,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             activation_quantization_geometries,
             delta_rule_input_geometries,
             embedding_lookup_geometries,
+            normalization_geometries,
             unsplit_launch_geometries,
             launches,
             ..
@@ -61,6 +65,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             activation_quantization_geometries,
             delta_rule_input_geometries,
             embedding_lookup_geometries,
+            normalization_geometries,
             unsplit_launch_geometries,
             launches,
         }
@@ -75,6 +80,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                 self.push_activation_quantization(launch)
             }
             KernelLaunch::EmbeddingLookup(launch) => self.push_embedding_lookup(launch),
+            KernelLaunch::Normalization(launch) => self.push_normalization(launch),
             KernelLaunch::Unsplit(launch) => self.push_unsplit(*launch),
         }
     }
@@ -222,6 +228,41 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             .map_err(CudaKernelsError::EmbeddingLookupLaunchInvalidAtStepCapacity)
             .map(|()| {
                 self.launches.push(KernelLaunchListEntry::EmbeddingLookup {
+                    launch: Box::new(launch),
+                    geometry_index,
+                });
+            })
+    }
+
+    fn push_normalization(
+        &mut self,
+        launch: NormalizationLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            ..
+        } = ListedGeometry::found_or_appended(
+            &mut self.normalization_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+
+        launch
+            .resolve(&self.step_capacity)
+            .validate()
+            .map_err(CudaKernelsError::NormalizationLaunchInvalidAtStepCapacity)
+            .map(|()| {
+                self.launches.push(KernelLaunchListEntry::Normalization {
                     launch: Box::new(launch),
                     geometry_index,
                 });
