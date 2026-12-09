@@ -20,7 +20,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - **Method:** agents that never see the code wrote each crate's purpose without its name; a names-only reader stated every crate's purpose; a judge compared the two. A failing crate was renamed from its purpose by a namer who saw no candidate, and the new name was adopted only after a fresh names-only reader recovered the purpose. Working files: `scratchpad/naming/`.
 - **Result:** 97 of 174 names passed as they were. The rest were renamed (56 renames, `mist` to `mist_cli`) or restructured: `mist_decision` split along its error into `mist_decision_request` and `mist_decision_family_codec_trait`; the E2M1 format left NVFP4 activation quantization as `mist_dtype_f4_e2m1`; the two Decision-2.0 Eos entries got a crate each; the torch checkpoint tests moved into their crate over `mist_torch_checkpoint_fixtures`; the Qwen3.5 MoE tests joined the other Qwen3.5 tests; the compilation database printer got its own crate; the HTTP node now builds its status routes.
 - **For the user to decide:** 17 `*_tests` crates hold both shared fixtures (their library) and the tests of the crate they name. Heisenberg forbids dev-dependency cycles, so tests that need fixtures built on the tested crate must live with those fixtures, and the pair cannot be split. Blind readers expect a `*_tests` crate to be a leaf; the alternatives tested (`_test_support`, `_fixtures`, `_testing`, `_fixtures_and_tests`) were each misread the other way. The names stay `*_tests`.
-- **Kept for the kernel split:** `mist_attention_query_tile` and `mist_segment_chunk` hold one `#[repr(C)]` type each that the attention and delta-rule kernels consume; they join those kernel crates there. `mist_cuda_opened_device_with_kernels` loses its kernel loading there too.
+- **Settled at the kernel split:** `mist_attention_query_tile` and `mist_segment_chunk` stay crates of their own. Each holds the `#[repr(C)]` record one kernel family reads, and `mist_cuda_arena_layout`, a host crate without the `cuda` feature, sizes both, so moving them into the CUDA-gated families would tie host memory planning to two kernel crates. Loading the kernels moved to `mist_cuda_kernel_families`; `mist_cuda_opened_device_with_kernels` keeps opening the device and loading `KernelFamilies` on it, as its name says.
 
 ## Autonomous session, night of 2026-12-08
 
@@ -1915,11 +1915,104 @@ Extracted from the session transcript: slash-command arguments (`/discuss`, `/pl
 
 After these, the only messages were the stop hook's goal check-ins, which repeat the eleven goals of section 2.
 
+**2026-12-03**
+
+> how can I run decision models with mist?
+
+> are there any bigger decision models?
+
+> which ones can start on RTX5090 ?
+
+> /discuss can you research some ways that would allow them to start and work normally on RXT5090? maybe something in this direction? https://three.dev/blog/how-the-memory-for-a-million-tokens-shrank
+
+> does mist support offline quantization? does it have a tool for that?
+
+> /discuss let us research what would writin an offline quantization involve and what is the best way to do that
+
+> also backwards compatibility with user-facing CLI does not matter; consistency and performance are more important to me
+
+> Goal set: (the goals then; set again on 2026-12-04, 2026-12-05 and 2026-12-08, the last of them verbatim in section 2)
+
+> treat the goal as acceptance criteria, finish the plan first
+
+**2026-12-04**
+
+> also keep pushing all your work to a branch; we need to work on a few features in paralell i nmist
+
+> continue
+
+> also can you push the branch to the remote in the meantime
+
+> i am going to take a nap, be back later; continue to work autonomously (only on this project); do not ask me about anything until I let you know I am back
+
+**2026-12-05**
+
+> continue
+
 **2026-12-07**
 
 > always check up to 64 concurrent requests, so 1,8,16,32,64 concurrent
 
-## 2. Standing goals, verbatim (the stop hook checks all eleven)
+> you can go further; do not ask me questions, i do not see anything that i need to answer; work autonomously on the project, do not stop until you are done
+
+> when it comes to the other questions - please remember how important this proejct is; pick the options that guarantee good software architecture, maintainability, performance, quality; never compromise; understand my goals
+
+> you can also do research in academia if you need answers; do not ask me about technicalities
+
+> TODO.md was supposed to be proejct specs, but if you find better solutions go for them
+
+**2026-12-08**
+
+> can you alsot test on long prompt + long responses? like 1024 prompt + 1024 output tokens?
+
+> 35B is the most important for me
+
+> i am going to take a nap, be back later; continue to work autonomously (only on this project); do not ask me about anything until I let you know I am back
+
+**2026-12-09**
+
+> i need the project to be opinionated and optimize serving various kinds of architectures; so do not guess, you can objectively measure and optimize for specific setups; yes, split the crate, follow the architecture principles that are communicated through hesienber linter rules
+
+> and please give it your best effort, this project is really important to me, and can help a lot of people, so please make sure it is well maintained, and follows the best practices
+
+> also keep pushing done and working changes to main
+
+> cuda kernels/loaded kernels is too ambiguous naming, it needs better names; remember about objective blind naming rule
+
+> you need to do naming both ways; you should also ask the blind test to verify the naming you chose to make sure it is objectively understandable; so do not suggest the naming in the blind test, only state the purpose, then check if it is possible to understand without context, by reading only the name
+
+> and do that for all the crate names
+
+> and do that from the start
+
+> keep TODO.md up to date also
+
+## 2. Standing goals, verbatim
+
+**Since 2026-12-08** (the stop hook checks these fourteen):
+
+1. make sure the plan is implemented
+2. make sure that all the entire project respects all the local, and global rules
+3. make sure the entire project has 100% code coverage (according to heisenberg linter)
+4. make sure that the same data is never computed more than once, or inferred more than once over the entire lifecycle (only applies to Intentee-owned code, never vendored code)
+5. make sure that there are no string heuristics (or any kind of heuristics and guessing) in the project; everything must be logically inferred and deterministically testable
+6. make sure that every supported model is covered by automated tests (make sure that model loading time does not count towards the tests themselves - i do not want to test the host's IO)
+7. make sure all the naming you introduced (structs, classes, functions, any item) is objectively understandable; do blind adversarial testing to confirm this
+8. make sure there are no memory leaks or orphaned resources left (even in the case of failure) in the entire project
+9. make sure that mist harness and tests do not spawn any binaries; the exception is testing `main`, and singnal handling (only if necessary)
+10. make sure that all the issues reported by heisenberg linter are correctly resolved (make sure to not just comply with the rules but to understand them and implement them according to the intention behind them)
+11. make sure there are no gaps or workarounds in the project
+12. make sure the entire communications in the project (comments, error messages, readme, etc) is as short and to the point as possible, but still contains all the relevant details
+13. make sure that mist is faster (or at least as fast as) vLLM
+14. make sure all the crates are single purpose, make sure there are no grabbag crates (make sure they are all specific and fitted into the general architecture); crates should be split across the crate's error boundary
+
+**Status 2026-12-09** (what this session checked):
+- 2, 3, 10: the full gate (fmt, CUDA lint, clippy in both configurations, heisenberg check, tests with coverage in both configurations) passed on `0d5dd416`, pushed to `main`. The later kernel-split commits pass every static check; the tests run in the gate before each push.
+- 7: every name the kernel split introduced was named blind from its purpose and read back by a names-only reader; four misread names were renamed.
+- 13: **open.** 1,024 / 1,024 at `075ff81`: the 0.8B at c = 32 / 64 runs at 0.95 / 0.99 of vLLM, every other model and concurrency at or above it. TODO.md's next lever is the delta rule's prefill computed chunk-parallel from saved chunk-boundary states.
+- 14: `mist_cuda_kernels` is split by kernel family ("Kernel crates split by family"); the checkpoint quantizer stays whole ("Crate splits along error boundaries").
+
+**Until 2026-12-08** (eleven goals):
 
 1. make sure the plan is implemented
 2. make sure that all the entire project respects all the local, and global rules
