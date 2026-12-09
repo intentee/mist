@@ -1,9 +1,8 @@
 use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
+use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_dtype::dtype::Dtype;
 use mist_f64_transformer::dense_matrix::DenseMatrix;
@@ -109,7 +108,7 @@ impl LinearRowsCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         output_dtype: &dyn Dtype,
-        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsError>,
+        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsTestsError>,
     ) -> Result<Vec<u8>, CudaKernelsTestsError> {
         self.launched_output_rows(case_device_memory, output_dtype, launch)
             .and_then(|output_rows| case_device_memory.downloaded_bytes(&output_rows))
@@ -122,7 +121,7 @@ impl LinearRowsCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         output_dtype: &dyn Dtype,
-        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsError>,
+        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsTestsError>,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         self.launched_output_rows(case_device_memory, output_dtype, launch)
             .and_then(|output_rows| case_device_memory.downloaded(&output_rows, output_dtype))
@@ -181,7 +180,7 @@ impl LinearRowsCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         output_dtype: &dyn Dtype,
-        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsError>,
+        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsTestsError>,
     ) -> Result<CudaDeviceAllocation, CudaKernelsTestsError> {
         let input_rows =
             case_device_memory.uploaded(&self.input_dtype.encode_from_f32(&self.input_rows))?;
@@ -203,8 +202,7 @@ impl LinearRowsCase {
             input_column_count: self.input_column_count,
             output_column_count: self.output_column_count,
             output_rows: *output_rows,
-        })
-        .map_err(CudaKernelsTestsError::KernelNotRun)?;
+        })?;
 
         Ok(output_rows)
     }

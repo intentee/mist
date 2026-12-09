@@ -2,13 +2,13 @@ use std::num::NonZeroU32;
 
 use mist_batch_dimension_expressions::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
+use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
+use mist_cuda_dense_projection_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
+use mist_cuda_dense_projection_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
-use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
-use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
-use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_linear_rows_case::Nvfp4LinearRowsCase;
 use mist_dtype::dtype::Dtype;
@@ -66,8 +66,8 @@ fn nvfp4_linear_rows_sharing_their_input_in_a_launch_list_equal_their_tensor_cor
                 .unwrap();
 
             launch_list_builder
-                .push(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                .push(KernelLaunch::DenseProjection(Box::new(
+                    DenseProjectionLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
                         input_rows: shared_input.regions(),
                         weight: Nvfp4Weight {
                             packed_rows: *packed_rows,

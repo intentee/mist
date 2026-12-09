@@ -5,23 +5,17 @@ use thiserror::Error;
 
 use mist_batch_dimension_expressions::batch_dimension_expressions_error::BatchDimensionExpressionsError;
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
-use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
+use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DenseProjectionKernelsError;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
-use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
-use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
-use mist_cuda_projection_tile_shapes::projection_tile_shapes_error::ProjectionTileShapesError;
 use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
-
-use crate::cuda_kernel::CudaKernel;
-use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Debug, Error)]
 pub enum CudaKernelsError {
@@ -54,14 +48,22 @@ pub enum CudaKernelsError {
     LogitInputColumnCountExceedsUsize(#[source] TryFromIntError),
     #[error("the rows of a logit chunk do not fit usize")]
     LogitChunkRowCountExceedsUsize(#[source] TryFromIntError),
+    #[error("the vocabulary logit projection cannot be chunked")]
+    LogitProjectionRejected(#[source] DenseProjectionKernelsError),
+    #[error("a chunk of the vocabulary logit projection cannot be launched")]
+    LogitChunkNotLaunched(#[source] DenseProjectionKernelsError),
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
     #[error(
-        "a listed launch names geometry {geometry_index}, which the round's planned launches do not hold"
+        "a listed dense projection launch names geometry {geometry_index}, which the round's planned dense projection launches do not hold"
     )]
-    LaunchGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    DenseProjectionGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error("a dense projection launch is invalid at the step capacity")]
+    DenseProjectionLaunchInvalidAtStepCapacity(#[source] DenseProjectionKernelsError),
+    #[error("the tensor maps of a dense projection launch cannot be recorded")]
+    DenseProjectionLaunchNotRecorded(#[source] DenseProjectionKernelsError),
     #[error(
         "a listed embedding lookup names geometry {geometry_index}, which the round's planned embedding lookups do not hold"
     )]
@@ -118,47 +120,6 @@ pub enum CudaKernelsError {
         "listed delta-rule input launches name geometry {geometry_index}, which the round's planned launches do not hold"
     )]
     DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index: usize },
-    #[error("a buffer argument of a kernel launch cannot be used")]
-    BufferArgumentRejected(#[source] KernelBufferArgumentCheckError<KernelBufferArgument>),
-    #[error("a projection launch does not fit its tile shapes")]
-    ProjectionLaunchOutsideTileShapes(#[source] ProjectionTileShapesError<CudaKernel>),
-    #[error(
-        "the operands of {kernel:?} are not 16-byte aligned rows, which its tensor-core tiles stage"
-    )]
-    MmaOperandsNotVectorAligned { kernel: CudaKernel },
-    #[error("a tensor map of {byte_rows:?} cannot be encoded")]
-    TensorMapNotEncoded {
-        byte_rows: CudaTensorMapByteRows,
-        source: CudaDriverError,
-    },
-    #[error("a tensor map region's byte count does not fit 64 bits")]
-    TensorMapRegionByteCountExceedsU64(#[source] TryFromIntError),
-    #[error(
-        "the BF16 rows of a paired projection of {input_column_count} columns do not fit 32 bits of bytes"
-    )]
-    PairedBf16RowBytesExceedU32 { input_column_count: NonZeroU32 },
-    #[error(
-        "the BF16 rows of a linear projection of {input_column_count} columns do not fit 32 bits of bytes"
-    )]
-    LinearRowsRowBytesExceedU32 { input_column_count: NonZeroU32 },
-    #[error(
-        "the BF16 rows of a split-output projection of {input_column_count} columns do not fit 32 bits of bytes"
-    )]
-    SplitOutputLinearRowsRowBytesExceedU32 { input_column_count: NonZeroU32 },
-    #[error(
-        "the BF16 linear projection tiles staged by TMA were launched without their tensor maps"
-    )]
-    LinearRowsTensorMapsAbsent,
-    #[error(
-        "the BF16 split-output projection tiles staged by TMA were launched without their tensor maps"
-    )]
-    SplitOutputLinearRowsTensorMapsAbsent,
-    #[error("the NVFP4 projection tiles staged by TMA were launched without their tensor maps")]
-    Nvfp4LinearTensorMapsAbsent,
-    #[error("the kernels cannot be loaded")]
-    KernelsNotLoaded(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
-    #[error("the kernels cannot be unloaded")]
-    KernelsNotUnloaded(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
     #[error("the embedding lookup kernels cannot be loaded")]
     EmbeddingLookupKernelsNotLoaded(#[source] EmbeddingLookupKernelsError),
     #[error("the embedding lookup kernels cannot be unloaded")]
@@ -167,6 +128,10 @@ pub enum CudaKernelsError {
     ActivationQuantizationKernelsNotLoaded(#[source] ActivationQuantizationKernelsError),
     #[error("the activation quantization kernels cannot be unloaded")]
     ActivationQuantizationKernelsNotUnloaded(#[source] ActivationQuantizationKernelsError),
+    #[error("the dense projection kernels cannot be loaded")]
+    DenseProjectionKernelsNotLoaded(#[source] DenseProjectionKernelsError),
+    #[error("the dense projection kernels cannot be unloaded")]
+    DenseProjectionKernelsNotUnloaded(#[source] DenseProjectionKernelsError),
     #[error("the routed-experts kernels cannot be loaded")]
     RoutedExpertsKernelsNotLoaded(#[source] RoutedExpertsKernelsError),
     #[error("the routed-experts kernels cannot be unloaded")]
@@ -199,17 +164,12 @@ pub enum CudaKernelsError {
     NormalizationKernelsNotUnloaded(#[source] NormalizationKernelsError),
     #[error("the queued kernels did not complete")]
     QueuedKernelsNotCompleted { source: CudaDriverError },
-    #[error("{kernel:?} did not complete")]
-    KernelNotCompleted {
-        kernel: CudaKernel,
-        source: CudaDriverError,
-    },
-    #[error("a kernel cannot be launched")]
-    KernelNotLaunched(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
     #[error("an embedding lookup kernel cannot be launched")]
     EmbeddingLookupKernelNotLaunched(#[source] EmbeddingLookupKernelsError),
     #[error("an activation quantization kernel cannot be launched")]
     ActivationQuantizationKernelNotLaunched(#[source] ActivationQuantizationKernelsError),
+    #[error("a dense projection kernel cannot be launched")]
+    DenseProjectionKernelNotLaunched(#[source] DenseProjectionKernelsError),
     #[error("a routed-experts kernel cannot be launched")]
     RoutedExpertsKernelNotLaunched(#[source] RoutedExpertsKernelsError),
     #[error("a gated delta rule kernel cannot be launched")]

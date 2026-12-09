@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
+use mist_cuda_dense_projection_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
+use mist_cuda_dense_projection_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
-use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -99,20 +99,24 @@ impl Nvfp4LinearRowsCase {
         )?;
 
         kernels
-            .nvfp4_linear_rows(Nvfp4LinearRows {
-                input_rows: token_rows.regions(),
-                weight: Nvfp4Weight {
-                    packed_rows: *packed_rows,
-                    block_scale_rows: *block_scale_rows,
+            .dense_projection()
+            .nvfp4_linear_rows(
+                kernels.device(),
+                Nvfp4LinearRows {
+                    input_rows: token_rows.regions(),
+                    weight: Nvfp4Weight {
+                        packed_rows: *packed_rows,
+                        block_scale_rows: *block_scale_rows,
+                    },
+                    accumulator_scales: *accumulator_scales,
+                    output_columns_per_accumulator_scale: self.output_columns_per_accumulator_scale,
+                    row_count: self.token_rows.row_count,
+                    input_row_bytes: self.token_rows.row_bytes,
+                    output_column_count: self.output_column_count,
+                    output_rows: *output_rows,
                 },
-                accumulator_scales: *accumulator_scales,
-                output_columns_per_accumulator_scale: self.output_columns_per_accumulator_scale,
-                row_count: self.token_rows.row_count,
-                input_row_bytes: self.token_rows.row_bytes,
-                output_column_count: self.output_column_count,
-                output_rows: *output_rows,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            )
+            .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)?;
 
         case_device_memory.downloaded_bytes(&output_rows)
     }

@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_dtype::dtype::Dtype;
@@ -28,7 +29,10 @@ fn logit_rows_equal_their_tensor_core_emulation() {
                     device: kernels.device(),
                 },
                 &F32Dtype,
-                |logit_rows| kernels.logit_rows(logit_rows),
+                |logit_rows| kernels
+                    .dense_projection()
+                    .logit_rows(kernels.device(), logit_rows)
+                    .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun),
             )
             .unwrap(),
             F32Dtype.encode_from_f32(&case.tensor_core_dot_products().unwrap())

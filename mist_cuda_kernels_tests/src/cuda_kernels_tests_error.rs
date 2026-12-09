@@ -4,6 +4,7 @@ use thiserror::Error;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
+use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DenseProjectionKernelsError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
@@ -74,6 +75,8 @@ pub enum CudaKernelsTestsError {
     KernelNotRun(#[source] CudaKernelsError),
     #[error("a routed-experts launch of a kernel case cannot be run")]
     RoutedExpertsKernelNotRun(#[source] RoutedExpertsKernelsError),
+    #[error("a dense projection launch of a kernel case cannot be run")]
+    DenseProjectionKernelNotRun(#[source] DenseProjectionKernelsError),
     #[error("a gated delta rule launch of a kernel case cannot be run")]
     GatedDeltaRuleKernelNotRun(#[source] GatedDeltaRuleKernelsError),
     #[error("a paged attention launch of a kernel case cannot be run")]

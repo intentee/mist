@@ -3,6 +3,8 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_kernel::A
 use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_dense_projection_kernels::dense_projection_kernel::DenseProjectionKernel;
+use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernel::GatedDeltaRuleKernel;
@@ -17,9 +19,6 @@ use mist_cuda_routed_experts_kernels::routed_experts_kernel::RoutedExpertsKernel
 use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
-
-use crate::cuda_kernel::CudaKernel;
-use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LaunchGeometry<TLaunch> {
@@ -119,11 +118,11 @@ impl<TCountExpression: CountExpression> LaunchGeometry<RoutedExpertsLaunch<TCoun
     }
 }
 
-impl<TCountExpression: CountExpression> LaunchGeometry<UnsplitKernelLaunch<TCountExpression>> {
+impl<TCountExpression: CountExpression> LaunchGeometry<DenseProjectionLaunch<TCountExpression>> {
     pub fn round_planned_launch(
         &self,
         round_counts: &TCountExpression::RoundCounts,
-    ) -> PlannedKernelLaunch<CudaKernel> {
+    ) -> PlannedKernelLaunch<DenseProjectionKernel> {
         self.launch_without_buffers
             .resolve(round_counts)
             .planned_launch(self.fixed_shape)

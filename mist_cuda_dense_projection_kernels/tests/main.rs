@@ -1,0 +1,5 @@
+#![cfg(feature = "cuda")]
+
+mod linear_rows_of_unaligned_operands_are_rejected;
+mod linear_rows_output_column_blocks_past_the_grid_limit_are_rejected;
+mod paired_fp8_e4m3_and_bf16_projections_of_unaligned_operands_are_rejected;

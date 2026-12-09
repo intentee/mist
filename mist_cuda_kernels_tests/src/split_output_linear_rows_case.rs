@@ -1,8 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_dense_projection_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
@@ -76,7 +75,12 @@ impl SplitOutputLinearRowsCase {
                 .kernel_output_rows(
                     case_device_memory,
                     &Bf16Dtype,
-                    |linear_rows| kernels.linear_rows(linear_rows),
+                    |linear_rows| {
+                        kernels
+                            .dense_projection()
+                            .linear_rows(kernels.device(), linear_rows)
+                            .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
+                    },
                 )
             })
             .collect()
@@ -91,7 +95,10 @@ impl SplitOutputLinearRowsCase {
         kernels: &CudaKernels,
     ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
         self.split_output_rows_launched_by(case_device_memory, |split_output_linear_rows| {
-            kernels.split_output_linear_rows(split_output_linear_rows)
+            kernels
+                .dense_projection()
+                .split_output_linear_rows(kernels.device(), split_output_linear_rows)
+                .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
         })
     }
 
@@ -101,7 +108,7 @@ impl SplitOutputLinearRowsCase {
     pub fn split_output_rows_launched_by(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        launch: impl FnOnce(SplitOutputLinearRows) -> Result<(), CudaKernelsError>,
+        launch: impl FnOnce(SplitOutputLinearRows) -> Result<(), CudaKernelsTestsError>,
     ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
         let input_rows =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.projection.input_rows))?;
@@ -125,8 +132,7 @@ impl SplitOutputLinearRowsCase {
             output_segments: self
                 .segment_column_counts
                 .output_segments_in(&output, self.projection.row_count)?,
-        })
-        .map_err(CudaKernelsTestsError::KernelNotRun)?;
+        })?;
 
         self.segment_column_counts.values_of_each_segment(
             case_device_memory.downloaded(&output, &Bf16Dtype)?,

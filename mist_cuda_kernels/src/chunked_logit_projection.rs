@@ -2,17 +2,14 @@ use std::num::NonZeroU32;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
+use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
+use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
+use mist_cuda_dense_projection_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_logit_argmax_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 
-use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
-use crate::constants::VOCABULARY_LOGIT_ROWS_KERNEL;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::linear_rows::LinearRows;
-use crate::logit_projection_weight_dtype::LogitProjectionWeightDtype;
-use crate::projection_kernel::ProjectionKernel;
-use crate::projection_launch_shape::ProjectionLaunchShape;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkedLogitProjection {
@@ -34,8 +31,8 @@ impl ChunkedLogitProjection {
         vocabulary_token_bits: CudaDeviceRegion,
         highest_logits: CudaDeviceRegion,
     ) -> Result<Self, CudaKernelsError> {
-        let projection_kernel = Self::projection_kernel_of(weight_dtype);
-        let fixed_shape = projection.fixed_launch_shape(projection_kernel);
+        let launch = Self::launch_of(weight_dtype, projection);
+        let fixed_shape = launch.fixed_launch_shape();
 
         let highest_logit_rows = HighestVocabularyLogitRows {
             logit_rows: projection.output_rows,
@@ -44,8 +41,9 @@ impl ChunkedLogitProjection {
             logit_row_width: projection.output_column_count,
             highest_logits,
         };
-        projection
-            .validate_projection(projection_kernel, fixed_shape)
+        launch
+            .validate(fixed_shape)
+            .map_err(CudaKernelsError::LogitProjectionRejected)
             .and_then(|()| {
                 highest_logit_rows
                     .validate()
@@ -178,17 +176,16 @@ impl ChunkedLogitProjection {
                     ..self.projection
                 };
 
-                let planned = ProjectionLaunchShape {
-                    kernels: Self::projection_kernel_of(self.weight_dtype).kernels,
-                    fixed_shape: self.fixed_shape,
-                }
-                .planned_launch(
-                    row_count,
-                    self.projection.input_column_count,
-                    self.projection.output_column_count,
-                );
+                let launch = Self::launch_of(self.weight_dtype, chunk);
 
-                kernels.launch_projection(chunk, planned)
+                kernels
+                    .dense_projection()
+                    .launch(
+                        kernels.device(),
+                        &launch,
+                        launch.planned_launch(self.fixed_shape),
+                    )
+                    .map_err(CudaKernelsError::LogitChunkNotLaunched)
             })
     }
 
@@ -197,10 +194,13 @@ impl ChunkedLogitProjection {
         self.projection.output_rows
     }
 
-    const fn projection_kernel_of(weight_dtype: LogitProjectionWeightDtype) -> ProjectionKernel {
+    const fn launch_of(
+        weight_dtype: LogitProjectionWeightDtype,
+        rows: LinearRows,
+    ) -> DenseProjectionLaunch {
         match weight_dtype {
-            LogitProjectionWeightDtype::Bf16 => VOCABULARY_LOGIT_ROWS_KERNEL,
-            LogitProjectionWeightDtype::F32 => F32_WEIGHT_LOGIT_ROWS_KERNEL,
+            LogitProjectionWeightDtype::Bf16 => DenseProjectionLaunch::VocabularyLogitRows(rows),
+            LogitProjectionWeightDtype::F32 => DenseProjectionLaunch::F32WeightLogitRows(rows),
         }
     }
 }

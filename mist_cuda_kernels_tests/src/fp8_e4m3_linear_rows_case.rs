@@ -2,9 +2,9 @@ use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
 use mist_cuda_activation_quantization_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
+use mist_cuda_dense_projection_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
+use mist_cuda_dense_projection_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
-use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_dtype::dtype::Dtype;
@@ -143,21 +143,25 @@ impl Fp8E4m3LinearRowsCase {
             .allocated(self.element_byte_count(self.output_column_count, size_of::<u16>())?)?;
 
         kernels
-            .fp8_e4m3_linear_rows(Fp8E4m3LinearRows {
-                input_rows: Fp8E4m3ActivationRowsAndRowScales {
-                    code_rows: *quantized.code_rows,
-                    row_scales: *quantized.token_scales,
+            .dense_projection()
+            .fp8_e4m3_linear_rows(
+                kernels.device(),
+                Fp8E4m3LinearRows {
+                    input_rows: Fp8E4m3ActivationRowsAndRowScales {
+                        code_rows: *quantized.code_rows,
+                        row_scales: *quantized.token_scales,
+                    },
+                    weight: Fp8E4m3Weight {
+                        code_rows: *weight_code_rows,
+                        output_channel_scales: *output_channel_scales,
+                    },
+                    row_count: self.row_count,
+                    input_column_count: self.input_column_count,
+                    output_column_count: self.output_column_count,
+                    output_rows: *output_rows,
                 },
-                weight: Fp8E4m3Weight {
-                    code_rows: *weight_code_rows,
-                    output_channel_scales: *output_channel_scales,
-                },
-                row_count: self.row_count,
-                input_column_count: self.input_column_count,
-                output_column_count: self.output_column_count,
-                output_rows: *output_rows,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+            )
+            .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)?;
 
         case_device_memory.downloaded(&output_rows, &Bf16Dtype)
     }

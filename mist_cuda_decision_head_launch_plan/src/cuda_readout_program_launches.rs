@@ -5,13 +5,13 @@ use mist_batch_dimension_expressions::readout_program_counts::ReadoutProgramCoun
 use mist_cuda_arena_layout::cuda_readout_instruction_regions::CudaReadoutInstructionRegions;
 use mist_cuda_arena_layout::cuda_readout_operation_regions::CudaReadoutOperationRegions;
 use mist_cuda_arena_layout::cuda_readout_program_regions::CudaReadoutProgramRegions;
+use mist_cuda_dense_projection_kernels::affine_rows::AffineRows;
+use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
+use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernels::affine_rows::AffineRows;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
-use mist_cuda_kernels::linear_rows::LinearRows;
-use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_normalization_kernels::layer_norm_rows::LayerNormRows;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_decision_head_program_ir::readout_plane::ReadoutPlane;
@@ -124,8 +124,8 @@ impl CudaReadoutProgramLaunches {
     {
         match operation {
             CudaReadoutOperationRegions::Affine { weight, bias } => match input_rows {
-                CudaReadoutPlaneRows::F32(input_rows) => Ok(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::F32AffineRows(AffineRows {
+                CudaReadoutPlaneRows::F32(input_rows) => Ok(KernelLaunch::DenseProjection(
+                    Box::new(DenseProjectionLaunch::F32AffineRows(AffineRows {
                         projection: LinearRows {
                             input_rows,
                             weight,
@@ -135,8 +135,8 @@ impl CudaReadoutProgramLaunches {
                             output_rows,
                         },
                         bias,
-                    }),
-                ))),
+                    })),
+                )),
                 CudaReadoutPlaneRows::Bf16(_) => Err(
                     CudaHiddenStateReadoutLaunchesError::AffineOfFinalHiddenStateUnsupported {
                         instruction_index,

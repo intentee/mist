@@ -1,4 +1,4 @@
-use mist_cuda_kernels::affine_rows::AffineRows;
+use mist_cuda_dense_projection_kernels::affine_rows::AffineRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -41,10 +41,16 @@ impl AffineRowsCase {
 
         self.projection
             .kernel_output_rows(case_device_memory, &F32Dtype, |projection| {
-                kernels.f32_affine_rows(AffineRows {
-                    projection,
-                    bias: *bias,
-                })
+                kernels
+                    .dense_projection()
+                    .f32_affine_rows(
+                        kernels.device(),
+                        AffineRows {
+                            projection,
+                            bias: *bias,
+                        },
+                    )
+                    .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
             })
     }
 

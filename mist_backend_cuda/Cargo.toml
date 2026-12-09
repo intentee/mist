@@ -16,6 +16,7 @@ cuda = [
   "dep:mist_batch_dimension_expressions",
   "dep:mist_cuda_arena_layout",
   "dep:mist_cuda_decision_head_launch_plan",
+  "dep:mist_cuda_dense_projection_kernels",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_embedding_lookup_kernels",
@@ -38,6 +39,7 @@ cuda = [
   "dep:thiserror",
   "mist_batch_dimension_expressions/cuda",
   "mist_cuda_decision_head_launch_plan/cuda",
+  "mist_cuda_dense_projection_kernels/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_embedding_lookup_kernels/cuda",
   "mist_cuda_forward_pass_builder/cuda",
@@ -54,6 +56,7 @@ mist_backend = { workspace = true, optional = true }
 mist_batch_dimension_expressions = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
 mist_cuda_decision_head_launch_plan = { workspace = true, optional = true }
+mist_cuda_dense_projection_kernels = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }

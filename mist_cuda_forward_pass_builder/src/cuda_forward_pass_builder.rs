@@ -51,6 +51,19 @@ use mist_cuda_arena_layout::cuda_separate_attention_input_projections::CudaSepar
 use mist_cuda_arena_layout::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 use mist_cuda_arena_layout::delta_net_widths::DeltaNetWidths;
 use mist_cuda_arena_layout::projection_input_quantization::ProjectionInputQuantization;
+use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
+use mist_cuda_dense_projection_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
+use mist_cuda_dense_projection_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
+use mist_cuda_dense_projection_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
+use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
+use mist_cuda_dense_projection_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use mist_cuda_dense_projection_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
+use mist_cuda_dense_projection_kernels::nvfp4_weight::Nvfp4Weight;
+use mist_cuda_dense_projection_kernels::paired_bf16_projection::PairedBf16Projection;
+use mist_cuda_dense_projection_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
+use mist_cuda_dense_projection_kernels::projection_output_segment::ProjectionOutputSegment;
+use mist_cuda_dense_projection_kernels::projection_output_segments::ProjectionOutputSegments;
+use mist_cuda_dense_projection_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
@@ -73,22 +86,9 @@ use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStat
 use mist_cuda_gated_delta_rule_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
-use mist_cuda_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
-use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
-use mist_cuda_kernels::linear_rows::LinearRows;
-use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
-use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
-use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
-use mist_cuda_kernels::paired_bf16_projection::PairedBf16Projection;
-use mist_cuda_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
-use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
-use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
-use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
-use mist_cuda_kernels::unsplit_kernel_launch::UnsplitKernelLaunch;
 use mist_cuda_normalization_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_normalization_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_normalization_kernels::gated_rms_norm_rows::GatedRmsNormRows;
@@ -1017,8 +1017,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                                 output_rows,
                             },
                         )| {
-                            self.push_launch(KernelLaunch::Unsplit(Box::new(
-                                UnsplitKernelLaunch::Fp8E4m3LinearRows(Fp8E4m3LinearRows {
+                            self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                                DenseProjectionLaunch::Fp8E4m3LinearRows(Fp8E4m3LinearRows {
                                     input_rows: fp8_e4m3_token_rows,
                                     weight: Fp8E4m3Weight {
                                         code_rows,
@@ -1108,8 +1108,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                 } = low_rank_update.as_ref();
                 let low_rank_rows = &self.memory.workspace.low_rank_rows;
 
-                self.push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::F32WeightLogitRows(LinearRows {
+                self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                    DenseProjectionLaunch::F32WeightLogitRows(LinearRows {
                         input_rows: *input_rows,
                         weight: *down,
                         row_count,
@@ -1127,8 +1127,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                                 output_rows,
                             },
                         )| {
-                            self.push_launch(KernelLaunch::Unsplit(Box::new(
-                                UnsplitKernelLaunch::LowRankUpdatedLinearRows(
+                            self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                                DenseProjectionLaunch::LowRankUpdatedLinearRows(
                                     LowRankUpdatedLinearRows {
                                         linear_rows: LinearRows {
                                             input_rows: *input_rows,
@@ -1157,8 +1157,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                         output_rows,
                     },
                 )| {
-                    self.push_launch(KernelLaunch::Unsplit(Box::new(
-                        UnsplitKernelLaunch::LinearRows(LinearRows {
+                    self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                        DenseProjectionLaunch::LinearRows(LinearRows {
                             input_rows: *input_rows,
                             weight: *piece,
                             row_count,
@@ -1179,8 +1179,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         hidden_width: NonZeroU32,
         output_segments: ProjectionOutputSegments,
     ) -> Result<(), CudaForwardPassBuilderError> {
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
+        self.push_launch(KernelLaunch::DenseProjection(Box::new(
+            DenseProjectionLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
                 input_rows: *input.bf16_rows(),
                 weight: *weight,
                 row_count: ROUND_TOKENS,
@@ -1209,8 +1209,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
                 weight,
                 output_column_count,
-            } => self.push_launch(KernelLaunch::Unsplit(Box::new(
-                UnsplitKernelLaunch::LinearRows(LinearRows {
+            } => self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                DenseProjectionLaunch::LinearRows(LinearRows {
                     input_rows: *input.bf16_rows(),
                     weight: *weight,
                     row_count: ROUND_TOKENS,
@@ -1483,8 +1483,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
     ) -> Result<(), CudaForwardPassBuilderError> {
         self.ensure_fp8_e4m3_token_rows(input, ROUND_TOKENS, hidden_width)
             .and_then(|fp8_e4m3_token_rows| {
-                self.push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::Fp8E4m3SplitOutputLinearRows(
+                self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                    DenseProjectionLaunch::Fp8E4m3SplitOutputLinearRows(
                         Fp8E4m3SplitOutputLinearRows {
                             input_rows: fp8_e4m3_token_rows,
                             weight: Fp8E4m3Weight {
@@ -1513,8 +1513,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
     ) -> Result<(), CudaForwardPassBuilderError> {
         self.ensure_fp8_e4m3_token_rows(input, ROUND_TOKENS, hidden_width)
             .and_then(|fp8_e4m3_token_rows| {
-                self.push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::PairedFp8E4m3AndBf16Projections(
+                self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                    DenseProjectionLaunch::PairedFp8E4m3AndBf16Projections(
                         PairedFp8E4m3AndBf16Projections {
                             fp8_e4m3: Fp8E4m3SplitOutputLinearRows {
                                 input_rows: fp8_e4m3_token_rows,
@@ -1544,16 +1544,18 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         let gate_and_up_rows = self.memory.workspace.mlp_intermediates.gate_and_up;
 
         match weights {
-            CudaMlpFusedGateAndUpWeights::Bf16 { weight } => self.push_launch(
-                KernelLaunch::Unsplit(Box::new(UnsplitKernelLaunch::LinearRows(LinearRows {
-                    input_rows: *input.bf16_rows(),
-                    weight,
-                    row_count: ROUND_TOKENS,
-                    input_column_count: hidden_width,
-                    output_column_count,
-                    output_rows: gate_and_up_rows,
-                }))),
-            ),
+            CudaMlpFusedGateAndUpWeights::Bf16 { weight } => {
+                self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                    DenseProjectionLaunch::LinearRows(LinearRows {
+                        input_rows: *input.bf16_rows(),
+                        weight,
+                        row_count: ROUND_TOKENS,
+                        input_column_count: hidden_width,
+                        output_column_count,
+                        output_rows: gate_and_up_rows,
+                    }),
+                )))
+            }
             CudaMlpFusedGateAndUpWeights::Nvfp4 {
                 rows:
                     CudaNvfp4WeightRows {
@@ -1571,8 +1573,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                     input_global_scale,
                 )
                 .and_then(|nvfp4_quantized_rows| {
-                    self.push_launch(KernelLaunch::Unsplit(Box::new(
-                        UnsplitKernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                    self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                        DenseProjectionLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
                             input_rows: nvfp4_quantized_rows,
                             weight: Nvfp4Weight {
                                 packed_rows,
@@ -1731,8 +1733,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
                     output_rows,
                 },
             )| {
-                self.push_launch(KernelLaunch::Unsplit(Box::new(
-                    UnsplitKernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                self.push_launch(KernelLaunch::DenseProjection(Box::new(
+                    DenseProjectionLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
                         input_rows: nvfp4_quantized_rows,
                         weight: Nvfp4Weight {
                             packed_rows,
@@ -2549,8 +2551,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             first_column,
         };
 
-        self.push_launch(KernelLaunch::Unsplit(Box::new(
-            UnsplitKernelLaunch::LogitRows(LinearRows {
+        self.push_launch(KernelLaunch::DenseProjection(Box::new(
+            DenseProjectionLaunch::LogitRows(LinearRows {
                 input_rows: normalized,
                 weight: *router_and_shared_expert_gate,
                 row_count: ROUND_TOKENS,

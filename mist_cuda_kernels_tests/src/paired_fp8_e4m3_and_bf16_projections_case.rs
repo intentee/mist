@@ -1,7 +1,7 @@
+use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
+use mist_cuda_dense_projection_kernels::paired_bf16_projection::PairedBf16Projection;
+use mist_cuda_dense_projection_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::linear_rows::LinearRows;
-use mist_cuda_kernels::paired_bf16_projection::PairedBf16Projection;
-use mist_cuda_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
@@ -38,17 +38,21 @@ impl PairedFp8E4m3AndBf16ProjectionsCase {
                          output_rows,
                          ..
                      }| {
-                        kernels.paired_fp8_e4m3_and_bf16_projections(
-                            PairedFp8E4m3AndBf16Projections {
-                                fp8_e4m3,
-                                bf16: PairedBf16Projection {
-                                    input_rows,
-                                    weight,
-                                    output_column_count,
-                                    output_rows,
+                        kernels
+                            .dense_projection()
+                            .paired_fp8_e4m3_and_bf16_projections(
+                                kernels.device(),
+                                PairedFp8E4m3AndBf16Projections {
+                                    fp8_e4m3,
+                                    bf16: PairedBf16Projection {
+                                        input_rows,
+                                        weight,
+                                        output_column_count,
+                                        output_rows,
+                                    },
                                 },
-                            },
-                        )
+                            )
+                            .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
                     },
                 )
             })
@@ -76,7 +80,10 @@ impl PairedFp8E4m3AndBf16ProjectionsCase {
             .and_then(|fp8_e4m3_segment_rows| {
                 self.bf16
                     .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
-                        kernels.linear_rows(linear_rows)
+                        kernels
+                            .dense_projection()
+                            .linear_rows(kernels.device(), linear_rows)
+                            .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
                     })
                     .map(|bf16_rows| PairedOutputRows {
                         fp8_e4m3_segment_rows,

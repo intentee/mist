@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -36,7 +37,10 @@ fn linear_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
     let case_device_memory = KernelCaseDeviceMemory { device };
     let alone = case_of(row(0), 1)
         .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
-            kernels.linear_rows(linear_rows)
+            kernels
+                .dense_projection()
+                .linear_rows(kernels.device(), linear_rows)
+                .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
         })
         .unwrap();
     let among_others = case_of(
@@ -48,7 +52,10 @@ fn linear_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
         70,
     )
     .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
-        kernels.linear_rows(linear_rows)
+        kernels
+            .dense_projection()
+            .linear_rows(kernels.device(), linear_rows)
+            .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
     })
     .unwrap();
 

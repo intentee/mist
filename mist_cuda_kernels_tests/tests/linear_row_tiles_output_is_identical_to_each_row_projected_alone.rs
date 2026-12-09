@@ -1,5 +1,6 @@
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -13,7 +14,10 @@ fn linear_row_tiles_output_is_identical_to_each_row_projected_alone() {
     };
     let rows_in_tiles = case
         .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
-            kernels.linear_rows(linear_rows)
+            kernels
+                .dense_projection()
+                .linear_rows(kernels.device(), linear_rows)
+                .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
         })
         .unwrap();
     let each_row_alone = case
@@ -23,7 +27,10 @@ fn linear_row_tiles_output_is_identical_to_each_row_projected_alone() {
         .flat_map(|row_case| {
             row_case
                 .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
-                    kernels.linear_rows(linear_rows)
+                    kernels
+                        .dense_projection()
+                        .linear_rows(kernels.device(), linear_rows)
+                        .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
                 })
                 .unwrap()
         })

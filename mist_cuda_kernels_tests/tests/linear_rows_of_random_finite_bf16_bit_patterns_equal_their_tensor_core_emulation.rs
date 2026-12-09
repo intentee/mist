@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_dtype::dtype::Dtype;
@@ -44,7 +45,10 @@ fn linear_rows_of_random_finite_bf16_bit_patterns_equal_their_tensor_core_emulat
                 device: kernels.device(),
             },
             &Bf16Dtype,
-            |linear_rows| kernels.linear_rows(linear_rows),
+            |linear_rows| kernels
+                .dense_projection()
+                .linear_rows(kernels.device(), linear_rows)
+                .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun),
         )
         .unwrap()
         .iter()

@@ -30,6 +30,7 @@ members = [
   "mist_cuda_cubin_kernel_launcher",
   "mist_cuda_cubin_kernel_launcher_tests",
   "mist_cuda_decision_head_launch_plan",
+  "mist_cuda_dense_projection_kernels",
   "mist_cuda_decision_http_server",
   "mist_cuda_device_region",
   "mist_cuda_driver_api",
@@ -238,6 +239,7 @@ mist_cuda_checkpoint_quantizer = { path = "mist_cuda_checkpoint_quantizer" }
 mist_cuda_cubin_kernel_launcher = { path = "mist_cuda_cubin_kernel_launcher" }
 mist_cuda_cubin_kernel_launcher_tests = { path = "mist_cuda_cubin_kernel_launcher_tests" }
 mist_cuda_decision_head_launch_plan = { path = "mist_cuda_decision_head_launch_plan" }
+mist_cuda_dense_projection_kernels = { path = "mist_cuda_dense_projection_kernels" }
 mist_cuda_decision_http_server = { path = "mist_cuda_decision_http_server" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }

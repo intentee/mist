@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_dense_projection_kernels::projection_output_segment::ProjectionOutputSegment;
+use mist_cuda_dense_projection_kernels::projection_output_segments::ProjectionOutputSegments;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
-use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 

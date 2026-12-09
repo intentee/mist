@@ -2,7 +2,9 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_batch_dimension_expressions::round_counts::RoundCounts;
 use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
-use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
+use mist_cuda_dense_projection_kernels::dense_projection_recorded_launch::DenseProjectionRecordedLaunch;
+use mist_cuda_dense_projection_kernels::tensor_map_cache::TensorMapCache;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_gated_delta_rule_kernels::delta_rule_input_geometry::DeltaRuleInputGeometry;
 use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
@@ -19,10 +21,6 @@ use crate::kernel_launch_list::KernelLaunchList;
 use crate::kernel_launch_list_entry::KernelLaunchListEntry;
 use crate::launch_geometry::LaunchGeometry;
 use crate::listed_geometry::ListedGeometry;
-use crate::listed_tensor_map::ListedTensorMap;
-use crate::tensor_map_layout::TensorMapLayout;
-use crate::unsplit_kernel_launch::UnsplitKernelLaunch;
-use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
@@ -38,9 +36,9 @@ pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     paged_attention_geometries: Vec<LaunchGeometry<PagedAttentionLaunch<TCountExpression>>>,
     gated_delta_rule_geometries: Vec<LaunchGeometry<GatedDeltaRuleLaunch<TCountExpression>>>,
     routed_experts_geometries: Vec<LaunchGeometry<RoutedExpertsLaunch<TCountExpression>>>,
-    unsplit_launch_geometries: Vec<LaunchGeometry<UnsplitKernelLaunch<TCountExpression>>>,
+    dense_projection_geometries: Vec<LaunchGeometry<DenseProjectionLaunch<TCountExpression>>>,
     launches: Vec<KernelLaunchListEntry<TCountExpression>>,
-    listed_tensor_maps: Vec<ListedTensorMap>,
+    tensor_map_cache: TensorMapCache,
 }
 
 impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression> {
@@ -57,9 +55,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             paged_attention_geometries: Vec::new(),
             gated_delta_rule_geometries: Vec::new(),
             routed_experts_geometries: Vec::new(),
-            unsplit_launch_geometries: Vec::new(),
+            dense_projection_geometries: Vec::new(),
             launches: Vec::new(),
-            listed_tensor_maps: Vec::new(),
+            tensor_map_cache: TensorMapCache::default(),
         }
     }
 
@@ -76,7 +74,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             paged_attention_geometries,
             gated_delta_rule_geometries,
             routed_experts_geometries,
-            unsplit_launch_geometries,
+            dense_projection_geometries,
             launches,
             ..
         } = self;
@@ -92,7 +90,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             paged_attention_geometries,
             gated_delta_rule_geometries,
             routed_experts_geometries,
-            unsplit_launch_geometries,
+            dense_projection_geometries,
             launches,
         }
     }
@@ -114,7 +112,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             KernelLaunch::PagedAttention(launch) => self.push_paged_attention(launch),
             KernelLaunch::GatedDeltaRule(launch) => self.push_gated_delta_rule(launch),
             KernelLaunch::RoutedExperts(launch) => self.push_routed_experts(launch),
-            KernelLaunch::Unsplit(launch) => self.push_unsplit(*launch),
+            KernelLaunch::DenseProjection(launch) => self.push_dense_projection(*launch),
         }
     }
 
@@ -150,25 +148,6 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             })
     }
 
-    fn found_or_encoded_tensor_map(
-        &mut self,
-        layout: TensorMapLayout,
-    ) -> Result<CudaTensorMap, CudaKernelsError> {
-        self.listed_tensor_maps
-            .iter()
-            .find(|ListedTensorMap { layout: known, .. }| *known == layout)
-            .map(|&ListedTensorMap { tensor_map, .. }| tensor_map)
-            .map_or_else(
-                || {
-                    layout.encoded().inspect(|&tensor_map| {
-                        self.listed_tensor_maps
-                            .push(ListedTensorMap { layout, tensor_map });
-                    })
-                },
-                Ok,
-            )
-    }
-
     fn push_activation_quantization(
         &mut self,
         launch: ActivationQuantizationLaunch<TCountExpression>,
@@ -202,6 +181,49 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                         launch: Box::new(launch),
                         geometry_index,
                     });
+            })
+    }
+
+    fn push_dense_projection(
+        &mut self,
+        launch: DenseProjectionLaunch<TCountExpression>,
+    ) -> Result<(), CudaKernelsError> {
+        let launch_without_buffers = launch.without_buffers();
+        let step_capacity = &self.step_capacity;
+        let ListedGeometry {
+            index: geometry_index,
+            geometry: LaunchGeometry { fixed_shape, .. },
+        } = ListedGeometry::found_or_appended(
+            &mut self.dense_projection_geometries,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
+            || LaunchGeometry {
+                launch_without_buffers,
+                fixed_shape: launch_without_buffers
+                    .resolve(step_capacity)
+                    .fixed_launch_shape(),
+            },
+        );
+        let at_step_capacity = launch.resolve(&self.step_capacity);
+
+        at_step_capacity
+            .validate(fixed_shape)
+            .map_err(CudaKernelsError::DenseProjectionLaunchInvalidAtStepCapacity)
+            .and_then(|()| {
+                DenseProjectionRecordedLaunch::recorded(
+                    launch,
+                    &at_step_capacity,
+                    &mut self.tensor_map_cache,
+                )
+                .map_err(CudaKernelsError::DenseProjectionLaunchNotRecorded)
+            })
+            .map(|recorded| {
+                self.launches.push(KernelLaunchListEntry::DenseProjection {
+                    launch: recorded,
+                    geometry_index,
+                });
             })
     }
 
@@ -449,125 +471,6 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                     geometry_index,
                 });
             })
-    }
-
-    fn push_unsplit(
-        &mut self,
-        launch: UnsplitKernelLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
-        let launch_without_buffers = launch.without_buffers();
-        let step_capacity = &self.step_capacity;
-        let ListedGeometry {
-            index: geometry_index,
-            geometry: LaunchGeometry { fixed_shape, .. },
-        } = ListedGeometry::found_or_appended(
-            &mut self.unsplit_launch_geometries,
-            |LaunchGeometry {
-                 launch_without_buffers: known,
-                 ..
-             }| *known == launch_without_buffers,
-            || LaunchGeometry {
-                launch_without_buffers,
-                fixed_shape: launch_without_buffers
-                    .resolve(step_capacity)
-                    .fixed_launch_shape(),
-            },
-        );
-
-        let resolved_launch = launch.resolve(&self.step_capacity);
-
-        resolved_launch
-            .validate(fixed_shape)
-            .and_then(|()| self.unsplit_entry(launch, &resolved_launch, geometry_index))
-            .map(|entry| self.launches.push(KernelLaunchListEntry::Unsplit(entry)))
-    }
-
-    fn unsplit_entry(
-        &mut self,
-        launch: UnsplitKernelLaunch<TCountExpression>,
-        resolved_launch: &UnsplitKernelLaunch,
-        geometry_index: usize,
-    ) -> Result<UnsplitKernelLaunchListEntry<TCountExpression>, CudaKernelsError> {
-        match (launch, resolved_launch) {
-            (
-                UnsplitKernelLaunch::LinearRows(arguments),
-                UnsplitKernelLaunch::LinearRows(resolved_arguments),
-            ) => resolved_arguments
-                .tensor_maps_if_wide_enough_for_large_calls(|layout| {
-                    self.found_or_encoded_tensor_map(layout)
-                })
-                .map(|tensor_maps| UnsplitKernelLaunchListEntry::LinearRows {
-                    arguments: Box::new(arguments),
-                    tensor_maps: tensor_maps.map(Box::new),
-                    geometry_index,
-                }),
-            (
-                UnsplitKernelLaunch::SplitOutputLinearRows(arguments),
-                UnsplitKernelLaunch::SplitOutputLinearRows(resolved_arguments),
-            ) => resolved_arguments
-                .tensor_maps_if_wide_enough_for_large_calls(|layout| {
-                    self.found_or_encoded_tensor_map(layout)
-                })
-                .map(
-                    |tensor_maps| UnsplitKernelLaunchListEntry::SplitOutputLinearRows {
-                        arguments: Box::new(arguments),
-                        tensor_maps: tensor_maps.map(Box::new),
-                        geometry_index,
-                    },
-                ),
-            (
-                UnsplitKernelLaunch::Nvfp4LinearRows(arguments),
-                UnsplitKernelLaunch::Nvfp4LinearRows(resolved_arguments),
-            ) => resolved_arguments
-                .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
-                .map(
-                    |tensor_maps| UnsplitKernelLaunchListEntry::Nvfp4LinearRows {
-                        arguments: Box::new(arguments),
-                        tensor_maps: tensor_maps.map(Box::new),
-                        geometry_index,
-                    },
-                ),
-            (
-                UnsplitKernelLaunch::Fp8E4m3LinearRows(arguments),
-                UnsplitKernelLaunch::Fp8E4m3LinearRows(resolved_arguments),
-            ) => resolved_arguments
-                .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
-                .map(
-                    |tensor_maps| UnsplitKernelLaunchListEntry::Fp8E4m3LinearRows {
-                        arguments: Box::new(arguments),
-                        tensor_maps: Box::new(tensor_maps),
-                        geometry_index,
-                    },
-                ),
-            (
-                UnsplitKernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments),
-                UnsplitKernelLaunch::Fp8E4m3SplitOutputLinearRows(resolved_arguments),
-            ) => resolved_arguments
-                .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
-                .map(
-                    |tensor_maps| UnsplitKernelLaunchListEntry::Fp8E4m3SplitOutputLinearRows {
-                        arguments: Box::new(arguments),
-                        tensor_maps: Box::new(tensor_maps),
-                        geometry_index,
-                    },
-                ),
-            (
-                UnsplitKernelLaunch::PairedFp8E4m3AndBf16Projections(arguments),
-                UnsplitKernelLaunch::PairedFp8E4m3AndBf16Projections(resolved_arguments),
-            ) => resolved_arguments
-                .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
-                .map(
-                    |tensor_maps| UnsplitKernelLaunchListEntry::PairedFp8E4m3AndBf16Projections {
-                        arguments: Box::new(arguments),
-                        tensor_maps: Box::new(tensor_maps),
-                        geometry_index,
-                    },
-                ),
-            (launch, _) => Ok(UnsplitKernelLaunchListEntry::Single {
-                launch: Box::new(launch),
-                geometry_index,
-            }),
-        }
     }
 }
 

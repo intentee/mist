@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_dense_projection_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -90,13 +90,19 @@ impl LowRankUpdateCase {
 
         self.linear_rows_case
             .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
-                kernels.low_rank_updated_linear_rows(LowRankUpdatedLinearRows {
-                    linear_rows,
-                    low_rank_rows: *low_rank_rows,
-                    up_weight: *up_weight,
-                    rank: self.rank,
-                    scale: self.scale,
-                })
+                kernels
+                    .dense_projection()
+                    .low_rank_updated_linear_rows(
+                        kernels.device(),
+                        LowRankUpdatedLinearRows {
+                            linear_rows,
+                            low_rank_rows: *low_rank_rows,
+                            up_weight: *up_weight,
+                            rank: self.rank,
+                            scale: self.scale,
+                        },
+                    )
+                    .map_err(CudaKernelsTestsError::DenseProjectionKernelNotRun)
             })
     }
 

@@ -3,8 +3,11 @@ use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernel::ActivationQuantizationKernel;
 use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_dense_projection_kernels::dense_projection_kernel::DenseProjectionKernel;
+use mist_cuda_dense_projection_kernels::dense_projection_recorded_launch::DenseProjectionRecordedLaunch;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernel::EmbeddingLookupKernel;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
 use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernel::GatedDeltaRuleKernel;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
@@ -22,7 +25,6 @@ use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::round_planned_launches::RoundPlannedLaunches;
-use crate::unsplit_kernel_launch_list_entry::UnsplitKernelLaunchListEntry;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
@@ -62,7 +64,10 @@ pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
         launch: Box<EmbeddingLookupLaunch<TCountExpression>>,
         geometry_index: usize,
     },
-    Unsplit(UnsplitKernelLaunchListEntry<TCountExpression>),
+    DenseProjection {
+        launch: DenseProjectionRecordedLaunch<TCountExpression>,
+        geometry_index: usize,
+    },
 }
 
 impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> {
@@ -70,39 +75,37 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         &self,
         kernels: &CudaKernels,
         round_counts: &TCountExpression::RoundCounts,
-        round_planned_launches: &RoundPlannedLaunches,
+        RoundPlannedLaunches {
+            activation_quantization_launches,
+            delta_rule_inputs,
+            embedding_lookup_launches,
+            normalization_launches,
+            swiglu_launches,
+            quantization_calibration_launches,
+            paged_attention_launches,
+            gated_delta_rule_launches,
+            routed_experts_launches,
+            dense_projection_launches,
+        }: &RoundPlannedLaunches,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         match self {
             Self::DeltaRuleInputs {
                 arguments,
                 geometry_index,
-            } => round_planned_launches
-                .delta_rule_inputs
-                .get(*geometry_index)
-                .copied()
-                .ok_or(
-                    CudaKernelsError::DeltaRuleInputGeometryNotInRoundPlannedLaunches {
-                        geometry_index: *geometry_index,
-                    },
-                )
-                .and_then(|planned_launches| {
-                    kernels
-                        .gated_delta_rule()
-                        .launch_delta_rule_inputs(
-                            kernels.device(),
-                            &arguments.resolve(round_counts),
-                            planned_launches,
-                        )
-                        .map_err(CudaKernelsError::GatedDeltaRuleKernelNotLaunched)
-                }),
+            } => Self::enqueue_delta_rule_inputs(
+                kernels,
+                &arguments.resolve(round_counts),
+                delta_rule_inputs,
+                *geometry_index,
+            ),
             Self::ActivationQuantization {
                 launch,
                 geometry_index,
             } => Self::enqueue_activation_quantization(
                 kernels,
                 &launch.resolve(round_counts),
-                &round_planned_launches.activation_quantizations,
+                activation_quantization_launches,
                 *geometry_index,
                 dependent_launch,
             ),
@@ -112,7 +115,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             } => Self::enqueue_embedding_lookup(
                 kernels,
                 &launch.resolve(round_counts),
-                &round_planned_launches.embedding_lookups,
+                embedding_lookup_launches,
                 *geometry_index,
             ),
             Self::Normalization {
@@ -121,7 +124,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             } => Self::enqueue_normalization(
                 kernels,
                 &launch.resolve(round_counts),
-                &round_planned_launches.normalizations,
+                normalization_launches,
                 *geometry_index,
                 dependent_launch,
             ),
@@ -131,7 +134,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             } => Self::enqueue_swiglu(
                 kernels,
                 &launch.resolve(round_counts),
-                &round_planned_launches.swiglus,
+                swiglu_launches,
                 *geometry_index,
                 dependent_launch,
             ),
@@ -141,7 +144,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             } => Self::enqueue_quantization_calibration(
                 kernels,
                 &launch.resolve(round_counts),
-                &round_planned_launches.quantization_calibrations,
+                quantization_calibration_launches,
                 *geometry_index,
             ),
             Self::PagedAttention {
@@ -150,7 +153,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             } => Self::enqueue_paged_attention(
                 kernels,
                 &launch.resolve(round_counts),
-                &round_planned_launches.paged_attentions,
+                paged_attention_launches,
                 *geometry_index,
             ),
             Self::GatedDeltaRule {
@@ -159,7 +162,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             } => Self::enqueue_gated_delta_rule(
                 kernels,
                 &launch.resolve(round_counts),
-                &round_planned_launches.gated_delta_rules,
+                gated_delta_rule_launches,
                 *geometry_index,
             ),
             Self::RoutedExperts {
@@ -168,21 +171,30 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             } => Self::enqueue_routed_experts(
                 kernels,
                 &launch.resolve(round_counts),
-                &round_planned_launches.routed_expertss,
+                routed_experts_launches,
                 *geometry_index,
             ),
-            Self::Unsplit(entry) => entry.enqueue(kernels, round_counts, round_planned_launches),
+            Self::DenseProjection {
+                launch,
+                geometry_index,
+            } => Self::enqueue_dense_projection(
+                kernels,
+                launch,
+                round_counts,
+                dense_projection_launches,
+                *geometry_index,
+            ),
         }
     }
 
     fn enqueue_activation_quantization(
         kernels: &CudaKernels,
         launch: &ActivationQuantizationLaunch,
-        activation_quantizations: &[PlannedKernelLaunch<ActivationQuantizationKernel>],
+        activation_quantization_launches: &[PlannedKernelLaunch<ActivationQuantizationKernel>],
         geometry_index: usize,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
-        activation_quantizations
+        activation_quantization_launches
             .get(geometry_index)
             .copied()
             .ok_or(
@@ -198,13 +210,58 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             })
     }
 
+    fn enqueue_delta_rule_inputs(
+        kernels: &CudaKernels,
+        arguments: &DeriveDeltaRuleInputs,
+        delta_rule_inputs: &[DeltaRuleInputPlannedLaunches],
+        geometry_index: usize,
+    ) -> Result<(), CudaKernelsError> {
+        delta_rule_inputs
+            .get(geometry_index)
+            .copied()
+            .ok_or(
+                CudaKernelsError::DeltaRuleInputGeometryNotInRoundPlannedLaunches {
+                    geometry_index,
+                },
+            )
+            .and_then(|planned_launches| {
+                kernels
+                    .gated_delta_rule()
+                    .launch_delta_rule_inputs(kernels.device(), arguments, planned_launches)
+                    .map_err(CudaKernelsError::GatedDeltaRuleKernelNotLaunched)
+            })
+    }
+
+    fn enqueue_dense_projection(
+        kernels: &CudaKernels,
+        launch: &DenseProjectionRecordedLaunch<TCountExpression>,
+        round_counts: &TCountExpression::RoundCounts,
+        dense_projection_launches: &[PlannedKernelLaunch<DenseProjectionKernel>],
+        geometry_index: usize,
+    ) -> Result<(), CudaKernelsError> {
+        dense_projection_launches
+            .get(geometry_index)
+            .copied()
+            .ok_or(
+                CudaKernelsError::DenseProjectionGeometryNotInRoundPlannedLaunches {
+                    geometry_index,
+                },
+            )
+            .and_then(|planned| {
+                kernels
+                    .dense_projection()
+                    .launch_recorded(kernels.device(), launch, round_counts, planned)
+                    .map_err(CudaKernelsError::DenseProjectionKernelNotLaunched)
+            })
+    }
+
     fn enqueue_embedding_lookup(
         kernels: &CudaKernels,
         launch: &EmbeddingLookupLaunch,
-        embedding_lookups: &[PlannedKernelLaunch<EmbeddingLookupKernel>],
+        embedding_lookup_launches: &[PlannedKernelLaunch<EmbeddingLookupKernel>],
         geometry_index: usize,
     ) -> Result<(), CudaKernelsError> {
-        embedding_lookups
+        embedding_lookup_launches
             .get(geometry_index)
             .copied()
             .ok_or(
@@ -223,10 +280,10 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     fn enqueue_gated_delta_rule(
         kernels: &CudaKernels,
         launch: &GatedDeltaRuleLaunch,
-        gated_delta_rules: &[PlannedKernelLaunch<GatedDeltaRuleKernel>],
+        gated_delta_rule_launches: &[PlannedKernelLaunch<GatedDeltaRuleKernel>],
         geometry_index: usize,
     ) -> Result<(), CudaKernelsError> {
-        gated_delta_rules
+        gated_delta_rule_launches
             .get(geometry_index)
             .copied()
             .ok_or(
@@ -245,11 +302,11 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     fn enqueue_normalization(
         kernels: &CudaKernels,
         launch: &NormalizationLaunch,
-        normalizations: &[PlannedKernelLaunch<NormalizationKernel>],
+        normalization_launches: &[PlannedKernelLaunch<NormalizationKernel>],
         geometry_index: usize,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
-        normalizations
+        normalization_launches
             .get(geometry_index)
             .copied()
             .ok_or(
@@ -266,10 +323,10 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     fn enqueue_paged_attention(
         kernels: &CudaKernels,
         launch: &PagedAttentionLaunch,
-        paged_attentions: &[PlannedKernelLaunch<PagedAttentionKernel>],
+        paged_attention_launches: &[PlannedKernelLaunch<PagedAttentionKernel>],
         geometry_index: usize,
     ) -> Result<(), CudaKernelsError> {
-        paged_attentions
+        paged_attention_launches
             .get(geometry_index)
             .copied()
             .ok_or(
@@ -288,10 +345,10 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     fn enqueue_quantization_calibration(
         kernels: &CudaKernels,
         launch: &QuantizationCalibrationLaunch,
-        quantization_calibrations: &[PlannedKernelLaunch<QuantizationCalibrationKernel>],
+        quantization_calibration_launches: &[PlannedKernelLaunch<QuantizationCalibrationKernel>],
         geometry_index: usize,
     ) -> Result<(), CudaKernelsError> {
-        quantization_calibrations
+        quantization_calibration_launches
             .get(geometry_index)
             .copied()
             .ok_or(
@@ -310,10 +367,10 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     fn enqueue_routed_experts(
         kernels: &CudaKernels,
         launch: &RoutedExpertsLaunch,
-        routed_expertss: &[PlannedKernelLaunch<RoutedExpertsKernel>],
+        routed_experts_launches: &[PlannedKernelLaunch<RoutedExpertsKernel>],
         geometry_index: usize,
     ) -> Result<(), CudaKernelsError> {
-        routed_expertss
+        routed_experts_launches
             .get(geometry_index)
             .copied()
             .ok_or(
@@ -330,11 +387,11 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
     fn enqueue_swiglu(
         kernels: &CudaKernels,
         launch: &SwigluLaunch,
-        swiglus: &[PlannedKernelLaunch<SwigluKernel>],
+        swiglu_launches: &[PlannedKernelLaunch<SwigluKernel>],
         geometry_index: usize,
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
-        swiglus
+        swiglu_launches
             .get(geometry_index)
             .copied()
             .ok_or(CudaKernelsError::SwigluGeometryNotInRoundPlannedLaunches { geometry_index })

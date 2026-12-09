@@ -16,10 +16,10 @@ required-features = ["cuda"]
 cuda = [
   "dep:mist_cuda_activation_quantization_kernels",
   "dep:mist_cuda_cubin_kernel_launcher_tests",
+  "dep:mist_cuda_dense_projection_kernels",
   "dep:mist_cuda_embedding_lookup_kernels",
   "dep:mist_cuda_gated_delta_rule_kernels",
   "dep:mist_cuda_gptq_kernels",
-  "dep:mist_cuda_kernels",
   "dep:mist_cuda_logit_argmax_kernels",
   "dep:mist_cuda_normalization_kernels",
   "dep:mist_cuda_paged_attention_kernels",
@@ -29,10 +29,10 @@ cuda = [
   "dep:serde_json",
   "mist_cuda_activation_quantization_kernels/cuda",
   "mist_cuda_cubin_kernel_launcher_tests/cuda",
+  "mist_cuda_dense_projection_kernels/cuda",
   "mist_cuda_embedding_lookup_kernels/cuda",
   "mist_cuda_gated_delta_rule_kernels/cuda",
   "mist_cuda_gptq_kernels/cuda",
-  "mist_cuda_kernels/cuda",
   "mist_cuda_logit_argmax_kernels/cuda",
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_paged_attention_kernels/cuda",
@@ -44,10 +44,10 @@ cuda = [
 [dependencies]
 mist_cuda_activation_quantization_kernels = { workspace = true, optional = true }
 mist_cuda_cubin_kernel_launcher_tests = { workspace = true, optional = true }
+mist_cuda_dense_projection_kernels = { workspace = true, optional = true }
 mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }
 mist_cuda_gated_delta_rule_kernels = { workspace = true, optional = true }
 mist_cuda_gptq_kernels = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_logit_argmax_kernels = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
