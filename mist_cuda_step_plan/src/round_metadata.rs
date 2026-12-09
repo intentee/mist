@@ -5,7 +5,7 @@ use mist_segment_chunk::segment_chunk::SegmentChunk;
 
 use crate::cuda_step_plan_error::CudaStepPlanError;
 use crate::step_metadata_region::StepMetadataRegion;
-use crate::step_metadata_region_write::StepMetadataRegionWrite;
+use crate::step_metadata_region_encoding::StepMetadataRegionEncoding;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RoundMetadata {
@@ -29,7 +29,7 @@ impl RoundMetadata {
     /// # Errors
     ///
     /// Returns the [`CudaStepPlanError`] naming a region whose values exceed it or the metadata span.
-    pub fn written_step_metadata<'bytes>(
+    pub fn encoded_step_metadata<'bytes>(
         &self,
         regions: &CudaStepMetadataRegions,
         mid_segment_snapshot_fragment_address_words: &[u32],
@@ -61,54 +61,54 @@ impl RoundMetadata {
             .flat_map(SegmentChunk::to_device_words)
             .collect();
 
-        self.region_writes_of_listed_values(regions)
+        self.region_encodings_of_u32_fields(regions)
             .into_iter()
             .chain([
-                StepMetadataRegionWrite {
+                StepMetadataRegionEncoding {
                     region: StepMetadataRegion::AttentionQueryTiles,
                     device_region: &regions.attention_query_tiles,
                     byte_offset_in_span: attention_query_tiles,
                     values: &attention_query_tile_words,
                 },
-                StepMetadataRegionWrite {
+                StepMetadataRegionEncoding {
                     region: StepMetadataRegion::DeltaRuleChunks,
                     device_region: &regions.delta_rule_chunks,
                     byte_offset_in_span: delta_rule_chunks,
                     values: &delta_rule_chunk_words,
                 },
-                StepMetadataRegionWrite {
+                StepMetadataRegionEncoding {
                     region: StepMetadataRegion::ConvolutionTokenChunks,
                     device_region: &regions.convolution_token_chunks,
                     byte_offset_in_span: convolution_token_chunks,
                     values: &convolution_token_chunk_words,
                 },
-                StepMetadataRegionWrite {
+                StepMetadataRegionEncoding {
                     region: StepMetadataRegion::MidSegmentSnapshotFragmentAddresses,
                     device_region: &regions.mid_segment_snapshot_fragment_addresses,
                     byte_offset_in_span: mid_segment_snapshot_fragment_addresses,
                     values: mid_segment_snapshot_fragment_address_words,
                 },
             ])
-            .try_fold(0_usize, |furthest_written_end_in_span, region_write| {
-                region_write
-                    .written_into(step_metadata_bytes)
-                    .map(|written_end_in_span| {
-                        furthest_written_end_in_span.max(written_end_in_span)
+            .try_fold(0_usize, |furthest_encoded_end_in_span, region_encoding| {
+                region_encoding
+                    .encoded_end_in_span(step_metadata_bytes)
+                    .map(|encoded_end_in_span| {
+                        furthest_encoded_end_in_span.max(encoded_end_in_span)
                     })
             })
-            .and_then(|furthest_written_end_in_span| {
+            .and_then(|furthest_encoded_end_in_span| {
                 let span_byte_count = step_metadata_bytes.len();
 
                 step_metadata_bytes
-                    .get(..furthest_written_end_in_span)
-                    .ok_or(CudaStepPlanError::StepMetadataPastItsSpan {
-                        written_byte_count: furthest_written_end_in_span,
+                    .get(..furthest_encoded_end_in_span)
+                    .ok_or(CudaStepPlanError::EncodedPrefixPastSpan {
+                        encoded_byte_count: furthest_encoded_end_in_span,
                         span_byte_count,
                     })
             })
     }
 
-    fn region_writes_of_listed_values<'values>(
+    fn region_encodings_of_u32_fields<'values>(
         &'values self,
         CudaStepMetadataRegions {
             token_ids,
@@ -125,76 +125,77 @@ impl RoundMetadata {
             region_byte_offsets: offsets,
             ..
         }: &'values CudaStepMetadataRegions,
-    ) -> [StepMetadataRegionWrite<'values>; 11] {
-        let write = |region, device_region, byte_offset_in_span, values| StepMetadataRegionWrite {
-            region,
-            device_region,
-            byte_offset_in_span,
-            values,
-        };
+    ) -> [StepMetadataRegionEncoding<'values>; 11] {
+        let encoding =
+            |region, device_region, byte_offset_in_span, values| StepMetadataRegionEncoding {
+                region,
+                device_region,
+                byte_offset_in_span,
+                values,
+            };
 
         [
-            write(
+            encoding(
                 StepMetadataRegion::TokenIds,
                 token_ids,
                 offsets.token_ids,
                 &self.token_ids,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::TokenPositions,
                 token_positions,
                 offsets.token_positions,
                 &self.token_positions,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::TokenPageTableOffsets,
                 token_page_table_offsets,
                 offsets.token_page_table_offsets,
                 &self.token_page_table_offsets,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::ReadoutRowIndices,
                 readout_row_indices,
                 offsets.readout_row_indices,
                 &self.readout_row_indices,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::SequenceTokenStarts,
                 sequence_token_starts,
                 offsets.sequence_token_starts,
                 &self.sequence_token_starts,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::SequenceTokenCounts,
                 sequence_token_counts,
                 offsets.sequence_token_counts,
                 &self.sequence_token_counts,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::SequenceSlots,
                 sequence_slots,
                 offsets.sequence_slots,
                 &self.sequence_slots,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::TokenKeySplitOffsets,
                 token_key_split_offsets,
                 offsets.token_key_split_offsets,
                 &self.token_key_split_offsets,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::SequenceMidSegmentSnapshotStarts,
                 sequence_mid_segment_snapshot_starts,
                 offsets.sequence_mid_segment_snapshot_starts,
                 &self.sequence_mid_segment_snapshot_starts,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::SequenceMidSegmentSnapshotCounts,
                 sequence_mid_segment_snapshot_counts,
                 offsets.sequence_mid_segment_snapshot_counts,
                 &self.sequence_mid_segment_snapshot_counts,
             ),
-            write(
+            encoding(
                 StepMetadataRegion::MidSegmentSnapshotTokenCountsInSegment,
                 mid_segment_snapshot_token_counts_in_segment,
                 offsets.mid_segment_snapshot_token_counts_in_segment,
@@ -290,8 +291,8 @@ mod tests {
             }],
             ..metadata_with_token_ids(vec![1, 2])
         };
-        let written = metadata
-            .written_step_metadata(
+        let encoded = metadata
+            .encoded_step_metadata(
                 &regions_of_64_bytes_in_field_order(),
                 &[9],
                 &mut step_metadata_bytes,
@@ -300,9 +301,9 @@ mod tests {
 
         assert_eq!(
             [
-                written.get(..8),
-                written.get(512..520),
-                written.get(832..840)
+                encoded.get(..8),
+                encoded.get(512..520),
+                encoded.get(832..840)
             ],
             [
                 Some([1, 0, 0, 0, 2, 0, 0, 0].as_slice()),
@@ -313,10 +314,10 @@ mod tests {
     }
 
     #[test]
-    fn written_prefix_reaches_the_offset_of_the_furthest_region() {
+    fn encoded_prefix_reaches_the_offset_of_the_furthest_region_even_when_empty() {
         assert_eq!(
             metadata_with_token_ids(vec![1])
-                .written_step_metadata(
+                .encoded_step_metadata(
                     &regions_of_64_bytes_in_field_order(),
                     &[],
                     &mut vec![0_u8; 960]
@@ -330,7 +331,7 @@ mod tests {
     #[test]
     fn values_past_their_region_are_rejected_naming_the_region() {
         assert!(matches!(
-            metadata_with_token_ids(vec![0; 17]).written_step_metadata(
+            metadata_with_token_ids(vec![0; 17]).encoded_step_metadata(
                 &regions_of_64_bytes_in_field_order(),
                 &[],
                 &mut vec![0_u8; 960],
@@ -350,7 +351,7 @@ mod tests {
                 sequence_slots: vec![7],
                 ..metadata_with_token_ids(Vec::new())
             }
-            .written_step_metadata(
+            .encoded_step_metadata(
                 &regions_of_64_bytes_in_field_order(),
                 &[],
                 &mut vec![0_u8; 386],

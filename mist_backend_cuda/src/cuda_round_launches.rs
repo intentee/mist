@@ -1,5 +1,6 @@
 use mist_cuda_forward_pass_builder::cuda_forward_pass_builder::CudaForwardPassBuilder;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use mist_cuda_hidden_state_readout_launches::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
@@ -10,7 +11,6 @@ use mist_cuda_kernels::readout_gather_count_expression::ReadoutGatherCountExpres
 use mist_cuda_kernels::readout_gather_counts::ReadoutGatherCounts;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
-use mist_cuda_readout_launches::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_logit_projection::CudaLogitProjection;
@@ -52,7 +52,7 @@ impl CudaRoundLaunches {
                                 CudaHiddenStateReadoutLaunches::of_regions(
                                     &memory.hidden_state_readout,
                                 )
-                                .map_err(CudaBackendError::ReadoutLaunchesNotBuilt)
+                                .map_err(CudaBackendError::HiddenStateReadoutLaunchesNotBuilt)
                                 .map(|hidden_state_readout| Self {
                                     forward_pass,
                                     readout_gather: readout_gather.finish(),

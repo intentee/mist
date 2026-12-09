@@ -32,7 +32,7 @@ impl Qwen3_5LinearAttention {
 
     /// # Errors
     ///
-    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutInvalid`] for a convolution kernel size of zero or past u32 or for convolution channels past u64, or [`Qwen3_5ArchitectureError::QuantityPastU64`] when the state elements overflow.
+    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutInvalid`] for a convolution kernel size of zero or past u32 or for a linear-attention width past u64, or [`Qwen3_5ArchitectureError::QuantityPastU64`] when the state elements overflow.
     pub fn convolution_state_elements_per_sequence_per_layer(
         &self,
     ) -> Result<u64, Qwen3_5ArchitectureError> {

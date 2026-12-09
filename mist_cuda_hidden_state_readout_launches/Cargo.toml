@@ -1,5 +1,5 @@
 [package]
-name = "mist_cuda_readout_launches"
+name = "mist_cuda_hidden_state_readout_launches"
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true

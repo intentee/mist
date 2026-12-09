@@ -44,7 +44,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - Tests assert the exact variant (zero intermediate size, query and value heads, query width, vision width, NVFP4 projection input, experts per token, expert intermediate width).
 - Open from blind naming round 235:
   - Done: `RoundMetadata::written_step_metadata` in `mist_cuda_step_plan` encodes a round into the metadata span and returns the written prefix; its errors name the region (`StepMetadataRegion`), and the backend only uploads the prefix (`CudaBackendError::StepMetadataNotEncoded`).
-  - Done: `mist_cuda_readout_launches` builds the readout program and hidden-state readout launches from their regions, with `CudaReadoutLaunchesError`; the backend wraps it as `ReadoutLaunchesNotBuilt`.
+  - Done: `mist_cuda_hidden_state_readout_launches` builds the readout program and hidden-state readout launches from their regions, with `CudaHiddenStateReadoutLaunchesError`; the backend wraps it as `HiddenStateReadoutLaunchesNotBuilt`.
 - Next candidates:
   - `mist_backend_cuda` (the forward-pass builder and the step plan),
   - `mist_cuda_kernels` (per-family kernel crates),

@@ -31,6 +31,7 @@ members = [
   "mist_cuda_gptq",
   "mist_cuda_gptq_kernels",
   "mist_cuda_gptq_tests",
+  "mist_cuda_hidden_state_readout_launches",
   "mist_cuda_kernels",
   "mist_cuda_kernels_tests",
   "mist_cuda_loaded_engine",
@@ -38,7 +39,6 @@ members = [
   "mist_cuda_memory_layout_tests",
   "mist_cuda_model_server",
   "mist_cuda_model_server_tests",
-  "mist_cuda_readout_launches",
   "mist_cuda_ready_engine",
   "mist_cuda_serving_device",
   "mist_cuda_shard_quantization",
@@ -219,13 +219,13 @@ mist_cuda_forward_pass_builder = { path = "mist_cuda_forward_pass_builder" }
 mist_cuda_generation_server = { path = "mist_cuda_generation_server" }
 mist_cuda_gptq = { path = "mist_cuda_gptq" }
 mist_cuda_gptq_kernels = { path = "mist_cuda_gptq_kernels" }
+mist_cuda_hidden_state_readout_launches = { path = "mist_cuda_hidden_state_readout_launches" }
 mist_cuda_kernels = { path = "mist_cuda_kernels" }
 mist_cuda_kernels_tests = { path = "mist_cuda_kernels_tests" }
 mist_cuda_loaded_engine = { path = "mist_cuda_loaded_engine" }
 mist_cuda_memory_layout = { path = "mist_cuda_memory_layout" }
 mist_cuda_model_server = { path = "mist_cuda_model_server" }
 mist_cuda_model_server_tests = { path = "mist_cuda_model_server_tests" }
-mist_cuda_readout_launches = { path = "mist_cuda_readout_launches" }
 mist_cuda_ready_engine = { path = "mist_cuda_ready_engine" }
 mist_cuda_serving_device = { path = "mist_cuda_serving_device" }
 mist_cuda_shard_quantization = { path = "mist_cuda_shard_quantization" }

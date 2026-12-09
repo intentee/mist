@@ -1973,9 +1973,9 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_forward_pass_builder",
+ "mist_cuda_hidden_state_readout_launches",
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
- "mist_cuda_readout_launches",
  "mist_cuda_step_plan",
  "mist_decoder_layout",
  "mist_dense_float_dtype",
@@ -2002,10 +2002,10 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_forward_pass_builder",
+ "mist_cuda_hidden_state_readout_launches",
  "mist_cuda_kernels",
  "mist_cuda_kernels_tests",
  "mist_cuda_memory_layout",
- "mist_cuda_readout_launches",
  "mist_cuda_step_plan",
  "mist_decision_clef",
  "mist_decoder_layout",
@@ -2343,6 +2343,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_cuda_hidden_state_readout_launches"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_device_region",
+ "mist_cuda_kernels",
+ "mist_cuda_memory_layout",
+ "mist_readout_program",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_cuda_kernels"
 version = "0.1.0"
 dependencies = [
@@ -2484,17 +2495,6 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
-]
-
-[[package]]
-name = "mist_cuda_readout_launches"
-version = "0.1.0"
-dependencies = [
- "mist_cuda_device_region",
- "mist_cuda_kernels",
- "mist_cuda_memory_layout",
- "mist_readout_program",
- "thiserror",
 ]
 
 [[package]]

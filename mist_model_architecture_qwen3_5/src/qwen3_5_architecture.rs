@@ -78,7 +78,7 @@ pub struct Qwen3_5Architecture {
 impl Qwen3_5Architecture {
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ArchitectureError`] of an invalid decoder layout (a dimension zero or past its integer type, heads that do not group evenly, an NVFP4 input that is not whole blocks), of more experts per token than experts, or of a vision or multi-token-prediction width past u64.
+    /// Returns the [`Qwen3_5ArchitectureError`] of an invalid decoder layout (a dimension zero or past its integer type, heads that do not group evenly, an NVFP4 projection input that is not whole blocks), of an NVFP4 expert input that is not whole blocks, of more experts per token than experts, or of a vision or multi-token-prediction quantity past u64.
     pub fn adapted_decoder_layout_and_tensor_schemas(
         &self,
         adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
@@ -102,7 +102,7 @@ impl Qwen3_5Architecture {
 
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ArchitectureError`] of an invalid decoder layout (a dimension zero or past its integer type, heads that do not group evenly, an NVFP4 input that is not whole blocks), of more experts per token than experts, or of a vision or multi-token-prediction width past u64.
+    /// Returns the [`Qwen3_5ArchitectureError`] of an invalid decoder layout (a dimension zero or past its integer type, heads that do not group evenly, an NVFP4 projection input that is not whole blocks), of an NVFP4 expert input that is not whole blocks, of more experts per token than experts, or of a vision or multi-token-prediction quantity past u64.
     pub fn decoder_layout_and_tensor_schemas(
         &self,
     ) -> Result<DecoderLayoutAndTensorSchemas, Qwen3_5ArchitectureError> {

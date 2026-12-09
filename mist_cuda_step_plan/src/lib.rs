@@ -49,6 +49,6 @@ mod snapshot_save_at_offset;
 #[cfg(feature = "cuda")]
 pub mod step_metadata_region;
 #[cfg(feature = "cuda")]
-mod step_metadata_region_write;
+mod step_metadata_region_encoding;
 #[cfg(feature = "cuda")]
 pub mod step_plan;

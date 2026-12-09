@@ -154,10 +154,10 @@ pub enum CudaStepPlanError {
         region_byte_count: usize,
     },
     #[error(
-        "{written_byte_count} written bytes of step metadata exceed its span of {span_byte_count} bytes"
+        "the {encoded_byte_count}-byte encoded prefix of step metadata exceeds its span of {span_byte_count} bytes"
     )]
-    StepMetadataPastItsSpan {
-        written_byte_count: usize,
+    EncodedPrefixPastSpan {
+        encoded_byte_count: usize,
         span_byte_count: usize,
     },
     #[error(

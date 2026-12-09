@@ -4,9 +4,9 @@ use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_backend_cuda_tests::cuda_backend_tests_error::CudaBackendTestsError;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_cuda_hidden_state_readout_launches::cuda_hidden_state_readout_launches_error::CudaHiddenStateReadoutLaunchesError;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_cuda_readout_launches::cuda_readout_launches_error::CudaReadoutLaunchesError;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_stack::Qwen3_5LayerStack;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
@@ -53,8 +53,8 @@ fn readout_program_projecting_the_final_hidden_states_is_rejected() {
             &CudaHiddenStateReadout::Program(readout_program),
         ),
         Err(CudaBackendTestsError::BackendNotLoaded(
-            CudaBackendError::ReadoutLaunchesNotBuilt(
-                CudaReadoutLaunchesError::AffineOfFinalHiddenStateUnsupported {
+            CudaBackendError::HiddenStateReadoutLaunchesNotBuilt(
+                CudaHiddenStateReadoutLaunchesError::AffineOfFinalHiddenStateUnsupported {
                     instruction_index: 0
                 }
             )

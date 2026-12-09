@@ -5,7 +5,7 @@ use thiserror::Error;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 
 #[derive(Debug, Error)]
-pub enum CudaReadoutLaunchesError {
+pub enum CudaHiddenStateReadoutLaunchesError {
     #[error(
         "readout instruction {instruction_index} projects the BF16 final hidden states, which the readout kernels do not take"
     )]
@@ -20,7 +20,7 @@ pub enum CudaReadoutLaunchesError {
         read_instruction_index: usize,
     },
     #[error("a returned readout plane's width does not fit usize")]
-    PlaneWidthExceedsUsize(#[source] TryFromIntError),
+    ReturnedPlaneWidthExceedsUsize(#[source] TryFromIntError),
     #[error("a readout program launch is invalid at the row capacity of a readout chunk")]
     ProgramLaunchInvalid(#[source] CudaKernelsError),
     #[error("the width a readout program returns does not fit usize")]

@@ -6,11 +6,11 @@ use thiserror::Error;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_builder_error::CudaForwardPassBuilderError;
+use mist_cuda_hidden_state_readout_launches::cuda_hidden_state_readout_launches_error::CudaHiddenStateReadoutLaunchesError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
-use mist_cuda_readout_launches::cuda_readout_launches_error::CudaReadoutLaunchesError;
 use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
@@ -156,8 +156,8 @@ pub enum CudaBackendError {
         mid_segment_snapshot_count: usize,
         mid_segment_snapshot_capacity: NonZeroU32,
     },
-    #[error("the readout launches cannot be built from their regions")]
-    ReadoutLaunchesNotBuilt(#[source] CudaReadoutLaunchesError),
+    #[error("the hidden-state readout launches cannot be built from their regions")]
+    HiddenStateReadoutLaunchesNotBuilt(#[source] CudaHiddenStateReadoutLaunchesError),
     #[error("a readout chunk cannot be carved from its rows")]
     ReadoutChunkNotCarved(#[source] CudaDeviceRegionError),
     #[error("a readout chunk cannot be copied to the readout program's input rows")]

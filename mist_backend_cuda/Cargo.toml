@@ -15,9 +15,9 @@ cuda = [
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_forward_pass_builder",
+  "dep:mist_cuda_hidden_state_readout_launches",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_memory_layout",
-  "dep:mist_cuda_readout_launches",
   "dep:mist_cuda_step_plan",
   "dep:mist_decoder_layout",
   "dep:mist_dense_float_dtype",
@@ -34,8 +34,8 @@ cuda = [
   "dep:thiserror",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_forward_pass_builder/cuda",
+  "mist_cuda_hidden_state_readout_launches/cuda",
   "mist_cuda_kernels/cuda",
-  "mist_cuda_readout_launches/cuda",
   "mist_cuda_step_plan/cuda",
 ]
 
@@ -45,9 +45,9 @@ mist_backend = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_forward_pass_builder = { workspace = true, optional = true }
+mist_cuda_hidden_state_readout_launches = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_memory_layout = { workspace = true, optional = true }
-mist_cuda_readout_launches = { workspace = true, optional = true }
 mist_cuda_step_plan = { workspace = true, optional = true }
 mist_decoder_layout = { workspace = true, optional = true }
 mist_dense_float_dtype = { workspace = true, optional = true }

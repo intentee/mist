@@ -18,6 +18,9 @@ use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use mist_cuda_hidden_state_readout_launches::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
+use mist_cuda_hidden_state_readout_launches::cuda_readout_program_launches::CudaReadoutProgramLaunches;
+use mist_cuda_hidden_state_readout_launches::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
@@ -29,9 +32,6 @@ use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPlacement;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
-use mist_cuda_readout_launches::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
-use mist_cuda_readout_launches::cuda_readout_program_launches::CudaReadoutProgramLaunches;
-use mist_cuda_readout_launches::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 use mist_cuda_step_plan::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use mist_cuda_step_plan::cuda_sequence_slots::CudaSequenceSlots;
 use mist_cuda_step_plan::delta_rule_chunking::DeltaRuleChunking;
@@ -1103,20 +1103,20 @@ impl CudaBackend {
         self.mid_segment_snapshot_fragment_address_words(mid_segment_snapshot_saves)
             .and_then(|mid_segment_snapshot_fragment_address_words| {
                 metadata
-                    .written_step_metadata(
+                    .encoded_step_metadata(
                         &self.memory.workspace.metadata,
                         &mid_segment_snapshot_fragment_address_words,
                         step_metadata_bytes,
                     )
                     .map_err(CudaBackendError::StepMetadataNotEncoded)
             })
-            .and_then(|written_step_metadata| {
+            .and_then(|encoded_step_metadata| {
                 self.kernels
                     .device()
                     .copy_to_device(
                         &self.memory.workspace.metadata.span,
                         0,
-                        written_step_metadata,
+                        encoded_step_metadata,
                     )
                     .map_err(CudaBackendError::StepMetadataNotWritten)
             })

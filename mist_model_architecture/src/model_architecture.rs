@@ -16,7 +16,7 @@ pub trait ModelArchitecture: Debug + Sync {
 
     /// # Errors
     ///
-    /// Returns the [`ModelArchitectureError`] of an architecture whose KV cache width or bytes per token overflow.
+    /// Returns the [`ModelArchitectureError`] of an architecture whose layer count, key or value width, or KV cache elements or bytes per token overflow u64.
     fn kv_cache_bytes_per_token(&self) -> Result<u64, ModelArchitectureError>;
 
     /// # Errors
