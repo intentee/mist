@@ -77,19 +77,18 @@ where
         })
         .map_ok(
             |ReadyCudaEngine {
-                 status_router,
                  engine_thread,
+                 capacity_plan,
                  token_byte_table: _,
              }| MistServer {
-                router: status_router.merge(
-                    NativeDecisionApi {
-                        decision_gateway: DecisionGateway {
-                            engine_client: engine_thread.client(),
-                            decision_codec,
-                        },
-                    }
-                    .into_router(),
-                ),
+                capacity_plan,
+                model_api_router: NativeDecisionApi {
+                    decision_gateway: DecisionGateway {
+                        engine_client: engine_thread.client(),
+                        decision_codec,
+                    },
+                }
+                .into_router(),
                 engine_thread,
             },
         )

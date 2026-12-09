@@ -285,7 +285,6 @@ mist_http_load_generator = { path = "mist_http_load_generator" }
 mist_http_native = { path = "mist_http_native" }
 mist_http_native_decision = { path = "mist_http_native_decision" }
 mist_http_native_generation = { path = "mist_http_native_generation" }
-mist_http_native_tests = { path = "mist_http_native_tests" }
 mist_http_node_lifecycle = { path = "mist_http_node_lifecycle" }
 mist_http_openai = { path = "mist_http_openai" }
 mist_http_openai_tests = { path = "mist_http_openai_tests" }

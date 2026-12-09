@@ -10,6 +10,8 @@ use tokio::task;
 
 use mist_backend::backend::Backend;
 use mist_engine_thread::engine_thread::EngineThread;
+use mist_http_native::native_status_api::NativeStatusApi;
+use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::mist_server_error::MistServerError;
@@ -19,7 +21,8 @@ pub struct MistServer<
     TTokenConstraint: TokenConstraint<Error: Send + 'static> + Send + 'static,
 > {
     pub engine_thread: EngineThread<TBackend, TTokenConstraint>,
-    pub router: Router,
+    pub capacity_plan: CapacityPlan,
+    pub model_api_router: Router,
 }
 
 impl<TBackend, TTokenConstraint> MistServer<TBackend, TTokenConstraint>
@@ -29,7 +32,7 @@ where
 {
     /// # Errors
     ///
-    /// Returns the [`MistServerError`] of an announcement that the server serves which cannot be written, of an engine thread that ended with a failure or whose shutdown task cannot be joined, of a serving failure together with such an engine thread failure, or of an HTTP server that fails while serving, which axum documents it never does.
+    /// Returns the [`MistServerError`] of a capacity plan that cannot be serialized for the status API, of an announcement that the server serves which cannot be written, of an engine thread that ended with a failure or whose shutdown task cannot be joined, of a serving failure together with such an engine thread failure, or of an HTTP server that fails while serving, which axum documents it never does.
     pub async fn serve(
         self,
         listener: TcpListener,
@@ -38,17 +41,37 @@ where
     ) -> Result<TBackend, MistServerError<TBackend, TTokenConstraint::Error>> {
         let Self {
             engine_thread,
-            router,
+            capacity_plan,
+            model_api_router,
         } = self;
-        let serving_outcome =
-            future::ready(announce_serving().map_err(MistServerError::ServingNotAnnounced))
-                .and_then(|()| {
-                    axum::serve(listener, router)
-                        .with_graceful_shutdown(shutdown_signal)
-                        .into_future()
-                        .map_err(MistServerError::HttpServingFailed)
-                })
-                .await;
+        let status_api_engine_client = engine_thread.client();
+        let serving_outcome = future::ready(
+            capacity_plan
+                .json()
+                .map_err(MistServerError::CapacityPlanNotSerializable),
+        )
+        .and_then(|capacity_plan_json| {
+            future::ready(
+                announce_serving()
+                    .map_err(MistServerError::ServingNotAnnounced)
+                    .map(|()| capacity_plan_json),
+            )
+        })
+        .and_then(|capacity_plan_json| {
+            axum::serve(
+                listener,
+                NativeStatusApi {
+                    engine_client: status_api_engine_client,
+                    capacity_plan_json,
+                }
+                .into_router()
+                .merge(model_api_router),
+            )
+            .with_graceful_shutdown(shutdown_signal)
+            .into_future()
+            .map_err(MistServerError::HttpServingFailed)
+        })
+        .await;
         let engine_thread_outcome = task::spawn_blocking(move || engine_thread.shutdown())
             .await
             .map_err(MistServerError::EngineThreadShutdownTaskNotJoined)
