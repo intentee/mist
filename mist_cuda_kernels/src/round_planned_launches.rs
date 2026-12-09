@@ -1,4 +1,4 @@
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;

@@ -7,7 +7,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
-use mist_cuda_loaded_kernels::loaded_cuda_kernels_error::LoadedCudaKernelsError;
+use mist_cuda_kernel_family::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -569,9 +569,9 @@ pub enum CudaKernelsError {
     #[error("the NVFP4 projection tiles staged by TMA were launched without their tensor maps")]
     Nvfp4LinearTensorMapsAbsent,
     #[error("the kernels cannot be loaded")]
-    KernelsNotLoaded(#[source] LoadedCudaKernelsError<CudaKernel>),
+    KernelsNotLoaded(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
     #[error("the kernels cannot be unloaded")]
-    KernelsNotUnloaded(#[source] LoadedCudaKernelsError<CudaKernel>),
+    KernelsNotUnloaded(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
     #[error("the queued kernels did not complete")]
     QueuedKernelsNotCompleted { source: CudaDriverError },
     #[error("{kernel:?} did not complete")]
@@ -580,5 +580,5 @@ pub enum CudaKernelsError {
         source: CudaDriverError,
     },
     #[error("a kernel cannot be launched")]
-    KernelNotLaunched(#[source] LoadedCudaKernelsError<CudaKernel>),
+    KernelNotLaunched(#[source] LoadedCudaKernelFamilyError<CudaKernel>),
 }

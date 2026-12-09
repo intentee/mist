@@ -2322,7 +2322,7 @@ dependencies = [
  "mist_cuda_build",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
- "mist_cuda_loaded_kernels",
+ "mist_cuda_kernel_family",
  "mist_gptq",
  "mist_weight_quantization_grid",
  "serde_json",
@@ -2355,6 +2355,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_cuda_kernel_family"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_driver_api",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_kernel_family_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_build",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_family",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_cuda_kernels"
 version = "0.1.0"
 dependencies = [
@@ -2362,7 +2380,7 @@ dependencies = [
  "mist_cuda_build",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
- "mist_cuda_loaded_kernels",
+ "mist_cuda_kernel_family",
  "mist_delta_rule_token_gate",
  "mist_dtype_f8_e4m3",
  "mist_fp8_e4m3_token_quantization",
@@ -2382,9 +2400,9 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_gptq_kernels",
+ "mist_cuda_kernel_family",
+ "mist_cuda_kernel_family_tests",
  "mist_cuda_kernels",
- "mist_cuda_loaded_kernels",
- "mist_cuda_loaded_kernels_tests",
  "mist_delta_rule_token_gate",
  "mist_dtype",
  "mist_dtype_bf16",
@@ -2421,24 +2439,6 @@ dependencies = [
  "mist_token_byte_table",
  "mist_tokenizer_json",
  "mist_weight_upload_encoder",
- "thiserror",
-]
-
-[[package]]
-name = "mist_cuda_loaded_kernels"
-version = "0.1.0"
-dependencies = [
- "mist_cuda_driver_api",
- "thiserror",
-]
-
-[[package]]
-name = "mist_cuda_loaded_kernels_tests"
-version = "0.1.0"
-dependencies = [
- "mist_cuda_build",
- "mist_cuda_driver_api",
- "mist_cuda_loaded_kernels",
  "thiserror",
 ]
 

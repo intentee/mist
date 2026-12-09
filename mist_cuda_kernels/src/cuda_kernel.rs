@@ -1,8 +1,8 @@
 use std::ffi::CStr;
 
-use mist_cuda_loaded_kernels::cuda_kernel_image::CudaKernelImage;
-use mist_cuda_loaded_kernels::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
-use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
+use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
+use mist_cuda_kernel_family::dynamic_shared_memory_sizing::DynamicSharedMemorySizing;
+use mist_cuda_kernel_family::embedded_kernel_cubin::EmbeddedKernelCubin;
 
 include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
 
@@ -166,7 +166,7 @@ pub enum CudaKernel {
 }
 
 impl CudaKernel {
-    const fn dynamic_shared_memory(self) -> KernelDynamicSharedMemory {
+    const fn dynamic_shared_memory(self) -> DynamicSharedMemorySizing {
         if matches!(
             self,
             Self::AttendHeadsOverBf16KvCells
@@ -187,14 +187,14 @@ impl CudaKernel {
                 | Self::LinearMmaLargeRowGridTilesStagedByTma
                 | Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma
         ) {
-            KernelDynamicSharedMemory::SizedByModuleSymbol
+            DynamicSharedMemorySizing::ReadFromModuleSymbol
         } else {
-            KernelDynamicSharedMemory::Unused
+            DynamicSharedMemorySizing::Unused
         }
     }
 }
 
-impl LoadableCudaKernel for CudaKernel {
+impl CudaKernelFamily for CudaKernel {
     fn all() -> &'static [Self] {
         &[
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
@@ -266,8 +266,8 @@ impl LoadableCudaKernel for CudaKernel {
         ]
     }
 
-    fn image(self) -> CudaKernelImage {
-        CudaKernelImage {
+    fn image(self) -> EmbeddedKernelCubin {
+        EmbeddedKernelCubin {
             cubin: self.cubin(),
             function_name: self.function_name(),
             dynamic_shared_memory: self.dynamic_shared_memory(),
@@ -348,7 +348,7 @@ impl LoadableCudaKernel for CudaKernel {
 
 #[cfg(test)]
 mod tests {
-    use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
+    use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
 
     use super::CudaKernel;
 

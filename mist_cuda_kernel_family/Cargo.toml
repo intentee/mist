@@ -1,0 +1,20 @@
+[package]
+name = "mist_cuda_kernel_family"
+autotests = false
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = ["dep:mist_cuda_driver_api", "dep:thiserror", "mist_cuda_driver_api/cuda"]
+
+[dependencies]
+mist_cuda_driver_api = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true

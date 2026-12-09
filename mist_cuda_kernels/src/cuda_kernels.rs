@@ -5,8 +5,8 @@ use std::ptr;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
-use mist_cuda_loaded_kernels::loaded_cuda_kernels::LoadedCudaKernels;
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
@@ -83,7 +83,7 @@ use crate::write_kv_cells::WriteKvCells;
 #[derive(Debug)]
 pub struct CudaKernels {
     device: CudaDevice,
-    kernels: LoadedCudaKernels<CudaKernel>,
+    kernels: LoadedCudaKernelFamily<CudaKernel>,
     resident_thread_capacity: NonZeroU32,
 }
 
@@ -101,7 +101,7 @@ impl CudaKernels {
                     .map_err(CudaKernelsError::ResidentThreadCapacityNotQueried)
             })
             .and_then(|resident_thread_capacity| {
-                LoadedCudaKernels::load(&device)
+                LoadedCudaKernelFamily::load(&device)
                     .map_err(CudaKernelsError::KernelsNotLoaded)
                     .map(|kernels| Self {
                         device,

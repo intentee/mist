@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;

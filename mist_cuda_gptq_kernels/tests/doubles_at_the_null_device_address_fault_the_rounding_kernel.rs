@@ -8,7 +8,7 @@ use mist_cuda_gptq_kernels::cuda_gptq_kernels::CudaGptqKernels;
 use mist_cuda_gptq_kernels::cuda_gptq_kernels_error::CudaGptqKernelsError;
 use mist_cuda_gptq_kernels::gptq_kernel::GptqKernel;
 use mist_cuda_gptq_kernels::round_doubles_to_floats::RoundDoublesToFloats;
-use mist_cuda_loaded_kernels::loaded_cuda_kernels_error::LoadedCudaKernelsError;
+use mist_cuda_kernel_family::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 
 #[test]
 fn doubles_at_the_null_device_address_fault_the_rounding_kernel() {
@@ -29,7 +29,7 @@ fn doubles_at_the_null_device_address_fault_the_rounding_kernel() {
             }
         ),
         Err(CudaGptqKernelsError::KernelNotRun(
-            LoadedCudaKernelsError::KernelNotCompleted {
+            LoadedCudaKernelFamilyError::KernelNotCompleted {
                 kernel: GptqKernel::RoundDoublesToFloats,
                 source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 700 })
             }

@@ -1,8 +1,8 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-use mist_cuda_loaded_kernels::constants::THREADS_PER_WARP;
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::constants::THREADS_PER_WARP;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;

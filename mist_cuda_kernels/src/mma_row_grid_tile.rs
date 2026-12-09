@@ -1,9 +1,9 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-use mist_cuda_loaded_kernels::constants::THREADS_PER_WARP;
-use mist_cuda_loaded_kernels::launch_shape::LaunchShape;
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::constants::THREADS_PER_WARP;
+use mist_cuda_kernel_family::grid_and_block_dimensions::GridAndBlockDimensions;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::cuda_kernel::CudaKernel;
 
@@ -29,7 +29,7 @@ impl MmaRowGridTile {
 
         PlannedKernelLaunch {
             kernel,
-            shape: LaunchShape {
+            shape: GridAndBlockDimensions {
                 block_count_x: row_count.get().div_ceil(rows),
                 block_count_y: output_column_count.get().div_ceil(columns),
                 threads_per_block: warps.saturating_mul(THREADS_PER_WARP),

@@ -2,9 +2,9 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
 use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
-use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
 
 #[test]
 fn kernel_compilation_database_lists_every_kernel_source_once() {

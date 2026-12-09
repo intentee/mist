@@ -1,0 +1,28 @@
+use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
+use mist_cuda_kernel_family::dynamic_shared_memory_sizing::DynamicSharedMemorySizing;
+use mist_cuda_kernel_family::embedded_kernel_cubin::EmbeddedKernelCubin;
+
+include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TrappingKernel {
+    Trap,
+}
+
+impl CudaKernelFamily for TrappingKernel {
+    fn all() -> &'static [Self] {
+        &[Self::Trap]
+    }
+
+    fn image(self) -> EmbeddedKernelCubin {
+        EmbeddedKernelCubin {
+            cubin: include_bytes!(concat!(env!("OUT_DIR"), "/trap.cubin")),
+            function_name: kernel_function_name!("trap"),
+            dynamic_shared_memory: DynamicSharedMemorySizing::Unused,
+        }
+    }
+
+    fn ordinal(self) -> usize {
+        0
+    }
+}

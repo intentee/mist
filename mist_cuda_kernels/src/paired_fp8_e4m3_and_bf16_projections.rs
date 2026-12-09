@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::constants::BF16_ELEMENT_BYTES;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;

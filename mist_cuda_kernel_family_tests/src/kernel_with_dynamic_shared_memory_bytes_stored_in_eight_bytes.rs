@@ -1,0 +1,33 @@
+use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
+use mist_cuda_kernel_family::dynamic_shared_memory_sizing::DynamicSharedMemorySizing;
+use mist_cuda_kernel_family::embedded_kernel_cubin::EmbeddedKernelCubin;
+
+include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KernelWithDynamicSharedMemoryBytesStoredInEightBytes {
+    SizedInEightBytes,
+}
+
+impl CudaKernelFamily for KernelWithDynamicSharedMemoryBytesStoredInEightBytes {
+    fn all() -> &'static [Self] {
+        &[Self::SizedInEightBytes]
+    }
+
+    fn image(self) -> EmbeddedKernelCubin {
+        EmbeddedKernelCubin {
+            cubin: include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/dynamic_shared_memory_bytes_stored_in_eight_bytes.cubin"
+            )),
+            function_name: kernel_function_name!(
+                "dynamic_shared_memory_bytes_stored_in_eight_bytes"
+            ),
+            dynamic_shared_memory: DynamicSharedMemorySizing::ReadFromModuleSymbol,
+        }
+    }
+
+    fn ordinal(self) -> usize {
+        0
+    }
+}

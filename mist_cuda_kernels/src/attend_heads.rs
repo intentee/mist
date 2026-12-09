@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_loaded_kernels::launch_shape::LaunchShape;
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::grid_and_block_dimensions::GridAndBlockDimensions;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::attention_kernel_choice::AttentionKernelChoice;
 use crate::attention_key_splits::AttentionKeySplits;
@@ -131,7 +131,7 @@ impl AttendHeads {
         if query_tile_count == token_count {
             PlannedKernelLaunch {
                 kernel: element.decode_round_attention_kernel(),
-                shape: LaunchShape {
+                shape: GridAndBlockDimensions {
                     block_count_x,
                     block_count_y: key_value_head_count.get().saturating_mul(
                         ATTENTION_TILING.row_blocks_per_query_tile_and_key_value_head(
@@ -151,7 +151,7 @@ impl AttendHeads {
 
             PlannedKernelLaunch {
                 kernel,
-                shape: LaunchShape {
+                shape: GridAndBlockDimensions {
                     block_count_x,
                     block_count_y: key_value_head_count.get().saturating_mul(
                         ATTENTION_TILING

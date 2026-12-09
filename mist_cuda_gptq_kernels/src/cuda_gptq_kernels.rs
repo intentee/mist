@@ -1,8 +1,8 @@
 use std::ffi::c_void;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_loaded_kernels::loaded_cuda_kernels::LoadedCudaKernels;
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
 use crate::cholesky_block::CholeskyBlock;
@@ -15,7 +15,7 @@ use crate::sweep_gptq_column_block::SweepGptqColumnBlock;
 
 #[derive(Debug)]
 pub struct CudaGptqKernels {
-    kernels: LoadedCudaKernels<GptqKernel>,
+    kernels: LoadedCudaKernelFamily<GptqKernel>,
 }
 
 impl CudaGptqKernels {
@@ -23,7 +23,7 @@ impl CudaGptqKernels {
     ///
     /// Returns the [`CudaGptqKernelsError`] of a context that cannot be made current, of a module the driver does not load or of a kernel function missing from it.
     pub fn load(device: &CudaDevice) -> Result<Self, CudaGptqKernelsError> {
-        LoadedCudaKernels::load(device)
+        LoadedCudaKernelFamily::load(device)
             .map(|kernels| Self { kernels })
             .map_err(CudaGptqKernelsError::KernelsNotLoaded)
     }

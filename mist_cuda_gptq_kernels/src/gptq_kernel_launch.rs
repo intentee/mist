@@ -1,5 +1,5 @@
-use mist_cuda_loaded_kernels::launch_shape::LaunchShape;
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::grid_and_block_dimensions::GridAndBlockDimensions;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
 use crate::cholesky_block::CholeskyBlock;
@@ -25,7 +25,7 @@ impl GptqKernelLaunch {
         match self {
             Self::AccumulateGptqBlockErrorsIntoPendingUpdates(arguments) => PlannedKernelLaunch {
                 kernel: GptqKernel::AccumulateGptqBlockErrorsIntoPendingUpdates,
-                shape: LaunchShape {
+                shape: GridAndBlockDimensions {
                     block_count_x: arguments.tile_count(),
                     block_count_y: 1,
                     threads_per_block: GPTQ_KERNEL_SHAPES.gptq_pending_update_threads_per_block,
@@ -33,7 +33,7 @@ impl GptqKernelLaunch {
             },
             Self::FactorCholeskyDiagonalBlock(_) => PlannedKernelLaunch {
                 kernel: GptqKernel::FactorCholeskyDiagonalBlock,
-                shape: LaunchShape {
+                shape: GridAndBlockDimensions {
                     block_count_x: 1,
                     block_count_y: 1,
                     threads_per_block: GPTQ_KERNEL_SHAPES.cholesky_block_columns,
@@ -42,7 +42,7 @@ impl GptqKernelLaunch {
             Self::RoundDoublesToFloats(RoundDoublesToFloats { element_count, .. }) => {
                 PlannedKernelLaunch {
                     kernel: GptqKernel::RoundDoublesToFloats,
-                    shape: LaunchShape {
+                    shape: GridAndBlockDimensions {
                         block_count_x: element_count
                             .get()
                             .div_ceil(GPTQ_KERNEL_SHAPES.round_doubles_threads_per_block),
@@ -53,7 +53,7 @@ impl GptqKernelLaunch {
             }
             Self::SolveCholeskyPanel(block) => PlannedKernelLaunch {
                 kernel: GptqKernel::SolveCholeskyPanel,
-                shape: LaunchShape {
+                shape: GridAndBlockDimensions {
                     block_count_x: block
                         .trailing_column_count()
                         .div_ceil(GPTQ_KERNEL_SHAPES.cholesky_panel_threads_per_block),
@@ -63,7 +63,7 @@ impl GptqKernelLaunch {
             },
             Self::SweepGptqColumnBlock(arguments) => PlannedKernelLaunch {
                 kernel: arguments.kernel(),
-                shape: LaunchShape {
+                shape: GridAndBlockDimensions {
                     block_count_x: arguments
                         .row_count
                         .get()
@@ -79,7 +79,7 @@ impl GptqKernelLaunch {
 
                 PlannedKernelLaunch {
                     kernel: GptqKernel::UpdateCholeskyTrailingRows,
-                    shape: LaunchShape {
+                    shape: GridAndBlockDimensions {
                         block_count_x: tiles_per_side.saturating_mul(tiles_per_side),
                         block_count_y: 1,
                         threads_per_block: GPTQ_KERNEL_SHAPES.cholesky_trailing_threads_per_block,

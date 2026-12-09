@@ -1,9 +1,9 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-use mist_cuda_loaded_kernels::constants::THREADS_PER_WARP;
-use mist_cuda_loaded_kernels::launch_shape::LaunchShape;
-use mist_cuda_loaded_kernels::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_kernel_family::constants::THREADS_PER_WARP;
+use mist_cuda_kernel_family::grid_and_block_dimensions::GridAndBlockDimensions;
+use mist_cuda_kernel_family::planned_kernel_launch::PlannedKernelLaunch;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::ATTENTION_TILING;
@@ -331,7 +331,7 @@ impl FixedLaunchShape {
 
         PlannedKernelLaunch {
             kernel,
-            shape: LaunchShape {
+            shape: GridAndBlockDimensions {
                 block_count_x,
                 block_count_y,
                 threads_per_block,
@@ -427,7 +427,7 @@ impl FixedLaunchShape {
             {
                 PlannedKernelLaunch {
                     kernel: row_tiles_kernel,
-                    shape: LaunchShape {
+                    shape: GridAndBlockDimensions {
                         block_count_x: row_count.get().div_ceil(PROJECTION_TILE.rows),
                         block_count_y: column_block_count,
                         threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),

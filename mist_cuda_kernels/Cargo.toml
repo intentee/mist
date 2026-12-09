@@ -15,7 +15,7 @@ cuda = [
   "dep:mist_attention_query_tile",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
-  "dep:mist_cuda_loaded_kernels",
+  "dep:mist_cuda_kernel_family",
   "dep:mist_delta_rule_token_gate",
   "dep:mist_highest_vocabulary_logit_row",
   "dep:mist_nvfp4_row_bytes",
@@ -23,14 +23,14 @@ cuda = [
   "dep:mist_segment_chunk",
   "dep:thiserror",
   "mist_cuda_driver_api/cuda",
-  "mist_cuda_loaded_kernels/cuda",
+  "mist_cuda_kernel_family/cuda",
 ]
 
 [dependencies]
 mist_attention_query_tile = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
-mist_cuda_loaded_kernels = { workspace = true, optional = true }
+mist_cuda_kernel_family = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }
 mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }

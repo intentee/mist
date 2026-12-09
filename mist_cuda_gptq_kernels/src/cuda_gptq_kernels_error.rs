@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use mist_cuda_loaded_kernels::loaded_cuda_kernels_error::LoadedCudaKernelsError;
+use mist_cuda_kernel_family::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
 
 use crate::gptq_buffer_argument::GptqBufferArgument;
 use crate::gptq_kernel::GptqKernel;
@@ -67,9 +67,9 @@ pub enum CudaGptqKernelsError {
     #[error("the bytes the {argument:?} buffer must hold do not fit usize")]
     BufferRequiredByteCountOverflow { argument: GptqBufferArgument },
     #[error("a GPTQ kernel cannot be run")]
-    KernelNotRun(#[source] LoadedCudaKernelsError<GptqKernel>),
+    KernelNotRun(#[source] LoadedCudaKernelFamilyError<GptqKernel>),
     #[error("the GPTQ kernels cannot be loaded")]
-    KernelsNotLoaded(#[source] LoadedCudaKernelsError<GptqKernel>),
+    KernelsNotLoaded(#[source] LoadedCudaKernelFamilyError<GptqKernel>),
     #[error("the GPTQ kernels cannot be unloaded")]
-    KernelsNotUnloaded(#[source] LoadedCudaKernelsError<GptqKernel>),
+    KernelsNotUnloaded(#[source] LoadedCudaKernelFamilyError<GptqKernel>),
 }

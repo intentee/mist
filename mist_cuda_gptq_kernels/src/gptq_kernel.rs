@@ -1,18 +1,18 @@
-use mist_cuda_loaded_kernels::cuda_kernel_image::CudaKernelImage;
-use mist_cuda_loaded_kernels::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
-use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
+use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
+use mist_cuda_kernel_family::dynamic_shared_memory_sizing::DynamicSharedMemorySizing;
+use mist_cuda_kernel_family::embedded_kernel_cubin::EmbeddedKernelCubin;
 
 include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
 
 macro_rules! loadable_gptq_kernels {
     ([$($variant:ident => $kernel_name:tt),* $(,)?]) => {
-        impl LoadableCudaKernel for GptqKernel {
+        impl CudaKernelFamily for GptqKernel {
             fn all() -> &'static [Self] {
                 &[$(Self::$variant,)*]
             }
 
-            fn image(self) -> CudaKernelImage {
-                CudaKernelImage {
+            fn image(self) -> EmbeddedKernelCubin {
+                EmbeddedKernelCubin {
                     cubin: match self {
                         $(Self::$variant => {
                             include_bytes!(concat!(env!("OUT_DIR"), "/", $kernel_name, ".cubin"))
@@ -21,7 +21,7 @@ macro_rules! loadable_gptq_kernels {
                     function_name: match self {
                         $(Self::$variant => kernel_function_name!($kernel_name),)*
                     },
-                    dynamic_shared_memory: KernelDynamicSharedMemory::Unused,
+                    dynamic_shared_memory: DynamicSharedMemorySizing::Unused,
                 }
             }
 
@@ -55,7 +55,7 @@ pub enum GptqKernel {
 
 #[cfg(test)]
 mod tests {
-    use mist_cuda_loaded_kernels::loadable_cuda_kernel::LoadableCudaKernel;
+    use mist_cuda_kernel_family::cuda_kernel_family::CudaKernelFamily;
 
     use super::GptqKernel;
 
