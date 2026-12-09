@@ -1932,6 +1932,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_paged_attention_kernels",
  "mist_cuda_step_metadata_builder",
+ "mist_cuda_whole_vocabulary_argmax_per_token_chunk",
  "mist_dense_float_dtype",
  "mist_device_profile",
  "mist_dtype",
@@ -2584,7 +2585,6 @@ dependencies = [
 name = "mist_cuda_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_argmax_slice_reduction",
  "mist_batch_dimension_expressions",
  "mist_cuda_activation_quantization_kernels",
  "mist_cuda_cubin_kernel_launcher",
@@ -2595,7 +2595,6 @@ dependencies = [
  "mist_cuda_gated_delta_rule_kernels",
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_cuda_kernel_families",
- "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_paged_attention_kernels",
  "mist_cuda_quantization_calibration_kernels",
@@ -2946,6 +2945,20 @@ dependencies = [
  "mist_serving_capacity_plan",
  "mist_token_byte_table",
  "mist_token_constraint_llguidance",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_whole_vocabulary_argmax_per_token_chunk"
+version = "0.1.0"
+dependencies = [
+ "mist_argmax_slice_reduction",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dense_projection_kernels",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_families",
+ "mist_cuda_logit_argmax_kernels",
  "thiserror",
 ]
 

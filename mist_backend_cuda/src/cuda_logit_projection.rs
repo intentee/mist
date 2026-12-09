@@ -4,14 +4,14 @@ use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::cuda_step_capacity::CudaStepCapacity;
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_dense_projection_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
-use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
+use mist_cuda_whole_vocabulary_argmax_per_token_chunk::whole_vocabulary_argmax_per_token_chunk::WholeVocabularyArgmaxPerTokenChunk;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 
 use crate::cuda_backend_error::CudaBackendError;
 
 #[derive(Clone, Copy, Debug)]
 pub enum CudaLogitProjection {
-    Enabled(ChunkedLogitProjection),
+    Enabled(WholeVocabularyArgmaxPerTokenChunk),
     Disabled,
 }
 
@@ -33,7 +33,7 @@ impl CudaLogitProjection {
                 logits,
                 vocabulary_token_bits,
                 highest_logits,
-            } => ChunkedLogitProjection::new(
+            } => WholeVocabularyArgmaxPerTokenChunk::new(
                 LinearRows {
                     input_rows: workspace.readout_rows,
                     weight: rows,

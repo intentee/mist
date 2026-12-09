@@ -64,6 +64,7 @@ members = [
   "mist_cuda_step_metadata_builder",
   "mist_cuda_swiglu_kernels",
   "mist_cuda_warmed_up_engine_thread",
+  "mist_cuda_whole_vocabulary_argmax_per_token_chunk",
   "mist_decision_clef",
   "mist_decision_clef_tests",
   "mist_decision_decision2",
@@ -271,6 +272,7 @@ mist_cuda_single_layer_streaming = { path = "mist_cuda_single_layer_streaming" }
 mist_cuda_step_metadata_builder = { path = "mist_cuda_step_metadata_builder" }
 mist_cuda_swiglu_kernels = { path = "mist_cuda_swiglu_kernels" }
 mist_cuda_warmed_up_engine_thread = { path = "mist_cuda_warmed_up_engine_thread" }
+mist_cuda_whole_vocabulary_argmax_per_token_chunk = { path = "mist_cuda_whole_vocabulary_argmax_per_token_chunk" }
 mist_decision_clef = { path = "mist_decision_clef" }
 mist_decision_clef_tests = { path = "mist_decision_clef_tests" }
 mist_decision_decision2 = { path = "mist_decision_decision2" }

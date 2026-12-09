@@ -14,6 +14,7 @@ use mist_cuda_forward_pass_builder::cuda_forward_pass_builder_error::CudaForward
 use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_step_metadata_builder::cuda_step_plan_error::CudaStepPlanError;
+use mist_cuda_whole_vocabulary_argmax_per_token_chunk::whole_vocabulary_argmax_per_token_chunk_error::WholeVocabularyArgmaxPerTokenChunkError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_weight_upload_encoder::weight_upload_encoder_error::WeightUploadEncoderError;
 
@@ -65,9 +66,9 @@ pub enum CudaBackendError {
     #[error("the readout program of a step fails")]
     ReadoutProgramFailed(#[source] CudaKernelsError),
     #[error("a logit chunk of a step fails")]
-    LogitChunkFailed(#[source] CudaKernelsError),
+    LogitChunkFailed(#[source] WholeVocabularyArgmaxPerTokenChunkError),
     #[error("the highest vocabulary logits of a logit chunk cannot be found")]
-    HighestVocabularyLogitRowsFailed(#[source] CudaKernelsError),
+    HighestVocabularyLogitRowsFailed(#[source] WholeVocabularyArgmaxPerTokenChunkError),
     #[error("the highest logit rows of a logit chunk do not fit u32")]
     HighestLogitRowCountExceedsU32(#[source] TryFromIntError),
     #[error("the highest vocabulary logits read from the device cannot be decoded")]
@@ -84,7 +85,7 @@ pub enum CudaBackendError {
     #[error("the launches of the forward pass cannot be built")]
     ForwardPassNotBuilt(#[source] CudaForwardPassBuilderError),
     #[error("a logit projection launch is invalid at the step capacity")]
-    LogitProjectionLaunchInvalid(#[source] CudaKernelsError),
+    LogitProjectionLaunchInvalid(#[source] WholeVocabularyArgmaxPerTokenChunkError),
     #[error("a readout gather launch is invalid at the step capacity")]
     ReadoutGatherLaunchInvalid(#[source] CudaKernelsError),
     #[error("the kernels of the backend cannot be unloaded")]

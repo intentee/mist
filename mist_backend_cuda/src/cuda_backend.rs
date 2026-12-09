@@ -31,7 +31,6 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
-use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
 use mist_cuda_step_metadata_builder::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use mist_cuda_step_metadata_builder::cuda_sequence_slots::CudaSequenceSlots;
 use mist_cuda_step_metadata_builder::delta_rule_chunking::DeltaRuleChunking;
@@ -44,6 +43,7 @@ use mist_cuda_step_metadata_builder::round_readout::RoundReadout;
 use mist_cuda_step_metadata_builder::round_segment::RoundSegment;
 use mist_cuda_step_metadata_builder::sequence_segment::SequenceSegment;
 use mist_cuda_step_metadata_builder::step_plan::StepPlan;
+use mist_cuda_whole_vocabulary_argmax_per_token_chunk::whole_vocabulary_argmax_per_token_chunk::WholeVocabularyArgmaxPerTokenChunk;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -744,7 +744,7 @@ impl CudaBackend {
 
     fn read_out_highest_vocabulary_logits(
         &self,
-        logit_projection: &ChunkedLogitProjection,
+        logit_projection: &WholeVocabularyArgmaxPerTokenChunk,
         first_highest_logit_chunk_row: usize,
         highest_logit_readouts: &[RoundReadout],
         highest_readouts: &mut BTreeMap<ReadoutKey, HighestLogit>,
@@ -792,7 +792,7 @@ impl CudaBackend {
 
     fn read_out_logit_chunk(
         &self,
-        logit_projection: &ChunkedLogitProjection,
+        logit_projection: &WholeVocabularyArgmaxPerTokenChunk,
         full_readouts: &[RoundReadout],
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
     ) -> Result<(), CudaBackendError> {

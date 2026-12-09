@@ -1,7 +1,4 @@
 #![cfg(feature = "cuda")]
 
 mod a_round_whose_tokens_exceed_the_step_capacity_is_rejected_by_the_launch_list;
-mod highest_logit_rows_exceeding_the_chunk_capacity_are_rejected;
 mod kernel_launch_whose_buffers_cannot_hold_the_step_capacity_is_rejected;
-mod logit_chunk_rows_exceeding_the_chunk_capacity_are_rejected;
-mod logit_chunk_rows_outside_the_input_rows_are_rejected;

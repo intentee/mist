@@ -1,6 +1,4 @@
 #[cfg(feature = "cuda")]
-pub mod chunked_logit_projection;
-#[cfg(feature = "cuda")]
 pub mod cuda_kernels_error;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch;

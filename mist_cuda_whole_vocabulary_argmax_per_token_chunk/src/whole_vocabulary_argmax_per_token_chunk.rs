@@ -9,10 +9,10 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_argmax_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 
-use crate::cuda_kernels_error::CudaKernelsError;
+use crate::whole_vocabulary_argmax_per_token_chunk_error::WholeVocabularyArgmaxPerTokenChunkError;
 
 #[derive(Clone, Copy, Debug)]
-pub struct ChunkedLogitProjection {
+pub struct WholeVocabularyArgmaxPerTokenChunk {
     projection: LinearRows,
     weight_dtype: LogitProjectionWeightDtype,
     input_row_byte_count: usize,
@@ -21,16 +21,16 @@ pub struct ChunkedLogitProjection {
     logit_row_byte_count: usize,
 }
 
-impl ChunkedLogitProjection {
+impl WholeVocabularyArgmaxPerTokenChunk {
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a projection whose rows, weight or logits cannot hold a chunk of its row count, of vocabulary token bits or highest logits that cannot hold a chunk's highest logits, or of an input width that does not fit usize.
+    /// Returns the [`WholeVocabularyArgmaxPerTokenChunkError`] of a projection whose rows, weight or logits cannot hold a chunk of its row count, of vocabulary token bits or highest logits that cannot hold a chunk's highest logits, or of an input width that does not fit usize.
     pub fn new(
         projection: LinearRows,
         weight_dtype: LogitProjectionWeightDtype,
         vocabulary_token_bits: CudaDeviceRegion,
         highest_logits: CudaDeviceRegion,
-    ) -> Result<Self, CudaKernelsError> {
+    ) -> Result<Self, WholeVocabularyArgmaxPerTokenChunkError> {
         let launch = Self::launch_of(weight_dtype, projection);
         let fixed_shape = launch.fixed_launch_shape();
 
@@ -43,19 +43,20 @@ impl ChunkedLogitProjection {
         };
         launch
             .validate(fixed_shape)
-            .map_err(CudaKernelsError::LogitProjectionRejected)
+            .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitProjectionRejected)
             .and_then(|()| {
                 highest_logit_rows
                     .validate()
-                    .map_err(CudaKernelsError::HighestLogitRowsRejected)
+                    .map_err(WholeVocabularyArgmaxPerTokenChunkError::HighestLogitRowsRejected)
             })
             .and_then(|()| {
-                usize::try_from(projection.input_column_count.get())
-                    .map_err(CudaKernelsError::LogitInputColumnCountExceedsUsize)
+                usize::try_from(projection.input_column_count.get()).map_err(
+                    WholeVocabularyArgmaxPerTokenChunkError::LogitInputColumnCountExceedsUsize,
+                )
             })
             .and_then(|input_column_count| {
                 usize::try_from(projection.output_column_count.get())
-                    .map_err(CudaKernelsError::LogitRowWidthExceedsUsize)
+                    .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitRowWidthExceedsUsize)
                     .map(|logit_row_width| Self {
                         projection,
                         weight_dtype,
@@ -69,24 +70,24 @@ impl ChunkedLogitProjection {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of rows past the chunk's capacity or outside its logits, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`KernelFamilies::await_queued_kernels`] waits for it.
+    /// Returns the [`WholeVocabularyArgmaxPerTokenChunkError`] of rows past the chunk's capacity or outside its logits, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`KernelFamilies::await_queued_kernels`] waits for it.
     pub fn find_highest_vocabulary_logits(
         &self,
         kernels: &KernelFamilies,
         first_chunk_row: usize,
         row_count: NonZeroU32,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), WholeVocabularyArgmaxPerTokenChunkError> {
         let chunk_row_capacity = self.projection.row_count;
 
         usize::try_from(row_count.get())
-            .map_err(CudaKernelsError::HighestLogitRowCountExceedsUsize)
+            .map_err(WholeVocabularyArgmaxPerTokenChunkError::HighestLogitRowCountExceedsUsize)
             .and_then(|highest_row_count| {
                 usize::try_from(chunk_row_capacity.get())
-                    .map_err(CudaKernelsError::LogitChunkRowCapacityExceedsUsize)
+                    .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitChunkRowCapacityExceedsUsize)
                     .and_then(|capacity| {
                         (first_chunk_row.saturating_add(highest_row_count) <= capacity)
                             .then_some(highest_row_count)
-                            .ok_or(CudaKernelsError::HighestLogitRowsExceedChunkCapacity {
+                            .ok_or(WholeVocabularyArgmaxPerTokenChunkError::HighestLogitRowsExceedChunkCapacity {
                                 first_chunk_row,
                                 row_count,
                                 chunk_row_capacity,
@@ -116,7 +117,7 @@ impl ChunkedLogitProjection {
                                 ..self.highest_logit_rows
                             })
                     })
-                    .map_err(CudaKernelsError::HighestLogitRowsOutsideLogitChunk)
+                    .map_err(WholeVocabularyArgmaxPerTokenChunkError::HighestLogitRowsOutsideLogitChunk)
             })
             .and_then(|highest_rows| {
                 let logit_argmax = kernels.logit_argmax();
@@ -127,7 +128,7 @@ impl ChunkedLogitProjection {
                         highest_rows,
                         logit_argmax.planned_launch(&highest_rows),
                     )
-                    .map_err(CudaKernelsError::LogitArgmaxKernelNotLaunched)
+                    .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitArgmaxKernelNotLaunched)
             })
     }
 
@@ -138,13 +139,13 @@ impl ChunkedLogitProjection {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a chunk with more rows than the logits hold or with rows outside the input rows, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`KernelFamilies::await_queued_kernels`] waits for it.
+    /// Returns the [`WholeVocabularyArgmaxPerTokenChunkError`] of a chunk with more rows than the logits hold or with rows outside the input rows, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`KernelFamilies::await_queued_kernels`] waits for it.
     pub fn launch_chunk(
         &self,
         kernels: &KernelFamilies,
         first_input_row: usize,
         row_count: NonZeroU32,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), WholeVocabularyArgmaxPerTokenChunkError> {
         let LinearRows {
             input_rows,
             row_count: chunk_row_capacity,
@@ -153,13 +154,16 @@ impl ChunkedLogitProjection {
 
         (row_count <= chunk_row_capacity)
             .then_some(())
-            .ok_or(CudaKernelsError::LogitChunkRowsExceedChunkCapacity {
-                row_count,
-                chunk_row_capacity,
-            })
+            .ok_or(
+                WholeVocabularyArgmaxPerTokenChunkError::LogitChunkRowsExceedChunkCapacity {
+                    row_count,
+                    chunk_row_capacity,
+                },
+            )
             .and_then(|()| {
-                usize::try_from(row_count.get())
-                    .map_err(CudaKernelsError::LogitChunkRowCountExceedsUsize)
+                usize::try_from(row_count.get()).map_err(
+                    WholeVocabularyArgmaxPerTokenChunkError::LogitChunkRowCountExceedsUsize,
+                )
             })
             .and_then(|chunk_rows| {
                 input_rows
@@ -167,7 +171,7 @@ impl ChunkedLogitProjection {
                         first_input_row.saturating_mul(self.input_row_byte_count),
                         chunk_rows.saturating_mul(self.input_row_byte_count),
                     )
-                    .map_err(CudaKernelsError::LogitChunkOutsideInputRows)
+                    .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitChunkOutsideInputRows)
             })
             .and_then(|chunk_input_rows| {
                 let chunk = LinearRows {
@@ -185,7 +189,7 @@ impl ChunkedLogitProjection {
                         &launch,
                         launch.planned_launch(self.fixed_shape),
                     )
-                    .map_err(CudaKernelsError::LogitChunkNotLaunched)
+                    .map_err(WholeVocabularyArgmaxPerTokenChunkError::LogitChunkNotLaunched)
             })
     }
 
