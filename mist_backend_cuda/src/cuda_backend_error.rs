@@ -12,7 +12,7 @@ use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_builder_error::CudaForwardPassBuilderError;
 use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_launch_list::launch_list_error::LaunchListError;
 use mist_cuda_step_metadata_builder::cuda_step_plan_error::CudaStepPlanError;
 use mist_cuda_whole_vocabulary_argmax_per_token_chunk::whole_vocabulary_argmax_per_token_chunk_error::WholeVocabularyArgmaxPerTokenChunkError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
@@ -53,7 +53,7 @@ pub enum CudaBackendError {
     #[error("the device of the backend cannot be closed")]
     DeviceNotClosed(#[source] CudaDriverError),
     #[error("the forward pass of a round cannot be queued")]
-    ForwardPassNotEnqueued(#[source] CudaKernelsError),
+    ForwardPassNotEnqueued(#[source] LaunchListError),
     #[error(
         "the forward pass purpose lays out memory as {needed_layout_scope:?}, but the backend is loaded as {loaded_layout_scope:?}"
     )]
@@ -62,9 +62,9 @@ pub enum CudaBackendError {
         needed_layout_scope: CudaLayoutScope,
     },
     #[error("the readout gather of a round cannot be queued")]
-    ReadoutGatherFailed(#[source] CudaKernelsError),
+    ReadoutGatherFailed(#[source] LaunchListError),
     #[error("the readout program of a step fails")]
-    ReadoutProgramFailed(#[source] CudaKernelsError),
+    ReadoutProgramFailed(#[source] LaunchListError),
     #[error("a logit chunk of a step fails")]
     LogitChunkFailed(#[source] WholeVocabularyArgmaxPerTokenChunkError),
     #[error("the highest vocabulary logits of a logit chunk cannot be found")]
@@ -87,7 +87,7 @@ pub enum CudaBackendError {
     #[error("a logit projection launch is invalid at the step capacity")]
     LogitProjectionLaunchInvalid(#[source] WholeVocabularyArgmaxPerTokenChunkError),
     #[error("a readout gather launch is invalid at the step capacity")]
-    ReadoutGatherLaunchInvalid(#[source] CudaKernelsError),
+    ReadoutGatherLaunchInvalid(#[source] LaunchListError),
     #[error("the kernels of the backend cannot be unloaded")]
     KernelsNotUnloaded(#[source] KernelFamiliesError),
     #[error(

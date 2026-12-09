@@ -7,10 +7,10 @@ use mist_cuda_dense_projection_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_dense_projection_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
-use mist_cuda_kernels::kernel_launch::KernelLaunch;
-use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_linear_rows_case::Nvfp4LinearRowsCase;
+use mist_cuda_launch_list::kernel_launch::KernelLaunch;
+use mist_cuda_launch_list::launch_list_recorder::LaunchListRecorder;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 
@@ -42,7 +42,7 @@ fn nvfp4_linear_rows_sharing_their_input_in_a_launch_list_equal_their_tensor_cor
         delta_rule_chunks: NonZeroU32::MIN,
         convolution_token_chunks: NonZeroU32::MIN,
     };
-    let mut launch_list_builder = KernelLaunchListBuilder::new(counts);
+    let mut launch_list_recorder = LaunchListRecorder::new(counts);
     let launched_allocations = [&first_case, &second_case].map(
         |Nvfp4LinearRowsCase {
              token_rows,
@@ -65,7 +65,7 @@ fn nvfp4_linear_rows_sharing_their_input_in_a_launch_list_equal_their_tensor_cor
                 )
                 .unwrap();
 
-            launch_list_builder
+            launch_list_recorder
                 .push(KernelLaunch::DenseProjection(Box::new(
                     DenseProjectionLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
                         input_rows: shared_input.regions(),
@@ -92,7 +92,7 @@ fn nvfp4_linear_rows_sharing_their_input_in_a_launch_list_equal_their_tensor_cor
         },
     );
 
-    launch_list_builder
+    launch_list_recorder
         .finish()
         .launch_all_and_await(&kernels, counts)
         .unwrap();

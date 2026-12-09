@@ -9,9 +9,9 @@ use mist_cuda_dense_projection_kernels::affine_rows::AffineRows;
 use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernels::kernel_launch::KernelLaunch;
-use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
-use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
+use mist_cuda_launch_list::kernel_launch::KernelLaunch;
+use mist_cuda_launch_list::launch_list::LaunchList;
+use mist_cuda_launch_list::launch_list_recorder::LaunchListRecorder;
 use mist_cuda_normalization_kernels::layer_norm_rows::LayerNormRows;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_decision_head_program_ir::readout_plane::ReadoutPlane;
@@ -23,7 +23,7 @@ use crate::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 
 #[derive(Clone, Debug)]
 pub struct CudaReadoutProgramLaunches {
-    pub kernel_launch_list: KernelLaunchList<ReadoutProgramCountExpression>,
+    pub kernel_launch_list: LaunchList<ReadoutProgramCountExpression>,
     pub final_hidden_state_rows: CudaDeviceRegion,
     pub returned_planes: Vec<CudaReturnedReadoutPlane>,
     pub returned_width: usize,
@@ -46,10 +46,10 @@ impl CudaReadoutProgramLaunches {
             .iter()
             .enumerate()
             .try_fold(
-                KernelLaunchListBuilder::new(ReadoutProgramCounts {
+                LaunchListRecorder::new(ReadoutProgramCounts {
                     chunk_rows: *chunk_row_capacity,
                 }),
-                |mut launch_list_builder, (instruction_index, instruction)| {
+                |mut launch_list_recorder, (instruction_index, instruction)| {
                     Self::plane_rows(
                         *final_hidden_state_rows,
                         instructions,
@@ -60,14 +60,14 @@ impl CudaReadoutProgramLaunches {
                         Self::kernel_launch(instruction_index, instruction, input_rows)
                     })
                     .and_then(|kernel_launch| {
-                        launch_list_builder
+                        launch_list_recorder
                             .push(kernel_launch)
                             .map_err(CudaHiddenStateReadoutLaunchesError::ProgramLaunchInvalid)
                     })
-                    .map(|()| launch_list_builder)
+                    .map(|()| launch_list_recorder)
                 },
             )
-            .and_then(|launch_list_builder| {
+            .and_then(|launch_list_recorder| {
                 instructions
                     .iter()
                     .filter(
@@ -99,7 +99,7 @@ impl CudaReadoutProgramLaunches {
                                 usize::try_from(returned_width.get())
                                     .map_err(CudaHiddenStateReadoutLaunchesError::ReturnedWidthExceedsUsize)
                                     .map(|returned_width| Self {
-                                        kernel_launch_list: launch_list_builder.finish(),
+                                        kernel_launch_list: launch_list_recorder.finish(),
                                         final_hidden_state_rows: *final_hidden_state_rows,
                                         returned_planes,
                                         returned_width,

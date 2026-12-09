@@ -8,13 +8,13 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::Embeddin
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::kernel_launch::KernelLaunch;
-use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
+use mist_cuda_launch_list::kernel_launch::KernelLaunch;
+use mist_cuda_launch_list::launch_list_error::LaunchListError;
+use mist_cuda_launch_list::launch_list_recorder::LaunchListRecorder;
 
 #[test]
 fn kernel_launch_whose_buffers_cannot_hold_the_step_capacity_is_rejected() {
-    let mut launch_list_builder = KernelLaunchListBuilder::new(ForwardPassCounts {
+    let mut launch_list_recorder = LaunchListRecorder::new(ForwardPassCounts {
         tokens: NonZeroU32::new(3).unwrap(),
         sequences: NonZeroU32::MIN,
         attention_query_tiles: NonZeroU32::new(3).unwrap(),
@@ -24,7 +24,7 @@ fn kernel_launch_whose_buffers_cannot_hold_the_step_capacity_is_rejected() {
     });
 
     assert!(matches!(
-        launch_list_builder.push(KernelLaunch::EmbeddingLookup(
+        launch_list_recorder.push(KernelLaunch::EmbeddingLookup(
             EmbeddingLookupLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
                 embedding_rows: CudaDeviceRegion {
                     device_pointer: 0,
@@ -43,16 +43,14 @@ fn kernel_launch_whose_buffers_cannot_hold_the_step_capacity_is_rejected() {
                 },
             })
         )),
-        Err(
-            CudaKernelsError::EmbeddingLookupLaunchInvalidAtStepCapacity(
-                EmbeddingLookupKernelsError::BufferArgumentRejected(
-                    KernelBufferArgumentCheckError::BufferTooSmall {
-                        argument: EmbeddingLookupBufferArgument::GatherEmbeddingRowsGatheredRows,
-                        required_byte_count: 18,
-                        allocation_byte_count: 17
-                    }
-                )
+        Err(LaunchListError::EmbeddingLookupLaunchInvalidAtStepCapacity(
+            EmbeddingLookupKernelsError::BufferArgumentRejected(
+                KernelBufferArgumentCheckError::BufferTooSmall {
+                    argument: EmbeddingLookupBufferArgument::GatherEmbeddingRowsGatheredRows,
+                    required_byte_count: 18,
+                    allocation_byte_count: 17
+                }
             )
-        )
+        ))
     ));
 }

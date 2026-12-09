@@ -18,7 +18,7 @@ cuda = [
   "dep:mist_cuda_embedding_lookup_kernels",
   "dep:mist_cuda_gated_delta_rule_kernels",
   "dep:mist_cuda_kernel_buffer_argument_checks",
-  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_launch_list",
   "dep:mist_cuda_normalization_kernels",
   "dep:mist_cuda_paged_attention_kernels",
   "dep:mist_cuda_quantization_calibration_kernels",
@@ -35,7 +35,7 @@ cuda = [
   "mist_cuda_embedding_lookup_kernels/cuda",
   "mist_cuda_gated_delta_rule_kernels/cuda",
   "mist_cuda_kernel_buffer_argument_checks/cuda",
-  "mist_cuda_kernels/cuda",
+  "mist_cuda_launch_list/cuda",
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_paged_attention_kernels/cuda",
   "mist_cuda_quantization_calibration_kernels/cuda",
@@ -53,7 +53,7 @@ mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_embedding_lookup_kernels = { workspace = true, optional = true }
 mist_cuda_gated_delta_rule_kernels = { workspace = true, optional = true }
 mist_cuda_kernel_buffer_argument_checks = { workspace = true, optional = true }
-mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_launch_list = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_cuda_quantization_calibration_kernels = { workspace = true, optional = true }

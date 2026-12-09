@@ -23,11 +23,11 @@ use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
-use crate::cuda_kernels_error::CudaKernelsError;
+use crate::launch_list_error::LaunchListError;
 use crate::round_planned_launches::RoundPlannedLaunches;
 
 #[derive(Clone, Debug)]
-pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
+pub enum LaunchListEntry<TCountExpression: CountExpression> {
     RoutedExperts {
         launch: Box<RoutedExpertsLaunch<TCountExpression>>,
         geometry_index: usize,
@@ -70,7 +70,7 @@ pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
     },
 }
 
-impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> {
+impl<TCountExpression: CountExpression> LaunchListEntry<TCountExpression> {
     pub fn enqueue(
         &self,
         kernels: &KernelFamilies,
@@ -88,7 +88,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             dense_projection_launches,
         }: &RoundPlannedLaunches,
         dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         match self {
             Self::DeltaRuleInputs {
                 arguments,
@@ -193,12 +193,12 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         activation_quantization_launches: &[PlannedKernelLaunch<ActivationQuantizationKernel>],
         geometry_index: usize,
         dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         activation_quantization_launches
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::ActivationQuantizationGeometryNotInRoundPlannedLaunches {
+                LaunchListError::ActivationQuantizationGeometryNotInRoundPlannedLaunches {
                     geometry_index,
                 },
             )
@@ -206,7 +206,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 kernels
                     .activation_quantization()
                     .launch(kernels.device(), launch, planned, dependent_launch)
-                    .map_err(CudaKernelsError::ActivationQuantizationKernelNotLaunched)
+                    .map_err(LaunchListError::ActivationQuantizationKernelNotLaunched)
             })
     }
 
@@ -215,20 +215,18 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         arguments: &DeriveDeltaRuleInputs,
         delta_rule_inputs: &[DeltaRuleInputPlannedLaunches],
         geometry_index: usize,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         delta_rule_inputs
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::DeltaRuleInputGeometryNotInRoundPlannedLaunches {
-                    geometry_index,
-                },
+                LaunchListError::DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index },
             )
             .and_then(|planned_launches| {
                 kernels
                     .gated_delta_rule()
                     .launch_delta_rule_inputs(kernels.device(), arguments, planned_launches)
-                    .map_err(CudaKernelsError::GatedDeltaRuleKernelNotLaunched)
+                    .map_err(LaunchListError::GatedDeltaRuleKernelNotLaunched)
             })
     }
 
@@ -238,12 +236,12 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         round_counts: &TCountExpression::RoundCounts,
         dense_projection_launches: &[PlannedKernelLaunch<DenseProjectionKernel>],
         geometry_index: usize,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         dense_projection_launches
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::DenseProjectionGeometryNotInRoundPlannedLaunches {
+                LaunchListError::DenseProjectionGeometryNotInRoundPlannedLaunches {
                     geometry_index,
                 },
             )
@@ -251,7 +249,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 kernels
                     .dense_projection()
                     .launch_recorded(kernels.device(), launch, round_counts, planned)
-                    .map_err(CudaKernelsError::DenseProjectionKernelNotLaunched)
+                    .map_err(LaunchListError::DenseProjectionKernelNotLaunched)
             })
     }
 
@@ -260,12 +258,12 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         launch: &EmbeddingLookupLaunch,
         embedding_lookup_launches: &[PlannedKernelLaunch<EmbeddingLookupKernel>],
         geometry_index: usize,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         embedding_lookup_launches
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::EmbeddingLookupGeometryNotInRoundPlannedLaunches {
+                LaunchListError::EmbeddingLookupGeometryNotInRoundPlannedLaunches {
                     geometry_index,
                 },
             )
@@ -273,7 +271,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 kernels
                     .embedding_lookup()
                     .launch(kernels.device(), launch, planned)
-                    .map_err(CudaKernelsError::EmbeddingLookupKernelNotLaunched)
+                    .map_err(LaunchListError::EmbeddingLookupKernelNotLaunched)
             })
     }
 
@@ -282,20 +280,18 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         launch: &GatedDeltaRuleLaunch,
         gated_delta_rule_launches: &[PlannedKernelLaunch<GatedDeltaRuleKernel>],
         geometry_index: usize,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         gated_delta_rule_launches
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleGeometryNotInRoundPlannedLaunches {
-                    geometry_index,
-                },
+                LaunchListError::GatedDeltaRuleGeometryNotInRoundPlannedLaunches { geometry_index },
             )
             .and_then(|planned| {
                 kernels
                     .gated_delta_rule()
                     .launch(kernels.device(), launch, planned)
-                    .map_err(CudaKernelsError::GatedDeltaRuleKernelNotLaunched)
+                    .map_err(LaunchListError::GatedDeltaRuleKernelNotLaunched)
             })
     }
 
@@ -305,18 +301,18 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         normalization_launches: &[PlannedKernelLaunch<NormalizationKernel>],
         geometry_index: usize,
         dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         normalization_launches
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::NormalizationGeometryNotInRoundPlannedLaunches { geometry_index },
+                LaunchListError::NormalizationGeometryNotInRoundPlannedLaunches { geometry_index },
             )
             .and_then(|planned| {
                 kernels
                     .normalization()
                     .launch(kernels.device(), launch, planned, dependent_launch)
-                    .map_err(CudaKernelsError::NormalizationKernelNotLaunched)
+                    .map_err(LaunchListError::NormalizationKernelNotLaunched)
             })
     }
 
@@ -325,20 +321,18 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         launch: &PagedAttentionLaunch,
         paged_attention_launches: &[PlannedKernelLaunch<PagedAttentionKernel>],
         geometry_index: usize,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         paged_attention_launches
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::PagedAttentionGeometryNotInRoundPlannedLaunches {
-                    geometry_index,
-                },
+                LaunchListError::PagedAttentionGeometryNotInRoundPlannedLaunches { geometry_index },
             )
             .and_then(|planned| {
                 kernels
                     .paged_attention()
                     .launch(kernels.device(), launch, planned)
-                    .map_err(CudaKernelsError::PagedAttentionKernelNotLaunched)
+                    .map_err(LaunchListError::PagedAttentionKernelNotLaunched)
             })
     }
 
@@ -347,12 +341,12 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         launch: &QuantizationCalibrationLaunch,
         quantization_calibration_launches: &[PlannedKernelLaunch<QuantizationCalibrationKernel>],
         geometry_index: usize,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         quantization_calibration_launches
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::QuantizationCalibrationGeometryNotInRoundPlannedLaunches {
+                LaunchListError::QuantizationCalibrationGeometryNotInRoundPlannedLaunches {
                     geometry_index,
                 },
             )
@@ -360,7 +354,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 kernels
                     .quantization_calibration()
                     .launch(kernels.device(), launch, planned)
-                    .map_err(CudaKernelsError::QuantizationCalibrationKernelNotLaunched)
+                    .map_err(LaunchListError::QuantizationCalibrationKernelNotLaunched)
             })
     }
 
@@ -369,18 +363,18 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         launch: &RoutedExpertsLaunch,
         routed_experts_launches: &[PlannedKernelLaunch<RoutedExpertsKernel>],
         geometry_index: usize,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         routed_experts_launches
             .get(geometry_index)
             .copied()
             .ok_or(
-                CudaKernelsError::RoutedExpertsGeometryNotInRoundPlannedLaunches { geometry_index },
+                LaunchListError::RoutedExpertsGeometryNotInRoundPlannedLaunches { geometry_index },
             )
             .and_then(|planned| {
                 kernels
                     .routed_experts()
                     .launch(kernels.device(), launch, planned)
-                    .map_err(CudaKernelsError::RoutedExpertsKernelNotLaunched)
+                    .map_err(LaunchListError::RoutedExpertsKernelNotLaunched)
             })
     }
 
@@ -390,16 +384,16 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         swiglu_launches: &[PlannedKernelLaunch<SwigluKernel>],
         geometry_index: usize,
         dependent_launch: DependentLaunch,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         swiglu_launches
             .get(geometry_index)
             .copied()
-            .ok_or(CudaKernelsError::SwigluGeometryNotInRoundPlannedLaunches { geometry_index })
+            .ok_or(LaunchListError::SwigluGeometryNotInRoundPlannedLaunches { geometry_index })
             .and_then(|planned| {
                 kernels
                     .swiglu()
                     .launch(kernels.device(), launch, planned, dependent_launch)
-                    .map_err(CudaKernelsError::SwigluKernelNotLaunched)
+                    .map_err(LaunchListError::SwigluKernelNotLaunched)
             })
     }
 }

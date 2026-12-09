@@ -13,7 +13,7 @@ use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpert
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 
 #[derive(Debug, Error)]
-pub enum CudaKernelsError {
+pub enum LaunchListError {
     #[error("the counts of a round exceed the step capacity the launch list was validated at")]
     RoundCountsAboveStepCapacity(#[source] BatchDimensionExpressionsError),
     #[error("the launches the list queued did not complete")]

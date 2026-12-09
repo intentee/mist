@@ -13,13 +13,13 @@ use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch:
 use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
-use crate::cuda_kernels_error::CudaKernelsError;
-use crate::kernel_launch_list_entry::KernelLaunchListEntry;
 use crate::launch_geometry::LaunchGeometry;
+use crate::launch_list_entry::LaunchListEntry;
+use crate::launch_list_error::LaunchListError;
 use crate::round_planned_launches::RoundPlannedLaunches;
 
 #[derive(Clone, Debug)]
-pub struct KernelLaunchList<TCountExpression: CountExpression> {
+pub struct LaunchList<TCountExpression: CountExpression> {
     pub(crate) step_capacity: TCountExpression::Counts,
     pub(crate) activation_quantization_geometries:
         Vec<LaunchGeometry<ActivationQuantizationLaunch<TCountExpression>>>,
@@ -38,21 +38,21 @@ pub struct KernelLaunchList<TCountExpression: CountExpression> {
         Vec<LaunchGeometry<RoutedExpertsLaunch<TCountExpression>>>,
     pub(crate) dense_projection_geometries:
         Vec<LaunchGeometry<DenseProjectionLaunch<TCountExpression>>>,
-    pub(crate) launches: Vec<KernelLaunchListEntry<TCountExpression>>,
+    pub(crate) launches: Vec<LaunchListEntry<TCountExpression>>,
 }
 
-impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
+impl<TCountExpression: CountExpression> LaunchList<TCountExpression> {
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of counts above the step capacity the list was validated at, of a listed launch whose planned launch the round does not hold, of a context that cannot be made current, or of a kernel that cannot be launched. The launches are only queued: [`KernelFamilies::await_queued_kernels`] waits for them.
+    /// Returns the [`LaunchListError`] of counts above the step capacity the list was validated at, of a listed launch whose planned launch the round does not hold, of a context that cannot be made current, or of a kernel that cannot be launched. The launches are only queued: [`KernelFamilies::await_queued_kernels`] waits for them.
     pub fn enqueue_all(
         &self,
         kernels: &KernelFamilies,
         counts: TCountExpression::Counts,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         counts
             .ensure_within(self.step_capacity)
-            .map_err(CudaKernelsError::RoundCountsAboveStepCapacity)
+            .map_err(LaunchListError::RoundCountsAboveStepCapacity)
             .and_then(|()| {
                 let round_counts = TCountExpression::RoundCounts::of_counts(counts);
                 let round_planned_launches = RoundPlannedLaunches {
@@ -123,16 +123,16 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of counts above the step capacity the list was validated at, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`LaunchListError`] of counts above the step capacity the list was validated at, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn launch_all_and_await(
         &self,
         kernels: &KernelFamilies,
         counts: TCountExpression::Counts,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         self.enqueue_all(kernels, counts).and_then(|()| {
             kernels
                 .await_queued_kernels()
-                .map_err(CudaKernelsError::QueuedLaunchesNotCompleted)
+                .map_err(LaunchListError::QueuedLaunchesNotCompleted)
         })
     }
 }

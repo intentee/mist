@@ -9,17 +9,17 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookup
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_builder::CudaForwardPassBuilder;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_kernels::kernel_launch::KernelLaunch;
-use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
-use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
+use mist_cuda_launch_list::kernel_launch::KernelLaunch;
+use mist_cuda_launch_list::launch_list::LaunchList;
+use mist_cuda_launch_list::launch_list_recorder::LaunchListRecorder;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_logit_projection::CudaLogitProjection;
 
 #[derive(Clone, Debug)]
 pub struct CudaRoundLaunches {
-    pub forward_pass: KernelLaunchList<ForwardPassCountExpression>,
-    pub readout_gather: KernelLaunchList<ReadoutGatherCountExpression>,
+    pub forward_pass: LaunchList<ForwardPassCountExpression>,
+    pub readout_gather: LaunchList<ReadoutGatherCountExpression>,
     pub logit_projection: CudaLogitProjection,
     pub hidden_state_readout: CudaHiddenStateReadoutLaunches,
 }
@@ -30,7 +30,7 @@ impl CudaRoundLaunches {
         step_capacity: &CudaStepCapacity,
         forward_pass_purpose: &CudaForwardPassPurpose,
     ) -> Result<Self, CudaBackendError> {
-        let mut readout_gather = KernelLaunchListBuilder::new(ReadoutGatherCounts {
+        let mut readout_gather = LaunchListRecorder::new(ReadoutGatherCounts {
             final_hidden_state_rows: step_capacity.token_budget,
             readout_rows: step_capacity.token_budget,
         });
@@ -94,7 +94,7 @@ impl CudaRoundLaunches {
             ..
         }: &CudaStepCapacity,
         forward_pass_purpose: &CudaForwardPassPurpose,
-    ) -> Result<KernelLaunchList<ForwardPassCountExpression>, CudaBackendError> {
+    ) -> Result<LaunchList<ForwardPassCountExpression>, CudaBackendError> {
         CudaForwardPassBuilder::new(
             memory,
             ForwardPassCounts {

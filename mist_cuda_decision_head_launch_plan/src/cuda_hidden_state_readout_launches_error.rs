@@ -2,7 +2,7 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
-use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_launch_list::launch_list_error::LaunchListError;
 
 #[derive(Debug, Error)]
 pub enum CudaHiddenStateReadoutLaunchesError {
@@ -22,7 +22,7 @@ pub enum CudaHiddenStateReadoutLaunchesError {
     #[error("a returned readout plane's width does not fit usize")]
     ReturnedPlaneWidthExceedsUsize(#[source] TryFromIntError),
     #[error("a readout program launch is invalid at the row capacity of a readout chunk")]
-    ProgramLaunchInvalid(#[source] CudaKernelsError),
+    ProgramLaunchInvalid(#[source] LaunchListError),
     #[error("the width a readout program returns does not fit usize")]
     ReturnedWidthExceedsUsize(#[source] TryFromIntError),
 }

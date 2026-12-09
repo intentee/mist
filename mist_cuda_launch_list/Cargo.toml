@@ -1,5 +1,5 @@
 [package]
-name = "mist_cuda_kernels"
+name = "mist_cuda_launch_list"
 autotests = false
 edition.workspace = true
 repository.workspace = true
@@ -59,7 +59,7 @@ mist_cuda_driver_api = { workspace = true }
 mist_cuda_kernel_buffer_argument_checks = { workspace = true }
 
 [[test]]
-name = "mist_cuda_kernels"
+name = "mist_cuda_launch_list"
 path = "tests/main.rs"
 
 [lints.rust]

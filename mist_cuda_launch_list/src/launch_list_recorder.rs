@@ -15,15 +15,15 @@ use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch:
 use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
-use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_launch::KernelLaunch;
-use crate::kernel_launch_list::KernelLaunchList;
-use crate::kernel_launch_list_entry::KernelLaunchListEntry;
 use crate::launch_geometry::LaunchGeometry;
+use crate::launch_list::LaunchList;
+use crate::launch_list_entry::LaunchListEntry;
+use crate::launch_list_error::LaunchListError;
 use crate::listed_geometry::ListedGeometry;
 
 #[derive(Clone, Debug)]
-pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
+pub struct LaunchListRecorder<TCountExpression: CountExpression> {
     step_capacity: TCountExpression::RoundCounts,
     activation_quantization_geometries:
         Vec<LaunchGeometry<ActivationQuantizationLaunch<TCountExpression>>>,
@@ -37,11 +37,11 @@ pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     gated_delta_rule_geometries: Vec<LaunchGeometry<GatedDeltaRuleLaunch<TCountExpression>>>,
     routed_experts_geometries: Vec<LaunchGeometry<RoutedExpertsLaunch<TCountExpression>>>,
     dense_projection_geometries: Vec<LaunchGeometry<DenseProjectionLaunch<TCountExpression>>>,
-    launches: Vec<KernelLaunchListEntry<TCountExpression>>,
+    launches: Vec<LaunchListEntry<TCountExpression>>,
     tensor_map_cache: TensorMapCache,
 }
 
-impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression> {
+impl<TCountExpression: CountExpression> LaunchListRecorder<TCountExpression> {
     #[must_use]
     pub fn new(step_capacity: TCountExpression::Counts) -> Self {
         Self {
@@ -62,7 +62,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     }
 
     #[must_use]
-    pub fn finish(self) -> KernelLaunchList<TCountExpression> {
+    pub fn finish(self) -> LaunchList<TCountExpression> {
         let Self {
             step_capacity,
             activation_quantization_geometries,
@@ -79,7 +79,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             ..
         } = self;
 
-        KernelLaunchList {
+        LaunchList {
             step_capacity: step_capacity.counts(),
             activation_quantization_geometries,
             delta_rule_input_geometries,
@@ -97,8 +97,8 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a launch whose arguments are invalid at the step capacity, which every round the list launches must fit.
-    pub fn push(&mut self, launch: KernelLaunch<TCountExpression>) -> Result<(), CudaKernelsError> {
+    /// Returns the [`LaunchListError`] of a launch whose arguments are invalid at the step capacity, which every round the list launches must fit.
+    pub fn push(&mut self, launch: KernelLaunch<TCountExpression>) -> Result<(), LaunchListError> {
         match launch {
             KernelLaunch::ActivationQuantization(launch) => {
                 self.push_activation_quantization(launch)
@@ -118,11 +118,11 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of the convolution and gate derivation, the chunk coefficients or their launch for one new token per sequence, whichever is invalid at the step capacity.
+    /// Returns the [`LaunchListError`] of the convolution and gate derivation, the chunk coefficients or their launch for one new token per sequence, whichever is invalid at the step capacity.
     pub fn push_delta_rule_input_launches(
         &mut self,
         arguments: DeriveDeltaRuleInputs<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let arguments_without_buffers = arguments.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -139,9 +139,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
 
         geometry
             .validate_at_step_capacity(arguments, &self.step_capacity)
-            .map_err(CudaKernelsError::DeltaRuleInputsInvalidAtStepCapacity)
+            .map_err(LaunchListError::DeltaRuleInputsInvalidAtStepCapacity)
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::DeltaRuleInputs {
+                self.launches.push(LaunchListEntry::DeltaRuleInputs {
                     arguments: Box::new(arguments),
                     geometry_index,
                 });
@@ -151,7 +151,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     fn push_activation_quantization(
         &mut self,
         launch: ActivationQuantizationLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -174,20 +174,19 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         launch
             .resolve(&self.step_capacity)
             .validate()
-            .map_err(CudaKernelsError::ActivationQuantizationLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::ActivationQuantizationLaunchInvalidAtStepCapacity)
             .map(|()| {
-                self.launches
-                    .push(KernelLaunchListEntry::ActivationQuantization {
-                        launch: Box::new(launch),
-                        geometry_index,
-                    });
+                self.launches.push(LaunchListEntry::ActivationQuantization {
+                    launch: Box::new(launch),
+                    geometry_index,
+                });
             })
     }
 
     fn push_dense_projection(
         &mut self,
         launch: DenseProjectionLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -210,17 +209,17 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
 
         at_step_capacity
             .validate(fixed_shape)
-            .map_err(CudaKernelsError::DenseProjectionLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::DenseProjectionLaunchInvalidAtStepCapacity)
             .and_then(|()| {
                 DenseProjectionRecordedLaunch::recorded(
                     launch,
                     &at_step_capacity,
                     &mut self.tensor_map_cache,
                 )
-                .map_err(CudaKernelsError::DenseProjectionTensorMapsNotEncoded)
+                .map_err(LaunchListError::DenseProjectionTensorMapsNotEncoded)
             })
             .map(|recorded| {
-                self.launches.push(KernelLaunchListEntry::DenseProjection {
+                self.launches.push(LaunchListEntry::DenseProjection {
                     launch: recorded,
                     geometry_index,
                 });
@@ -230,7 +229,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     fn push_embedding_lookup(
         &mut self,
         launch: EmbeddingLookupLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -253,9 +252,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         launch
             .resolve(&self.step_capacity)
             .validate()
-            .map_err(CudaKernelsError::EmbeddingLookupLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::EmbeddingLookupLaunchInvalidAtStepCapacity)
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::EmbeddingLookup {
+                self.launches.push(LaunchListEntry::EmbeddingLookup {
                     launch: Box::new(launch),
                     geometry_index,
                 });
@@ -265,7 +264,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     fn push_gated_delta_rule(
         &mut self,
         launch: GatedDeltaRuleLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -288,9 +287,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         launch
             .resolve(&self.step_capacity)
             .validate()
-            .map_err(CudaKernelsError::GatedDeltaRuleLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::GatedDeltaRuleLaunchInvalidAtStepCapacity)
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::GatedDeltaRule {
+                self.launches.push(LaunchListEntry::GatedDeltaRule {
                     launch: Box::new(launch),
                     geometry_index,
                 });
@@ -300,7 +299,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     fn push_normalization(
         &mut self,
         launch: NormalizationLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -323,9 +322,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         launch
             .resolve(&self.step_capacity)
             .validate()
-            .map_err(CudaKernelsError::NormalizationLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::NormalizationLaunchInvalidAtStepCapacity)
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::Normalization {
+                self.launches.push(LaunchListEntry::Normalization {
                     launch: Box::new(launch),
                     geometry_index,
                 });
@@ -335,7 +334,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     fn push_paged_attention(
         &mut self,
         launch: PagedAttentionLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -358,9 +357,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         launch
             .resolve(&self.step_capacity)
             .validate()
-            .map_err(CudaKernelsError::PagedAttentionLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::PagedAttentionLaunchInvalidAtStepCapacity)
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::PagedAttention {
+                self.launches.push(LaunchListEntry::PagedAttention {
                     launch: Box::new(launch),
                     geometry_index,
                 });
@@ -370,7 +369,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     fn push_quantization_calibration(
         &mut self,
         launch: QuantizationCalibrationLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -393,10 +392,10 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         launch
             .resolve(&self.step_capacity)
             .validate()
-            .map_err(CudaKernelsError::QuantizationCalibrationLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::QuantizationCalibrationLaunchInvalidAtStepCapacity)
             .map(|()| {
                 self.launches
-                    .push(KernelLaunchListEntry::QuantizationCalibration {
+                    .push(LaunchListEntry::QuantizationCalibration {
                         launch: Box::new(launch),
                         geometry_index,
                     });
@@ -406,7 +405,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     fn push_routed_experts(
         &mut self,
         launch: RoutedExpertsLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -429,9 +428,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         launch
             .resolve(&self.step_capacity)
             .validate(fixed_shape)
-            .map_err(CudaKernelsError::RoutedExpertsLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::RoutedExpertsLaunchInvalidAtStepCapacity)
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::RoutedExperts {
+                self.launches.push(LaunchListEntry::RoutedExperts {
                     launch: Box::new(launch),
                     geometry_index,
                 });
@@ -441,7 +440,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     fn push_swiglu(
         &mut self,
         launch: SwigluLaunch<TCountExpression>,
-    ) -> Result<(), CudaKernelsError> {
+    ) -> Result<(), LaunchListError> {
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
@@ -464,9 +463,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         launch
             .resolve(&self.step_capacity)
             .validate(fixed_shape)
-            .map_err(CudaKernelsError::SwigluLaunchInvalidAtStepCapacity)
+            .map_err(LaunchListError::SwigluLaunchInvalidAtStepCapacity)
             .map(|()| {
-                self.launches.push(KernelLaunchListEntry::Swiglu {
+                self.launches.push(LaunchListEntry::Swiglu {
                     launch: Box::new(launch),
                     geometry_index,
                 });
@@ -484,11 +483,11 @@ mod tests {
     use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
     use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 
-    use super::KernelLaunchListBuilder;
+    use super::LaunchListRecorder;
     use crate::kernel_launch::KernelLaunch;
 
-    fn builder() -> KernelLaunchListBuilder<ForwardPassCountExpression> {
-        KernelLaunchListBuilder::new(ForwardPassCounts {
+    fn recorder() -> LaunchListRecorder<ForwardPassCountExpression> {
+        LaunchListRecorder::new(ForwardPassCounts {
             tokens: NonZeroU32::new(3).unwrap(),
             sequences: NonZeroU32::MIN,
             attention_query_tiles: NonZeroU32::new(3).unwrap(),
@@ -521,21 +520,21 @@ mod tests {
 
     #[test]
     fn launches_differing_only_in_their_buffers_share_one_geometry() {
-        let mut builder = builder();
+        let mut recorder = recorder();
 
-        builder.push(embedding_gather(0, 3)).unwrap();
-        builder.push(embedding_gather(4_096, 3)).unwrap();
+        recorder.push(embedding_gather(0, 3)).unwrap();
+        recorder.push(embedding_gather(4_096, 3)).unwrap();
 
-        assert_eq!(builder.embedding_lookup_geometries.len(), 1);
+        assert_eq!(recorder.embedding_lookup_geometries.len(), 1);
     }
 
     #[test]
     fn launches_differing_in_a_width_have_their_own_geometries() {
-        let mut builder = builder();
+        let mut recorder = recorder();
 
-        builder.push(embedding_gather(0, 3)).unwrap();
-        builder.push(embedding_gather(0, 4)).unwrap();
+        recorder.push(embedding_gather(0, 3)).unwrap();
+        recorder.push(embedding_gather(0, 4)).unwrap();
 
-        assert_eq!(builder.embedding_lookup_geometries.len(), 2);
+        assert_eq!(recorder.embedding_lookup_geometries.len(), 2);
     }
 }

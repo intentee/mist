@@ -86,9 +86,9 @@ use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStat
 use mist_cuda_gated_delta_rule_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
-use mist_cuda_kernels::kernel_launch::KernelLaunch;
-use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
-use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
+use mist_cuda_launch_list::kernel_launch::KernelLaunch;
+use mist_cuda_launch_list::launch_list::LaunchList;
+use mist_cuda_launch_list::launch_list_recorder::LaunchListRecorder;
 use mist_cuda_normalization_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_normalization_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_normalization_kernels::gated_rms_norm_rows::GatedRmsNormRows;
@@ -162,7 +162,7 @@ pub struct CudaForwardPassBuilder<'layout> {
     kv_page_table_entry_count: NonZeroU32,
     attention_key_split_record_capacity: NonZeroU32,
     mid_segment_snapshot_capacity: NonZeroU32,
-    launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
+    launch_list_recorder: RefCell<LaunchListRecorder<ForwardPassCountExpression>>,
     forward_pass_purpose: &'layout CudaForwardPassPurpose,
 }
 
@@ -182,7 +182,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             attention_key_split_record_capacity: step_capacity
                 .attention_key_split_thread_blocks_per_token,
             mid_segment_snapshot_capacity,
-            launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
+            launch_list_recorder: RefCell::new(LaunchListRecorder::new(step_capacity)),
             forward_pass_purpose,
         }
     }
@@ -192,7 +192,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
     /// Returns the [`CudaForwardPassBuilderError`] of a kernel launch whose arguments are invalid at the capacity, of calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, of decay input rows not carved after the beta input rows, or of a decoder with delta-net layers that lays out no recurrent state fragment.
     pub fn into_launch_list(
         self,
-    ) -> Result<KernelLaunchList<ForwardPassCountExpression>, CudaForwardPassBuilderError> {
+    ) -> Result<LaunchList<ForwardPassCountExpression>, CudaForwardPassBuilderError> {
         let CudaMemoryLayout {
             embedding:
                 CudaEmbeddingRegions {
@@ -249,7 +249,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
             CudaForwardPassPurpose::Serving
             | CudaForwardPassPurpose::CalibrationStatistics { .. } => Ok(()),
         })
-        .map(|()| self.launch_list_builder.into_inner().finish())
+        .map(|()| self.launch_list_recorder.into_inner().finish())
     }
 
     fn add_rms_norm<'region>(
@@ -2013,7 +2013,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         &self,
         arguments: &DeriveDeltaRuleInputs<ForwardPassCountExpression>,
     ) -> Result<(), CudaForwardPassBuilderError> {
-        self.launch_list_builder
+        self.launch_list_recorder
             .borrow_mut()
             .push_delta_rule_input_launches(*arguments)
             .map_err(CudaForwardPassBuilderError::KernelLaunchInvalidAtStepCapacity)
@@ -2130,7 +2130,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         &self,
         launch: KernelLaunch<ForwardPassCountExpression>,
     ) -> Result<(), CudaForwardPassBuilderError> {
-        self.launch_list_builder
+        self.launch_list_recorder
             .borrow_mut()
             .push(launch)
             .map_err(CudaForwardPassBuilderError::KernelLaunchInvalidAtStepCapacity)

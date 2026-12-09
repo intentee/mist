@@ -6,11 +6,11 @@ use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjection
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
-use mist_cuda_kernels::kernel_launch::KernelLaunch;
-use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
+use mist_cuda_launch_list::kernel_launch::KernelLaunch;
+use mist_cuda_launch_list::launch_list_recorder::LaunchListRecorder;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
 #[test]
@@ -38,9 +38,9 @@ fn linear_rows_of_large_calls_in_a_launch_list_equal_their_direct_launch() {
                 delta_rule_chunks: NonZeroU32::MIN,
                 convolution_token_chunks: NonZeroU32::MIN,
             };
-            let mut launch_list_builder = KernelLaunchListBuilder::new(counts);
+            let mut launch_list_recorder = LaunchListRecorder::new(counts);
 
-            launch_list_builder
+            launch_list_recorder
                 .push(KernelLaunch::DenseProjection(Box::new(
                     DenseProjectionLaunch::LinearRows(LinearRows {
                         row_count: ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN),
@@ -52,11 +52,11 @@ fn linear_rows_of_large_calls_in_a_launch_list_equal_their_direct_launch() {
                     }),
                 )))
                 .and_then(|()| {
-                    launch_list_builder
+                    launch_list_recorder
                         .finish()
                         .launch_all_and_await(&kernels, counts)
                 })
-                .map_err(CudaKernelsTestsError::KernelNotRun)
+                .map_err(CudaKernelsTestsError::LaunchListNotRun)
         })
         .unwrap(),
         case.kernel_output_bytes(case_device_memory, &Bf16Dtype, |linear_rows| {
