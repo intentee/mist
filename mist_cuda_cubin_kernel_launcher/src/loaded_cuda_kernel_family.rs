@@ -37,7 +37,6 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
     ///
     /// Returns the [`LoadedCudaKernelFamilyError`] of a context that cannot be made current, or of queued kernels that do not complete.
     pub fn await_kernel(
-        &self,
         device: &CudaDevice,
         kernel: TKernel,
     ) -> Result<(), LoadedCudaKernelFamilyError<TKernel>> {

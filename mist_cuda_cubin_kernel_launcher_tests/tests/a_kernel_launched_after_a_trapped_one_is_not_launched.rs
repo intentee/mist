@@ -22,9 +22,7 @@ fn a_kernel_launched_after_a_trapped_one_is_not_launched() {
     let kernels = LoadedCudaKernelFamily::<TrappingKernel>::load(&device).unwrap();
 
     kernels.launch(&device, TRAP, &mut []).unwrap();
-    kernels
-        .await_kernel(&device, TrappingKernel::Trap)
-        .unwrap_err();
+    LoadedCudaKernelFamily::await_kernel(&device, TrappingKernel::Trap).unwrap_err();
 
     assert!(matches!(
         kernels.launch(&device, TRAP, &mut []),
