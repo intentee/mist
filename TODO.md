@@ -15,6 +15,13 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 ---
 
+## Crate names checked both ways (2026-12-09)
+
+- **Method:** agents that never see the code wrote each crate's purpose without its name; a names-only reader stated every crate's purpose; a judge compared the two. A failing crate was renamed from its purpose by a namer who saw no candidate, and the new name was adopted only after a fresh names-only reader recovered the purpose. Working files: `scratchpad/naming/`.
+- **Result:** 97 of 174 names passed as they were. The rest were renamed (56 renames, `mist` to `mist_cli`) or restructured: `mist_decision` split along its error into `mist_decision_request` and `mist_decision_family_codec_trait`; the E2M1 format left NVFP4 activation quantization as `mist_dtype_f4_e2m1`; the two Decision-2.0 Eos entries got a crate each; the torch checkpoint tests moved into their crate over `mist_torch_checkpoint_fixtures`; the Qwen3.5 MoE tests joined the other Qwen3.5 tests; the compilation database printer got its own crate; the HTTP node now builds its status routes.
+- **For the user to decide:** 17 `*_tests` crates hold both shared fixtures (their library) and the tests of the crate they name. Heisenberg forbids dev-dependency cycles, so tests that need fixtures built on the tested crate must live with those fixtures, and the pair cannot be split. Blind readers expect a `*_tests` crate to be a leaf; the alternatives tested (`_test_support`, `_fixtures`, `_testing`, `_fixtures_and_tests`) were each misread the other way. The names stay `*_tests`.
+- **Kept for the kernel split:** `mist_attention_query_tile` and `mist_segment_chunk` hold one `#[repr(C)]` type each that the attention and delta-rule kernels consume; they join those kernel crates there. `mist_cuda_opened_device_with_kernels` loses its kernel loading there too.
+
 ## Autonomous session, night of 2026-12-08
 
 - **OpenJev-1.1-FP4 is served** (`openjev-1.1-fp4`, `openjev/OpenJev-1.1-FP4@ad43ef86`, CC-BY-NC-4.0, downloaded only):
