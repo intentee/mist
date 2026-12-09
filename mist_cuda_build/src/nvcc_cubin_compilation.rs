@@ -6,6 +6,7 @@ use std::process::Command;
 use crate::clang_compile_command::ClangCompileCommand;
 use crate::clang_version::ClangVersion;
 use crate::constants::PINNED_TOOLCHAIN_HEADER_PATH;
+use crate::constants::SHARED_DEVICE_HEADERS_DIRECTORY;
 use crate::cuda_build_error::CudaBuildError;
 use crate::cuda_cpp_standard::CudaCppStandard;
 use crate::cuda_gpu_architecture::CudaGpuArchitecture;
@@ -44,6 +45,8 @@ impl NvccCubinCompilation {
                 format!("-std={}", self.cpp_standard.name()),
                 "-include".to_owned(),
                 PINNED_TOOLCHAIN_HEADER_PATH.to_owned(),
+                "-I".to_owned(),
+                SHARED_DEVICE_HEADERS_DIRECTORY.to_owned(),
             ]
             .into_iter()
             .chain(
@@ -101,6 +104,8 @@ impl NvccCubinCompilation {
             .arg(format!("--std={}", self.cpp_standard.name()))
             .arg("--pre-include")
             .arg(Path::new(PINNED_TOOLCHAIN_HEADER_PATH))
+            .arg("-I")
+            .arg(Path::new(SHARED_DEVICE_HEADERS_DIRECTORY))
             .args(
                 self.system_include_directories
                     .iter()

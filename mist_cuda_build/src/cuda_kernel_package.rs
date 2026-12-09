@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::clang_compile_command::ClangCompileCommand;
 use crate::clang_version::ClangVersion;
-use crate::constants::PINNED_TOOLCHAIN_HEADER_PATH;
+use crate::constants::SHARED_DEVICE_HEADERS_DIRECTORY;
 use crate::cuda_build_error::CudaBuildError;
 use crate::cuda_cpp_standard::CudaCppStandard;
 use crate::cuda_gpu_architecture::CudaGpuArchitecture;
@@ -82,7 +82,7 @@ impl CudaKernelPackage {
 
     fn declare_rerun_inputs(&self) {
         println!("cargo::rerun-if-changed=kernels");
-        println!("cargo::rerun-if-changed={PINNED_TOOLCHAIN_HEADER_PATH}");
+        println!("cargo::rerun-if-changed={SHARED_DEVICE_HEADERS_DIRECTORY}");
         self.system_include_directories
             .iter()
             .for_each(|directory| println!("cargo::rerun-if-changed={}", directory.display()));
