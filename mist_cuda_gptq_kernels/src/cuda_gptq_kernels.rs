@@ -127,7 +127,8 @@ impl CudaGptqKernels {
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), CudaGptqKernelsError> {
         self.kernels
-            .launch_and_await(device, planned, kernel_parameters)
+            .launch(device, planned, kernel_parameters)
+            .and_then(|()| self.kernels.await_kernel(device, planned.kernel))
             .map_err(CudaGptqKernelsError::KernelNotRun)
     }
 

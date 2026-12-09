@@ -21,8 +21,9 @@ fn a_kernel_launched_after_a_trapped_one_is_not_launched() {
     let device = CudaDevice::open(0).unwrap();
     let kernels = LoadedCudaKernelFamily::<TrappingKernel>::load(&device).unwrap();
 
+    kernels.launch(&device, TRAP, &mut []).unwrap();
     kernels
-        .launch_and_await(&device, TRAP, &mut [])
+        .await_kernel(&device, TrappingKernel::Trap)
         .unwrap_err();
 
     assert!(matches!(

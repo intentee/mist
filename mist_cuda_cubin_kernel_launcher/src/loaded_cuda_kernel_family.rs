@@ -31,6 +31,26 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
             .map(|kernels| Self { kernels })
     }
 
+    /// Waits until every kernel queued on the device has completed, naming `kernel` if one did not.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`LoadedCudaKernelFamilyError`] of a context that cannot be made current, or of queued kernels that do not complete.
+    pub fn await_kernel(
+        &self,
+        device: &CudaDevice,
+        kernel: TKernel,
+    ) -> Result<(), LoadedCudaKernelFamilyError<TKernel>> {
+        device
+            .make_current()
+            .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)
+            .and_then(|()| {
+                device.synchronize().map_err(|source| {
+                    LoadedCudaKernelFamilyError::KernelNotCompleted { kernel, source }
+                })
+            })
+    }
+
     /// Queues one planned launch on the current context's default stream.
     ///
     /// # Errors
@@ -50,26 +70,6 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
                     .make_current()
                     .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)
                     .and_then(|()| loaded.launch(shape, kernel_parameters))
-            })
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`LoadedCudaKernelFamilyError`] of [`Self::launch`], or of a kernel that does not complete.
-    pub fn launch_and_await(
-        &self,
-        device: &CudaDevice,
-        planned: PlannedKernelLaunch<TKernel>,
-        kernel_parameters: &mut [*mut c_void],
-    ) -> Result<(), LoadedCudaKernelFamilyError<TKernel>> {
-        self.launch(device, planned, kernel_parameters)
-            .and_then(|()| {
-                device.synchronize().map_err(|source| {
-                    LoadedCudaKernelFamilyError::KernelNotCompleted {
-                        kernel: planned.kernel,
-                        source,
-                    }
-                })
             })
     }
 

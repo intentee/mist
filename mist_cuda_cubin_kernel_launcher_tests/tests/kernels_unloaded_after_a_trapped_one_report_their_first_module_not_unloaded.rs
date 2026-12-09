@@ -21,8 +21,9 @@ fn kernels_unloaded_after_a_trapped_one_report_their_first_module_not_unloaded()
     let device = CudaDevice::open(0).unwrap();
     let kernels = LoadedCudaKernelFamily::<TrappingKernel>::load(&device).unwrap();
 
+    kernels.launch(&device, TRAP, &mut []).unwrap();
     kernels
-        .launch_and_await(&device, TRAP, &mut [])
+        .await_kernel(&device, TrappingKernel::Trap)
         .unwrap_err();
 
     assert!(matches!(

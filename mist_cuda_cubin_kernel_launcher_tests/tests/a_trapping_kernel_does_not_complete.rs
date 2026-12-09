@@ -21,8 +21,10 @@ fn a_trapping_kernel_does_not_complete() {
     let device = CudaDevice::open(0).unwrap();
     let kernels = LoadedCudaKernelFamily::<TrappingKernel>::load(&device).unwrap();
 
+    kernels.launch(&device, TRAP, &mut []).unwrap();
+
     assert!(matches!(
-        kernels.launch_and_await(&device, TRAP, &mut []),
+        kernels.await_kernel(&device, TrappingKernel::Trap),
         Err(LoadedCudaKernelFamilyError::KernelNotCompleted {
             kernel: TrappingKernel::Trap,
             source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 })
