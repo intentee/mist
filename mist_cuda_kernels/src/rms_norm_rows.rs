@@ -8,8 +8,8 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::rms_norm_vector_layout::RmsNormVectorLayout;
 use crate::rms_norm_vector_operand::RmsNormVectorOperand;
-use crate::rms_norm_vector_rows::RmsNormVectorRows;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,7 +59,7 @@ impl RmsNormRows {
         let rows_byte_count =
             checked_region_byte_count(&[token_count.get(), column_count.get()], size_of::<u16>());
 
-        RmsNormVectorRows {
+        RmsNormVectorLayout {
             kernel: CudaKernel::RmsNormRows,
             column_count,
             operands: &[

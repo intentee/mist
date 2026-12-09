@@ -33,7 +33,7 @@ __device__ void add_rms_norm_and_quantize_nvfp4_row(
     mist::BlockReductionScratch<float>& warp_sums,
     const Nvfp4RowQuantization& quantization)
 {
-    using PackedCodesOfVector = std::uint8_t[mist::rms_norm_columns_per_vector / mist::nvfp4_elements_per_packed_byte];
+    using PackedCodeVector = std::uint8_t[mist::rms_norm_columns_per_vector / mist::nvfp4_elements_per_packed_byte];
 
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * operands.column_count;
     const mist::ThreadNormalizedVectors<VectorsPerThread> vectors =
@@ -60,10 +60,10 @@ __device__ void add_rms_norm_and_quantize_nvfp4_row(
 
         if (holds_vector) {
             const std::uint64_t first_element = row_offset + first_column;
-            PackedCodesOfVector packed_codes;
+            PackedCodeVector packed_codes;
 
 #pragma unroll
-            for (std::uint32_t pair = 0; pair < sizeof(PackedCodesOfVector); ++pair) {
+            for (std::uint32_t pair = 0; pair < sizeof(PackedCodeVector); ++pair) {
                 packed_codes[pair] = __nv_cvt_float2_to_fp4x2(
                     make_float2(
                         __fmul_rn(mist::widened(vectors.values[stride][2 * pair]), element_quantization_factor),
@@ -74,9 +74,9 @@ __device__ void add_rms_norm_and_quantize_nvfp4_row(
 
             std::memcpy(
                 __builtin_assume_aligned(
-                    quantization.packed_code_rows + (first_element / mist::nvfp4_elements_per_packed_byte), sizeof(PackedCodesOfVector)),
+                    quantization.packed_code_rows + (first_element / mist::nvfp4_elements_per_packed_byte), sizeof(PackedCodeVector)),
                 &packed_codes,
-                sizeof(PackedCodesOfVector));
+                sizeof(PackedCodeVector));
 
             if (first_element % mist::nvfp4_elements_per_block == 0) {
                 quantization.block_scale_rows[first_element / mist::nvfp4_elements_per_block] = block_scale;

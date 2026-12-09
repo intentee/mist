@@ -280,8 +280,12 @@ pub enum CudaKernelsError {
     DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index: usize },
     #[error("the {buffer:?} buffer needs a byte count that overflows usize")]
     KernelBufferRequiredByteCountOverflow { buffer: KernelBufferArgument },
-    #[error("the {argument:?} of an RMS-norm kernel is not aligned to its vector loads")]
-    RmsNormArgumentNotVectorAligned { argument: KernelBufferArgument },
+    #[error("the {argument:?} of {kernel:?} is not aligned to {alignment_bytes} bytes")]
+    RmsNormArgumentNotVectorAligned {
+        kernel: CudaKernel,
+        argument: KernelBufferArgument,
+        alignment_bytes: u32,
+    },
     #[error(
         "{kernel:?} reads rows of {column_count} columns, not whole vectors of {columns_per_vector}"
     )]
@@ -291,7 +295,7 @@ pub enum CudaKernelsError {
         columns_per_vector: u32,
     },
     #[error(
-        "a {kernel:?} block holds at most {max_column_count} columns of a row, fewer than the row's {column_count}"
+        "{kernel:?} holds at most {max_column_count} columns of a row per block, fewer than the row's {column_count}"
     )]
     RmsNormColumnsPastBlockCapacity {
         kernel: CudaKernel,

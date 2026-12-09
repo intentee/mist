@@ -30,7 +30,7 @@ const MMA_ACTIVATION_ROWS_PER_FRAGMENT: u32 = 8;
 const MMA_K_GROUP_ROW_BYTES: u32 = 32;
 /// Canonical chain segments of every projection output: 2, 4 and 16 segments measured slower than 8, 4 trading −3–6% at one request for +1.3% at 64 (TODO.md, "segments 2 / 4 / 8 / 16 with register loads" and "4 or 16 canonical chain segments instead of 8").
 const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
-/// The most 16-byte vectors of 8 BF16 columns one thread of the RMS-norm and add-and-RMS-norm kernels holds: the widest catalogued hidden row, the 27B's 5,120 columns, is 640 vectors, fewer than the threads of a 1,024-thread block.
+/// The most 16-byte vectors of 8 BF16 columns one thread of the kernels including `rms_norm_vectors.cuh` holds: the widest catalogued hidden row, `hidden_size` 5,120 of `mist_model_variant_qwen3_8_27b`, is 640 vectors, fewer than the `MAX_THREADS_PER_BLOCK` of 1,024.
 const RMS_NORM_MAX_VECTORS_PER_THREAD: u32 = 1;
 /// The most 16-byte input vectors one FP8 token-quantization thread holds: the 27B's 17,408-column MLP rows are 2,176 vectors over a 1,024-thread block (TODO.md, "Coefficient prefetch and vector FP8 quantization").
 const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: u32 = 3;

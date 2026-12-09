@@ -14,7 +14,7 @@ constexpr std::uint32_t rms_norm_max_vectors_per_thread = MIST_RMS_NORM_MAX_VECT
 constexpr std::uint32_t rms_norm_columns_per_vector = sizeof(uint4) / sizeof(__nv_bfloat16);
 
 using RmsNormBf16Vector = __nv_bfloat16[rms_norm_columns_per_vector];
-using RmsNormScaleVector = float[rms_norm_columns_per_vector];
+using RmsNormF32Vector = float[rms_norm_columns_per_vector];
 
 __device__ inline std::uint32_t rms_norm_first_column_at_stride(const std::uint32_t stride)
 {

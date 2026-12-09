@@ -27,7 +27,7 @@ __device__ void rms_norm_row(const RmsNormRowsOperands& operands, mist::BlockRed
 {
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * operands.column_count;
     mist::RmsNormBf16Vector inputs[VectorsPerThread] {};
-    mist::RmsNormScaleVector scales[VectorsPerThread] {};
+    mist::RmsNormF32Vector scales[VectorsPerThread] {};
     float sum_of_squares = 0.0F;
 
 #pragma unroll
@@ -38,7 +38,7 @@ __device__ void rms_norm_row(const RmsNormRowsOperands& operands, mist::BlockRed
             std::memcpy(
                 &scales[stride],
                 __builtin_assume_aligned(operands.scale + first_column, sizeof(uint4)),
-                sizeof(mist::RmsNormScaleVector));
+                sizeof(mist::RmsNormF32Vector));
             std::memcpy(
                 &inputs[stride],
                 __builtin_assume_aligned(operands.input_rows + row_offset + first_column, sizeof(uint4)),

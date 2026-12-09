@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
+use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
@@ -23,7 +24,9 @@ fn add_rms_norm_rows_whose_residual_rows_are_not_vector_aligned_are_rejected() {
             normalized_rows: *allocation,
         }),
         Err(CudaKernelsError::RmsNormArgumentNotVectorAligned {
+            kernel: CudaKernel::AddRmsNormRows,
             argument: KernelBufferArgument::AddRmsNormRowsResidualRows,
+            alignment_bytes: 16,
         })
     ));
 }

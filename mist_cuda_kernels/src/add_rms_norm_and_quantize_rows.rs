@@ -52,6 +52,7 @@ impl AddRmsNormAndQuantizeRows {
                 },
             quantization,
         } = self;
+        let fp8_e4m3_code_bytes_per_vector = BF16_ELEMENTS_PER_VECTOR_LOAD.get();
 
         norm.validate_for_kernel(self.kernel())
             .and_then(|()| match quantization {
@@ -60,10 +61,12 @@ impl AddRmsNormAndQuantizeRows {
                     token_scales,
                 }) => code_rows
                     .device_pointer
-                    .is_multiple_of(u64::from(BF16_ELEMENTS_PER_VECTOR_LOAD.get()))
+                    .is_multiple_of(u64::from(fp8_e4m3_code_bytes_per_vector))
                     .then_some(())
                     .ok_or(CudaKernelsError::RmsNormArgumentNotVectorAligned {
+                        kernel: CudaKernel::AddRmsNormAndQuantizeFp8E4m3Rows,
                         argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
+                        alignment_bytes: fp8_e4m3_code_bytes_per_vector,
                     })
                     .and_then(|()| {
                         [

@@ -219,9 +219,9 @@ pub mod recurrent_state_fragments;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
-mod rms_norm_vector_operand;
+mod rms_norm_vector_layout;
 #[cfg(feature = "cuda")]
-mod rms_norm_vector_rows;
+mod rms_norm_vector_operand;
 #[cfg(feature = "cuda")]
 pub mod round_counts;
 #[cfg(feature = "cuda")]

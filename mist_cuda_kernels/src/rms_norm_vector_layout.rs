@@ -8,13 +8,13 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::rms_norm_vector_operand::RmsNormVectorOperand;
 
-pub struct RmsNormVectorRows<'operands> {
+pub struct RmsNormVectorLayout<'operands> {
     pub kernel: CudaKernel,
     pub column_count: NonZeroU32,
     pub operands: &'operands [RmsNormVectorOperand],
 }
 
-impl RmsNormVectorRows<'_> {
+impl RmsNormVectorLayout<'_> {
     pub fn validate(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             kernel,
@@ -60,7 +60,11 @@ impl RmsNormVectorRows<'_> {
                         },
                     )
                     .map_or(Ok(()), |&RmsNormVectorOperand { argument, .. }| {
-                        Err(CudaKernelsError::RmsNormArgumentNotVectorAligned { argument })
+                        Err(CudaKernelsError::RmsNormArgumentNotVectorAligned {
+                            kernel,
+                            argument,
+                            alignment_bytes: u32::from(PROJECTION_TILE.vector_load_bytes),
+                        })
                     })
             })
     }

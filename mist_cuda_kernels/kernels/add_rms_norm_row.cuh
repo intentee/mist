@@ -36,10 +36,10 @@ __device__ inline ThreadNormalizedVectors<VectorsPerThread> add_rms_norm_row_of_
     BlockReductionScratch<float>& warp_sums)
 {
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * operands.column_count;
-    RmsNormScaleVector norm_scales[VectorsPerThread] {};
+    RmsNormF32Vector norm_scales[VectorsPerThread] {};
     RmsNormBf16Vector residuals[VectorsPerThread] {};
     RmsNormBf16Vector branches[VectorsPerThread] {};
-    RmsNormScaleVector sums[VectorsPerThread] {};
+    RmsNormF32Vector sums[VectorsPerThread] {};
     float sum_of_squares = 0.0F;
 
 #pragma unroll
@@ -50,7 +50,7 @@ __device__ inline ThreadNormalizedVectors<VectorsPerThread> add_rms_norm_row_of_
             std::memcpy(
                 &norm_scales[stride],
                 __builtin_assume_aligned(operands.norm_scale + first_column, sizeof(uint4)),
-                sizeof(RmsNormScaleVector));
+                sizeof(RmsNormF32Vector));
             std::memcpy(
                 &residuals[stride],
                 __builtin_assume_aligned(operands.residual_rows.elements + row_offset + first_column, sizeof(uint4)),

@@ -7,7 +7,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 
 #[test]
-fn add_rms_norm_rows_of_columns_that_are_not_whole_vectors_are_rejected() {
+fn add_rms_norm_rows_whose_column_count_is_not_whole_vectors_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let allocation = kernels.device().allocate_memory(64).unwrap();
 
