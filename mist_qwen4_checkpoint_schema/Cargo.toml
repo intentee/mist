@@ -1,5 +1,6 @@
 [package]
 name = "mist_qwen4_checkpoint_schema"
+autotests = false
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true
@@ -9,7 +10,18 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_dtype = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
+mist_dtype_f32 = { workspace = true }
+mist_dtype_f8_e4m3 = { workspace = true }
+mist_dtype_i64 = { workspace = true }
+mist_dtype_u8 = { workspace = true }
 mist_huggingface_pinned_repository = { workspace = true }
+mist_tensor_schema = { workspace = true }
+
+[[test]]
+name = "mist_qwen4_checkpoint_schema"
+path = "tests/main.rs"
 
 [lints]
 workspace = true

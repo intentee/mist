@@ -2041,6 +2041,7 @@ dependencies = [
  "inventory",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen",
+ "mist_dtype_i64",
  "mist_end_of_generation_token_ids",
  "mist_end_to_end_check_harness",
  "mist_end_to_end_check_macro",
@@ -2048,6 +2049,8 @@ dependencies = [
  "mist_huggingface_download",
  "mist_huggingface_pinned_repository",
  "mist_qwen4_checkpoint_schema",
+ "mist_qwen4_ngram_hash",
+ "mist_safetensors_checkpoint",
  "mist_token_byte_table",
  "mist_token_constraint",
  "mist_token_constraint_llguidance",
@@ -2647,6 +2650,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_dtype_i64"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+]
+
+[[package]]
 name = "mist_dtype_u8"
 version = "0.1.0"
 dependencies = [
@@ -3108,7 +3118,39 @@ dependencies = [
 name = "mist_qwen4_checkpoint_schema"
 version = "0.1.0"
 dependencies = [
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f32",
+ "mist_dtype_f8_e4m3",
+ "mist_dtype_i64",
+ "mist_dtype_u8",
  "mist_huggingface_pinned_repository",
+ "mist_tensor_schema",
+]
+
+[[package]]
+name = "mist_qwen4_host_ngram_table"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_dtype",
+ "mist_dtype_f32",
+ "mist_dtype_f8_e4m3",
+ "mist_qwen4_checkpoint_schema",
+ "mist_safetensors_checkpoint",
+ "mist_safetensors_shard_writer",
+ "mist_tensor_schema",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_qwen4_ngram_hash"
+version = "0.1.0"
+dependencies = [
+ "mist_qwen4_checkpoint_schema",
+ "thiserror",
 ]
 
 [[package]]

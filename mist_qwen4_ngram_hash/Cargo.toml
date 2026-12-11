@@ -1,0 +1,21 @@
+[package]
+name = "mist_qwen4_ngram_hash"
+autotests = false
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_qwen4_checkpoint_schema = { workspace = true }
+thiserror = { workspace = true }
+
+[[test]]
+name = "mist_qwen4_ngram_hash"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

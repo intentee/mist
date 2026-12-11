@@ -31,11 +31,14 @@ thiserror = { workspace = true }
 inventory = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen = { workspace = true }
+mist_dtype_i64 = { workspace = true }
 mist_end_of_generation_token_ids = { workspace = true }
 mist_end_to_end_check_harness = { workspace = true }
 mist_end_to_end_check_macro = { workspace = true }
 mist_error_chain_message = { workspace = true }
 mist_huggingface_pinned_repository = { workspace = true }
+mist_qwen4_ngram_hash = { workspace = true }
+mist_safetensors_checkpoint = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_constraint = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }

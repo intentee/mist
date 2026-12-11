@@ -1,0 +1,2 @@
+mod chunked_hashing_matches_full_sequence_hashing_including_eos_resets;
+mod invalid_ngram_hash_buffers_and_lengths_are_rejected;

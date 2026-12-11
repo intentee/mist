@@ -59,6 +59,7 @@ members = [
   "mist_dtype_f32",
   "mist_dtype_f4_e2m1",
   "mist_dtype_f8_e4m3",
+  "mist_dtype_i64",
   "mist_dtype_u8",
   "mist_end_of_generation_token_ids",
   "mist_end_to_end_check_harness",
@@ -98,6 +99,8 @@ members = [
   "mist_philox",
   "mist_prefix_cache",
   "mist_qwen4_checkpoint_schema",
+  "mist_qwen4_host_ngram_table",
+  "mist_qwen4_ngram_hash",
   "mist_resolved_checkpoint_files",
   "mist_rotary_inverse_frequencies",
   "mist_safetensors_checkpoint",
@@ -198,6 +201,7 @@ mist_dtype_bf16 = { path = "mist_dtype_bf16" }
 mist_dtype_f32 = { path = "mist_dtype_f32" }
 mist_dtype_f4_e2m1 = { path = "mist_dtype_f4_e2m1" }
 mist_dtype_f8_e4m3 = { path = "mist_dtype_f8_e4m3" }
+mist_dtype_i64 = { path = "mist_dtype_i64" }
 mist_dtype_u8 = { path = "mist_dtype_u8" }
 mist_end_of_generation_token_ids = { path = "mist_end_of_generation_token_ids" }
 mist_end_to_end_check_harness = { path = "mist_end_to_end_check_harness" }
@@ -234,6 +238,7 @@ mist_output_validator_json_schema = { path = "mist_output_validator_json_schema"
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }
 mist_qwen4_checkpoint_schema = { path = "mist_qwen4_checkpoint_schema" }
+mist_qwen4_ngram_hash = { path = "mist_qwen4_ngram_hash" }
 mist_resolved_checkpoint_files = { path = "mist_resolved_checkpoint_files" }
 mist_rotary_inverse_frequencies = { path = "mist_rotary_inverse_frequencies" }
 mist_safetensors_checkpoint = { path = "mist_safetensors_checkpoint" }

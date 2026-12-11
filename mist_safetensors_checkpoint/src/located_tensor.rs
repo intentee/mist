@@ -1,4 +1,5 @@
 use std::fs::File;
+use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -25,6 +26,39 @@ impl LocatedTensor {
             offset: 0,
             length: self.byte_range.length,
         }])
+    }
+
+    /// Reads the entire tensor directly into `destination` without allocating an intermediate buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SafetensorsCheckpointError::TensorByteRangeOutsideTensor`] when `destination.len()` differs from the tensor's byte length, or [`SafetensorsCheckpointError::TensorUnreadable`] when reading fails.
+    pub fn read_exact_into(
+        &self,
+        destination: &mut [u8],
+    ) -> Result<(), SafetensorsCheckpointError> {
+        let FileByteRange { offset, length } = self.byte_range;
+        let requested_length = u64::try_from(destination.len()).unwrap_or(u64::MAX);
+
+        (requested_length == length)
+            .then_some(())
+            .ok_or_else(
+                || SafetensorsCheckpointError::TensorByteRangeOutsideTensor {
+                    name: self.schema_entry.name.clone(),
+                    offset: 0,
+                    length: requested_length,
+                    tensor_length: length,
+                },
+            )
+            .and_then(|()| {
+                self.shard_file
+                    .read_exact_at(destination, offset)
+                    .map_err(|source| SafetensorsCheckpointError::TensorUnreadable {
+                        name: self.schema_entry.name.clone(),
+                        shard_path: self.shard_path.clone(),
+                        source,
+                    })
+            })
     }
 
     /// # Errors

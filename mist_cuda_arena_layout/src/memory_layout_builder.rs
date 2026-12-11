@@ -1317,7 +1317,7 @@ impl MemoryLayoutBuilder {
         match declared_dtype {
             SafetensorsDtype::Bf16 => CudaKvCacheElement::Bf16,
             SafetensorsDtype::F8E4m3 => CudaKvCacheElement::Fp8E4m3,
-            SafetensorsDtype::F32 | SafetensorsDtype::U8 => {
+            SafetensorsDtype::F32 | SafetensorsDtype::I64 | SafetensorsDtype::U8 => {
                 self.fixed_cursor
                     .reject(CudaMemoryLayoutError::KvCacheDtypeUnsupported { declared_dtype });
 

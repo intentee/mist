@@ -127,6 +127,66 @@ pub const PLE_EMBEDDING_DIM: u32 = 2_048;
 /// Causal convolution kernel width inside the PLE module.
 pub const PLE_CONV_KERNEL_SIZE: u32 = 4;
 
+/// Causal convolution dilation inside the PLE module (`dilation = ngram_size`).
+pub const PLE_CONV_DILATION: u32 = 3;
+
+/// Per-sequence causal convolution history length inside the PLE module (`(4 - 1) * 3 = 9`).
+pub const PLE_CONV_STATE_LENGTH: u32 = 9;
+
+/// Total PLE n-gram lookup heads per token (`(ngram_size - 1) * heads_per_ngram = 16`).
+pub const PLE_NGRAM_HEAD_COUNT: usize = 16;
+
+/// Width of each individual PLE n-gram head row (`ple_embed_dim / 16 = 128`).
+pub const PLE_NGRAM_HEAD_DIM: u32 = 128;
+
+/// Rows stored in each of the 128 PLE n-gram table shards (`160_003_584 / 128`).
+pub const PLE_NGRAM_ROWS_PER_SHARD: u64 = 1_250_028;
+
+/// Total rows across all 128 PLE n-gram table shards (padded to a multiple of 512).
+pub const PLE_NGRAM_TOTAL_ROWS: u64 = 160_003_584;
+
+/// Canonical SplitMix64-derived n-gram hash multipliers stored in the Qwen4-35B-A3B checkpoint.
+pub const PLE_LAYER_MULTIPLIERS: [i64; 3] =
+    [23_703_573_157_769, 20_109_073_645_365, 8_052_911_324_071];
+
+/// Canonical per-head base row offsets in the Qwen4-35B-A3B PLE n-gram table.
+pub const PLE_NGRAM_HEAD_OFFSETS: [i64; 16] = [
+    0,
+    10_000_019,
+    20_000_098,
+    30_000_201,
+    40_000_322,
+    50_000_461,
+    60_000_602,
+    70_000_771,
+    80_000_960,
+    90_001_183,
+    100_001_412,
+    110_001_659,
+    120_001_912,
+    130_002_173,
+    140_002_444,
+    150_002_747,
+];
+
+/// Canonical prime table sizes for the 16 Qwen4-35B-A3B PLE n-gram hash heads.
+pub const PLE_NGRAM_HEAD_VOCAB_SIZES: [i64; 16] = [
+    10_000_019, 10_000_079, 10_000_103, 10_000_121, 10_000_139, 10_000_141, 10_000_169, 10_000_189,
+    10_000_223, 10_000_229, 10_000_247, 10_000_253, 10_000_261, 10_000_271, 10_000_303, 10_000_339,
+];
+
+/// Vision encoder transformer block depth ignored by text-only serving.
+pub const VISION_BLOCK_COUNT: u32 = 27;
+
+/// Vision encoder hidden width ignored by text-only serving.
+pub const VISION_HIDDEN_SIZE: u64 = 1_152;
+
+/// Vision encoder MLP intermediate width ignored by text-only serving.
+pub const VISION_INTERMEDIATE_SIZE: u64 = 4_304;
+
+/// Vision encoder position embedding row count ignored by text-only serving.
+pub const VISION_POSITION_EMBEDDING_COUNT: u64 = 2_304;
+
 /// NVFP4 block quantization group size.
 pub const NVFP4_GROUP_SIZE: u32 = 16;
 

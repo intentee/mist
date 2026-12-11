@@ -64,9 +64,19 @@ impl SyntheticSafetensorsShard {
 
                 schema_entry.dtype.encode_from_f32(&values)
             }
-            SafetensorsDtype::U8 => iter::repeat_with(|| generator.next_byte())
-                .take(element_count)
-                .collect(),
+            SafetensorsDtype::U8 | SafetensorsDtype::I64 => {
+                let byte_count =
+                    usize::try_from(schema_entry.checked_storage_bytes().ok_or_else(|| {
+                        SyntheticSafetensorsShardError::TensorElementCountOverflow {
+                            name: schema_entry.name.clone(),
+                        }
+                    })?)
+                    .map_err(SyntheticSafetensorsShardError::ElementCountExceedsUsize)?;
+
+                iter::repeat_with(|| generator.next_byte())
+                    .take(byte_count)
+                    .collect()
+            }
         };
         let begin = u64::try_from(data.len())
             .map_err(SyntheticSafetensorsShardError::ByteCountExceedsU64)?;

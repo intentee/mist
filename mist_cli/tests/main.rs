@@ -2,6 +2,7 @@ mod chat_prompt;
 mod llguidance_token_constraint;
 mod main_exits_with_failure_when_fetching_from_a_hub_nothing_listens_on;
 mod mist_fetch;
+mod qwen4_checkpoint_schema;
 mod qwen_chat_prompt_renderer;
 mod token_byte_table;
 mod tokenizer;
