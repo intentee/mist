@@ -6,6 +6,9 @@ use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels::GatedDeltaRule
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels::LogitArgmaxKernels;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels::PagedAttentionKernels;
+use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels::Qwen4HyperConnectionKernels;
+use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels::Qwen4PleKernels;
+use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels::Qwen4SparseAttentionKernels;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels::RoutedExpertsKernels;
 use mist_cuda_swiglu_kernels::swiglu_kernels::SwigluKernels;
 
@@ -32,6 +35,9 @@ pub struct KernelFamilies {
     logit_argmax: LogitArgmaxKernels,
     normalization: NormalizationKernels,
     paged_attention: PagedAttentionKernels,
+    qwen4_hyper_connection: Qwen4HyperConnectionKernels,
+    qwen4_ple: Qwen4PleKernels,
+    qwen4_sparse_attention: Qwen4SparseAttentionKernels,
     routed_experts: RoutedExpertsKernels,
     swiglu: SwigluKernels,
 }
@@ -52,6 +58,9 @@ impl KernelFamilies {
                 logit_argmax,
                 normalization,
                 paged_attention,
+                qwen4_hyper_connection,
+                qwen4_ple,
+                qwen4_sparse_attention,
                 routed_experts,
                 swiglu,
             },
@@ -65,6 +74,9 @@ impl KernelFamilies {
                 paged_attention: PagedAttentionKernels => KernelFamiliesError::PagedAttentionKernelsNotLoaded,
                 gated_delta_rule: GatedDeltaRuleKernels => KernelFamiliesError::GatedDeltaRuleKernelsNotLoaded,
                 routed_experts: RoutedExpertsKernels => KernelFamiliesError::RoutedExpertsKernelsNotLoaded,
+                qwen4_hyper_connection: Qwen4HyperConnectionKernels => KernelFamiliesError::Qwen4HyperConnectionKernelsNotLoaded,
+                qwen4_ple: Qwen4PleKernels => KernelFamiliesError::Qwen4PleKernelsNotLoaded,
+                qwen4_sparse_attention: Qwen4SparseAttentionKernels => KernelFamiliesError::Qwen4SparseAttentionKernelsNotLoaded,
             ]
         )
     }
@@ -124,6 +136,21 @@ impl KernelFamilies {
     }
 
     #[must_use]
+    pub const fn qwen4_hyper_connection(&self) -> &Qwen4HyperConnectionKernels {
+        &self.qwen4_hyper_connection
+    }
+
+    #[must_use]
+    pub const fn qwen4_ple(&self) -> &Qwen4PleKernels {
+        &self.qwen4_ple
+    }
+
+    #[must_use]
+    pub const fn qwen4_sparse_attention(&self) -> &Qwen4SparseAttentionKernels {
+        &self.qwen4_sparse_attention
+    }
+
+    #[must_use]
     pub const fn routed_experts(&self) -> &RoutedExpertsKernels {
         &self.routed_experts
     }
@@ -146,6 +173,9 @@ impl KernelFamilies {
             logit_argmax,
             normalization,
             paged_attention,
+            qwen4_hyper_connection,
+            qwen4_ple,
+            qwen4_sparse_attention,
             routed_experts,
             swiglu,
             ..
@@ -179,6 +209,15 @@ impl KernelFamilies {
             routed_experts
                 .unload(&device)
                 .map_err(KernelFamiliesError::RoutedExpertsKernelsNotUnloaded),
+            qwen4_hyper_connection
+                .unload(&device)
+                .map_err(KernelFamiliesError::Qwen4HyperConnectionKernelsNotUnloaded),
+            qwen4_ple
+                .unload(&device)
+                .map_err(KernelFamiliesError::Qwen4PleKernelsNotUnloaded),
+            qwen4_sparse_attention
+                .unload(&device)
+                .map_err(KernelFamiliesError::Qwen4SparseAttentionKernelsNotUnloaded),
         ]
         .into_iter()
         .fold(Ok(()), Result::and)

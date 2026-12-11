@@ -42,6 +42,10 @@ async fn server_answers_both_apis_until_its_shutdown() {
             completion.field("/choices/0/text"),
             Some(json!(serving.await.unwrap().is_ok())),
         ],
-        [Some(json!("ready")), Some(json!("hh")), Some(json!(true))]
+        [
+            Some(json!("ready")),
+            Some(json!("hnhrh")),
+            Some(json!(true))
+        ]
     );
 }

@@ -1,5 +1,6 @@
+use mist_f64_vector_math::sigmoid::sigmoid;
+
 use crate::rms_norm::RmsNorm;
-use crate::silu::silu;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GatedRmsNorm {
@@ -13,19 +14,20 @@ impl GatedRmsNorm {
             .normalize(vector)
             .into_iter()
             .zip(gate)
-            .map(|(normalized, gate)| normalized * silu(*gate))
+            .map(|(normalized, gate)| normalized * sigmoid(*gate))
             .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use mist_f64_vector_math::sigmoid::sigmoid;
+
     use super::GatedRmsNorm;
     use crate::rms_norm::RmsNorm;
-    use crate::silu::silu;
 
     #[test]
-    fn plain_weight_and_silu_gate_scale_the_normalized_vector() {
+    fn plain_weight_and_sigmoid_gate_scale_the_normalized_vector() {
         let norm = GatedRmsNorm {
             norm: RmsNorm {
                 weight: vec![2.0, 1.0],
@@ -36,7 +38,7 @@ mod tests {
 
         assert_eq!(
             norm.normalize(&[3.0, 4.0], &[1.0, 0.0]),
-            [3.0 * scale * 2.0 * silu(1.0), 0.0]
+            [3.0 * scale * 2.0 * sigmoid(1.0), 4.0 * scale * 0.5]
         );
     }
 }

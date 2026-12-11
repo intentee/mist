@@ -45,6 +45,9 @@ members = [
   "mist_cuda_projection_tile_headers",
   "mist_cuda_projection_tile_shapes",
   "mist_cuda_quantized_activation_row_formats",
+  "mist_cuda_qwen4_hyper_connection_kernels",
+  "mist_cuda_qwen4_ple_kernels",
+  "mist_cuda_qwen4_sparse_attention_kernels",
   "mist_cuda_routed_experts_kernels",
   "mist_cuda_step_metadata_builder",
   "mist_cuda_swiglu_kernels",
@@ -187,6 +190,9 @@ mist_cuda_primary_context_leak_check = { path = "mist_cuda_primary_context_leak_
 mist_cuda_projection_tile_headers = { path = "mist_cuda_projection_tile_headers" }
 mist_cuda_projection_tile_shapes = { path = "mist_cuda_projection_tile_shapes" }
 mist_cuda_quantized_activation_row_formats = { path = "mist_cuda_quantized_activation_row_formats" }
+mist_cuda_qwen4_hyper_connection_kernels = { path = "mist_cuda_qwen4_hyper_connection_kernels" }
+mist_cuda_qwen4_ple_kernels = { path = "mist_cuda_qwen4_ple_kernels" }
+mist_cuda_qwen4_sparse_attention_kernels = { path = "mist_cuda_qwen4_sparse_attention_kernels" }
 mist_cuda_routed_experts_kernels = { path = "mist_cuda_routed_experts_kernels" }
 mist_cuda_step_metadata_builder = { path = "mist_cuda_step_metadata_builder" }
 mist_cuda_swiglu_kernels = { path = "mist_cuda_swiglu_kernels" }

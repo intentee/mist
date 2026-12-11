@@ -13,10 +13,10 @@ async fn streamed_chat_completion_that_calls_a_tool_without_declared_tools_ends_
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 16,
-            "temperature": 1.0,
+            "temperature": 100.0,
             "top_p": 1.0,
             "top_k": 32,
-            "seed": 47,
+            "seed": 466,
             "stream": true,
             "thinking": "disabled"
         }),

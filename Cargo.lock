@@ -2162,6 +2162,9 @@ dependencies = [
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_paged_attention_kernels",
+ "mist_cuda_qwen4_hyper_connection_kernels",
+ "mist_cuda_qwen4_ple_kernels",
+ "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
  "mist_cuda_swiglu_kernels",
  "serde_json",
@@ -2322,6 +2325,9 @@ dependencies = [
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
  "mist_cuda_paged_attention_kernels",
+ "mist_cuda_qwen4_hyper_connection_kernels",
+ "mist_cuda_qwen4_ple_kernels",
+ "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
  "mist_cuda_swiglu_kernels",
  "thiserror",
@@ -2349,6 +2355,9 @@ dependencies = [
  "mist_cuda_paged_attention_kernels",
  "mist_cuda_projection_tile_shapes",
  "mist_cuda_quantized_activation_row_formats",
+ "mist_cuda_qwen4_hyper_connection_kernels",
+ "mist_cuda_qwen4_ple_kernels",
+ "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
  "mist_cuda_swiglu_kernels",
  "mist_delta_rule_token_gate",
@@ -2509,6 +2518,45 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_nvfp4_row_bytes",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_qwen4_hyper_connection_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_batch_dimension_expressions",
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_qwen4_ple_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_batch_dimension_expressions",
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_qwen4_sparse_attention_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_batch_dimension_expressions",
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
  "thiserror",
 ]
 

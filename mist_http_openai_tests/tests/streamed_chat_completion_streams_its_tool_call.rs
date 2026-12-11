@@ -14,11 +14,11 @@ async fn streamed_chat_completion_streams_its_tool_call() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Weather?"}],
-            "max_completion_tokens": 64,
+            "max_completion_tokens": 96,
             "temperature": 2.0,
             "top_p": 1.0,
             "top_k": 272,
-            "seed": 12,
+            "seed": 110,
             "stream": true,
             "thinking": "disabled",
             "tools": [{

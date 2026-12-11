@@ -6,6 +6,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_function::CudaFunction;
 use mist_cuda_driver_api::cuda_kernel_execution_configuration::CudaKernelExecutionConfiguration;
 use mist_cuda_driver_api::cuda_module::CudaModule;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
 
 use crate::constants::DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL;
 use crate::cuda_kernel_family::CudaKernelFamily;
@@ -58,6 +59,8 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernel<TKernel> {
 
     pub(crate) fn launch(
         &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
         GridAndBlockDimensions {
             block_count_x,
             block_count_y,
@@ -71,17 +74,23 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernel<TKernel> {
             dynamic_shared_memory_bytes,
             ..
         } = self;
-
-        function
-            .launch_as_programmatic_dependent(
-                CudaKernelExecutionConfiguration {
-                    block_count_x,
-                    block_count_y,
-                    threads_per_block,
-                    dynamic_shared_memory_bytes,
-                },
+        let configuration = CudaKernelExecutionConfiguration {
+            block_count_x,
+            block_count_y,
+            threads_per_block,
+            dynamic_shared_memory_bytes,
+        };
+        let launch_result = match stream {
+            Some(explicit_stream) => function.launch_as_programmatic_dependent_on_stream(
+                device,
+                explicit_stream,
+                configuration,
                 kernel_parameters,
-            )
+            ),
+            None => function.launch_as_programmatic_dependent(configuration, kernel_parameters),
+        };
+
+        launch_result
             .map_err(|source| LoadedCudaKernelFamilyError::KernelNotLaunched { kernel, source })
     }
 

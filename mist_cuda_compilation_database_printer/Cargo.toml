@@ -22,6 +22,9 @@ cuda = [
   "dep:mist_cuda_logit_argmax_kernels",
   "dep:mist_cuda_normalization_kernels",
   "dep:mist_cuda_paged_attention_kernels",
+  "dep:mist_cuda_qwen4_hyper_connection_kernels",
+  "dep:mist_cuda_qwen4_ple_kernels",
+  "dep:mist_cuda_qwen4_sparse_attention_kernels",
   "dep:mist_cuda_routed_experts_kernels",
   "dep:mist_cuda_swiglu_kernels",
   "dep:serde_json",
@@ -33,6 +36,9 @@ cuda = [
   "mist_cuda_logit_argmax_kernels/cuda",
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_paged_attention_kernels/cuda",
+  "mist_cuda_qwen4_hyper_connection_kernels/cuda",
+  "mist_cuda_qwen4_ple_kernels/cuda",
+  "mist_cuda_qwen4_sparse_attention_kernels/cuda",
   "mist_cuda_routed_experts_kernels/cuda",
   "mist_cuda_swiglu_kernels/cuda",
 ]
@@ -46,6 +52,9 @@ mist_cuda_gated_delta_rule_kernels = { workspace = true, optional = true }
 mist_cuda_logit_argmax_kernels = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
+mist_cuda_qwen4_hyper_connection_kernels = { workspace = true, optional = true }
+mist_cuda_qwen4_ple_kernels = { workspace = true, optional = true }
+mist_cuda_qwen4_sparse_attention_kernels = { workspace = true, optional = true }
 mist_cuda_routed_experts_kernels = { workspace = true, optional = true }
 mist_cuda_swiglu_kernels = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

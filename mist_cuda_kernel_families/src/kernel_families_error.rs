@@ -8,6 +8,9 @@ use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDel
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
+use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
+use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels_error::Qwen4PleKernelsError;
+use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 
@@ -51,6 +54,18 @@ pub enum KernelFamiliesError {
     NormalizationKernelsNotLoaded(#[source] NormalizationKernelsError),
     #[error("the normalization kernels cannot be unloaded")]
     NormalizationKernelsNotUnloaded(#[source] NormalizationKernelsError),
+    #[error("the Qwen4 hyper-connection kernels cannot be loaded")]
+    Qwen4HyperConnectionKernelsNotLoaded(#[source] Qwen4HyperConnectionKernelsError),
+    #[error("the Qwen4 hyper-connection kernels cannot be unloaded")]
+    Qwen4HyperConnectionKernelsNotUnloaded(#[source] Qwen4HyperConnectionKernelsError),
+    #[error("the Qwen4 PLE kernels cannot be loaded")]
+    Qwen4PleKernelsNotLoaded(#[source] Qwen4PleKernelsError),
+    #[error("the Qwen4 PLE kernels cannot be unloaded")]
+    Qwen4PleKernelsNotUnloaded(#[source] Qwen4PleKernelsError),
+    #[error("the Qwen4 sparse attention kernels cannot be loaded")]
+    Qwen4SparseAttentionKernelsNotLoaded(#[source] Qwen4SparseAttentionKernelsError),
+    #[error("the Qwen4 sparse attention kernels cannot be unloaded")]
+    Qwen4SparseAttentionKernelsNotUnloaded(#[source] Qwen4SparseAttentionKernelsError),
     #[error("the queued kernels did not complete")]
     QueuedKernelsNotCompleted { source: CudaDriverError },
 }

@@ -35,7 +35,7 @@ async fn streamed_completion_sends_its_chunks_then_done() {
         [
             Some(json!("h")),
             Some(json!([0])),
-            Some(json!("h")),
+            Some(json!("n")),
             Some(json!([1])),
             Some(json!("length")),
             Some(json!(true)),

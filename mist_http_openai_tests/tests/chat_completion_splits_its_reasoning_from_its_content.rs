@@ -13,10 +13,10 @@ async fn chat_completion_splits_its_reasoning_from_its_content() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 1.0,
+            "temperature": 50.0,
             "top_p": 1.0,
             "top_k": 32,
-            "seed": 11,
+            "seed": 2,
             "thinking": "enabled"
         }),
     )
@@ -35,8 +35,8 @@ async fn chat_completion_splits_its_reasoning_from_its_content() {
         [
             Some(json!("chat.completion")),
             Some(json!("assistant")),
-            Some(json!("ecn")),
-            Some(json!("prhs")),
+            Some(json!("\"dnu")),
+            Some(json!("\"b:")),
             Some(json!("length")),
             Some(json!(8)),
         ]

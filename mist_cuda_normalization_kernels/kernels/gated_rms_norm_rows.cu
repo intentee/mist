@@ -65,6 +65,6 @@ extern "C" __global__ void gated_rms_norm_rows(
 
         output_rows[row_offset + column] = __float2bfloat16_rn(__fmul_rn(
             __fmul_rn(__fmul_rn(value, inverse_root_mean_square), scale[column]),
-            __fmul_rn(gate, mist::sigmoid(gate))));
+            mist::sigmoid(gate)));
     }
 }

@@ -13,10 +13,10 @@ async fn streamed_chat_completion_with_undecodable_reasoning_ends_with_an_error(
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 4,
-            "temperature": 1.0,
+            "temperature": 2.0,
             "top_p": 1.0,
             "top_k": 32,
-            "seed": 12,
+            "seed": 6,
             "stream": true,
             "thinking": "enabled"
         }),
@@ -31,7 +31,7 @@ async fn streamed_chat_completion_with_undecodable_reasoning_ends_with_an_error(
             Some(json!(response.data.len())),
         ],
         [
-            Some(json!("m")),
+            Some(json!("a")),
             Some(json!("output_not_decodable")),
             Some(json!(3)),
         ]

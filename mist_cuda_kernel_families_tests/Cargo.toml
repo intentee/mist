@@ -30,6 +30,9 @@ cuda = [
   "dep:mist_cuda_paged_attention_kernels",
   "dep:mist_cuda_projection_tile_shapes",
   "dep:mist_cuda_quantized_activation_row_formats",
+  "dep:mist_cuda_qwen4_hyper_connection_kernels",
+  "dep:mist_cuda_qwen4_ple_kernels",
+  "dep:mist_cuda_qwen4_sparse_attention_kernels",
   "dep:mist_cuda_routed_experts_kernels",
   "dep:mist_cuda_swiglu_kernels",
   "dep:mist_delta_rule_token_gate",
@@ -66,6 +69,9 @@ cuda = [
   "mist_cuda_paged_attention_kernels/cuda",
   "mist_cuda_projection_tile_shapes/cuda",
   "mist_cuda_quantized_activation_row_formats/cuda",
+  "mist_cuda_qwen4_hyper_connection_kernels/cuda",
+  "mist_cuda_qwen4_ple_kernels/cuda",
+  "mist_cuda_qwen4_sparse_attention_kernels/cuda",
   "mist_cuda_routed_experts_kernels/cuda",
   "mist_cuda_swiglu_kernels/cuda",
   "mist_segment_chunk/cuda",
@@ -90,6 +96,9 @@ mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_cuda_projection_tile_shapes = { workspace = true, optional = true }
 mist_cuda_quantized_activation_row_formats = { workspace = true, optional = true }
+mist_cuda_qwen4_hyper_connection_kernels = { workspace = true, optional = true }
+mist_cuda_qwen4_ple_kernels = { workspace = true, optional = true }
+mist_cuda_qwen4_sparse_attention_kernels = { workspace = true, optional = true }
 mist_cuda_routed_experts_kernels = { workspace = true, optional = true }
 mist_cuda_swiglu_kernels = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }

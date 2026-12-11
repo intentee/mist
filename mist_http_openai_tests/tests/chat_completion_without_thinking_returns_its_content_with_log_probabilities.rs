@@ -16,7 +16,7 @@ async fn chat_completion_without_thinking_returns_its_content_with_log_probabili
             "temperature": 1.0,
             "top_p": 1.0,
             "top_k": 32,
-            "seed": 6,
+            "seed": 30,
             "logprobs": true,
             "top_logprobs": 32,
             "thinking": "disabled"
@@ -49,12 +49,12 @@ async fn chat_completion_without_thinking_returns_its_content_with_log_probabili
             top_logprobs_without_bytes,
         ],
         [
-            Some(json!("hi")),
+            Some(json!("}d")),
             Some(json!(null)),
             Some(json!("stop")),
-            Some(json!("h")),
-            Some(json!([104])),
-            Some(json!("i")),
+            Some(json!("}")),
+            Some(json!([125])),
+            Some(json!("d")),
             None,
             Some(json!(1)),
         ]
