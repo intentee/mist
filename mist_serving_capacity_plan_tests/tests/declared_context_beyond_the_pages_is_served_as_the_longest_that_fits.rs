@@ -16,17 +16,19 @@ fn declared_context_beyond_the_pages_is_served_as_the_longest_that_fits() {
         ..
     } = planning_profile.memory_footprint;
     let remaining_kv_page_count: u64 = 1_000;
+    let weights_and_workspace_bytes = Rtx5090.memory_budget_bytes()
+        - graph_pool_bytes
+        - remaining_kv_page_count * bytes_per_kv_page.get();
 
     assert_eq!(
         CapacityPlan::new(
             SERVED_MODEL_ID,
             MAX_CONTEXT_TOKENS,
             Rtx5090.memory_budget_bytes(),
+            Rtx5090.host_pinned_memory_budget_bytes(),
             &BackendProfile {
                 memory_footprint: BackendMemoryFootprint {
-                    weights_and_workspace_bytes: Rtx5090.memory_budget_bytes()
-                        - graph_pool_bytes
-                        - remaining_kv_page_count * bytes_per_kv_page.get(),
+                    weights_and_workspace_bytes,
                     ..planning_profile.memory_footprint
                 },
                 ..planning_profile
@@ -34,8 +36,14 @@ fn declared_context_beyond_the_pages_is_served_as_the_longest_that_fits() {
         )
         .unwrap(),
         CapacityPlan {
+            device_memory_budget_bytes: Rtx5090.memory_budget_bytes(),
+            host_pinned_memory_budget_bytes: Rtx5090.host_pinned_memory_budget_bytes(),
+            weights_and_workspace_bytes,
             bytes_per_kv_page: 786_432,
             kv_page_count: 1_000,
+            bytes_per_recurrent_state_slot: 0,
+            recurrent_state_slot_count: 0,
+            step_token_budget: planning_profile.step_token_budget.get(),
             batch_row_capacity: 256,
             kv_pages_per_recurrent_state: 26,
             max_kv_pages_per_sequence: 974,

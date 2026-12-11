@@ -2443,6 +2443,7 @@ dependencies = [
  "mist_cuda_kernel_families",
  "mist_cuda_primary_context_leak_check",
  "mist_device_profile",
+ "mist_host_memory_probe",
  "mist_supported_devices",
  "thiserror",
 ]
@@ -2789,6 +2790,13 @@ dependencies = [
  "mist_token_byte_table",
  "mist_token_constraint_llguidance",
  "mist_tokenizer_fixtures",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_host_memory_probe"
+version = "0.1.0"
+dependencies = [
  "thiserror",
 ]
 

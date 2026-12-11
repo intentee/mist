@@ -14,6 +14,7 @@ fn backend_without_batch_rows_is_rejected() {
             SERVED_MODEL_ID,
             MAX_CONTEXT_TOKENS,
             Rtx5090.memory_budget_bytes(),
+            Rtx5090.host_pinned_memory_budget_bytes(),
             &BackendProfile {
                 batch_row_capacity: 0,
                 ..planning_backend_profile()

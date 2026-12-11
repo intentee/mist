@@ -4,9 +4,11 @@ use std::ffi::c_void;
 use std::ptr;
 
 use crate::cu_launch_config::CuLaunchConfig;
+use crate::cuda_device::CudaDevice;
 use crate::cuda_driver_error::CudaDriverError;
 use crate::cuda_kernel_execution_configuration::CudaKernelExecutionConfiguration;
 use crate::cuda_status::CudaStatus;
+use crate::cuda_stream::CudaStream;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 
 #[link(name = "cuda")]
@@ -42,6 +44,50 @@ impl CudaFunction {
     /// Returns the [`CudaDriverError`] of a launch the driver rejects.
     pub fn launch_as_programmatic_dependent(
         self,
+        execution_configuration: CudaKernelExecutionConfiguration,
+        kernel_parameters: &mut [*mut c_void],
+    ) -> Result<(), CudaDriverError> {
+        self.launch_with_raw_stream(ptr::null_mut(), execution_configuration, kernel_parameters)
+    }
+
+    /// Queues the function on `stream` (making `device` current) with programmatic dependent launch enabled.
+    ///
+    /// `kernel_parameters` must point to live ABI-matching argument storage for the duration of the driver call.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CudaDriverError`] when `device` cannot be made current or the driver rejects the launch.
+    pub fn launch_as_programmatic_dependent_on_stream(
+        self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        execution_configuration: CudaKernelExecutionConfiguration,
+        kernel_parameters: &mut [*mut c_void],
+    ) -> Result<(), CudaDriverError> {
+        device.make_current().and_then(|()| {
+            self.launch_with_raw_stream(
+                stream.raw_handle(),
+                execution_configuration,
+                kernel_parameters,
+            )
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a limit the driver does not set.
+    pub fn set_max_dynamic_shared_memory_bytes(self, bytes: c_int) -> Result<(), CudaDriverError> {
+        CudaStatus::result_of(
+            unsafe {
+                cu_func_set_attribute(self.handle, MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE, bytes)
+            },
+            CudaDriverError::FunctionDynamicSharedMemoryLimitNotSet,
+        )
+    }
+
+    fn launch_with_raw_stream(
+        self,
+        stream: *mut c_void,
         CudaKernelExecutionConfiguration {
             block_count_x,
             block_count_y,
@@ -60,7 +106,7 @@ impl CudaFunction {
             block_dimension_y: 1,
             block_dimension_z: 1,
             shared_memory_bytes: dynamic_shared_memory_bytes,
-            stream: ptr::null_mut(),
+            stream,
             attributes: &raw mut programmatic_stream_serialization,
             attribute_count: 1,
         };
@@ -75,18 +121,6 @@ impl CudaFunction {
                 )
             },
             CudaDriverError::FunctionNotLaunched,
-        )
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaDriverError`] of a limit the driver does not set.
-    pub fn set_max_dynamic_shared_memory_bytes(self, bytes: c_int) -> Result<(), CudaDriverError> {
-        CudaStatus::result_of(
-            unsafe {
-                cu_func_set_attribute(self.handle, MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE, bytes)
-            },
-            CudaDriverError::FunctionDynamicSharedMemoryLimitNotSet,
         )
     }
 }

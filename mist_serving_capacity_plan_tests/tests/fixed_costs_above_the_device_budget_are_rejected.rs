@@ -24,6 +24,7 @@ fn fixed_costs_above_the_device_budget_are_rejected() {
             SERVED_MODEL_ID,
             MAX_CONTEXT_TOKENS,
             Rtx5090.memory_budget_bytes(),
+            Rtx5090.host_pinned_memory_budget_bytes(),
             &backend_profile
         ),
         Err(CapacityPlanError::FixedCostsExceedBudget {

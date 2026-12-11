@@ -15,6 +15,7 @@ cuda = [
   "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_primary_context_leak_check",
   "dep:mist_device_profile",
+  "dep:mist_host_memory_probe",
   "dep:mist_supported_devices",
   "dep:thiserror",
   "mist_cuda_cubin_kernel_launcher/cuda",
@@ -29,6 +30,7 @@ mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_primary_context_leak_check = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
+mist_host_memory_probe = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

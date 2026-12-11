@@ -72,6 +72,7 @@ members = [
   "mist_fp8_e4m3_token_quantization",
   "mist_generation_over_engine_client",
   "mist_generation_over_engine_client_fixtures",
+  "mist_host_memory_probe",
   "mist_http_load_generator",
   "mist_http_load_generator_tests",
   "mist_http_native",
@@ -210,6 +211,7 @@ mist_f64_vector_math = { path = "mist_f64_vector_math" }
 mist_fp8_e4m3_token_quantization = { path = "mist_fp8_e4m3_token_quantization" }
 mist_generation_over_engine_client = { path = "mist_generation_over_engine_client" }
 mist_generation_over_engine_client_fixtures = { path = "mist_generation_over_engine_client_fixtures" }
+mist_host_memory_probe = { path = "mist_host_memory_probe" }
 mist_http_load_generator = { path = "mist_http_load_generator" }
 mist_http_native = { path = "mist_http_native" }
 mist_http_native_generation = { path = "mist_http_native_generation" }

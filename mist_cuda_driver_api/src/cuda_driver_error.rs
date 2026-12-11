@@ -68,10 +68,41 @@ pub enum CudaDriverError {
     DriverNotInitialized(CudaStatus),
     #[error("the CUDA version the driver supports cannot be queried: CUDA status {}", .0.code)]
     DriverCudaVersionNotQueried(CudaStatus),
+    #[error("the CUDA event cannot be created: CUDA status {}", .0.code)]
+    EventNotCreated(CudaStatus),
+    #[error("the CUDA event cannot be destroyed: CUDA status {}", .0.code)]
+    EventNotDestroyed(CudaStatus),
+    #[error("the CUDA event cannot be recorded on the stream: CUDA status {}", .0.code)]
+    EventNotRecorded(CudaStatus),
+    #[error("the CUDA event cannot be synchronized: CUDA status {}", .0.code)]
+    EventNotSynchronized(CudaStatus),
+    #[error("the CUDA executable graph cannot be destroyed: CUDA status {}", .0.code)]
+    ExecutableGraphNotDestroyed(CudaStatus),
+    #[error("the CUDA graph cannot be destroyed: CUDA status {}", .0.code)]
+    GraphNotDestroyed(CudaStatus),
+    #[error("the CUDA graph cannot be instantiated: CUDA status {}", .0.code)]
+    GraphNotInstantiated(CudaStatus),
+    #[error("the CUDA executable graph cannot be launched: CUDA status {}", .0.code)]
+    GraphNotLaunched(CudaStatus),
     #[error("the maximum resident threads per multiprocessor cannot be queried: CUDA status {}", .0.code)]
     MaxThreadsPerMultiprocessorNotQueried(CudaStatus),
     #[error("the multiprocessor count of the device cannot be queried: CUDA status {}", .0.code)]
     MultiprocessorCountNotQueried(CudaStatus),
+    #[error("the pinned host allocation of {byte_count} bytes cannot be made: CUDA status {}", .status.code)]
+    PinnedHostMemoryNotAllocated {
+        byte_count: usize,
+        status: CudaStatus,
+    },
+    #[error("the pinned host allocation cannot be freed: CUDA status {}", .0.code)]
+    PinnedHostMemoryNotFreed(CudaStatus),
+    #[error(
+        "pinned host byte range [{byte_offset}..+{byte_count}] exceeds allocation of {allocation_byte_count} bytes"
+    )]
+    PinnedHostRangeOutOfBounds {
+        byte_offset: usize,
+        byte_count: usize,
+        allocation_byte_count: usize,
+    },
     #[error("the primary context of the device cannot be made current: CUDA status {}", .0.code)]
     PrimaryContextNotMadeCurrent(CudaStatus),
     #[error("the primary context of the device cannot be released: CUDA status {}", .0.code)]
@@ -92,6 +123,18 @@ pub enum CudaDriverError {
         multiprocessor_count: i32,
         max_threads_per_multiprocessor: i32,
     },
+    #[error("stream graph capture cannot be ended: CUDA status {}", .0.code)]
+    StreamCaptureNotEnded(CudaStatus),
+    #[error("stream graph capture cannot be started: CUDA status {}", .0.code)]
+    StreamCaptureNotStarted(CudaStatus),
+    #[error("stream event wait cannot be enqueued: CUDA status {}", .0.code)]
+    StreamEventWaitNotEnqueued(CudaStatus),
+    #[error("the CUDA stream cannot be created: CUDA status {}", .0.code)]
+    StreamNotCreated(CudaStatus),
+    #[error("the CUDA stream cannot be destroyed: CUDA status {}", .0.code)]
+    StreamNotDestroyed(CudaStatus),
+    #[error("the CUDA stream cannot be synchronized: CUDA status {}", .0.code)]
+    StreamNotSynchronized(CudaStatus),
     #[error("the total memory of the device cannot be queried: CUDA status {}", .0.code)]
     TotalMemoryNotQueried(CudaStatus),
     #[error(

@@ -23,6 +23,7 @@ impl PlannedCudaBackend {
             served_model_id,
             declared_context_tokens,
             device.memory_budget_bytes(),
+            device.host_pinned_memory_budget_bytes(),
             &reserved_backend.fixed_memory.profile,
         )
         .map_err(CudaBackendError::CapacityNotPlanned)

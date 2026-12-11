@@ -137,7 +137,10 @@ impl ReservedCudaBackend {
                     memory_footprint: BackendMemoryFootprint {
                         weights_and_workspace_bytes: fixed_layout.weights_and_workspace_bytes,
                         graph_pool_bytes: GRAPH_POOL_BYTES,
+                        host_pinned_memory_bytes: 0,
                         bytes_per_kv_page: fixed_layout.kv_page_pool.bytes_per_kv_page,
+                        bytes_per_recurrent_state_slot: 0,
+                        recurrent_state_slot_count: 0,
                     },
                 },
                 fixed_layout,

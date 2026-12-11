@@ -5,14 +5,17 @@ use crate::capacity_plan_error::CapacityPlanError;
 
 pub struct CapacityBudget {
     pub served_model_id: &'static str,
+    pub device_memory_budget_bytes: u64,
+    pub host_pinned_memory_budget_bytes: u64,
     pub memory_footprint: BackendMemoryFootprint,
-    pub remaining_bytes: u64,
+    pub remaining_kv_pool_bytes: u64,
 }
 
 impl CapacityBudget {
     pub fn new(
         served_model_id: &'static str,
-        memory_budget_bytes: u64,
+        device_memory_budget_bytes: u64,
+        host_pinned_memory_budget_bytes: u64,
         &BackendProfile {
             memory_footprint, ..
         }: &BackendProfile,
@@ -20,22 +23,51 @@ impl CapacityBudget {
         let BackendMemoryFootprint {
             weights_and_workspace_bytes,
             graph_pool_bytes,
+            host_pinned_memory_bytes,
+            bytes_per_recurrent_state_slot,
+            recurrent_state_slot_count,
             ..
         } = memory_footprint;
 
-        weights_and_workspace_bytes
-            .checked_add(graph_pool_bytes)
-            .and_then(|fixed_costs| memory_budget_bytes.checked_sub(fixed_costs))
-            .ok_or(CapacityPlanError::FixedCostsExceedBudget {
+        (host_pinned_memory_bytes <= host_pinned_memory_budget_bytes)
+            .then_some(())
+            .ok_or(CapacityPlanError::HostPinnedMemoryExceedsBudget {
                 served_model_id,
-                memory_budget_bytes,
-                weights_and_workspace_bytes,
-                graph_pool_bytes,
+                host_pinned_memory_budget_bytes,
+                host_pinned_memory_bytes,
             })
-            .map(|remaining_bytes| Self {
-                served_model_id,
-                memory_footprint,
-                remaining_bytes,
+            .and_then(|()| {
+                weights_and_workspace_bytes
+                    .checked_add(graph_pool_bytes)
+                    .and_then(|fixed_costs| device_memory_budget_bytes.checked_sub(fixed_costs))
+                    .ok_or(CapacityPlanError::FixedCostsExceedBudget {
+                        served_model_id,
+                        memory_budget_bytes: device_memory_budget_bytes,
+                        weights_and_workspace_bytes,
+                        graph_pool_bytes,
+                    })
+            })
+            .and_then(|remaining_device_bytes| {
+                bytes_per_recurrent_state_slot
+                    .checked_mul(recurrent_state_slot_count)
+                    .and_then(|recurrent_pool_bytes| {
+                        remaining_device_bytes.checked_sub(recurrent_pool_bytes)
+                    })
+                    .ok_or(
+                        CapacityPlanError::RecurrentStatePoolExceedsRemainingBudget {
+                            served_model_id,
+                            remaining_device_bytes,
+                            bytes_per_recurrent_state_slot,
+                            recurrent_state_slot_count,
+                        },
+                    )
+                    .map(|remaining_kv_pool_bytes| Self {
+                        served_model_id,
+                        device_memory_budget_bytes,
+                        host_pinned_memory_budget_bytes,
+                        memory_footprint,
+                        remaining_kv_pool_bytes,
+                    })
             })
     }
 }

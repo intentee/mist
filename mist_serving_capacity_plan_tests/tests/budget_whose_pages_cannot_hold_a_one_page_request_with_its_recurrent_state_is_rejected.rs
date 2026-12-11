@@ -22,6 +22,7 @@ fn budget_whose_pages_cannot_hold_a_one_page_request_with_its_recurrent_state_is
             SERVED_MODEL_ID,
             MAX_CONTEXT_TOKENS,
             Rtx5090.memory_budget_bytes(),
+            Rtx5090.host_pinned_memory_budget_bytes(),
             &BackendProfile {
                 memory_footprint: BackendMemoryFootprint {
                     weights_and_workspace_bytes: Rtx5090.memory_budget_bytes()

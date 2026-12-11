@@ -17,7 +17,10 @@ pub const fn planning_backend_profile() -> BackendProfile {
         memory_footprint: BackendMemoryFootprint {
             weights_and_workspace_bytes: 2_578_533_056,
             graph_pool_bytes: 536_870_912,
+            host_pinned_memory_bytes: 0,
             bytes_per_kv_page,
+            bytes_per_recurrent_state_slot: 0,
+            recurrent_state_slot_count: 0,
         },
     }
 }

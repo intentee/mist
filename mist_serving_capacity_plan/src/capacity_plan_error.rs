@@ -14,7 +14,24 @@ pub enum CapacityPlanError {
         graph_pool_bytes: u64,
     },
     #[error(
-        "{served_model_id} needs one KV page and {kv_pages_per_recurrent_state} pages of recurrent state for a one-page request, but only {kv_page_count} KV pages remain after the fixed costs"
+        "the host pinned memory of {served_model_id} ({host_pinned_memory_bytes} B) exceeds the host pinned budget of {host_pinned_memory_budget_bytes} B"
+    )]
+    HostPinnedMemoryExceedsBudget {
+        served_model_id: &'static str,
+        host_pinned_memory_budget_bytes: u64,
+        host_pinned_memory_bytes: u64,
+    },
+    #[error(
+        "the recurrent state pool of {served_model_id} ({recurrent_state_slot_count} slots * {bytes_per_recurrent_state_slot} B) exceeds the {remaining_device_bytes} B remaining after fixed costs"
+    )]
+    RecurrentStatePoolExceedsRemainingBudget {
+        served_model_id: &'static str,
+        remaining_device_bytes: u64,
+        bytes_per_recurrent_state_slot: u64,
+        recurrent_state_slot_count: u64,
+    },
+    #[error(
+        "{served_model_id} needs one KV page and {kv_pages_per_recurrent_state} pages of recurrent state for a one-page request, but only {kv_page_count} KV pages remain after fixed costs and recurrent state pool"
     )]
     BudgetCannotHoldOnePageRequestWithRecurrentState {
         served_model_id: &'static str,

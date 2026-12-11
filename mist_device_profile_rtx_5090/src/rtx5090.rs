@@ -8,6 +8,10 @@ impl DeviceProfile for Rtx5090 {
         "NVIDIA GeForce RTX 5090"
     }
 
+    fn host_pinned_memory_budget_bytes(&self) -> u64 {
+        21_474_836_480
+    }
+
     fn memory_budget_bytes(&self) -> u64 {
         30_064_771_072
     }

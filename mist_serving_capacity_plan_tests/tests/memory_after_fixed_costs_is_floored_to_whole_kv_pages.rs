@@ -7,17 +7,26 @@ use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend
 
 #[test]
 fn memory_after_fixed_costs_is_floored_to_whole_kv_pages() {
+    let profile = planning_backend_profile();
+
     assert_eq!(
         CapacityPlan::new(
             SERVED_MODEL_ID,
             MAX_CONTEXT_TOKENS,
             Rtx5090.memory_budget_bytes(),
-            &planning_backend_profile()
+            Rtx5090.host_pinned_memory_budget_bytes(),
+            &profile,
         )
         .unwrap(),
         CapacityPlan {
+            device_memory_budget_bytes: Rtx5090.memory_budget_bytes(),
+            host_pinned_memory_budget_bytes: Rtx5090.host_pinned_memory_budget_bytes(),
+            weights_and_workspace_bytes: profile.memory_footprint.weights_and_workspace_bytes,
             bytes_per_kv_page: 786_432,
             kv_page_count: 34_267,
+            bytes_per_recurrent_state_slot: 0,
+            recurrent_state_slot_count: 0,
+            step_token_budget: profile.step_token_budget.get(),
             batch_row_capacity: 256,
             kv_pages_per_recurrent_state: 26,
             max_kv_pages_per_sequence: 4_096,

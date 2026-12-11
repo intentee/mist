@@ -6,6 +6,7 @@ use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_primary_context_leak_check::device_release_verified_after_failure::device_release_verified_after_failure;
 use mist_device_profile::device_profile::DeviceProfile;
+use mist_host_memory_probe::host_memory_info::HostMemoryInfo;
 use mist_supported_devices::supported_devices::SupportedDevices;
 
 use crate::cuda_serving_device_error::CudaServingDeviceError;
@@ -79,6 +80,15 @@ impl<'devices> CudaServingDevice<'devices> {
                         })
                 },
             )
+            .and_then(|device_profile| {
+                HostMemoryInfo::read_proc_meminfo()
+                    .and_then(|host_memory| {
+                        host_memory
+                            .ensure_available(device_profile.host_pinned_memory_budget_bytes())
+                    })
+                    .map_err(CudaServingDeviceError::HostMemoryNotSufficient)
+                    .map(|()| device_profile)
+            })
             .and_then(|device_profile| {
                 KernelFamilies::load(device)
                     .map_err(CudaServingDeviceError::KernelsNotLoadable)
