@@ -4,15 +4,12 @@ use std::io;
 use thiserror::Error;
 
 use mist_backend::backend::Backend;
-use mist_continuous_batching_engine::decision_id::DecisionId;
 use mist_continuous_batching_engine::generation_failure::GenerationFailure;
 use mist_continuous_batching_engine::generation_id::GenerationId;
 use mist_continuous_batching_engine::inference_engine_error::InferenceEngineError;
 
 #[derive(Debug, Error)]
 pub enum EngineThreadError<TBackend: Backend<Error: 'static>, TTokenConstraintError> {
-    #[error("the engine reported decision {decision_id:?}, which no command submitted")]
-    EventOfUnsubmittedDecision { decision_id: DecisionId },
     #[error("the engine reported generation {generation_id:?}, which no command submitted")]
     EventOfUnsubmittedGeneration { generation_id: GenerationId },
     #[error("the engine was shut down on request before its readiness was observed")]

@@ -1,6 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::device_weight_format::DeviceWeightFormat;
@@ -9,18 +8,17 @@ use mist_cuda_arena_layout::tensor_row_ranges::TensorRowRanges;
 use mist_cuda_arena_layout::weight_upload::WeightUpload;
 use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
-use mist_cuda_arena_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
+use mist_cuda_arena_layout_tests::tiny_hybrid_decoder_layout::tiny_hybrid_decoder_layout;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
 
 #[test]
 fn delta_net_input_projections_upload_into_one_region() {
     let layout = CudaMemoryLayout::new(
-        &tiny_qwen3_5_decoder_layout().unwrap(),
+        &tiny_hybrid_decoder_layout().unwrap(),
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),
         0,
     )

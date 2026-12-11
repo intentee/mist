@@ -8,9 +8,7 @@ use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_transformer_decoder_tensor_inventory::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
-use mist_transformer_decoder_tensor_inventory::low_rank_adaptation::LowRankAdaptation;
 use mist_transformer_decoder_tensor_inventory::nvfp4_projection_weights::Nvfp4ProjectionWeights;
-use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
 use mist_transformer_decoder_tensor_inventory::projection_layout::ProjectionLayout;
 use mist_transformer_decoder_tensor_inventory::projection_shape::ProjectionShape;
 use mist_transformer_decoder_tensor_inventory::projection_weights::ProjectionWeights;
@@ -130,10 +128,9 @@ impl ReferenceTensorValues {
                     module_name: module_name.clone(),
                 },
             ),
-            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                tensor_name,
-                adaptation,
-            }) => self.take_unquantized_matrix(tensor_name, adaptation, column_count),
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights { tensor_name }) => {
+                self.take_matrix(tensor_name.clone(), column_count)
+            }
         })
     }
 
@@ -164,35 +161,5 @@ impl ReferenceTensorValues {
         self.tensors
             .remove(&name)
             .ok_or(ReferenceTransformerError::TensorMissing { name })
-    }
-
-    fn take_unquantized_matrix(
-        &mut self,
-        tensor_name: &str,
-        adaptation: &ProjectionAdaptation,
-        column_count: usize,
-    ) -> Result<DenseMatrix, ReferenceTransformerError> {
-        {
-            self.take_matrix(tensor_name.to_owned(), column_count)
-                .and_then(|weight| match adaptation {
-                    ProjectionAdaptation::LowRank(low_rank_adaptation) => {
-                        let LowRankAdaptation {
-                            down_tensor_name,
-                            up_tensor_name,
-                            rank,
-                            scale,
-                        } = low_rank_adaptation.as_ref();
-
-                        reference_dimension(*rank).and_then(|rank| {
-                            self.take_matrix(down_tensor_name.clone(), column_count)
-                                .and_then(|down| {
-                                    self.take_matrix(up_tensor_name.clone(), rank)
-                                        .map(|up| weight.low_rank_updated(&up, &down, *scale))
-                                })
-                        })
-                    }
-                    ProjectionAdaptation::Unadapted => Ok(weight),
-                })
-        }
     }
 }

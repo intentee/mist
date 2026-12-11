@@ -1,4 +1,3 @@
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
@@ -6,7 +5,7 @@ use mist_cuda_arena_layout::projection_input_quantization::ProjectionInputQuanti
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
+use mist_decoder_layout_fixtures::tiny_nvfp4_decoder::tiny_nvfp4_decoder;
 use mist_transformer_decoder_tensor_inventory::decoder_layer_layout::DecoderLayerLayout;
 use mist_transformer_decoder_tensor_inventory::decoder_stack_layout::DecoderStackLayout;
 use mist_transformer_decoder_tensor_inventory::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
@@ -16,7 +15,7 @@ use mist_transformer_decoder_tensor_inventory::projection_weights::ProjectionWei
 
 #[test]
 fn projections_reading_one_input_in_different_formats_are_rejected() {
-    let mut decoder_layout = tiny_nvfp4_qwen3_5_architecture()
+    let mut decoder_layout = tiny_nvfp4_decoder()
         .decoder_layout_and_tensor_schemas()
         .unwrap()
         .decoder_layout;
@@ -27,9 +26,10 @@ fn projections_reading_one_input_in_different_formats_are_rejected() {
             ..
         }) = layers.first_mut()
     {
-        mlp.up.weights = ProjectionWeights::Fp8E4m3PerOutputChannel(
-            Fp8E4m3ProjectionWeights::of_module("layers.0.mlp.up_proj".to_owned()),
-        );
+        mlp.up.weights =
+            ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8E4m3ProjectionWeights::of_module(
+                "model.language_model.layers.0.mlp.up_proj".to_owned(),
+            ));
     }
 
     assert!(matches!(
@@ -38,20 +38,21 @@ fn projections_reading_one_input_in_different_formats_are_rejected() {
             tiny_step_capacity(),
             tiny_token_granularity(),
             CudaLogitReadout::Enabled,
-            &CudaHiddenStateReadout::FinalHiddenStates,
             tiny_cache_capacity(),
             0
         ),
         Err(CudaMemoryLayoutError::SharedInputFormatsDiffer {
             projection_names,
             input_quantizations,
-        }) if projection_names == ["layers.0.mlp.gate_proj", "layers.0.mlp.up_proj"]
-            && matches!(
-                input_quantizations.as_slice(),
-                [
-                    ProjectionInputQuantization::Nvfp4 { .. },
-                    ProjectionInputQuantization::Fp8E4m3
-                ]
-            )
+        }) if projection_names == [
+            "model.language_model.layers.0.mlp.gate_proj",
+            "model.language_model.layers.0.mlp.up_proj"
+        ] && matches!(
+            input_quantizations.as_slice(),
+            [
+                ProjectionInputQuantization::Nvfp4 { .. },
+                ProjectionInputQuantization::Fp8E4m3
+            ]
+        )
     ));
 }

@@ -34,13 +34,11 @@ macro_rules! embedding_lookup_kernel_family {
 
 embedding_lookup_kernel_family!([
     GatherEmbeddingRows => "gather_embedding_rows",
-    GatherF32EmbeddingRows => "gather_f32_embedding_rows",
 ]);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EmbeddingLookupKernel {
     GatherEmbeddingRows,
-    GatherF32EmbeddingRows,
 }
 
 #[cfg(test)]

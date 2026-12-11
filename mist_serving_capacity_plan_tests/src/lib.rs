@@ -1,5 +1,3 @@
-pub mod model_memory_footprint;
-pub mod model_memory_footprint_error;
 pub mod planning_backend_profile;
 pub mod tiny_backend_profile;
 pub mod tiny_byte_level_backend_profile;

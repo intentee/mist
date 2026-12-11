@@ -1,6 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::device_weight_format::DeviceWeightFormat;
@@ -11,23 +10,26 @@ use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
+use mist_decoder_layout_fixtures::tiny_moe_nvfp4_decoder::tiny_moe_nvfp4_decoder;
 
 #[test]
 fn nvfp4_experts_and_their_shared_expert_upload_their_rows_into_one_array() {
     let expert_tensor_names: Vec<String> = (0..4)
-        .map(|expert| format!("layers.0.mlp.experts.{expert}.down_proj.weight_packed"))
-        .chain(["layers.0.mlp.shared_expert.down_proj.weight_packed".to_owned()])
+        .map(|expert| {
+            format!("model.language_model.layers.0.mlp.experts.{expert}.down_proj.weight_packed")
+        })
+        .chain([
+            "model.language_model.layers.0.mlp.shared_expert.down_proj.weight_packed".to_owned(),
+        ])
         .collect();
     let layout = CudaMemoryLayout::new(
-        &tiny_qwen3_5_moe_architecture()
+        &tiny_moe_nvfp4_decoder()
             .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),
         0,
     )

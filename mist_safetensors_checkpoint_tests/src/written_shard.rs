@@ -14,7 +14,7 @@ use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::explicit_tensor::ExplicitTensor;
 use crate::tiny_architecture_shard_contents::tiny_architecture_shard_contents;
-use crate::validate_shards_against_tiny_qwen3_5_architecture::validate_shards_against_tiny_qwen3_5_architecture;
+use crate::validate_shards_against_tiny_hybrid_decoder::validate_shards_against_tiny_hybrid_decoder;
 use crate::written_shard_error::WrittenShardError;
 
 #[derive(Debug)]
@@ -97,18 +97,18 @@ impl WrittenShard {
 
     /// # Errors
     ///
-    /// Returns the [`WrittenShardError`] of tiny Qwen3.5 contents that cannot be generated, encoded or written.
-    pub fn write_tiny_qwen3_5_synthetic_shard() -> Result<Self, WrittenShardError> {
+    /// Returns the [`WrittenShardError`] of tiny synthetic decoder contents that cannot be generated, encoded or written.
+    pub fn write_tiny_hybrid_synthetic_shard() -> Result<Self, WrittenShardError> {
         tiny_architecture_shard_contents().and_then(|contents| Self::write(&contents))
     }
 
     /// # Errors
     ///
-    /// Returns [`WrittenShardError::TinyArchitectureNotDerivable`] when the tiny architecture has no tensor schemas. Otherwise returns, inside it, the [`SafetensorsCheckpointError`] of a shard that is not a valid checkpoint of the tiny Qwen3.5 architecture.
-    pub fn validate_against_tiny_qwen3_5_architecture(
+    /// Returns [`WrittenShardError::TinyArchitectureNotDerivable`] when the tiny architecture has no tensor schemas. Otherwise returns, inside it, the [`SafetensorsCheckpointError`] of a shard that is not a valid checkpoint of the tiny hybrid decoder.
+    pub fn validate_against_tiny_hybrid_decoder(
         &self,
     ) -> Result<Result<ValidatedSafetensorsCheckpoint, SafetensorsCheckpointError>, WrittenShardError>
     {
-        validate_shards_against_tiny_qwen3_5_architecture(slice::from_ref(&self.path))
+        validate_shards_against_tiny_hybrid_decoder(slice::from_ref(&self.path))
     }
 }

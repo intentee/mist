@@ -1,9 +1,8 @@
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
-use mist_cuda_arena_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
+use mist_cuda_arena_layout_tests::tiny_hybrid_decoder_layout::tiny_hybrid_decoder_layout;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
@@ -11,11 +10,10 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 #[test]
 fn kv_page_past_the_pool_is_rejected() {
     let pool = CudaMemoryLayout::new(
-        &tiny_qwen3_5_decoder_layout().unwrap(),
+        &tiny_hybrid_decoder_layout().unwrap(),
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),
         0,
     )

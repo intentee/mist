@@ -1,8 +1,5 @@
 #![cfg(test)]
 
-mod decision_rows_submitted_after_the_engine_stopped_are_rejected;
-mod decision_rows_submitted_to_the_engine_thread_are_read;
-mod decision_rows_the_engine_rejects_are_reported;
 mod dropped_engine_thread_stops_its_engine;
 mod engine_thread_awaited_until_ready_is_ready;
 mod engine_thread_awaited_until_ready_returns_its_warmup_failure;

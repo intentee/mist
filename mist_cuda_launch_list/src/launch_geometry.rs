@@ -13,8 +13,6 @@ use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKernel;
 use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernel::QuantizationCalibrationKernel;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_routed_experts_kernels::routed_experts_kernel::RoutedExpertsKernel;
 use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
@@ -66,19 +64,6 @@ impl<TCountExpression: CountExpression> LaunchGeometry<SwigluLaunch<TCountExpres
         &self,
         round_counts: &TCountExpression::RoundCounts,
     ) -> PlannedKernelLaunch<SwigluKernel> {
-        self.launch_without_buffers
-            .resolve(round_counts)
-            .planned_launch(self.fixed_shape)
-    }
-}
-
-impl<TCountExpression: CountExpression>
-    LaunchGeometry<QuantizationCalibrationLaunch<TCountExpression>>
-{
-    pub fn round_planned_launch(
-        &self,
-        round_counts: &TCountExpression::RoundCounts,
-    ) -> PlannedKernelLaunch<QuantizationCalibrationKernel> {
         self.launch_without_buffers
             .resolve(round_counts)
             .planned_launch(self.fixed_shape)

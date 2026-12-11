@@ -11,7 +11,7 @@ async fn streamed_completion_with_undecodable_output_ends_with_an_error() {
         "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),
-            "prompt": [25],
+            "prompt": [6],
             "max_tokens": 3,
             "temperature": 0.0,
             "stream": true
@@ -28,8 +28,8 @@ async fn streamed_completion_with_undecodable_output_ends_with_an_error() {
             Some(json!(response.data.len())),
         ],
         [
-            Some(json!("e")),
-            Some(json!("c")),
+            Some(json!("o")),
+            Some(json!("b")),
             Some(json!("output_not_decodable")),
             Some(json!(3)),
         ]

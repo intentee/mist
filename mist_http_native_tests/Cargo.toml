@@ -27,7 +27,6 @@ mist_token_constraint_llguidance = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_f64_transformer_qwen3_5_loader = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 

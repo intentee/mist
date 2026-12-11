@@ -8,10 +8,6 @@ use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DenseProjectionKernelSelector {
-    RowsAndRowTiles {
-        rows_kernel: DenseProjectionKernel,
-        row_tiles_kernel: DenseProjectionKernel,
-    },
     MmaTiles {
         short_tiles_kernel: DenseProjectionKernel,
         tall_tiles_kernel: DenseProjectionKernel,
@@ -25,7 +21,6 @@ pub enum DenseProjectionKernelSelector {
 impl DenseProjectionKernelSelector {
     pub(crate) const fn kernel_with_most_output_column_blocks(self) -> DenseProjectionKernel {
         match self {
-            Self::RowsAndRowTiles { rows_kernel, .. } => rows_kernel,
             Self::MmaTiles {
                 short_tiles_kernel, ..
             } => short_tiles_kernel,
@@ -43,7 +38,7 @@ impl DenseProjectionKernelSelector {
             } if input_column_count.get() >= large_call_row_grid_tiles.min_input_columns => {
                 Some(large_call_row_grid_tiles)
             }
-            Self::RowsAndRowTiles { .. } | Self::MmaTiles { .. } => None,
+            Self::MmaTiles { .. } => None,
         }
     }
 }

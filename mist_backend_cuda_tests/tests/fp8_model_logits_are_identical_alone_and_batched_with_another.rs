@@ -3,19 +3,13 @@ use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
+use mist_decoder_layout_fixtures::tiny_fp8_decoder::tiny_fp8_decoder;
 
 #[test]
 fn fp8_model_logits_are_identical_alone_and_batched_with_another() {
-    let architecture = tiny_fp8_qwen3_5_architecture();
-    let mut alone_backend = tiny_cuda_backend(
-        &architecture,
-        CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
-    )
-    .unwrap();
+    let spec = tiny_fp8_decoder();
+    let mut alone_backend = tiny_cuda_backend(spec, CudaLogitReadout::Enabled).unwrap();
     let profile = alone_backend.profile();
     let alone = step_vectors(
         &mut alone_backend,
@@ -29,12 +23,7 @@ fn fp8_model_logits_are_identical_alone_and_batched_with_another() {
     .unwrap();
     alone_backend.close().unwrap();
     let batched = step_vectors(
-        &mut tiny_cuda_backend(
-            &architecture,
-            CudaLogitReadout::Enabled,
-            &CudaHiddenStateReadout::FinalHiddenStates,
-        )
-        .unwrap(),
+        &mut tiny_cuda_backend(spec, CudaLogitReadout::Enabled).unwrap(),
         vec![
             prefill_sequence(
                 2,

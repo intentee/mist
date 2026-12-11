@@ -21,7 +21,6 @@ pub struct RoundBatch<'plan, 'step> {
     pub convolution_token_chunk_count: NonZeroU32,
     pub attention_key_split_thread_blocks_per_token: NonZeroU32,
     pub logit_readouts: Vec<RoundReadout>,
-    pub hidden_state_readouts: Vec<RoundReadout>,
     pub mid_segment_snapshot_saves: Vec<&'step RecurrentStateSnapshotSave>,
 }
 
@@ -58,7 +57,6 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
         let RoundBatchBuilder {
             mut metadata,
             logit_readouts,
-            hidden_state_readouts,
             token_count,
             mid_segment_snapshot_saves,
             ..
@@ -107,7 +105,6 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
                                             convolution_token_chunk_count,
                                             attention_key_split_thread_blocks_per_token,
                                             logit_readouts,
-                                            hidden_state_readouts,
                                             mid_segment_snapshot_saves,
                                         })
                                     })

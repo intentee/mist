@@ -47,7 +47,6 @@ where
                     commands,
                     readiness: readiness_sender,
                     generation_senders: BTreeMap::new(),
-                    decision_row_readout_vectors_senders: BTreeMap::new(),
                 }
                 .run(engine_warmup)
             })
@@ -81,7 +80,7 @@ where
 
     /// # Errors
     ///
-    /// Returns the [`EngineThreadError`] the engine thread stopped with: [`EngineThreadError::InferenceEngineFailed`] when the engine failed, [`EngineThreadError::WarmupGenerationFailed`] when its warm-up generation failed, [`EngineThreadError::EventOfUnsubmittedDecision`] or [`EngineThreadError::EventOfUnsubmittedGeneration`] when the engine reported a request no command submitted, or [`EngineThreadError::ThreadPanicked`] when the thread panicked.
+    /// Returns the [`EngineThreadError`] the engine thread stopped with: [`EngineThreadError::InferenceEngineFailed`] when the engine failed, [`EngineThreadError::WarmupGenerationFailed`] when its warm-up generation failed, [`EngineThreadError::EventOfUnsubmittedGeneration`] when the engine reported a request no command submitted, or [`EngineThreadError::ThreadPanicked`] when the thread panicked.
     pub fn shutdown(
         mut self,
     ) -> Result<TBackend, EngineThreadError<TBackend, TTokenConstraint::Error>> {

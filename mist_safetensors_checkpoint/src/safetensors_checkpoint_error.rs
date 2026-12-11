@@ -70,18 +70,8 @@ pub enum SafetensorsCheckpointError {
         #[source]
         source: serde_json::Error,
     },
-    #[error("the bytes of the tensor {name} are not {dtype} values")]
-    TensorBytesNotDecodable { name: String, dtype: &'static str },
     #[error("the tensor {name} is stored in more than one shard")]
     TensorInMultipleShards { name: String },
-    #[error(
-        "both joined checkpoints consume the tensor {name}, stored in the shards {} and {}", shard_path_in_this_checkpoint.display(), shard_path_in_other_checkpoint.display()
-    )]
-    TensorInBothCheckpoints {
-        name: String,
-        shard_path_in_this_checkpoint: PathBuf,
-        shard_path_in_other_checkpoint: PathBuf,
-    },
     #[error(
         "the shard {} holds the tensor {name}, which the architecture neither consumes nor ignores", shard_path.display()
     )]

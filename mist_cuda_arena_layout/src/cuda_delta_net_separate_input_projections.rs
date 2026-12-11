@@ -2,7 +2,7 @@ use crate::cuda_delta_net_beta_and_decay_projections::CudaDeltaNetBetaAndDecayPr
 use crate::cuda_projection_weights::CudaProjectionWeights;
 use crate::projection_input_quantization::ProjectionInputQuantization;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaDeltaNetSeparateInputProjections {
     pub projection_input_quantization: ProjectionInputQuantization,
     pub query_key_value: CudaProjectionWeights<1>,

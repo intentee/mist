@@ -22,8 +22,7 @@ async fn occupancy_reports_the_idle_engine() {
                     "unreserved_sequence_slots": 2
                 },
                 "queued_requests": 0,
-                "admitted_generations": 0,
-                "admitted_decisions": 0
+                "admitted_generations": 0
             }),
         }
     );

@@ -35,8 +35,8 @@ async fn chat_completion_splits_its_reasoning_from_its_content() {
         [
             Some(json!("chat.completion")),
             Some(json!("assistant")),
-            Some(json!("}ud")),
-            Some(json!(":h\nc")),
+            Some(json!("ecn")),
+            Some(json!("prhs")),
             Some(json!("length")),
             Some(json!(8)),
         ]

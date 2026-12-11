@@ -6,7 +6,7 @@ fn header_beyond_the_safetensors_limit_is_rejected() {
     assert!(matches!(
         WrittenShard::write_bytes(&100_000_001_u64.to_le_bytes())
             .unwrap()
-            .validate_against_tiny_qwen3_5_architecture()
+            .validate_against_tiny_hybrid_decoder()
             .unwrap(),
         Err(SafetensorsCheckpointError::HeaderTooLarge {
             declared_header_bytes: 100_000_001,

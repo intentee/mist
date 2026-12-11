@@ -81,13 +81,15 @@ mod tests {
 
     #[test]
     fn whole_blocks_pack_two_elements_per_byte_and_one_scale_per_block() {
+        let row_bytes = Nvfp4RowBytes::of_input_columns(NonZeroU32::new(2_048).unwrap()).unwrap();
+
         assert_eq!(
-            Nvfp4RowBytes::of_input_columns(NonZeroU32::new(2_048).unwrap()),
-            Some(Nvfp4RowBytes {
-                columns: NonZeroU32::new(2_048).unwrap(),
-                packed_byte_count: NonZeroU32::new(1_024).unwrap(),
-                block_scale_byte_count: NonZeroU32::new(128).unwrap(),
-            })
+            [
+                row_bytes.columns().get(),
+                row_bytes.packed_byte_count().get(),
+                row_bytes.block_scale_byte_count().get(),
+            ],
+            [2_048, 1_024, 128]
         );
     }
 

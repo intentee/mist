@@ -7,13 +7,11 @@ use mist_cuda_build::macro_definition::MacroDefinition;
 
 use crate::normalization_kernel_build_script_error::NormalizationKernelBuildScriptError;
 
-const KERNEL_NAMES: [&str; 7] = [
+const KERNEL_NAMES: [&str; 5] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
-    "f32_layer_norm_rows",
     "gated_rms_norm_rows",
-    "layer_norm_rows",
     "rms_norm_rows",
 ];
 /// The most 16-byte vectors of 8 BF16 columns one thread of the kernels including `rms_norm_vectors.cuh` holds: the widest catalogued hidden row, `hidden_size` 5,120 of `mist_model_variant_qwen3_8_27b`, is 640 vectors, fewer than the `MAX_THREADS_PER_BLOCK` of 1,024.

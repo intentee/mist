@@ -1,19 +1,14 @@
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_arena_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
+use mist_cuda_arena_layout_tests::tiny_hybrid_decoder_layout::tiny_hybrid_decoder_layout;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
-use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
 #[test]
 fn fp8_e4m3_kv_cache_without_scale_tensors_is_rejected() {
-    let mut decoder_layout = tiny_qwen3_5_architecture()
-        .decoder_layout_and_tensor_schemas()
-        .unwrap()
-        .decoder_layout;
+    let mut decoder_layout = tiny_hybrid_decoder_layout().unwrap();
 
     decoder_layout.attention.kv_cache_dtype = SafetensorsDtype::F8E4m3;
 
@@ -23,8 +18,6 @@ fn fp8_e4m3_kv_cache_without_scale_tensors_is_rejected() {
             tiny_step_capacity(),
             tiny_token_granularity(),
             CudaLogitReadout::Enabled,
-            &CudaHiddenStateReadout::FinalHiddenStates,
-            CudaLayoutScope::WholeModel,
             0
         ),
         Err(CudaMemoryLayoutError::Fp8E4m3KvCacheWithoutScaleTensors {

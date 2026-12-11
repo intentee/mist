@@ -5,9 +5,8 @@ use tempfile::TempDir;
 
 use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_end_to_end_check_macro::model_trial;
-use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
-#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+#[model_trial(fixture = Checkpoint)]
 fn main_exits_with_failure_when_fetching_from_a_hub_nothing_listens_on(
     ProvisionedCheckpoint {
         served_model_id, ..

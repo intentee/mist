@@ -3,7 +3,6 @@ use crate::sequence_readout_shape::SequenceReadoutShape;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SequenceReadout {
     EveryNewTokenLogits,
-    FinalHiddenStates { new_token_offsets: Vec<u32> },
     LastNewTokenHighestVocabularyLogit,
     LastNewTokenLogits,
     Nothing,
@@ -17,10 +16,6 @@ impl SequenceReadout {
         match self {
             Self::EveryNewTokenLogits => SequenceReadoutShape {
                 vector_count: new_token_count,
-                highest_vocabulary_logit_count: 0,
-            },
-            Self::FinalHiddenStates { new_token_offsets } => SequenceReadoutShape {
-                vector_count: new_token_offsets.len(),
                 highest_vocabulary_logit_count: 0,
             },
             Self::LastNewTokenHighestVocabularyLogit => SequenceReadoutShape {
@@ -49,15 +44,12 @@ mod tests {
         assert_eq!(
             [
                 SequenceReadout::EveryNewTokenLogits,
-                SequenceReadout::FinalHiddenStates {
-                    new_token_offsets: vec![0, 2],
-                },
                 SequenceReadout::LastNewTokenHighestVocabularyLogit,
                 SequenceReadout::LastNewTokenLogits,
                 SequenceReadout::Nothing,
             ]
             .map(|readout| readout.output_shape(3)),
-            [[3, 0], [2, 0], [0, 1], [1, 0], [0, 0]].map(
+            [[3, 0], [0, 1], [1, 0], [0, 0]].map(
                 |[vector_count, highest_vocabulary_logit_count]| SequenceReadoutShape {
                     vector_count,
                     highest_vocabulary_logit_count,

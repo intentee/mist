@@ -39,26 +39,26 @@ impl HuggingFaceCacheLookup {
 
 #[cfg(test)]
 mod tests {
+    use mist_decoder_layout_fixtures::single_file_repository_pin::single_file_repository_pin;
     use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
     use mist_huggingface_hub_client::huggingface_hub_client_error::HuggingFaceHubClientError;
     use mist_huggingface_hub_client::pinned_checkpoint_file_reference::PinnedCheckpointFileReference;
-    use mist_single_file_huggingface_pin_fixture::qwen3_5_0_8b_pin_restricted_to_file::qwen3_5_0_8b_pin_restricted_to_file;
 
     use super::HuggingFaceCacheLookup;
     use crate::huggingface_cache_lookup_error::HuggingFaceCacheLookupError;
 
     #[test]
     fn cached_pinned_file_resolves_to_the_downloaded_local_path() {
-        let license = qwen3_5_0_8b_pin_restricted_to_file("LICENSE");
+        let config_file = single_file_repository_pin("config.json");
         let downloaded = HuggingFaceDownloader::new()
             .unwrap()
-            .download_into_cache(&license)
+            .download_into_cache(&config_file)
             .unwrap();
 
         assert_eq!(
             HuggingFaceCacheLookup::new()
                 .unwrap()
-                .find_cached_checkpoint_files(&license)
+                .find_cached_checkpoint_files(&config_file)
                 .unwrap(),
             downloaded
         );
@@ -69,7 +69,7 @@ mod tests {
         assert!(matches!(
             HuggingFaceCacheLookup::new()
                 .unwrap()
-                .find_cached_checkpoint_files(&qwen3_5_0_8b_pin_restricted_to_file(
+                .find_cached_checkpoint_files(&single_file_repository_pin(
                     "file-never-requested-from-the-hub"
                 )),
             Err(HuggingFaceCacheLookupError::CheckpointLookupFailed {

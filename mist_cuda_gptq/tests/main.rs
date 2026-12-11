@@ -1,7 +1,0 @@
-#![cfg(feature = "cuda")]
-
-mod capacity_whose_arena_overflows_usize_is_rejected;
-mod capacity_whose_regions_overflow_usize_is_rejected;
-mod grid_without_its_scales_for_each_row_is_rejected;
-mod indefinite_hessian_names_the_column_of_its_first_failing_pivot;
-mod weights_of_another_column_count_than_the_hessian_are_rejected;

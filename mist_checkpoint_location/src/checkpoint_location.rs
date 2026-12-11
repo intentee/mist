@@ -3,7 +3,6 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
 use mist_huggingface_cache_lookup::huggingface_cache_lookup::HuggingFaceCacheLookup;
 use mist_huggingface_cache_lookup::huggingface_cache_lookup_error::HuggingFaceCacheLookupError;
 use mist_huggingface_hub_client::local_checkpoint_file::LocalCheckpointFile;
@@ -41,21 +40,21 @@ impl CheckpointLocation {
 
     /// # Errors
     ///
-    /// Returns the [`CheckpointLocationError`] of a pinned file that cannot be read from the Hugging Face cache, of a quantized checkpoint paired with the Hugging Face cache location, or, in a directory, of a declared path that two files share, that cannot be read or that is not a file.
+    /// Returns the [`CheckpointLocationError`] of a pinned file that cannot be read from the Hugging Face cache, or, in a directory, of a declared path that two files share, that cannot be read or that is not a file.
     pub fn checkpoint_file_paths(
         &self,
-        checkpoint: &ModelCheckpoint<'_>,
+        repository_pins: &[HuggingFaceRepositoryPin],
     ) -> Result<CheckpointFilePaths, CheckpointLocationError> {
-        match (self, checkpoint) {
-            (Self::Directory(directory), _) => {
-                Self::file_paths_in_directory(&checkpoint.files(), directory)
+        match self {
+            Self::Directory(directory) => {
+                let files: Vec<CheckpointFile> = repository_pins
+                    .iter()
+                    .flat_map(|HuggingFaceRepositoryPin { files, .. }| files.iter().copied())
+                    .collect();
+
+                Self::file_paths_in_directory(&files, directory)
             }
-            (Self::HuggingFaceCache, ModelCheckpoint::Published(pins)) => {
-                Self::cached_file_paths(pins)
-            }
-            (Self::HuggingFaceCache, ModelCheckpoint::Quantized(_)) => {
-                Err(CheckpointLocationError::QuantizedCheckpointGivenHuggingFaceCacheLocation)
-            }
+            Self::HuggingFaceCache => Self::cached_file_paths(repository_pins),
         }
     }
 
@@ -124,17 +123,14 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use mist_checkpoint_provenance_declaration::model_checkpoint::ModelCheckpoint;
-    use mist_checkpoint_provenance_declaration::quantized_model_checkpoint::QuantizedModelCheckpoint;
+    use mist_decoder_layout_fixtures::single_file_repository_pin::single_file_repository_pin;
     use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
     use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
     use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
     use mist_huggingface_pinned_repository::huggingface_repository_kind::HuggingFaceRepositoryKind;
     use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceRepositoryPin;
-    use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
     use mist_resolved_checkpoint_files::checkpoint_file_path::CheckpointFilePath;
     use mist_resolved_checkpoint_files::checkpoint_file_paths::CheckpointFilePaths;
-    use mist_single_file_huggingface_pin_fixture::qwen3_5_0_8b_pin_restricted_to_file::qwen3_5_0_8b_pin_restricted_to_file;
 
     use super::CheckpointLocation;
     use crate::checkpoint_location_error::CheckpointLocationError;
@@ -157,31 +153,16 @@ mod tests {
     }
 
     #[test]
-    fn quantized_checkpoint_is_not_looked_up_in_the_cache() {
-        assert!(matches!(
-            CheckpointLocation::HuggingFaceCache.checkpoint_file_paths(
-                &ModelCheckpoint::Quantized(QuantizedModelCheckpoint {
-                    source_pins: vec![pin_of_files(vec![tokenizer_file()])],
-                    source_architecture: &tiny_qwen3_5_architecture(),
-                    records_pin: pin_of_files(Vec::new()),
-                    files: vec![tokenizer_file()],
-                }),
-            ),
-            Err(CheckpointLocationError::QuantizedCheckpointGivenHuggingFaceCacheLocation)
-        ));
-    }
-
-    #[test]
     fn cached_pins_resolve_to_the_downloaded_files() {
-        let license = qwen3_5_0_8b_pin_restricted_to_file("LICENSE");
+        let config_file = single_file_repository_pin("config.json");
         let downloaded = HuggingFaceDownloader::new()
             .unwrap()
-            .download_into_cache(&license)
+            .download_into_cache(&config_file)
             .unwrap();
 
         assert_eq!(
             CheckpointLocation::HuggingFaceCache
-                .checkpoint_file_paths(&ModelCheckpoint::Published(vec![license]),)
+                .checkpoint_file_paths(&[config_file])
                 .unwrap(),
             CheckpointLocation::file_paths_of_local_checkpoint_files(vec![downloaded])
         );
@@ -197,13 +178,13 @@ mod tests {
 
         assert_eq!(
             CheckpointLocation::Directory(directory.path().to_path_buf())
-                .checkpoint_file_paths(&ModelCheckpoint::Published(vec![pin_of_files(vec![
+                .checkpoint_file_paths(&[pin_of_files(vec![
                     CheckpointFile {
                         path_in_checkpoint: "backbone/model.safetensors",
                         role: CheckpointFileRole::WeightsShard,
                     },
                     tokenizer_file(),
-                ])]),)
+                ])])
                 .unwrap(),
             CheckpointFilePaths {
                 files: vec![
@@ -221,42 +202,14 @@ mod tests {
     }
 
     #[test]
-    fn quantized_checkpoint_resolves_its_own_files_not_its_sources_inside_its_directory() {
-        let directory = TempDir::new().unwrap();
-
-        fs::write(directory.path().join("tokenizer.json"), []).unwrap();
-
-        assert_eq!(
-            CheckpointLocation::Directory(directory.path().to_path_buf())
-                .checkpoint_file_paths(&ModelCheckpoint::Quantized(QuantizedModelCheckpoint {
-                    source_pins: vec![pin_of_files(vec![CheckpointFile {
-                        path_in_checkpoint: "source.safetensors",
-                        role: CheckpointFileRole::WeightsShard,
-                    }])],
-                    source_architecture: &tiny_qwen3_5_architecture(),
-                    records_pin: pin_of_files(Vec::new()),
-                    files: vec![tokenizer_file()],
-                }),)
-                .unwrap(),
-            CheckpointFilePaths {
-                files: vec![CheckpointFilePath {
-                    role: CheckpointFileRole::Tokenizer,
-                    path: directory.path().join("tokenizer.json"),
-                }],
-            }
-        );
-    }
-
-    #[test]
     fn declared_path_holding_a_directory_is_not_a_file() {
         let directory = TempDir::new().unwrap();
 
         fs::create_dir(directory.path().join("tokenizer.json")).unwrap();
 
         assert!(matches!(
-            CheckpointLocation::Directory(directory.path().to_path_buf()).checkpoint_file_paths(
-                &ModelCheckpoint::Published(vec![pin_of_files(vec![tokenizer_file()])]),
-            ),
+            CheckpointLocation::Directory(directory.path().to_path_buf())
+                .checkpoint_file_paths(&[pin_of_files(vec![tokenizer_file()])]),
             Err(CheckpointLocationError::CheckpointPathNotAFile { path })
                 if path == directory.path().join("tokenizer.json")
         ));
@@ -267,9 +220,8 @@ mod tests {
         let directory = TempDir::new().unwrap();
 
         assert!(matches!(
-            CheckpointLocation::Directory(directory.path().to_path_buf()).checkpoint_file_paths(
-                &ModelCheckpoint::Published(vec![pin_of_files(vec![tokenizer_file()])]),
-            ),
+            CheckpointLocation::Directory(directory.path().to_path_buf())
+                .checkpoint_file_paths(&[pin_of_files(vec![tokenizer_file()])]),
             Err(CheckpointLocationError::CheckpointFileMetadataNotRead { path, .. })
                 if path == directory.path().join("tokenizer.json")
         ));
@@ -282,12 +234,10 @@ mod tests {
         fs::write(directory.path().join("tokenizer.json"), []).unwrap();
 
         assert!(matches!(
-            CheckpointLocation::Directory(directory.path().to_path_buf()).checkpoint_file_paths(
-                &ModelCheckpoint::Published(vec![
-                    pin_of_files(vec![tokenizer_file()]),
-                    pin_of_files(vec![tokenizer_file()])
-                ]),
-            ),
+            CheckpointLocation::Directory(directory.path().to_path_buf()).checkpoint_file_paths(&[
+                pin_of_files(vec![tokenizer_file()]),
+                pin_of_files(vec![tokenizer_file()])
+            ]),
             Err(CheckpointLocationError::PathInCheckpointDeclaredTwice {
                 path_in_checkpoint: "tokenizer.json"
             })
@@ -297,11 +247,9 @@ mod tests {
     #[test]
     fn uncached_pin_is_not_read_from_the_huggingface_cache() {
         assert!(matches!(
-            CheckpointLocation::HuggingFaceCache.checkpoint_file_paths(
-                &ModelCheckpoint::Published(vec![qwen3_5_0_8b_pin_restricted_to_file(
-                    "file-never-requested-from-the-hub"
-                )]),
-            ),
+            CheckpointLocation::HuggingFaceCache.checkpoint_file_paths(&[
+                single_file_repository_pin("file-never-requested-from-the-hub")
+            ]),
             Err(CheckpointLocationError::CheckpointNotReadFromHuggingFaceCache(_))
         ));
     }

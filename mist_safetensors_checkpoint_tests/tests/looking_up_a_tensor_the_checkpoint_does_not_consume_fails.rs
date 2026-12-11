@@ -6,7 +6,7 @@ use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 fn looking_up_a_tensor_the_checkpoint_does_not_consume_fails() {
     let shard = WrittenShard::write(&tiny_architecture_shard_contents().unwrap()).unwrap();
     let checkpoint = shard
-        .validate_against_tiny_qwen3_5_architecture()
+        .validate_against_tiny_hybrid_decoder()
         .unwrap()
         .unwrap();
 

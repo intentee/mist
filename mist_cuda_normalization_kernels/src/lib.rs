@@ -7,10 +7,6 @@ pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod gated_rms_norm_rows;
 #[cfg(feature = "cuda")]
-mod layer_norm_input_format;
-#[cfg(feature = "cuda")]
-pub mod layer_norm_rows;
-#[cfg(feature = "cuda")]
 pub mod normalization_buffer_argument;
 #[cfg(feature = "cuda")]
 pub mod normalization_kernel;

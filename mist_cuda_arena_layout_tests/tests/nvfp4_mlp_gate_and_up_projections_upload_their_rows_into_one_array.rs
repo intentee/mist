@@ -1,6 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::device_weight_format::DeviceWeightFormat;
@@ -11,19 +10,18 @@ use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
+use mist_decoder_layout_fixtures::tiny_nvfp4_decoder::tiny_nvfp4_decoder;
 
 #[test]
 fn nvfp4_mlp_gate_and_up_projections_upload_their_rows_into_one_array() {
     let layout = CudaMemoryLayout::new(
-        &tiny_nvfp4_qwen3_5_architecture()
+        &tiny_nvfp4_decoder()
             .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),
         0,
     )
@@ -32,10 +30,12 @@ fn nvfp4_mlp_gate_and_up_projections_upload_their_rows_into_one_array() {
         |parameter_name: &str, row_width: u32| WeightUploadSource::ConcatenatedTensorRows {
             tensor_row_ranges: ["gate_proj", "up_proj"]
                 .map(|module| TensorRowRanges {
-                    tensor_name: format!("layers.0.mlp.{module}.{parameter_name}"),
+                    tensor_name: format!(
+                        "model.language_model.layers.0.mlp.{module}.{parameter_name}"
+                    ),
                     row_ranges: vec![RowRange {
                         first_row: 0,
-                        row_count: 64,
+                        row_count: 256,
                     }],
                 })
                 .to_vec(),
@@ -57,9 +57,9 @@ fn nvfp4_mlp_gate_and_up_projections_upload_their_rows_into_one_array() {
 
     assert_eq!(
         [
-            uploaded_byte_counts(gate_and_up_rows("weight_packed", 32)),
-            uploaded_byte_counts(gate_and_up_rows("weight_scale", 4)),
+            uploaded_byte_counts(gate_and_up_rows("weight_packed", 64)),
+            uploaded_byte_counts(gate_and_up_rows("weight_scale", 8)),
         ],
-        [vec![128 * 32], vec![128 * 4]]
+        [vec![512 * 64], vec![512 * 8]]
     );
 }

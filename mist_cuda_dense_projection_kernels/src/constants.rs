@@ -34,27 +34,11 @@ pub(crate) const BF16_ELEMENT_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add
 /// The alignment of a tensor map's row stride, which must be a multiple of 16 bytes (`globalStrides` of `cuTensorMapEncodeTiled` in CUDA 13.2's `cuda.h`).
 pub(crate) const TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES: NonZeroU32 =
     NonZeroU32::MIN.saturating_add(15);
-/// Warps of a one-row projection block, one per output column: two columns cannot launch the 248,320-column LM head within the grid, and four and eight measured the same.
-pub(crate) const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
-/// The most rows × row-tile column blocks a projection runs on the rows kernel, the measured crossover to the row-tile kernel: the router's 8 column blocks run fastest on the rows kernel up to 64 rows, the LM head's 7,760 switch at one row, and the 64 of attention o and BF16 out after 8–12 rows.
-pub(crate) const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS: c_uint = 512;
 /// The build script's `SPLIT_OUTPUT_SEGMENT_COUNT` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const SPLIT_OUTPUT_SEGMENT_COUNT: usize =
     include!(concat!(env!("OUT_DIR"), "/split_output_segment_count.rs"));
 /// The most rows a linear or FP8 projection call runs on tall tiles: row-grid tiles from 33 rows lost 17% at 64 concurrent requests on the 0.8B.
 pub(crate) const MMA_TALL_TILES_MAX_CALL_ROWS: c_uint = 64;
-pub(crate) const F32_AFFINE_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
-    kernels: DenseProjectionKernelSelector::RowsAndRowTiles {
-        rows_kernel: DenseProjectionKernel::F32AffineRows,
-        row_tiles_kernel: DenseProjectionKernel::F32AffineRowTiles,
-    },
-    input_element_bytes: size_of::<f32>(),
-    weight_element_bytes: size_of::<u16>(),
-    output_element_bytes: size_of::<f32>(),
-    input_rows_argument: DenseProjectionBufferArgument::F32AffineRowsInputRows,
-    weight_argument: DenseProjectionBufferArgument::F32AffineRowsWeight,
-    output_rows_argument: DenseProjectionBufferArgument::F32AffineRowsOutputRows,
-};
 pub(crate) const PAIRED_FP8_E4M3_AND_BF16_KERNEL_SELECTOR: DenseProjectionKernelSelector =
     DenseProjectionKernelSelector::MmaTiles {
         short_tiles_kernel: DenseProjectionKernel::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
@@ -124,18 +108,6 @@ pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES: Fp8E4m3SplitOut
         output_segment_rows:
             DenseProjectionBufferArgument::Fp8E4m3SplitOutputLinearRowsOutputSegmentRows,
     };
-pub(crate) const F32_WEIGHT_LOGIT_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
-    kernels: DenseProjectionKernelSelector::RowsAndRowTiles {
-        rows_kernel: DenseProjectionKernel::F32WeightLogitRows,
-        row_tiles_kernel: DenseProjectionKernel::F32WeightLogitRowTiles,
-    },
-    input_element_bytes: size_of::<u16>(),
-    weight_element_bytes: size_of::<f32>(),
-    output_element_bytes: size_of::<f32>(),
-    input_rows_argument: DenseProjectionBufferArgument::F32WeightLogitRowsInputRows,
-    weight_argument: DenseProjectionBufferArgument::F32WeightLogitRowsWeight,
-    output_rows_argument: DenseProjectionBufferArgument::F32WeightLogitRowsOutputRows,
-};
 pub(crate) const LINEAR_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
     kernels: DenseProjectionKernelSelector::MmaTiles {
         short_tiles_kernel: DenseProjectionKernel::LinearMmaShortTiles,

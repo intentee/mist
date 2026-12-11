@@ -3,7 +3,6 @@ use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::fp8_e4m3_projection_tensor_names::Fp8E4m3ProjectionTensorNames;
-use crate::map_tensor_names::MapTensorNames;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -40,32 +39,5 @@ impl Fp8E4m3ProjectionWeights {
             ),
             TensorSchemaEntry::new(weight_scale.clone(), vec![output_width, 1], &Bf16Dtype),
         ]
-    }
-}
-
-impl MapTensorNames for Fp8E4m3ProjectionWeights {
-    fn with_mapped_tensor_names<TError>(
-        self,
-        map: &impl Fn(String) -> Result<String, TError>,
-    ) -> Result<Self, TError> {
-        Ok(self)
-            .and_then(|value| {
-                value
-                    .module_name
-                    .with_mapped_tensor_names(map)
-                    .map(|module_name| Self {
-                        module_name,
-                        ..value
-                    })
-            })
-            .and_then(|value| {
-                value
-                    .tensor_names
-                    .with_mapped_tensor_names(map)
-                    .map(|tensor_names| Self {
-                        tensor_names,
-                        ..value
-                    })
-            })
     }
 }

@@ -12,7 +12,7 @@ async fn streamed_completion_sends_its_chunks_then_done() {
         "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),
-            "prompt": [12],
+            "prompt": [0],
             "max_tokens": 2,
             "temperature": 0.0,
             "stream": true,
@@ -33,9 +33,9 @@ async fn streamed_completion_sends_its_chunks_then_done() {
             Some(json!(response.data.len())),
         ],
         [
-            Some(json!(" ")),
+            Some(json!("h")),
             Some(json!([0])),
-            Some(json!("q")),
+            Some(json!("h")),
             Some(json!([1])),
             Some(json!("length")),
             Some(json!(true)),

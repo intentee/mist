@@ -6,7 +6,6 @@ use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels::GatedDeltaRule
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels::LogitArgmaxKernels;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels::PagedAttentionKernels;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels::QuantizationCalibrationKernels;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels::RoutedExpertsKernels;
 use mist_cuda_swiglu_kernels::swiglu_kernels::SwigluKernels;
 
@@ -33,7 +32,6 @@ pub struct KernelFamilies {
     logit_argmax: LogitArgmaxKernels,
     normalization: NormalizationKernels,
     paged_attention: PagedAttentionKernels,
-    quantization_calibration: QuantizationCalibrationKernels,
     routed_experts: RoutedExpertsKernels,
     swiglu: SwigluKernels,
 }
@@ -54,7 +52,6 @@ impl KernelFamilies {
                 logit_argmax,
                 normalization,
                 paged_attention,
-                quantization_calibration,
                 routed_experts,
                 swiglu,
             },
@@ -65,7 +62,6 @@ impl KernelFamilies {
                 normalization: NormalizationKernels => KernelFamiliesError::NormalizationKernelsNotLoaded,
                 swiglu: SwigluKernels => KernelFamiliesError::SwigluKernelsNotLoaded,
                 logit_argmax: LogitArgmaxKernels => KernelFamiliesError::LogitArgmaxKernelsNotLoaded,
-                quantization_calibration: QuantizationCalibrationKernels => KernelFamiliesError::QuantizationCalibrationKernelsNotLoaded,
                 paged_attention: PagedAttentionKernels => KernelFamiliesError::PagedAttentionKernelsNotLoaded,
                 gated_delta_rule: GatedDeltaRuleKernels => KernelFamiliesError::GatedDeltaRuleKernelsNotLoaded,
                 routed_experts: RoutedExpertsKernels => KernelFamiliesError::RoutedExpertsKernelsNotLoaded,
@@ -128,11 +124,6 @@ impl KernelFamilies {
     }
 
     #[must_use]
-    pub const fn quantization_calibration(&self) -> &QuantizationCalibrationKernels {
-        &self.quantization_calibration
-    }
-
-    #[must_use]
     pub const fn routed_experts(&self) -> &RoutedExpertsKernels {
         &self.routed_experts
     }
@@ -155,7 +146,6 @@ impl KernelFamilies {
             logit_argmax,
             normalization,
             paged_attention,
-            quantization_calibration,
             routed_experts,
             swiglu,
             ..
@@ -180,9 +170,6 @@ impl KernelFamilies {
             logit_argmax
                 .unload(&device)
                 .map_err(KernelFamiliesError::LogitArgmaxKernelsNotUnloaded),
-            quantization_calibration
-                .unload(&device)
-                .map_err(KernelFamiliesError::QuantizationCalibrationKernelsNotUnloaded),
             paged_attention
                 .unload(&device)
                 .map_err(KernelFamiliesError::PagedAttentionKernelsNotUnloaded),

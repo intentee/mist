@@ -17,19 +17,13 @@ use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_batch_dimension_expressions::forward_pass_counts::ForwardPassCounts;
 use mist_batch_dimension_expressions::readout_gather_counts::ReadoutGatherCounts;
-use mist_batch_dimension_expressions::readout_program_counts::ReadoutProgramCounts;
 use mist_cuda_arena_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_arena_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPlacement;
-use mist_cuda_arena_layout::region_copy::RegionCopy;
 use mist_cuda_arena_layout::weight_upload::WeightUpload;
-use mist_cuda_decision_head_launch_plan::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
-use mist_cuda_decision_head_launch_plan::cuda_readout_program_launches::CudaReadoutProgramLaunches;
-use mist_cuda_decision_head_launch_plan::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_step_metadata_builder::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use mist_cuda_step_metadata_builder::cuda_sequence_slots::CudaSequenceSlots;
@@ -45,7 +39,6 @@ use mist_cuda_step_metadata_builder::sequence_segment::SequenceSegment;
 use mist_cuda_step_metadata_builder::step_plan::StepPlan;
 use mist_cuda_whole_vocabulary_argmax_per_token_chunk::whole_vocabulary_argmax_per_token_chunk::WholeVocabularyArgmaxPerTokenChunk;
 use mist_dtype::dtype::Dtype;
-use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -53,9 +46,7 @@ use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
 use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
-use crate::arena_bound_cuda_backend_state::ArenaBoundCudaBackendState;
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_backend_parts::CudaBackendParts;
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_logit_projection::CudaLogitProjection;
@@ -73,7 +64,6 @@ pub struct CudaBackend {
     readout_row_sizes: CudaReadoutRowSizes,
     sequence_slots: CudaSequenceSlots,
     step_capacity: CudaBackendStepCapacity,
-    forward_pass_purpose: CudaForwardPassPurpose,
     round_launches: CudaRoundLaunches,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     step_metadata_bytes: Vec<u8>,
@@ -99,7 +89,6 @@ impl CudaBackend {
                     fixed_layout,
                     step_capacity,
                     profile,
-                    forward_pass_purpose,
                 },
         } = reserved_backend;
         fixed_layout
@@ -137,136 +126,33 @@ impl CudaBackend {
                         CudaSequenceSlots::of_memory_layout(&memory, &step_capacity.device)
                             .map_err(CudaBackendError::SequenceSlotsNotLaidOut)
                             .and_then(|sequence_slots| {
-                                CudaRoundLaunches::of_memory_layout(
-                                    &memory,
-                                    &step_capacity.device,
-                                    &forward_pass_purpose,
-                                )
-                                .map(|round_launches| Self {
-                                    kernels,
-                                    arena,
-                                    delta_rule_chunking: DeltaRuleChunking::of_decoder_stack(
-                                        &memory.layers,
-                                    ),
-                                    step_metadata_bytes: vec![
-                                        0;
-                                        memory
-                                            .workspace
-                                            .metadata
-                                            .span
-                                            .byte_count
-                                    ],
-                                    memory,
-                                    profile,
-                                    readout_row_sizes,
-                                    sequence_slots,
-                                    step_capacity,
-                                    forward_pass_purpose,
-                                    round_launches,
-                                    vocabulary_token_ids,
-                                })
+                                CudaRoundLaunches::of_memory_layout(&memory, &step_capacity.device)
+                                    .map(|round_launches| Self {
+                                        kernels,
+                                        arena,
+                                        delta_rule_chunking: DeltaRuleChunking::of_decoder_stack(
+                                            &memory.layers,
+                                        ),
+                                        step_metadata_bytes: vec![
+                                            0;
+                                            memory
+                                                .workspace
+                                                .metadata
+                                                .span
+                                                .byte_count
+                                        ],
+                                        memory,
+                                        profile,
+                                        readout_row_sizes,
+                                        sequence_slots,
+                                        step_capacity,
+                                        round_launches,
+                                        vocabulary_token_ids,
+                                    })
                             })
                     },
                 )
             })
-    }
-
-    /// # Errors
-    ///
-    /// Returns [`CudaBackendError::ArenaNotWhereBackendStateWasLaidOut`] when the arena starts elsewhere than the arena the backend state was laid out in, or the [`CudaBackendError`] of weights that cannot be read, encoded or uploaded, of vocabulary token bits that cannot be uploaded or of device memory that cannot be cleared.
-    pub fn reloaded(
-        CudaBackendParts {
-            state:
-                ArenaBoundCudaBackendState {
-                    arena_device_pointer,
-                    memory,
-                    profile,
-                    readout_row_sizes,
-                    sequence_slots,
-                    step_capacity,
-                    forward_pass_purpose,
-                    round_launches,
-                    vocabulary_token_ids,
-                    step_metadata_bytes,
-                    delta_rule_chunking,
-                },
-            kernel_families_and_arena: KernelFamiliesAndArena { kernels, arena },
-        }: CudaBackendParts,
-        checkpoint: &ValidatedSafetensorsCheckpoint,
-        weight_upload_encoder: &mut WeightUploadEncoder,
-    ) -> Result<Self, CudaBackendError> {
-        (arena.device_pointer == arena_device_pointer)
-            .then_some(())
-            .ok_or(CudaBackendError::ArenaNotWhereBackendStateWasLaidOut {
-                arena_device_pointer: arena.device_pointer,
-                backend_state_arena_device_pointer: arena_device_pointer,
-            })
-            .and_then(|()| {
-                Self::prepare_device_memory(
-                    &kernels,
-                    checkpoint,
-                    &memory,
-                    &vocabulary_token_ids,
-                    weight_upload_encoder,
-                )
-            })
-            .map(|()| Self {
-                kernels,
-                arena,
-                memory,
-                profile,
-                readout_row_sizes,
-                sequence_slots,
-                step_capacity,
-                forward_pass_purpose,
-                round_launches,
-                vocabulary_token_ids,
-                step_metadata_bytes,
-                delta_rule_chunking,
-            })
-    }
-
-    /// # Errors
-    ///
-    /// Returns [`CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope`] when the purpose needs another memory layout than the loaded one, or the [`CudaBackendError`] of a forward pass the purpose cannot be built for: kernel launches whose arguments are invalid at the capacity, calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, decay input rows not carved after the beta input rows, or a decoder with delta-net layers whose per-sequence recurrent state fragment count is zero or past 32 bits.
-    pub fn repurposed_with_rebuilt_forward_pass_launches(
-        self,
-        forward_pass_purpose: CudaForwardPassPurpose,
-    ) -> Result<Self, CudaBackendError> {
-        let loaded_layout_scope = self.forward_pass_purpose.layout_scope();
-        let needed_layout_scope = forward_pass_purpose.layout_scope();
-
-        if needed_layout_scope != loaded_layout_scope {
-            return Err(CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope {
-                loaded_layout_scope,
-                needed_layout_scope,
-            });
-        }
-
-        self.round_launches
-            .with_forward_pass_of_purpose(
-                &self.memory,
-                &self.step_capacity.device,
-                &forward_pass_purpose,
-            )
-            .map(|round_launches| Self {
-                forward_pass_purpose,
-                round_launches,
-                ..self
-            })
-    }
-
-    #[must_use]
-    pub fn repurposed_with_round_launches(
-        self,
-        forward_pass_purpose: CudaForwardPassPurpose,
-        round_launches: CudaRoundLaunches,
-    ) -> Self {
-        Self {
-            forward_pass_purpose,
-            round_launches,
-            ..self
-        }
     }
 
     /// # Errors
@@ -297,55 +183,10 @@ impl CudaBackend {
     }
 
     #[must_use]
-    pub const fn forward_pass_purpose(&self) -> CudaForwardPassPurpose {
-        self.forward_pass_purpose
-    }
-
-    #[must_use]
     pub fn into_kernel_families_and_arena(self) -> KernelFamiliesAndArena {
         let Self { kernels, arena, .. } = self;
 
         KernelFamiliesAndArena { kernels, arena }
-    }
-
-    #[must_use]
-    pub fn into_parts(self) -> CudaBackendParts {
-        let Self {
-            kernels,
-            arena,
-            memory,
-            profile,
-            readout_row_sizes,
-            sequence_slots,
-            step_capacity,
-            forward_pass_purpose,
-            round_launches,
-            vocabulary_token_ids,
-            step_metadata_bytes,
-            delta_rule_chunking,
-        } = self;
-
-        CudaBackendParts {
-            state: ArenaBoundCudaBackendState {
-                arena_device_pointer: arena.device_pointer,
-                memory,
-                profile,
-                readout_row_sizes,
-                sequence_slots,
-                step_capacity,
-                forward_pass_purpose,
-                round_launches,
-                vocabulary_token_ids,
-                step_metadata_bytes,
-                delta_rule_chunking,
-            },
-            kernel_families_and_arena: KernelFamiliesAndArena { kernels, arena },
-        }
-    }
-
-    #[must_use]
-    pub const fn round_launches(&self) -> &CudaRoundLaunches {
-        &self.round_launches
     }
 
     /// # Errors
@@ -508,15 +349,14 @@ impl CudaBackend {
 
                                                 output
                                             }),
-                                        ReadoutKind::FinalHiddenState | ReadoutKind::Logits => {
-                                            readouts.remove(&key).ok_or(not_produced).map(
-                                                |vector| {
-                                                    output.vectors.push(vector);
+                                        ReadoutKind::Logits => readouts
+                                            .remove(&key)
+                                            .ok_or(not_produced)
+                                            .map(|vector| {
+                                                output.vectors.push(vector);
 
-                                                    output
-                                                },
-                                            )
-                                        }
+                                                output
+                                            }),
                                     }
                                 },
                             )
@@ -681,23 +521,12 @@ impl CudaBackend {
         RoundBatch {
             token_count,
             logit_readouts,
-            hidden_state_readouts,
             ..
         }: &RoundBatch<'_, '_>,
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
         highest_readouts: &mut BTreeMap<ReadoutKey, HighestLogit>,
     ) -> Result<(), CudaBackendError> {
-        let workspace = &self.memory.workspace;
-        let CudaReadoutRowSizes {
-            hidden_width,
-            hidden_row_byte_count,
-            ..
-        } = self.readout_row_sizes;
-        let readout_count = logit_readouts
-            .len()
-            .saturating_add(hidden_state_readouts.len());
-
-        u32::try_from(readout_count)
+        u32::try_from(logit_readouts.len())
             .map_err(CudaBackendError::ReadoutCountExceedsU32)
             .and_then(|readout_count| {
                 NonZeroU32::new(readout_count).map_or(Ok(()), |readout_rows| {
@@ -714,32 +543,6 @@ impl CudaBackend {
                 })
             })
             .and_then(|()| self.read_out_logits(logit_readouts, readouts, highest_readouts))
-            .and_then(|()| match &self.round_launches.hidden_state_readout {
-                CudaHiddenStateReadoutLaunches::FinalHiddenStates
-                    if hidden_state_readouts.is_empty() =>
-                {
-                    Ok(())
-                }
-                CudaHiddenStateReadoutLaunches::FinalHiddenStates => self
-                    .downloaded(
-                        &workspace.readout_rows,
-                        logit_readouts.len().saturating_mul(hidden_row_byte_count),
-                        hidden_state_readouts
-                            .len()
-                            .saturating_mul(hidden_row_byte_count),
-                        &Bf16Dtype,
-                    )
-                    .map(|values| {
-                        Self::insert_rows(readouts, hidden_state_readouts, &values, hidden_width);
-                    }),
-                CudaHiddenStateReadoutLaunches::Program(readout_program) => self
-                    .read_out_through_program(
-                        readout_program,
-                        logit_readouts.len(),
-                        hidden_state_readouts,
-                        readouts,
-                    ),
-            })
     }
 
     fn read_out_highest_vocabulary_logits(
@@ -871,108 +674,6 @@ impl CudaBackend {
                 )
             }
         }
-    }
-
-    fn read_out_through_program(
-        &self,
-        CudaReadoutProgramLaunches {
-            kernel_launch_list,
-            final_hidden_state_rows,
-            returned_planes,
-            returned_width,
-            chunk_row_capacity,
-        }: &CudaReadoutProgramLaunches,
-        first_readout_row: usize,
-        hidden_state_readouts: &[RoundReadout],
-        readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
-    ) -> Result<(), CudaBackendError> {
-        let hidden_row_byte_count = self.readout_row_sizes.hidden_row_byte_count;
-
-        hidden_state_readouts
-            .chunks(chunk_row_capacity.get())
-            .try_fold(first_readout_row, |chunk_first_row, chunk| {
-                let chunk_byte_count = chunk.len().saturating_mul(hidden_row_byte_count);
-
-                u32::try_from(chunk.len())
-                    .map_err(CudaBackendError::ReadoutChunkRowsExceedU32)
-                    .and_then(|chunk_rows| {
-                        NonZeroU32::new(chunk_rows).ok_or(CudaBackendError::ReadoutChunkEmpty)
-                    })
-                    .and_then(|chunk_rows| {
-                        self.memory
-                            .workspace
-                            .readout_rows
-                            .sub_region(
-                                chunk_first_row.saturating_mul(hidden_row_byte_count),
-                                chunk_byte_count,
-                            )
-                            .and_then(|source| {
-                                final_hidden_state_rows.sub_region(0, chunk_byte_count).map(
-                                    |destination| RegionCopy {
-                                        source,
-                                        destination,
-                                    },
-                                )
-                            })
-                            .map_err(CudaBackendError::ReadoutChunkNotCarved)
-                            .and_then(
-                                |RegionCopy {
-                                     source,
-                                     destination,
-                                 }| {
-                                    self.kernels
-                                        .device()
-                                        .copy_within_device(&source, &destination)
-                                        .map_err(CudaBackendError::ReadoutChunkNotCopied)
-                                },
-                            )
-                            .and_then(|()| {
-                                kernel_launch_list
-                                    .launch_all_and_await(
-                                        &self.kernels,
-                                        ReadoutProgramCounts { chunk_rows },
-                                    )
-                                    .map_err(CudaBackendError::ReadoutProgramFailed)
-                            })
-                    })
-                    .and_then(|()| {
-                        returned_planes
-                            .iter()
-                            .map(|CudaReturnedReadoutPlane { rows, width }| {
-                                self.downloaded(
-                                    rows,
-                                    0,
-                                    chunk
-                                        .len()
-                                        .saturating_mul(*width)
-                                        .saturating_mul(size_of::<f32>()),
-                                    &F32Dtype,
-                                )
-                            })
-                            .collect::<Result<Vec<Vec<f64>>, CudaBackendError>>()
-                    })
-                    .map(|plane_values| {
-                        let values: Vec<f64> = (0..chunk.len())
-                            .flat_map(|row_index| {
-                                plane_values.iter().zip(returned_planes).flat_map(
-                                    move |(values, CudaReturnedReadoutPlane { width, .. })| {
-                                        values
-                                            .chunks(*width)
-                                            .nth(row_index)
-                                            .into_iter()
-                                            .flatten()
-                                            .copied()
-                                    },
-                                )
-                            })
-                            .collect();
-
-                        Self::insert_rows(readouts, chunk, &values, *returned_width);
-
-                        chunk_first_row.saturating_add(chunk.len())
-                    })
-            })
-            .map(drop)
     }
 
     fn recurrent_state_fragment_addresses(

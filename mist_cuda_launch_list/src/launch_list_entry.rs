@@ -16,8 +16,6 @@ use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKernel;
 use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernel::QuantizationCalibrationKernel;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_routed_experts_kernels::routed_experts_kernel::RoutedExpertsKernel;
 use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
@@ -42,10 +40,6 @@ pub enum LaunchListEntry<TCountExpression: CountExpression> {
     },
     PagedAttention {
         launch: Box<PagedAttentionLaunch<TCountExpression>>,
-        geometry_index: usize,
-    },
-    QuantizationCalibration {
-        launch: Box<QuantizationCalibrationLaunch<TCountExpression>>,
         geometry_index: usize,
     },
     Swiglu {
@@ -81,7 +75,6 @@ impl<TCountExpression: CountExpression> LaunchListEntry<TCountExpression> {
             embedding_lookup_launches,
             normalization_launches,
             swiglu_launches,
-            quantization_calibration_launches,
             paged_attention_launches,
             gated_delta_rule_launches,
             routed_experts_launches,
@@ -137,15 +130,6 @@ impl<TCountExpression: CountExpression> LaunchListEntry<TCountExpression> {
                 swiglu_launches,
                 *geometry_index,
                 dependent_launch,
-            ),
-            Self::QuantizationCalibration {
-                launch,
-                geometry_index,
-            } => Self::enqueue_quantization_calibration(
-                kernels,
-                &launch.resolve(round_counts),
-                quantization_calibration_launches,
-                *geometry_index,
             ),
             Self::PagedAttention {
                 launch,
@@ -333,28 +317,6 @@ impl<TCountExpression: CountExpression> LaunchListEntry<TCountExpression> {
                     .paged_attention()
                     .launch(kernels.device(), launch, planned)
                     .map_err(LaunchListError::PagedAttentionKernelNotLaunched)
-            })
-    }
-
-    fn enqueue_quantization_calibration(
-        kernels: &KernelFamilies,
-        launch: &QuantizationCalibrationLaunch,
-        quantization_calibration_launches: &[PlannedKernelLaunch<QuantizationCalibrationKernel>],
-        geometry_index: usize,
-    ) -> Result<(), LaunchListError> {
-        quantization_calibration_launches
-            .get(geometry_index)
-            .copied()
-            .ok_or(
-                LaunchListError::QuantizationCalibrationGeometryNotInRoundPlannedLaunches {
-                    geometry_index,
-                },
-            )
-            .and_then(|planned| {
-                kernels
-                    .quantization_calibration()
-                    .launch(kernels.device(), launch, planned)
-                    .map_err(LaunchListError::QuantizationCalibrationKernelNotLaunched)
             })
     }
 

@@ -26,7 +26,7 @@ async fn server_answers_both_apis_until_its_shutdown() {
         "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),
-            "prompt": [12],
+            "prompt": [0],
             "max_tokens": 5,
             "temperature": 0.0
         }),
@@ -42,6 +42,6 @@ async fn server_answers_both_apis_until_its_shutdown() {
             completion.field("/choices/0/text"),
             Some(json!(serving.await.unwrap().is_ok())),
         ],
-        [Some(json!("ready")), Some(json!(" qq")), Some(json!(true))]
+        [Some(json!("ready")), Some(json!("hh")), Some(json!(true))]
     );
 }

@@ -2,7 +2,6 @@ use std::num::NonZeroU32;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
-use mist_cuda_dense_projection_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
@@ -30,7 +29,6 @@ fn logit_chunk_rows_outside_the_input_rows_are_rejected() {
                 byte_count: 40,
             },
         },
-        LogitProjectionWeightDtype::Bf16,
         CudaDeviceRegion {
             device_pointer: 0,
             byte_count: 4,

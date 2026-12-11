@@ -1,13 +1,12 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
+use mist_decoder_layout_fixtures::tiny_nvfp4_decoder::tiny_nvfp4_decoder;
 use mist_transformer_decoder_tensor_inventory::decoder_layer_layout::DecoderLayerLayout;
 use mist_transformer_decoder_tensor_inventory::decoder_stack_layout::DecoderStackLayout;
 use mist_transformer_decoder_tensor_inventory::hybrid_stack_layout::HybridStackLayout;
@@ -16,7 +15,7 @@ use mist_transformer_decoder_tensor_inventory::projection_input_width::Projectio
 
 #[test]
 fn nvfp4_projection_whose_input_is_not_whole_blocks_is_rejected() {
-    let mut decoder_layout = tiny_nvfp4_qwen3_5_architecture()
+    let mut decoder_layout = tiny_nvfp4_decoder()
         .decoder_layout_and_tensor_schemas()
         .unwrap()
         .decoder_layout;
@@ -36,12 +35,11 @@ fn nvfp4_projection_whose_input_is_not_whole_blocks_is_rejected() {
             tiny_step_capacity(),
             tiny_token_granularity(),
             CudaLogitReadout::Enabled,
-            &CudaHiddenStateReadout::FinalHiddenStates,
             tiny_cache_capacity(),
             0
         ),
         Err(CudaMemoryLayoutError::Nvfp4ProjectionInputNotWholeBlocks {
-            module_name: "layers.0.mlp.gate_proj".to_owned(),
+            module_name: "model.language_model.layers.0.mlp.gate_proj".to_owned(),
             input_width: 40,
             block_element_count: 16,
         })

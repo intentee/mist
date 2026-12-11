@@ -1,6 +1,4 @@
 #[cfg(feature = "cuda")]
-pub mod affine_rows;
-#[cfg(feature = "cuda")]
 mod cached_tensor_map;
 #[cfg(feature = "cuda")]
 pub mod constants;
@@ -30,10 +28,6 @@ pub mod fp8_e4m3_split_output_linear_rows;
 pub mod fp8_e4m3_weight;
 #[cfg(feature = "cuda")]
 pub mod linear_rows;
-#[cfg(feature = "cuda")]
-pub mod logit_projection_weight_dtype;
-#[cfg(feature = "cuda")]
-pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod mma_large_call_row_grid_tiles;
 #[cfg(feature = "cuda")]

@@ -4,15 +4,15 @@ use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_contents;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
-use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
+use mist_decoder_layout_fixtures::tiny_moe_nvfp4_decoder::tiny_moe_nvfp4_decoder;
 
 #[test]
 fn mixture_of_experts_logits_are_identical_alone_and_batched_with_another() {
-    let architecture = tiny_qwen3_5_moe_architecture();
+    let spec = tiny_moe_nvfp4_decoder();
     let contents = TinySyntheticShard::calibrated_to_unit_activation_absmax()
-        .contents(&architecture)
+        .contents(spec)
         .unwrap();
-    let mut alone_backend = tiny_cuda_backend_of_contents(&architecture, &contents).unwrap();
+    let mut alone_backend = tiny_cuda_backend_of_contents(spec, &contents).unwrap();
     let profile = alone_backend.profile();
     let alone = step_vectors(
         &mut alone_backend,
@@ -27,7 +27,7 @@ fn mixture_of_experts_logits_are_identical_alone_and_batched_with_another() {
 
     alone_backend.close().unwrap();
 
-    let mut batched_backend = tiny_cuda_backend_of_contents(&architecture, &contents).unwrap();
+    let mut batched_backend = tiny_cuda_backend_of_contents(spec, &contents).unwrap();
     let batched = step_vectors(
         &mut batched_backend,
         vec![

@@ -5,21 +5,15 @@ use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
-use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_backend_cuda_tests::tiny_cuda_hybrid_decoder::tiny_cuda_hybrid_decoder;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
 fn snapshot_saved_mid_segment_at_a_chunk_boundary_resumes_another_sequence_slot_with_identical_logits()
  {
-    let architecture = tiny_cuda_qwen3_5_architecture();
-    let mut backend = tiny_cuda_backend(
-        &architecture,
-        CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
-    )
-    .unwrap();
+    let architecture = tiny_cuda_hybrid_decoder();
+    let mut backend = tiny_cuda_backend(architecture, CudaLogitReadout::Enabled).unwrap();
     let profile = backend.profile();
     let snapshot_kv_pages: Vec<u32> = (4..)
         .take(usize::try_from(profile.kv_pages_per_recurrent_state).unwrap())

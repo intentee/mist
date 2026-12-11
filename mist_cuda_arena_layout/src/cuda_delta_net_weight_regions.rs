@@ -3,7 +3,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::cuda_delta_net_input_projections::CudaDeltaNetInputProjections;
 use crate::cuda_projection_weights::CudaProjectionWeights;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaDeltaNetWeightRegions {
     pub input_projections: CudaDeltaNetInputProjections,
     pub convolution_weights: CudaDeviceRegion,

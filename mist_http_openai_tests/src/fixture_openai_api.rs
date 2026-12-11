@@ -10,7 +10,6 @@ use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
-use mist_qwen_chat_template_variant::qwen_chat_dialect::QwenChatDialect;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
@@ -37,9 +36,7 @@ pub fn fixture_openai_api(
         )
         .map_err(TinyOpenAiApiRouterError::TokenizerNotOpenable)
         .and_then(|model_tokenizer| {
-            let chat_prompt_renderer = QwenChatPromptRenderer {
-                dialect: QwenChatDialect::Qwen3_5,
-            };
+            let chat_prompt_renderer = QwenChatPromptRenderer;
             let mut memoizing_tokenizer = MemoizingTokenizer::new(&model_tokenizer);
             let chat_marker_token_ids = ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
             let fixed_text_token_ids = FixedTextTokenIds::new(

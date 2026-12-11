@@ -139,21 +139,21 @@ impl<'step> PlannedSequence<'step> {
                     .map(|()| tokens)
             })
             .and_then(|tokens| {
-                Self::readout_requests(scheduled, new_token_count).and_then(|readout_requests| {
-                    Self::segments(scheduled, new_token_count, tokens, delta_rule_chunking).map(
-                        |SegmentedSequence {
-                             initial_saves,
-                             segments,
-                         }| Self {
-                            scheduled,
-                            sequence_slot_tables,
-                            recurrent_state_pages,
-                            initial_saves,
-                            segments,
-                            readout_requests,
-                        },
-                    )
-                })
+                let readout_requests = Self::readout_requests(scheduled, new_token_count);
+
+                Self::segments(scheduled, new_token_count, tokens, delta_rule_chunking).map(
+                    |SegmentedSequence {
+                         initial_saves,
+                         segments,
+                     }| Self {
+                        scheduled,
+                        sequence_slot_tables,
+                        recurrent_state_pages,
+                        initial_saves,
+                        segments,
+                        readout_requests,
+                    },
+                )
             })
     }
 
@@ -315,49 +315,30 @@ impl<'step> PlannedSequence<'step> {
     }
 
     fn readout_requests(
-        ScheduledSequence {
-            sequence_slot,
-            readout,
-            ..
-        }: &ScheduledSequence,
+        ScheduledSequence { readout, .. }: &ScheduledSequence,
         new_token_count: u32,
-    ) -> Result<Vec<ReadoutRequest>, CudaStepPlanError> {
+    ) -> Vec<ReadoutRequest> {
         let logits = |new_token_offset| ReadoutRequest {
             new_token_offset,
             kind: ReadoutKind::Logits,
         };
 
         match readout {
-            SequenceReadout::EveryNewTokenLogits => Ok((0..new_token_count).map(logits).collect()),
-            SequenceReadout::FinalHiddenStates { new_token_offsets } => new_token_offsets
-                .iter()
-                .map(|&new_token_offset| {
-                    (new_token_offset < new_token_count)
-                        .then_some(ReadoutRequest {
-                            new_token_offset,
-                            kind: ReadoutKind::FinalHiddenState,
-                        })
-                        .ok_or(CudaStepPlanError::NewTokenOffsetOutsideNewTokens {
-                            sequence_slot: *sequence_slot,
-                            new_token_offset,
-                            new_token_count,
-                        })
-                })
-                .collect(),
-            SequenceReadout::LastNewTokenHighestVocabularyLogit => Ok(new_token_count
+            SequenceReadout::EveryNewTokenLogits => (0..new_token_count).map(logits).collect(),
+            SequenceReadout::LastNewTokenHighestVocabularyLogit => new_token_count
                 .checked_sub(1)
                 .map(|new_token_offset| ReadoutRequest {
                     new_token_offset,
                     kind: ReadoutKind::HighestVocabularyLogit,
                 })
                 .into_iter()
-                .collect()),
-            SequenceReadout::LastNewTokenLogits => Ok(new_token_count
+                .collect(),
+            SequenceReadout::LastNewTokenLogits => new_token_count
                 .checked_sub(1)
                 .map(logits)
                 .into_iter()
-                .collect()),
-            SequenceReadout::Nothing => Ok(Vec::new()),
+                .collect(),
+            SequenceReadout::Nothing => Vec::new(),
         }
     }
 

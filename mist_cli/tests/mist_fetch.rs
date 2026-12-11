@@ -1,37 +1,48 @@
-use mist_cli::mist_subcommand::MistSubcommand;
+use std::fs;
+use std::process::Command;
+
+use tempfile::TempDir;
+
 use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_end_to_end_check_macro::model_trial;
-use mist_model_variant_clef_flash::clef_flash::ClefFlash;
-use mist_model_variant_decision2_eos_0_8b_bf16::decision2_eos0_8b::Decision2Eos0_8b;
-use mist_model_variant_decision2_eos_0_8b_nvfp4::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
-use mist_model_variant_decision2_kai_0_6b::decision2_kai0_6b::Decision2Kai0_6b;
-use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
-use mist_model_variant_kev_27b::kev27b_nvfp4::Kev27bNvfp4;
-use mist_model_variant_openjev_1_1::openjev1_1_fp4::OpenJev1_1Fp4;
-use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_huggingface_pinned_repository::checkpoint_file::CheckpointFile;
+use mist_qwen4_checkpoint_schema::qwen4_nvfp4_repository_pin::qwen4_nvfp4_repository_pin;
 
-#[model_trial(
-    models = [
-        ClefFlash,
-        Decision2Eos0_8b,
-        Decision2Eos0_8bNvfp4,
-        Decision2Kai0_6b,
-        Kev0_8b,
-        Kev27bNvfp4,
-        OpenJev1_1Fp4,
-        Qwen3_5_0_8b
-    ],
-    fixture = Checkpoint
-)]
-fn fetching_the_model_retrieves_every_pinned_file(
+#[model_trial(fixture = Checkpoint)]
+fn fetching_a_cached_model_succeeds(
     ProvisionedCheckpoint {
         served_model_id, ..
     }: &ProvisionedCheckpoint,
 ) {
-    let fetched = MistSubcommand::Fetch {
-        served_model_id: (*served_model_id).to_owned(),
-    }
-    .run();
+    let pin = qwen4_nvfp4_repository_pin();
+    let status = TempDir::new().and_then(|cache| {
+        let snapshot_dir = cache
+            .path()
+            .join(format!("models--{}--{}", pin.owner, pin.repository_name))
+            .join("snapshots")
+            .join(pin.commit_sha);
 
-    assert!(fetched.is_ok(), "{fetched:?}");
+        for CheckpointFile {
+            path_in_checkpoint, ..
+        } in pin.files
+        {
+            let file_path = snapshot_dir.join(path_in_checkpoint);
+
+            if let Some(parent) = file_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+
+            fs::write(file_path, [])?;
+        }
+
+        Command::new(env!("CARGO_BIN_EXE_mist"))
+            .args(["fetch", served_model_id])
+            .env("HF_HUB_CACHE", cache.path())
+            .status()
+    });
+
+    assert!(
+        matches!(&status, Ok(status) if status.success()),
+        "{status:?}"
+    );
 }

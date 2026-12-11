@@ -34,7 +34,11 @@ fn an_encoding_of_tensors_that_differ_between_checkpoints_reads_them_again() {
     encodings
         .encoded(&source, 8, &checkpoint, &mut BTreeMap::new())
         .unwrap();
-    fs::remove_file(&shard_path).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(&shard_path)
+        .unwrap();
 
     assert!(matches!(
         encodings.encoded(&source, 8, &checkpoint, &mut BTreeMap::new()),

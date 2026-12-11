@@ -13,17 +13,11 @@ doctest = false
 [dependencies]
 mist_cuda_arena_layout = { workspace = true }
 mist_cuda_device_region = { workspace = true }
-mist_decision_head_program_ir = { workspace = true }
-mist_model_architecture_qwen3_5 = { workspace = true }
-mist_model_architecture_qwen3_5_tests = { workspace = true }
+mist_decoder_layout_fixtures = { workspace = true }
 mist_transformer_decoder_tensor_inventory = { workspace = true }
 
 [dev-dependencies]
 mist_dtype = { workspace = true }
-mist_dtype_bf16 = { workspace = true }
-mist_dtype_f32 = { workspace = true }
-mist_lora_adapter_declaration = { workspace = true }
-mist_model_architecture_qwen3_tests = { workspace = true }
 
 [[test]]
 name = "mist_cuda_arena_layout_tests"

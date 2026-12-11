@@ -16,7 +16,7 @@ async fn chat_completion_calls_a_declared_tool() {
             "temperature": 2.0,
             "top_p": 1.0,
             "top_k": 272,
-            "seed": 38,
+            "seed": 12,
             "thinking": "disabled",
             "tools": [{
                 "type": "function",
@@ -44,7 +44,7 @@ async fn chat_completion_calls_a_declared_tool() {
             Some(json!([{
                 "type": "function",
                 "id": "call_1_0",
-                "function": {"name": "w", "arguments": "{\"d\":2}"}
+                "function": {"name": "w", "arguments": "{\"d\":3}"}
             }])),
         ]
     );

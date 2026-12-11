@@ -10,7 +10,6 @@ doctest = false
 
 [dependencies]
 mist_chat_prompt = { workspace = true }
-mist_qwen_chat_template_variant = { workspace = true }
 mist_tool_call = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

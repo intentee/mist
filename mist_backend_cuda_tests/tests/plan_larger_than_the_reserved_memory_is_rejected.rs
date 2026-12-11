@@ -10,10 +10,8 @@ use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::constants::TINY_MAX_CONTEXT_TOKENS;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_decoder;
-use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_backend_cuda_tests::tiny_cuda_hybrid_decoder::tiny_cuda_hybrid_decoder;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -24,13 +22,12 @@ use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 #[test]
 fn plan_larger_than_the_reserved_memory_is_rejected() {
-    let architecture = tiny_cuda_qwen3_5_architecture();
-    let decoder_layout_and_tensor_schemas =
-        architecture.decoder_layout_and_tensor_schemas().unwrap();
+    let decoder_layout_and_tensor_schemas = tiny_cuda_hybrid_decoder()
+        .decoder_layout_and_tensor_schemas()
+        .unwrap();
     let backend = tiny_cuda_backend_of_decoder(
         &decoder_layout_and_tensor_schemas,
         CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
     )
     .unwrap();
     let profile = backend.profile();
@@ -52,10 +49,8 @@ fn plan_larger_than_the_reserved_memory_is_rejected() {
         backend.unload().unwrap(),
         &weights.decoder_layout,
         CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
         Rtx5090.memory_budget_bytes(),
         &CudaBackendStepCapacity::of_max_context_tokens(TINY_MAX_CONTEXT_TOKENS).unwrap(),
-        CudaForwardPassPurpose::Serving,
     )
     .unwrap();
 

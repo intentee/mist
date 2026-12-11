@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
+use std::fs::File;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
@@ -8,12 +9,14 @@ use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::file_byte_range::FileByteRange;
 use crate::located_tensor::LocatedTensor;
+use crate::opened_safetensors_shard::OpenedSafetensorsShard;
 use crate::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use crate::safetensors_shard_header::SafetensorsShardHeader;
 use crate::safetensors_tensor_entry::SafetensorsTensorEntry;
 
 struct TensorEntryInShard<'headers> {
     shard_header: &'headers SafetensorsShardHeader,
+    shard_file: &'headers Arc<File>,
     tensor_entry: &'headers SafetensorsTensorEntry,
 }
 
@@ -91,6 +94,7 @@ impl TensorEntryInShard<'_> {
         Ok(LocatedTensor {
             schema_entry,
             shard_path,
+            shard_file: Arc::clone(self.shard_file),
             byte_range: FileByteRange {
                 offset: file_offset,
                 length: byte_length,
@@ -107,38 +111,6 @@ pub struct ValidatedSafetensorsCheckpoint {
 impl ValidatedSafetensorsCheckpoint {
     /// # Errors
     ///
-    /// Returns [`SafetensorsCheckpointError::TensorInBothCheckpoints`] when both checkpoints consume a tensor of one name.
-    pub fn joined(
-        self,
-        Self {
-            tensors: other_tensors,
-        }: Self,
-    ) -> Result<Self, SafetensorsCheckpointError> {
-        other_tensors
-            .into_iter()
-            .try_fold(
-                self,
-                |Self { mut tensors }, (name, other_tensor)| match tensors.entry(name) {
-                    Entry::Vacant(vacant) => {
-                        vacant.insert(other_tensor);
-
-                        Ok(Self { tensors })
-                    }
-                    Entry::Occupied(occupied) => {
-                        let (name, tensor) = occupied.remove_entry();
-
-                        Err(SafetensorsCheckpointError::TensorInBothCheckpoints {
-                            name,
-                            shard_path_in_this_checkpoint: tensor.shard_path,
-                            shard_path_in_other_checkpoint: other_tensor.shard_path,
-                        })
-                    }
-                },
-            )
-    }
-
-    /// # Errors
-    ///
     /// Returns a [`SafetensorsCheckpointError`] when a shard header cannot be read, or the stored tensors are not exactly the tensors the architecture consumes and ignores.
     pub fn read_headers_and_validate(
         ConsumedAndIgnoredTensorSchemas { consumed, ignored }: &ConsumedAndIgnoredTensorSchemas,
@@ -146,30 +118,36 @@ impl ValidatedSafetensorsCheckpoint {
     ) -> Result<Self, SafetensorsCheckpointError> {
         let shard_headers = shard_paths
             .iter()
-            .map(|shard_path| SafetensorsShardHeader::read(shard_path))
-            .collect::<Result<Vec<SafetensorsShardHeader>, SafetensorsCheckpointError>>()?;
+            .map(|shard_path| OpenedSafetensorsShard::open(shard_path))
+            .collect::<Result<Vec<OpenedSafetensorsShard>, SafetensorsCheckpointError>>()?;
         let mut index = BTreeMap::new();
 
-        shard_headers.iter().try_for_each(|shard_header| {
-            shard_header
-                .tensor_entries
-                .iter()
-                .try_for_each(|(name, tensor_entry)| {
-                    index
-                        .insert(
-                            name.as_str(),
-                            TensorEntryInShard {
-                                shard_header,
-                                tensor_entry,
-                            },
-                        )
-                        .map_or(Ok(()), |_| {
-                            Err(SafetensorsCheckpointError::TensorInMultipleShards {
-                                name: name.clone(),
+        shard_headers.iter().try_for_each(
+            |OpenedSafetensorsShard {
+                 header: shard_header,
+                 file: shard_file,
+             }| {
+                shard_header
+                    .tensor_entries
+                    .iter()
+                    .try_for_each(|(name, tensor_entry)| {
+                        index
+                            .insert(
+                                name.as_str(),
+                                TensorEntryInShard {
+                                    shard_header,
+                                    shard_file,
+                                    tensor_entry,
+                                },
+                            )
+                            .map_or(Ok(()), |_| {
+                                Err(SafetensorsCheckpointError::TensorInMultipleShards {
+                                    name: name.clone(),
+                                })
                             })
-                        })
-                })
-        })?;
+                    })
+            },
+        )?;
 
         let tensors = Self::take_and_validate(&mut index, consumed, |name| {
             SafetensorsCheckpointError::ConsumedTensorMissing { name }

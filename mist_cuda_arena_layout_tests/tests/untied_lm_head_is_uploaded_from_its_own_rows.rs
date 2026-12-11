@@ -1,6 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::device_weight_format::DeviceWeightFormat;
@@ -10,15 +9,14 @@ use mist_cuda_arena_layout_tests::tensor_row_sources::tensor_row_sources;
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
-use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
-use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
+use mist_decoder_layout_fixtures::synthetic_decoder_spec::SyntheticDecoderSpec;
+use mist_decoder_layout_fixtures::tiny_hybrid_decoder::tiny_hybrid_decoder;
 
 #[test]
 fn untied_lm_head_is_uploaded_from_its_own_rows() {
-    let decoder_layout = Qwen3_5Architecture {
-        lm_head: Qwen3_5LmHead::Untied,
-        ..tiny_qwen3_5_architecture()
+    let decoder_layout = SyntheticDecoderSpec {
+        tied_lm_head: false,
+        ..tiny_hybrid_decoder()
     }
     .decoder_layout_and_tensor_schemas()
     .unwrap()
@@ -31,7 +29,6 @@ fn untied_lm_head_is_uploaded_from_its_own_rows() {
                 tiny_step_capacity(),
                 tiny_token_granularity(),
                 CudaLogitReadout::Enabled,
-                &CudaHiddenStateReadout::FinalHiddenStates,
                 tiny_cache_capacity(),
                 0
             )

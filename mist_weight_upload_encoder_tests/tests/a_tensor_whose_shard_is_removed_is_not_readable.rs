@@ -27,7 +27,11 @@ fn a_tensor_whose_shard_is_removed_is_not_readable() {
     )
     .unwrap();
 
-    fs::remove_file(&shard_path).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(&shard_path)
+        .unwrap();
 
     assert!(matches!(
         WeightUploadEncoder::reusing_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new())

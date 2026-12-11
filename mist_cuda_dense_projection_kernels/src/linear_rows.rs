@@ -12,8 +12,6 @@ use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::Buf
 use mist_cuda_projection_tile_shapes::projection_grid::ProjectionGrid;
 
 use crate::constants::BF16_ELEMENT_BYTES;
-use crate::constants::F32_AFFINE_ROWS_KIND;
-use crate::constants::F32_WEIGHT_LOGIT_ROWS_KIND;
 use crate::constants::LINEAR_ROWS_KIND;
 use crate::dense_projection_kernel::DenseProjectionKernel;
 use crate::dense_projection_kernels_error::DenseProjectionKernelsError;
@@ -121,20 +119,6 @@ impl LinearRows {
                     })
             })
             .transpose()
-    }
-
-    pub(crate) fn validate_affine_rows(
-        &self,
-        fixed_shape: FixedLaunchShape,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        self.validate_projection(F32_AFFINE_ROWS_KIND, fixed_shape)
-    }
-
-    pub(crate) fn validate_f32_weight_logit_rows(
-        &self,
-        fixed_shape: FixedLaunchShape,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        self.validate_projection(F32_WEIGHT_LOGIT_ROWS_KIND, fixed_shape)
     }
 
     pub(crate) fn validate_linear_rows(

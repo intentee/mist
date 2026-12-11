@@ -19,14 +19,12 @@ mist_serving_capacity_plan = { workspace = true }
 mist_step_scheduler = { workspace = true }
 mist_token_constraint = { workspace = true }
 mist_token_sampler = { workspace = true }
-mist_tokenized_decision_request = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 mist_backend_reference = { workspace = true }
 mist_end_of_generation_token_ids = { workspace = true }
-mist_f64_transformer_qwen3_5_loader = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }

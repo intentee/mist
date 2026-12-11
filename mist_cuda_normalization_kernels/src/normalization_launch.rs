@@ -10,7 +10,6 @@ use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::constants::GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
-use crate::layer_norm_rows::LayerNormRows;
 use crate::normalization_kernel::NormalizationKernel;
 use crate::normalization_kernels_error::NormalizationKernelsError;
 use crate::rms_norm_rows::RmsNormRows;
@@ -19,9 +18,7 @@ use crate::rms_norm_rows::RmsNormRows;
 pub enum NormalizationLaunch<TCount = NonZeroU32> {
     AddRmsNormAndQuantize(AddRmsNormAndQuantizeRows<TCount>),
     AddRmsNorm(AddRmsNormRows<TCount>),
-    F32LayerNorm(LayerNormRows<TCount>),
     GatedRmsNorm(GatedRmsNormRows<TCount>),
-    LayerNorm(LayerNormRows<TCount>),
     RmsNorm(RmsNormRows<TCount>),
 }
 
@@ -35,13 +32,9 @@ impl<TCount: CountExpression> NormalizationLaunch<TCount> {
             Self::AddRmsNorm(arguments) => {
                 NormalizationLaunch::AddRmsNorm(arguments.resolve(counts))
             }
-            Self::F32LayerNorm(arguments) => {
-                NormalizationLaunch::F32LayerNorm(arguments.resolve(counts))
-            }
             Self::GatedRmsNorm(arguments) => {
                 NormalizationLaunch::GatedRmsNorm(arguments.resolve(counts))
             }
-            Self::LayerNorm(arguments) => NormalizationLaunch::LayerNorm(arguments.resolve(counts)),
             Self::RmsNorm(arguments) => NormalizationLaunch::RmsNorm(arguments.resolve(counts)),
         }
     }
@@ -61,10 +54,6 @@ impl NormalizationLaunch {
                     column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_ACCESS),
                 )
             }
-            Self::F32LayerNorm(LayerNormRows { column_count, .. })
-            | Self::LayerNorm(LayerNormRows { column_count, .. }) => {
-                FixedLaunchShape::block_per_row_in_whole_warps(*column_count)
-            }
             Self::GatedRmsNorm(_) => {
                 FixedLaunchShape::warp_per_row(GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK)
             }
@@ -83,9 +72,6 @@ impl NormalizationLaunch {
             Self::AddRmsNorm(AddRmsNormRows { token_count, .. }) => {
                 fixed_shape.planned_launch(NormalizationKernel::AddRmsNorm, token_count.get())
             }
-            Self::F32LayerNorm(LayerNormRows { row_count, .. }) => {
-                fixed_shape.planned_launch(NormalizationKernel::F32LayerNorm, row_count.get())
-            }
             Self::GatedRmsNorm(GatedRmsNormRows {
                 token_count,
                 heads_per_token,
@@ -97,9 +83,6 @@ impl NormalizationLaunch {
                     .saturating_mul(heads_per_token.get())
                     .div_ceil(GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK.get()),
             ),
-            Self::LayerNorm(LayerNormRows { row_count, .. }) => {
-                fixed_shape.planned_launch(NormalizationKernel::LayerNorm, row_count.get())
-            }
             Self::RmsNorm(RmsNormRows { token_count, .. }) => {
                 fixed_shape.planned_launch(NormalizationKernel::RmsNorm, token_count.get())
             }
@@ -115,9 +98,7 @@ impl NormalizationLaunch {
             Self::AddRmsNorm(arguments) => {
                 arguments.validate_for_kernel(NormalizationKernel::AddRmsNorm)
             }
-            Self::F32LayerNorm(arguments) => arguments.validate_f32_layer_norm_rows(),
             Self::GatedRmsNorm(arguments) => arguments.validate(),
-            Self::LayerNorm(arguments) => arguments.validate_layer_norm_rows(),
             Self::RmsNorm(arguments) => arguments.validate(),
         }
     }
@@ -130,9 +111,7 @@ impl<TCount> WithoutBuffers for NormalizationLaunch<TCount> {
                 Self::AddRmsNormAndQuantize(arguments.without_buffers())
             }
             Self::AddRmsNorm(arguments) => Self::AddRmsNorm(arguments.without_buffers()),
-            Self::F32LayerNorm(arguments) => Self::F32LayerNorm(arguments.without_buffers()),
             Self::GatedRmsNorm(arguments) => Self::GatedRmsNorm(arguments.without_buffers()),
-            Self::LayerNorm(arguments) => Self::LayerNorm(arguments.without_buffers()),
             Self::RmsNorm(arguments) => Self::RmsNorm(arguments.without_buffers()),
         }
     }

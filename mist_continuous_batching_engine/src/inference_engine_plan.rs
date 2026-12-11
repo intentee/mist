@@ -16,7 +16,6 @@ pub struct InferenceEnginePlan {
     pub(crate) step_scheduler: StepScheduler,
     pub(crate) tokens_per_kv_page: NonZeroUsize,
     pub(crate) state_snapshot_interval_tokens: NonZeroUsize,
-    pub(crate) snapshot_kv_pages_per_fork: usize,
 }
 
 impl InferenceEnginePlan {
@@ -38,29 +37,22 @@ impl InferenceEnginePlan {
                             .ok_or(InferenceEngineError::StateSnapshotIntervalOverflow)
                     })
                     .and_then(|state_snapshot_interval_tokens| {
-                        usize::try_from(capacity_plan.kv_pages_per_recurrent_state)
-                            .map_err(InferenceEngineError::KvPagesPerRecurrentStateExceedsUsize)
-                            .and_then(|snapshot_kv_pages_per_fork| {
-                                SequenceMemoryReservations::new(capacity_plan, backend_profile)
-                                    .map_err(
-                                        InferenceEngineError::SequenceMemoryReservationsNotCreatable,
-                                    )
-                                    .and_then(|unreserved_sequence_memory| {
-                                        StepScheduler::new(
-                                            backend_profile.step_token_budget,
-                                            tokens_per_kv_page,
-                                        )
-                                        .map(|step_scheduler| Self {
-                                            capacity_plan: *capacity_plan,
-                                            backend_profile: *backend_profile,
-                                            unreserved_sequence_memory,
-                                            step_scheduler,
-                                            tokens_per_kv_page,
-                                            state_snapshot_interval_tokens,
-                                            snapshot_kv_pages_per_fork,
-                                        })
-                                        .map_err(InferenceEngineError::StepSchedulerNotCreatable)
-                                    })
+                        SequenceMemoryReservations::new(capacity_plan, backend_profile)
+                            .map_err(InferenceEngineError::SequenceMemoryReservationsNotCreatable)
+                            .and_then(|unreserved_sequence_memory| {
+                                StepScheduler::new(
+                                    backend_profile.step_token_budget,
+                                    tokens_per_kv_page,
+                                )
+                                .map(|step_scheduler| Self {
+                                    capacity_plan: *capacity_plan,
+                                    backend_profile: *backend_profile,
+                                    unreserved_sequence_memory,
+                                    step_scheduler,
+                                    tokens_per_kv_page,
+                                    state_snapshot_interval_tokens,
+                                })
+                                .map_err(InferenceEngineError::StepSchedulerNotCreatable)
                             })
                     })
             })

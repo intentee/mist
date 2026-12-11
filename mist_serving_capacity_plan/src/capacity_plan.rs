@@ -4,7 +4,6 @@ use serde::Serialize;
 
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
-use mist_model_variant::model_variant::ModelVariant;
 
 use crate::capacity_budget::CapacityBudget;
 use crate::capacity_plan_error::CapacityPlanError;
@@ -25,17 +24,14 @@ impl CapacityPlan {
     ///
     /// Returns the [`CapacityPlanError`] that names the first reservation the memory budget cannot hold.
     pub fn new(
-        variant: &dyn ModelVariant,
+        served_model_id: &'static str,
+        declared_context_tokens: u64,
         memory_budget_bytes: u64,
         backend_profile: &BackendProfile,
     ) -> Result<Self, CapacityPlanError> {
-        CapacityBudget::new(variant, memory_budget_bytes, backend_profile).and_then(
+        CapacityBudget::new(served_model_id, memory_budget_bytes, backend_profile).and_then(
             |capacity_budget| {
-                Self::planned(
-                    &capacity_budget,
-                    backend_profile,
-                    variant.max_context_tokens(),
-                )
+                Self::planned(&capacity_budget, backend_profile, declared_context_tokens)
             },
         )
     }

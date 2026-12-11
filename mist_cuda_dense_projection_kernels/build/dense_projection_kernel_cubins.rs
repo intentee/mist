@@ -13,11 +13,7 @@ use crate::dense_projection_kernel_build_script_error::DenseProjectionKernelBuil
 /// Output segments of a split-output projection: the four pieces of a fused input projection, a delta-net layer's q|k|v, z, beta and decay or a gated attention layer's queries, gates, keys and values.
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 
-const KERNEL_NAMES: [&str; 30] = [
-    "f32_affine_row_tiles",
-    "f32_affine_rows",
-    "f32_weight_logit_row_tiles",
-    "f32_weight_logit_rows",
+const KERNEL_NAMES: [&str; 24] = [
     "fp8_e4m3_linear_mma_short_tiles",
     "fp8_e4m3_linear_mma_row_grid_tiles_staged_by_tma",
     "fp8_e4m3_linear_mma_tall_tiles",
@@ -32,8 +28,6 @@ const KERNEL_NAMES: [&str; 30] = [
     "logit_mma_short_tiles",
     "logit_mma_row_grid_tiles",
     "logit_mma_tall_tiles",
-    "low_rank_updated_linear_row_tiles",
-    "low_rank_updated_linear_rows",
     "nvfp4_linear_mma_short_tiles",
     "nvfp4_linear_mma_row_grid_tiles",
     "nvfp4_linear_mma_tall_tiles",

@@ -4,10 +4,8 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
-use mist_cuda_arena_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_arena_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_arena_layout::weight_upload_source::WeightUploadSource;
-use mist_cuda_decision_head_launch_plan::cuda_hidden_state_readout_launches_error::CudaHiddenStateReadoutLaunchesError;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_builder_error::CudaForwardPassBuilderError;
@@ -54,17 +52,8 @@ pub enum CudaBackendError {
     DeviceNotClosed(#[source] CudaDriverError),
     #[error("the forward pass of a round cannot be queued")]
     ForwardPassNotEnqueued(#[source] LaunchListError),
-    #[error(
-        "the forward pass purpose lays out memory as {needed_layout_scope:?}, but the backend is loaded as {loaded_layout_scope:?}"
-    )]
-    ForwardPassPurposeNeedsOtherLayoutScope {
-        loaded_layout_scope: CudaLayoutScope,
-        needed_layout_scope: CudaLayoutScope,
-    },
     #[error("the readout gather of a round cannot be queued")]
     ReadoutGatherFailed(#[source] LaunchListError),
-    #[error("the readout program of a step fails")]
-    ReadoutProgramFailed(#[source] LaunchListError),
     #[error("a logit chunk of a step fails")]
     LogitChunkFailed(#[source] WholeVocabularyArgmaxPerTokenChunkError),
     #[error("the highest vocabulary logits of a logit chunk cannot be found")]
@@ -158,21 +147,10 @@ pub enum CudaBackendError {
         mid_segment_snapshot_count: usize,
         mid_segment_snapshot_capacity: NonZeroU32,
     },
-    #[error("the hidden-state readout launches cannot be built from their regions")]
-    HiddenStateReadoutLaunchesNotBuilt(#[source] CudaHiddenStateReadoutLaunchesError),
     #[error("a readout chunk cannot be carved from its rows")]
     ReadoutChunkNotCarved(#[source] CudaDeviceRegionError),
-    #[error("a readout chunk cannot be copied to the readout program's input rows")]
-    ReadoutChunkNotCopied(#[source] CudaDriverError),
     #[error("recurrent state cannot be copied within the device")]
     StateNotCopied(#[source] CudaDriverError),
-    #[error(
-        "the arena starts at {arena_device_pointer:#x}, not at {backend_state_arena_device_pointer:#x} where the reloaded backend state was laid out"
-    )]
-    ArenaNotWhereBackendStateWasLaidOut {
-        arena_device_pointer: u64,
-        backend_state_arena_device_pointer: u64,
-    },
     #[error("the fold counters of the attention key splits cannot be zeroed")]
     AttentionKeySplitFoldCountersNotZeroed(#[source] CudaDriverError),
     #[error("a recurrent state page cannot be zeroed")]

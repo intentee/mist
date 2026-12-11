@@ -20,7 +20,6 @@ cuda = [
   "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_normalization_kernels",
   "dep:mist_cuda_paged_attention_kernels",
-  "dep:mist_cuda_quantization_calibration_kernels",
   "dep:mist_cuda_routed_experts_kernels",
   "dep:mist_cuda_swiglu_kernels",
   "dep:thiserror",
@@ -33,7 +32,6 @@ cuda = [
   "mist_cuda_kernel_families/cuda",
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_paged_attention_kernels/cuda",
-  "mist_cuda_quantization_calibration_kernels/cuda",
   "mist_cuda_routed_experts_kernels/cuda",
   "mist_cuda_swiglu_kernels/cuda",
 ]
@@ -48,7 +46,6 @@ mist_cuda_gated_delta_rule_kernels = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
-mist_cuda_quantization_calibration_kernels = { workspace = true, optional = true }
 mist_cuda_routed_experts_kernels = { workspace = true, optional = true }
 mist_cuda_swiglu_kernels = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }

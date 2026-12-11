@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+mod chat_completion_accepts_reasoning_effort;
 mod chat_completion_calls_a_declared_tool;
 mod chat_completion_for_another_model_is_rejected;
 mod chat_completion_splits_its_reasoning_from_its_content;
@@ -27,7 +28,6 @@ mod json_schema_chat_completion_cut_by_the_token_limit_is_rejected;
 mod json_schema_chat_completion_returns_valid_content;
 mod json_schema_response_format_with_strict_false_is_rejected;
 mod random_sampling_without_its_parameters_is_rejected;
-mod reasoning_effort_for_a_chat_dialect_without_efforts_is_rejected;
 mod reasoning_effort_with_thinking_disabled_is_rejected;
 mod response_format_with_thinking_is_rejected;
 mod sampling_parameter_given_for_greedy_decoding_is_rejected;

@@ -20,7 +20,6 @@ pub struct CudaStepWorkspaceRegions {
     pub attention: CudaAttentionWorkspaceRegions,
     pub mlp_intermediates: CudaMlpIntermediateRegions,
     pub mixture_of_experts: CudaMixtureOfExpertsWorkspaceRegions,
-    pub low_rank_rows: CudaDeviceRegion,
     pub fp8_e4m3_inputs: CudaFp8E4m3InputRegions,
     pub nvfp4_inputs: CudaNvfp4InputRegions,
     pub readout_rows: CudaDeviceRegion,

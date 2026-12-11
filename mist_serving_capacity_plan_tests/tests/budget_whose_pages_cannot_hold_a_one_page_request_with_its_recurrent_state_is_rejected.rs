@@ -2,15 +2,15 @@ use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
-use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_qwen4_checkpoint_schema::constants::MAX_CONTEXT_TOKENS;
+use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend_profile;
 
 #[test]
 fn budget_whose_pages_cannot_hold_a_one_page_request_with_its_recurrent_state_is_rejected() {
-    let variant = Qwen3_5_0_8b::default();
-    let planning_profile = planning_backend_profile(&variant).unwrap();
+    let planning_profile = planning_backend_profile();
     let BackendMemoryFootprint {
         graph_pool_bytes,
         bytes_per_kv_page,
@@ -19,7 +19,8 @@ fn budget_whose_pages_cannot_hold_a_one_page_request_with_its_recurrent_state_is
 
     assert!(matches!(
         CapacityPlan::new(
-            &variant,
+            SERVED_MODEL_ID,
+            MAX_CONTEXT_TOKENS,
             Rtx5090.memory_budget_bytes(),
             &BackendProfile {
                 memory_footprint: BackendMemoryFootprint {

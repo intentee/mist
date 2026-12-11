@@ -10,9 +10,8 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_decoder_layout_fixtures = { workspace = true }
 mist_end_of_generation_token_ids = { workspace = true }
-mist_model_architecture_qwen3_5 = { workspace = true }
-mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_tokenizer_json_file = { workspace = true }
 thiserror = { workspace = true }

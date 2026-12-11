@@ -14,7 +14,7 @@ mist_huggingface_pinned_repository = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_single_file_huggingface_pin_fixture = { workspace = true }
+mist_decoder_layout_fixtures = { workspace = true }
 
 [lints]
 workspace = true

@@ -9,7 +9,6 @@ use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleL
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
@@ -28,8 +27,6 @@ pub struct LaunchList<TCountExpression: CountExpression> {
         Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
     pub(crate) normalization_geometries: Vec<LaunchGeometry<NormalizationLaunch<TCountExpression>>>,
     pub(crate) swiglu_geometries: Vec<LaunchGeometry<SwigluLaunch<TCountExpression>>>,
-    pub(crate) quantization_calibration_geometries:
-        Vec<LaunchGeometry<QuantizationCalibrationLaunch<TCountExpression>>>,
     pub(crate) paged_attention_geometries:
         Vec<LaunchGeometry<PagedAttentionLaunch<TCountExpression>>>,
     pub(crate) gated_delta_rule_geometries:
@@ -78,11 +75,6 @@ impl<TCountExpression: CountExpression> LaunchList<TCountExpression> {
                         .collect(),
                     swiglu_launches: self
                         .swiglu_geometries
-                        .iter()
-                        .map(|geometry| geometry.round_planned_launch(&round_counts))
-                        .collect(),
-                    quantization_calibration_launches: self
-                        .quantization_calibration_geometries
                         .iter()
                         .map(|geometry| geometry.round_planned_launch(&round_counts))
                         .collect(),

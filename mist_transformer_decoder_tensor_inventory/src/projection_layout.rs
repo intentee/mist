@@ -3,12 +3,11 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::decoder_layout_error::DecoderLayoutError;
-use crate::map_tensor_names::MapTensorNames;
 use crate::projection_shape::ProjectionShape;
 use crate::projection_weights::ProjectionWeights;
 use crate::unquantized_projection_weights::UnquantizedProjectionWeights;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectionLayout {
     pub weights: ProjectionWeights,
     pub shape: ProjectionShape,
@@ -58,16 +57,36 @@ impl ProjectionLayout {
     }
 }
 
-impl MapTensorNames for ProjectionLayout {
-    fn with_mapped_tensor_names<TError>(
-        self,
-        map: &impl Fn(String) -> Result<String, TError>,
-    ) -> Result<Self, TError> {
-        Ok(self).and_then(|value| {
-            value
-                .weights
-                .with_mapped_tensor_names(map)
-                .map(|weights| Self { weights, ..value })
-        })
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+
+    use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+
+    use super::ProjectionLayout;
+    use crate::decoder_layout_error::DecoderLayoutError;
+    use crate::nvfp4_projection_weights::Nvfp4ProjectionWeights;
+    use crate::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
+    use crate::projection_input_width::ProjectionInputWidth;
+    use crate::projection_shape::ProjectionShape;
+    use crate::projection_weights::ProjectionWeights;
+
+    #[test]
+    fn nvfp4_projection_whose_input_columns_are_not_whole_blocks_is_rejected() {
+        let layout = ProjectionLayout {
+            weights: ProjectionWeights::Nvfp4(Nvfp4ProjectionWeights::of_module(
+                "layer.proj".to_owned(),
+                Nvfp4WeightGlobalScaleForm::F32OneElement,
+            )),
+            shape: ProjectionShape {
+                input_width: ProjectionInputWidth::of_columns(NonZeroU32::MIN.saturating_add(7)),
+                output_width: NonZeroU32::MIN.saturating_add(15),
+            },
+        };
+
+        assert!(matches!(
+            layout.consumed_schema_entries(&Bf16Dtype),
+            Err(DecoderLayoutError::Nvfp4ProjectionInputNotWholeBlocks { .. })
+        ));
     }
 }

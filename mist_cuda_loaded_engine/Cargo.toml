@@ -12,27 +12,22 @@ doctest = false
 cuda = [
   "dep:mist_backend_cuda",
   "dep:mist_cuda_arena_layout",
-  "dep:mist_cuda_forward_pass_builder",
   "dep:mist_cuda_kernel_families",
   "dep:mist_device_profile",
-  "dep:mist_model_variant",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_byte_table",
   "dep:mist_tokenizer_json_file",
   "dep:mist_weight_upload_encoder",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
-  "mist_cuda_forward_pass_builder/cuda",
   "mist_cuda_kernel_families/cuda",
 ]
 
 [dependencies]
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
-mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
-mist_model_variant = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_byte_table = { workspace = true, optional = true }
 mist_tokenizer_json_file = { workspace = true, optional = true }

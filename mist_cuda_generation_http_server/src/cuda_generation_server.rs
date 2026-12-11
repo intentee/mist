@@ -16,7 +16,6 @@ use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_continuous_batching_engine::generation_request::GenerationRequest;
 use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
 use mist_continuous_batching_engine::output_constraint::OutputConstraint;
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
@@ -29,8 +28,6 @@ use mist_http_native_generation::native_generation_api::NativeGenerationApi;
 use mist_http_node_lifecycle::mist_server::MistServer;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_json_object_constraint::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
-use mist_model_variant::end_of_generation_token_texts::EndOfGenerationTokenTexts;
-use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
@@ -45,7 +42,12 @@ use crate::generation_text_token_ids::GenerationTextTokenIds;
 use crate::loaded_generation_server::LoadedGenerationServer;
 
 pub struct CudaGenerationServer<'model> {
-    pub variant: &'model dyn GenerationModelVariant,
+    pub served_model_id: &'static str,
+    pub max_context_tokens: u64,
+    pub eos_token_text: &'static str,
+    pub further_end_of_generation_token_texts: &'static [&'static str],
+    pub warmup_token_text: &'static str,
+    pub decoder_layout_and_tensor_schemas: DecoderLayoutAndTensorSchemas,
     pub device_profile: &'model dyn DeviceProfile,
     pub weight_shard_paths: Vec<PathBuf>,
     pub tokenizer: OpenedTokenizer,
@@ -54,13 +56,12 @@ pub struct CudaGenerationServer<'model> {
 impl CudaGenerationServer<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaGenerationServerError`] of a weights checkpoint that does not validate or cannot be described, of an end-of-generation, chat marker or warm-up token outside the vocabulary, of a grammar compiler or JSON-object output format that cannot be built, or of an engine that cannot be loaded or started.
+    /// Returns the [`CudaGenerationServerError`] of a weights checkpoint that does not validate, of an end-of-generation, chat marker or warm-up token outside the vocabulary, of a grammar compiler or JSON-object output format that cannot be built, or of an engine that cannot be loaded or started.
     pub async fn start(
         self,
         kernels: KernelFamilies,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaGenerationServerError> {
-        let served_model_id = self.variant.served_model_id();
-        let chat_dialect = self.variant.chat_dialect();
+        let served_model_id = self.served_model_id;
 
         future::ready(self.loaded(kernels))
             .and_then(
@@ -112,9 +113,7 @@ impl CudaGenerationServer<'_> {
                                         end_of_generation_token_ids: end_of_generation_token_ids
                                             .all_token_ids()
                                             .clone(),
-                                        chat_prompt_renderer: QwenChatPromptRenderer {
-                                            dialect: chat_dialect,
-                                        },
+                                        chat_prompt_renderer: QwenChatPromptRenderer,
                                         model_tokenizer,
                                         chat_marker_token_ids,
                                         fixed_text_token_ids,
@@ -136,7 +135,16 @@ impl CudaGenerationServer<'_> {
         kernels: KernelFamilies,
     ) -> Result<LoadedGenerationServer, CudaGenerationServerError> {
         let Self {
-            variant,
+            served_model_id,
+            max_context_tokens,
+            eos_token_text,
+            further_end_of_generation_token_texts,
+            warmup_token_text,
+            decoder_layout_and_tensor_schemas:
+                DecoderLayoutAndTensorSchemas {
+                    decoder_layout,
+                    tensor_schemas,
+                },
             device_profile,
             weight_shard_paths,
             tokenizer:
@@ -146,7 +154,13 @@ impl CudaGenerationServer<'_> {
                 },
         } = self;
 
-        Self::text_token_ids(variant, &model_tokenizer).and_then(
+        Self::text_token_ids(
+            eos_token_text,
+            further_end_of_generation_token_texts,
+            warmup_token_text,
+            &model_tokenizer,
+        )
+        .and_then(
             |GenerationTextTokenIds {
                  end_of_generation_token_ids,
                  chat_marker_token_ids,
@@ -154,83 +168,66 @@ impl CudaGenerationServer<'_> {
                  chat_output_marker_token_ids,
                  warmup_token_id,
              }| {
-                variant
-                    .architecture()
-                    .decoder_layout_and_tensor_schemas()
-                    .map_err(CudaGenerationServerError::DecoderLayoutAndTensorSchemasNotDerivable)
-                    .and_then(
-                        |DecoderLayoutAndTensorSchemas {
-                             decoder_layout,
-                             tensor_schemas,
-                         }| {
-                            ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                                &tensor_schemas,
-                                &weight_shard_paths,
-                            )
-                            .map_err(CudaGenerationServerError::WeightsCheckpointNotValidated)
-                            .map(|checkpoint| CudaModelWeights {
-                                decoder_layout,
-                                checkpoint,
-                            })
-                        },
+                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                    &tensor_schemas,
+                    &weight_shard_paths,
+                )
+                .map_err(CudaGenerationServerError::WeightsCheckpointNotValidated)
+                .map(|checkpoint| CudaModelWeights {
+                    decoder_layout,
+                    checkpoint,
+                })
+                .and_then(|model_weights| {
+                    LoadedCudaEngine::load(
+                        served_model_id,
+                        max_context_tokens,
+                        device_profile,
+                        &model_weights,
+                        &tokenizer_json,
+                        kernels,
+                        CudaLogitReadout::Enabled,
                     )
-                    .and_then(|model_weights| {
-                        LoadedCudaEngine::load(
-                            variant,
-                            device_profile,
-                            &model_weights,
-                            &tokenizer_json,
-                            kernels,
-                            CudaLogitReadout::Enabled,
-                            &CudaHiddenStateReadout::FinalHiddenStates,
-                        )
-                        .map_err(CudaGenerationServerError::EngineNotLoaded)
-                    })
-                    .and_then(|loaded_engine| {
-                        LlguidanceTokenConstraintFactory::new(
-                            &loaded_engine.token_byte_table,
-                            &end_of_generation_token_ids,
-                        )
-                        .map_err(CudaGenerationServerError::GrammarCompilerNotCreatable)
-                        .and_then(|token_constraint_compiler| {
-                            TokenConstraintCompilerWithJsonObjectFormat::new(
-                                token_constraint_compiler,
-                            )
+                    .map_err(CudaGenerationServerError::EngineNotLoaded)
+                })
+                .and_then(|loaded_engine| {
+                    LlguidanceTokenConstraintFactory::new(
+                        &loaded_engine.token_byte_table,
+                        &end_of_generation_token_ids,
+                    )
+                    .map_err(CudaGenerationServerError::GrammarCompilerNotCreatable)
+                    .and_then(|token_constraint_compiler| {
+                        TokenConstraintCompilerWithJsonObjectFormat::new(token_constraint_compiler)
                             .map_err(CudaGenerationServerError::JsonObjectFormatNotCompilable)
-                            .map(
-                                |token_constraint_compiler_with_json_object_format| {
-                                    LoadedGenerationServer {
-                                        loaded_engine,
-                                        model_tokenizer,
-                                        end_of_generation_token_ids,
-                                        chat_marker_token_ids,
-                                        fixed_text_token_ids,
-                                        chat_output_marker_token_ids,
-                                        warmup_token_id,
-                                        token_constraint_compiler_with_json_object_format,
-                                    }
-                                },
-                            )
-                        })
+                            .map(|token_constraint_compiler_with_json_object_format| {
+                                LoadedGenerationServer {
+                                    loaded_engine,
+                                    model_tokenizer,
+                                    end_of_generation_token_ids,
+                                    chat_marker_token_ids,
+                                    fixed_text_token_ids,
+                                    chat_output_marker_token_ids,
+                                    warmup_token_id,
+                                    token_constraint_compiler_with_json_object_format,
+                                }
+                            })
                     })
+                })
             },
         )
     }
 
     fn text_token_ids(
-        variant: &dyn GenerationModelVariant,
+        eos_token_text: &'static str,
+        further_end_of_generation_token_texts: &'static [&'static str],
+        warmup_token_text: &'static str,
         model_tokenizer: &ModelTokenizer,
     ) -> Result<GenerationTextTokenIds, CudaGenerationServerError> {
-        let EndOfGenerationTokenTexts {
-            eos_token,
-            further_tokens,
-        } = variant.end_of_generation_token_texts();
         let mut memoizing_tokenizer = MemoizingTokenizer::new(model_tokenizer);
 
         memoizing_tokenizer
-            .token_id(eos_token)
+            .token_id(eos_token_text)
             .and_then(|eos_token_id| {
-                further_tokens
+                further_end_of_generation_token_texts
                     .iter()
                     .map(|token| memoizing_tokenizer.token_id(token))
                     .collect::<Result<Vec<u32>, _>>()
@@ -241,17 +238,13 @@ impl CudaGenerationServer<'_> {
             .map_err(CudaGenerationServerError::EndOfGenerationTokenNotInVocabulary)
             .and_then(|end_of_generation_token_ids| {
                 memoizing_tokenizer
-                    .token_id(variant.warmup_token_text())
+                    .token_id(warmup_token_text)
                     .map_err(CudaGenerationServerError::WarmupTokenNotInVocabulary)
                     .and_then(|warmup_token_id| {
                         let chat_marker_token_ids =
                             ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
-
                         let fixed_text_token_ids = FixedTextTokenIds::new(
-                            &QwenChatPromptRenderer {
-                                dialect: variant.chat_dialect(),
-                            }
-                            .fixed_texts(),
+                            &QwenChatPromptRenderer.fixed_texts(),
                             &mut memoizing_tokenizer,
                         );
 

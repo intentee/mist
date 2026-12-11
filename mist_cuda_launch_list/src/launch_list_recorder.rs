@@ -11,7 +11,6 @@ use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_inputs::DeriveDeltaRul
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_paged_attention_kernels::paged_attention_launch::PagedAttentionLaunch;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_launch::QuantizationCalibrationLaunch;
 use mist_cuda_routed_experts_kernels::routed_experts_launch::RoutedExpertsLaunch;
 use mist_cuda_swiglu_kernels::swiglu_launch::SwigluLaunch;
 
@@ -31,8 +30,6 @@ pub struct LaunchListRecorder<TCountExpression: CountExpression> {
     embedding_lookup_geometries: Vec<LaunchGeometry<EmbeddingLookupLaunch<TCountExpression>>>,
     normalization_geometries: Vec<LaunchGeometry<NormalizationLaunch<TCountExpression>>>,
     swiglu_geometries: Vec<LaunchGeometry<SwigluLaunch<TCountExpression>>>,
-    quantization_calibration_geometries:
-        Vec<LaunchGeometry<QuantizationCalibrationLaunch<TCountExpression>>>,
     paged_attention_geometries: Vec<LaunchGeometry<PagedAttentionLaunch<TCountExpression>>>,
     gated_delta_rule_geometries: Vec<LaunchGeometry<GatedDeltaRuleLaunch<TCountExpression>>>,
     routed_experts_geometries: Vec<LaunchGeometry<RoutedExpertsLaunch<TCountExpression>>>,
@@ -51,7 +48,6 @@ impl<TCountExpression: CountExpression> LaunchListRecorder<TCountExpression> {
             embedding_lookup_geometries: Vec::new(),
             normalization_geometries: Vec::new(),
             swiglu_geometries: Vec::new(),
-            quantization_calibration_geometries: Vec::new(),
             paged_attention_geometries: Vec::new(),
             gated_delta_rule_geometries: Vec::new(),
             routed_experts_geometries: Vec::new(),
@@ -70,7 +66,6 @@ impl<TCountExpression: CountExpression> LaunchListRecorder<TCountExpression> {
             embedding_lookup_geometries,
             normalization_geometries,
             swiglu_geometries,
-            quantization_calibration_geometries,
             paged_attention_geometries,
             gated_delta_rule_geometries,
             routed_experts_geometries,
@@ -86,7 +81,6 @@ impl<TCountExpression: CountExpression> LaunchListRecorder<TCountExpression> {
             embedding_lookup_geometries,
             normalization_geometries,
             swiglu_geometries,
-            quantization_calibration_geometries,
             paged_attention_geometries,
             gated_delta_rule_geometries,
             routed_experts_geometries,
@@ -106,9 +100,6 @@ impl<TCountExpression: CountExpression> LaunchListRecorder<TCountExpression> {
             KernelLaunch::EmbeddingLookup(launch) => self.push_embedding_lookup(launch),
             KernelLaunch::Normalization(launch) => self.push_normalization(launch),
             KernelLaunch::Swiglu(launch) => self.push_swiglu(launch),
-            KernelLaunch::QuantizationCalibration(launch) => {
-                self.push_quantization_calibration(launch)
-            }
             KernelLaunch::PagedAttention(launch) => self.push_paged_attention(launch),
             KernelLaunch::GatedDeltaRule(launch) => self.push_gated_delta_rule(launch),
             KernelLaunch::RoutedExperts(launch) => self.push_routed_experts(launch),
@@ -363,42 +354,6 @@ impl<TCountExpression: CountExpression> LaunchListRecorder<TCountExpression> {
                     launch: Box::new(launch),
                     geometry_index,
                 });
-            })
-    }
-
-    fn push_quantization_calibration(
-        &mut self,
-        launch: QuantizationCalibrationLaunch<TCountExpression>,
-    ) -> Result<(), LaunchListError> {
-        let launch_without_buffers = launch.without_buffers();
-        let step_capacity = &self.step_capacity;
-        let ListedGeometry {
-            index: geometry_index,
-            ..
-        } = ListedGeometry::found_or_appended(
-            &mut self.quantization_calibration_geometries,
-            |LaunchGeometry {
-                 launch_without_buffers: known,
-                 ..
-             }| *known == launch_without_buffers,
-            || LaunchGeometry {
-                launch_without_buffers,
-                fixed_shape: launch_without_buffers
-                    .resolve(step_capacity)
-                    .fixed_launch_shape(),
-            },
-        );
-
-        launch
-            .resolve(&self.step_capacity)
-            .validate()
-            .map_err(LaunchListError::QuantizationCalibrationLaunchInvalidAtStepCapacity)
-            .map(|()| {
-                self.launches
-                    .push(LaunchListEntry::QuantizationCalibration {
-                        launch: Box::new(launch),
-                        geometry_index,
-                    });
             })
     }
 

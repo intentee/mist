@@ -5,20 +5,14 @@ use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
-use mist_backend_cuda_tests::tiny_cuda_qwen3_architecture::tiny_cuda_qwen3_architecture;
+use mist_backend_cuda_tests::tiny_cuda_full_attention_decoder::tiny_cuda_full_attention_decoder;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
 fn ungated_attention_prefill_split_across_steps_gives_identical_logits() {
-    let architecture = tiny_cuda_qwen3_architecture();
-    let mut whole_backend = tiny_cuda_backend(
-        &architecture,
-        CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
-    )
-    .unwrap();
+    let spec = tiny_cuda_full_attention_decoder();
+    let mut whole_backend = tiny_cuda_backend(spec, CudaLogitReadout::Enabled).unwrap();
     let profile = whole_backend.profile();
     let whole = step_vectors(
         &mut whole_backend,
@@ -31,12 +25,7 @@ fn ungated_attention_prefill_split_across_steps_gives_identical_logits() {
     )
     .unwrap();
     whole_backend.close().unwrap();
-    let mut split_backend = tiny_cuda_backend(
-        &architecture,
-        CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
-    )
-    .unwrap();
+    let mut split_backend = tiny_cuda_backend(spec, CudaLogitReadout::Enabled).unwrap();
     let first_part = step_vectors(
         &mut split_backend,
         vec![prefill_sequence(

@@ -11,8 +11,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_model_architecture_qwen3_5 = { workspace = true }
-mist_model_architecture_qwen3_5_tests = { workspace = true }
+mist_decoder_layout_fixtures = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
 mist_temporary_file_fixture = { workspace = true }

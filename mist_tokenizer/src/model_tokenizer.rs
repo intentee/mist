@@ -150,6 +150,24 @@ mod tests {
     }
 
     #[test]
+    fn normalizer_transforms_input_before_encoding() {
+        let mut tokenizer_json = TokenizerJson::read(&tiny_tokenizer_path()).unwrap();
+
+        tokenizer_json
+            .value
+            .as_object_mut()
+            .unwrap()
+            .insert("normalizer".to_owned(), json!({"type": "Lowercase"}));
+
+        let tokenizer = ModelTokenizer::new(&tokenizer_json).unwrap();
+
+        assert_eq!(
+            tokenizer.encode("AB").unwrap(),
+            tokenizer.encode("ab").unwrap()
+        );
+    }
+
+    #[test]
     fn text_the_vocabulary_cannot_represent_is_rejected() {
         assert!(matches!(
             ModelTokenizer::new(&TokenizerJson::read(&tiny_tokenizer_path()).unwrap())

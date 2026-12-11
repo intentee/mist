@@ -11,8 +11,6 @@ use mist_kv_memory::kv_memory_error::KvMemoryError;
 use mist_sequence_memory_reservations::sequence_memory_reservations_error::SequenceMemoryReservationsError;
 use mist_step_scheduler::step_scheduler_error::StepSchedulerError;
 
-use crate::decision_rows_validation_context::DecisionRowsValidationContext;
-
 #[derive(Debug, Error)]
 pub enum InferenceEngineError<TBackendError> {
     #[error(
@@ -38,26 +36,6 @@ pub enum InferenceEngineError<TBackendError> {
     },
     #[error("the backend failed to run a step")]
     BackendStepFailed(#[source] TBackendError),
-    #[error(
-        "the readout offset {row_token_offset} of decision row {row_index} is in the {shared_prefix_token_count} tokens of the shared prefix, which the row does not compute"
-    )]
-    DecisionRowReadoutOffsetInSharedPrefix {
-        row_index: usize,
-        row_token_offset: usize,
-        shared_prefix_token_count: usize,
-    },
-    #[error(
-        "the readout offset {row_token_offset} of decision row {row_index} is outside its {row_token_count} tokens"
-    )]
-    DecisionRowReadoutOffsetOutsideRow {
-        row_index: usize,
-        row_token_offset: usize,
-        row_token_count: usize,
-    },
-    #[error("the readout offsets of decision row {row_index} are not strictly increasing")]
-    DecisionRowReadoutOffsetsNotStrictlyIncreasing { row_index: usize },
-    #[error("decision row {row_index} has no tokens")]
-    DecisionRowWithoutTokens { row_index: usize },
     #[error("the generation request has no prompt tokens")]
     EmptyPrompt,
     #[error(
@@ -69,21 +47,12 @@ pub enum InferenceEngineError<TBackendError> {
     },
     #[error("the prompt token id {token_id} is logit padding the vocabulary assigns no token to")]
     PromptTokenIdUnassigned { token_id: u32 },
-    #[error(
-        "the decision rows were validated for another vocabulary, embedding row count or snapshot pages per fork than the engine's"
-    )]
-    DecisionRowsValidationContextDiffers {
-        validation_context_of_request: Box<DecisionRowsValidationContext>,
-        validation_context_of_engine: Box<DecisionRowsValidationContext>,
-    },
     #[error("the KV memory cannot cache the filled KV pages of a sequence")]
     FilledKvPageCachingFailed(#[source] KvMemoryError),
     #[error(
         "admission control cannot release a finished sequence or reserve memory for a queued request"
     )]
     FinishedSequenceReleaseFailed(#[source] AdmissionControllerError),
-    #[error("the KV pages of one recurrent state do not fit in memory-sized integers")]
-    KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]
     SequencePositionExceedsU32(#[source] TryFromIntError),
     #[error("the sequence memory reservations cannot be created from the capacity plan")]

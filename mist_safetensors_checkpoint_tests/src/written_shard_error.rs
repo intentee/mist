@@ -3,8 +3,7 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
-use mist_model_architecture_qwen3_5::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
-
+use mist_decoder_layout_fixtures::decoder_layout_fixtures_error::DecoderLayoutFixturesError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 
 #[derive(Debug, Error)]
@@ -21,6 +20,6 @@ pub enum WrittenShardError {
     ContentsNotEncodable(#[source] SyntheticSafetensorsShardError),
     #[error("the shard cannot be written into a temporary directory")]
     ShardNotWritable(#[source] io::Error),
-    #[error("the tiny Qwen3.5 architecture's decoder layout and tensor schemas cannot be derived")]
-    TinyArchitectureNotDerivable(#[source] Qwen3_5ArchitectureError),
+    #[error("the tiny synthetic decoder layout and tensor schemas cannot be derived")]
+    TinyArchitectureNotDerivable(#[source] DecoderLayoutFixturesError),
 }

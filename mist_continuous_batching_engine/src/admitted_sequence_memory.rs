@@ -207,15 +207,6 @@ impl AdmittedSequenceMemory {
             })
     }
 
-    pub fn rewind_to(
-        &mut self,
-        cached_token_count: usize,
-        recurrent_state_source: RecurrentStateSource,
-    ) {
-        self.cached_token_count = cached_token_count;
-        self.next_recurrent_state_source = recurrent_state_source;
-    }
-
     pub const fn step_token_span(&self, new_token_count: usize) -> StepTokenSpan {
         StepTokenSpan {
             first_new_token_index: self.cached_token_count,

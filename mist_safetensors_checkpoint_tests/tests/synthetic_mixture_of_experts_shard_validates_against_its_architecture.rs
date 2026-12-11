@@ -1,16 +1,17 @@
 use std::slice;
 
-use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
+use mist_decoder_layout_fixtures::tiny_moe_nvfp4_decoder::tiny_moe_nvfp4_decoder;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
 #[test]
 fn synthetic_mixture_of_experts_shard_validates_against_its_architecture() {
-    let tensor_schemas = tiny_qwen3_5_moe_architecture()
+    let tensor_schemas = tiny_moe_nvfp4_decoder()
         .decoder_layout_and_tensor_schemas()
         .unwrap()
         .tensor_schemas;
+    let expected_consumed_count = tensor_schemas.consumed.entries.len();
     let shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 1 }
             .generate_contents(&tensor_schemas)
@@ -26,6 +27,6 @@ fn synthetic_mixture_of_experts_shard_validates_against_its_architecture() {
         .unwrap()
         .tensors
         .len(),
-        303
+        expected_consumed_count
     );
 }

@@ -2,8 +2,10 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
-use mist_decision_head_program_reference::reference_readout_program_error::ReferenceReadoutProgramError;
+use mist_decoder_layout_fixtures::decoder_layout_fixtures_error::DecoderLayoutFixturesError;
 use mist_f64_transformer::reference_transformer_error::ReferenceTransformerError;
+use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
+use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 
 #[derive(Debug, Error)]
@@ -20,17 +22,8 @@ pub enum ReferenceBackendError {
     SequencePagesNotResident { sequence_slot: u32 },
     #[error("the {kv_page_count} pages of the KV page table do not reach position {position}")]
     KvPageTableTooShort { position: u64, kv_page_count: usize },
-    #[error(
-        "the hidden state of new token {new_token_offset} was requested, but the step holds {new_token_count} new tokens"
-    )]
-    NewTokenOffsetOutsideNewTokens {
-        new_token_offset: u32,
-        new_token_count: usize,
-    },
     #[error("a token position does not fit in memory")]
     PositionExceedsUsize(#[source] TryFromIntError),
-    #[error("the readout program cannot be executed on a final hidden state")]
-    ReadoutProgramNotExecuted(#[source] ReferenceReadoutProgramError),
     #[error("the reference transformer cannot compute the step")]
     ReferenceTransformer(#[source] ReferenceTransformerError),
     #[error(
@@ -92,6 +85,12 @@ pub enum ReferenceBackendError {
     SnapshotKvPageHoldsKvCells { snapshot_kv_page: u32 },
     #[error("no recurrent state snapshot was saved in the state page {snapshot_kv_page}")]
     SnapshotKvPageNotSaved { snapshot_kv_page: u32 },
+    #[error("synthetic decoder layout failed to derive")]
+    DecoderLayoutFixtures(#[source] DecoderLayoutFixturesError),
+    #[error("synthetic safetensors shard failed to write")]
+    WrittenShard(#[source] WrittenShardError),
+    #[error("synthetic safetensors shard failed to generate")]
+    SyntheticSafetensorsShard(#[source] SyntheticSafetensorsShardError),
     #[error(
         "sequence slot {sequence_slot} starts from a zeroed recurrent state after a KV prefix of {kv_prefix_token_count} tokens"
     )]

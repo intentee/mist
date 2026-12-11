@@ -84,7 +84,6 @@ where
                          },
                      queued_requests,
                      admitted_generations,
-                     admitted_decisions,
                  }| {
                     [
                         GaugeMetric {
@@ -110,11 +109,6 @@ where
                         GaugeMetric {
                             metric_name: "mist_admitted_generations",
                             value: admitted_generations,
-                        }
-                        .to_string(),
-                        GaugeMetric {
-                            metric_name: "mist_admitted_decisions",
-                            value: admitted_decisions,
                         }
                         .to_string(),
                     ]

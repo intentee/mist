@@ -8,7 +8,6 @@ use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDel
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 
@@ -40,10 +39,6 @@ pub enum KernelFamiliesError {
     PagedAttentionKernelsNotLoaded(#[source] PagedAttentionKernelsError),
     #[error("the paged attention kernels cannot be unloaded")]
     PagedAttentionKernelsNotUnloaded(#[source] PagedAttentionKernelsError),
-    #[error("the quantization calibration kernels cannot be loaded")]
-    QuantizationCalibrationKernelsNotLoaded(#[source] QuantizationCalibrationKernelsError),
-    #[error("the quantization calibration kernels cannot be unloaded")]
-    QuantizationCalibrationKernelsNotUnloaded(#[source] QuantizationCalibrationKernelsError),
     #[error("the logit argmax kernels cannot be loaded")]
     LogitArgmaxKernelsNotLoaded(#[source] LogitArgmaxKernelsError),
     #[error("the logit argmax kernels cannot be unloaded")]

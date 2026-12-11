@@ -138,6 +138,36 @@ mod tests {
     use crate::huggingface_hub_client_error::HuggingFaceHubClientError;
 
     #[test]
+    fn retrieving_a_dataset_from_a_hub_nothing_listens_on_fails() {
+        let address_nothing_listens_on = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap();
+        let empty_cache = TempDir::new().unwrap();
+
+        assert!(matches!(
+            HuggingFaceHubClient::new(
+                HuggingFaceCacheMissPolicy::Download,
+                &HuggingFaceHubAndCache::Declared {
+                    endpoint: format!("http://{address_nothing_listens_on}"),
+                    cache_directory: empty_cache.path().to_path_buf(),
+                },
+            )
+            .unwrap()
+            .retrieve_checkpoint_files(&HuggingFaceRepositoryPin {
+                repository_kind: HuggingFaceRepositoryKind::Dataset,
+                owner: "allenai",
+                repository_name: "ai2_arc",
+                commit_sha: "0000000000000000000000000000000000000000",
+                files: vec![CheckpointFile {
+                    path_in_checkpoint: "ARC-Challenge/test-00000-of-00001.parquet",
+                    role: CheckpointFileRole::EvaluationRecords,
+                }],
+            }),
+            Err(HuggingFaceHubClientError::FileRetrievalFailed { .. })
+        ));
+    }
+
+    #[test]
     fn retrieving_from_a_hub_nothing_listens_on_fails() {
         let address_nothing_listens_on = TcpListener::bind("127.0.0.1:0")
             .and_then(|listener| listener.local_addr())

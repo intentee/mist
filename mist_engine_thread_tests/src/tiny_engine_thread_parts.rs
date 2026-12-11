@@ -4,21 +4,17 @@ use std::sync::Arc;
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend_reference::reference_backend::ReferenceBackend;
-use mist_backend_reference::reference_hidden_state_readout::ReferenceHiddenStateReadout;
+use mist_backend_reference::synthetic_reference_transformer::SyntheticReferenceTransformer;
 use mist_continuous_batching_engine::inference_engine::InferenceEngine;
 use mist_continuous_batching_engine::inference_engine_plan::InferenceEnginePlan;
+use mist_decoder_layout_fixtures::tiny_byte_level_decoder::tiny_byte_level_decoder;
 use mist_engine_thread::engine_thread::EngineThread;
 use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_f64_transformer::reference_transformer::ReferenceTransformer;
-use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model::Qwen3_5ReferenceModel;
-use mist_f64_transformer_qwen3_loader::qwen3_reference_model::Qwen3ReferenceModel;
-use mist_model_architecture_qwen3_5_tests::tiny_byte_level_qwen3_5_architecture::tiny_byte_level_qwen3_5_architecture;
-use mist_model_architecture_qwen3_tests::tiny_byte_level_qwen3_architecture::tiny_byte_level_qwen3_architecture;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_serving_capacity_plan_tests::tiny_backend_profile::tiny_backend_profile;
 use mist_serving_capacity_plan_tests::tiny_byte_level_backend_profile::tiny_byte_level_backend_profile;
 use mist_serving_capacity_plan_tests::tiny_byte_level_capacity_plan::tiny_byte_level_capacity_plan;
-use mist_serving_capacity_plan_tests::tiny_byte_level_stateless_capacity_plan::tiny_byte_level_stateless_capacity_plan;
 use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
@@ -31,7 +27,6 @@ use crate::tiny_engine_thread_error::TinyEngineThreadError;
 
 pub struct TinyEngineThreadParts {
     pub transformer: ReferenceTransformer,
-    pub hidden_state_readout: ReferenceHiddenStateReadout,
     pub backend_profile: BackendProfile,
     pub capacity_plan: CapacityPlan,
     pub vocabulary_token_ids: AllowedTokenIdSet,
@@ -63,8 +58,8 @@ impl TinyEngineThreadParts {
     pub fn load() -> Result<Self, TinyEngineThreadError> {
         Self::assembled(
             tiny_token_byte_table(),
-            Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
-                .map(|Qwen3_5ReferenceModel { transformer }| transformer)
+            SyntheticReferenceTransformer::load_tiny_hybrid()
+                .map(|SyntheticReferenceTransformer { transformer }| transformer)
                 .map_err(TinyEngineThreadError::ModelNotLoadable),
             tiny_backend_profile(),
             tiny_capacity_plan(),
@@ -75,24 +70,10 @@ impl TinyEngineThreadParts {
     ///
     /// Returns [`TinyEngineThreadError::ModelNotLoadable`] or [`TinyEngineThreadError::VocabularyNotLoadable`] when the byte-level tiny reference model or its vocabulary cannot be loaded.
     pub fn load_byte_level() -> Result<Self, TinyEngineThreadError> {
-        Qwen3_5ReferenceModel::load_synthetic_shard(&tiny_byte_level_qwen3_5_architecture())
+        SyntheticReferenceTransformer::load(tiny_byte_level_decoder())
             .map_err(TinyEngineThreadError::ModelNotLoadable)
-            .and_then(|Qwen3_5ReferenceModel { transformer }| {
+            .and_then(|SyntheticReferenceTransformer { transformer }| {
                 Self::for_byte_level_transformer(transformer, tiny_byte_level_capacity_plan())
-            })
-    }
-
-    /// # Errors
-    ///
-    /// Returns [`TinyEngineThreadError::Qwen3ModelNotLoadable`] or [`TinyEngineThreadError::VocabularyNotLoadable`] when the byte-level tiny Qwen3 reference model or its vocabulary cannot be loaded.
-    pub fn load_byte_level_qwen3() -> Result<Self, TinyEngineThreadError> {
-        Qwen3ReferenceModel::load_synthetic_shard(&tiny_byte_level_qwen3_architecture())
-            .map_err(TinyEngineThreadError::Qwen3ModelNotLoadable)
-            .and_then(|Qwen3ReferenceModel { transformer }| {
-                Self::for_byte_level_transformer(
-                    transformer,
-                    tiny_byte_level_stateless_capacity_plan(),
-                )
             })
     }
 
@@ -118,7 +99,6 @@ impl TinyEngineThreadParts {
             .and_then(|token_byte_table| {
                 transformer.map(|transformer| Self {
                     transformer,
-                    hidden_state_readout: ReferenceHiddenStateReadout::FinalHiddenStates,
                     backend_profile,
                     capacity_plan,
                     vocabulary_token_ids: token_byte_table.vocabulary_token_ids(),
@@ -139,7 +119,6 @@ impl TinyEngineThreadParts {
     {
         let Self {
             transformer,
-            hidden_state_readout,
             backend_profile,
             capacity_plan,
             vocabulary_token_ids,
@@ -148,7 +127,6 @@ impl TinyEngineThreadParts {
 
         Self::assembled_engine(
             transformer,
-            hidden_state_readout,
             backend_profile,
             &capacity_plan,
             vocabulary_token_ids,
@@ -164,7 +142,6 @@ impl TinyEngineThreadParts {
     {
         let Self {
             transformer,
-            hidden_state_readout,
             backend_profile,
             capacity_plan,
             vocabulary_token_ids,
@@ -173,7 +150,6 @@ impl TinyEngineThreadParts {
 
         Self::assembled_engine(
             transformer,
-            hidden_state_readout,
             backend_profile,
             &capacity_plan,
             vocabulary_token_ids,
@@ -186,7 +162,6 @@ impl TinyEngineThreadParts {
 
     fn assembled_engine(
         transformer: ReferenceTransformer,
-        hidden_state_readout: ReferenceHiddenStateReadout,
         backend_profile: BackendProfile,
         capacity_plan: &CapacityPlan,
         vocabulary_token_ids: AllowedTokenIdSet,
@@ -198,11 +173,8 @@ impl TinyEngineThreadParts {
                 ReferenceBackend::new(transformer, backend_profile, Arc::new(vocabulary_token_ids))
                     .map_err(TinyEngineThreadError::BackendNotCreatable)
                     .and_then(|backend| {
-                        InferenceEngine::new(
-                            backend.with_hidden_state_readout(hidden_state_readout),
-                            &engine_plan,
-                        )
-                        .map_err(TinyEngineThreadError::EngineNotCreatable)
+                        InferenceEngine::new(backend, &engine_plan)
+                            .map_err(TinyEngineThreadError::EngineNotCreatable)
                     })
             })
     }

@@ -46,7 +46,7 @@ fn kernel_launch_whose_buffers_cannot_hold_the_step_capacity_is_rejected() {
         Err(LaunchListError::EmbeddingLookupLaunchInvalidAtStepCapacity(
             EmbeddingLookupKernelsError::BufferArgumentRejected(
                 KernelBufferArgumentCheckError::BufferTooSmall {
-                    argument: EmbeddingLookupBufferArgument::GatherEmbeddingRowsGatheredRows,
+                    argument: EmbeddingLookupBufferArgument::GatheredRows,
                     required_byte_count: 18,
                     allocation_byte_count: 17
                 }

@@ -41,6 +41,18 @@ mod tests {
     use crate::decoder_layout_error::DecoderLayoutError;
 
     #[test]
+    fn product_and_sum_within_u64_return_their_values() {
+        let operands = DecoderLayoutDimensionOperands {
+            dimension: DecoderLayoutDimension::QueryWidth,
+            left: 3,
+            right: 4,
+        };
+
+        assert_eq!(operands.checked_product().unwrap(), 12);
+        assert_eq!(operands.checked_sum().unwrap(), 7);
+    }
+
+    #[test]
     fn product_past_u64_names_its_dimension() {
         assert!(matches!(
             DecoderLayoutDimensionOperands {

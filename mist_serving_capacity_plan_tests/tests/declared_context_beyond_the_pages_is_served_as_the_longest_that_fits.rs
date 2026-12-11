@@ -2,14 +2,14 @@ use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
-use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_qwen4_checkpoint_schema::constants::MAX_CONTEXT_TOKENS;
+use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend_profile;
 
 #[test]
 fn declared_context_beyond_the_pages_is_served_as_the_longest_that_fits() {
-    let variant = Qwen3_5_0_8b::default();
-    let planning_profile = planning_backend_profile(&variant).unwrap();
+    let planning_profile = planning_backend_profile();
     let BackendMemoryFootprint {
         graph_pool_bytes,
         bytes_per_kv_page,
@@ -19,7 +19,8 @@ fn declared_context_beyond_the_pages_is_served_as_the_longest_that_fits() {
 
     assert_eq!(
         CapacityPlan::new(
-            &variant,
+            SERVED_MODEL_ID,
+            MAX_CONTEXT_TOKENS,
             Rtx5090.memory_budget_bytes(),
             &BackendProfile {
                 memory_footprint: BackendMemoryFootprint {

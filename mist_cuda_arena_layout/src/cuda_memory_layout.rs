@@ -2,7 +2,6 @@ use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 
 use mist_transformer_decoder_tensor_inventory::decoder_layout::DecoderLayout;
-use mist_transformer_decoder_tensor_inventory::map_tensor_names::MapTensorNames;
 
 use crate::arena_cursor::ArenaCursor;
 use crate::constants::FIXED_REGION_ALIGNMENT;
@@ -10,10 +9,7 @@ use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
 use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
-use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
 use crate::cuda_kv_page_pool::CudaKvPagePool;
-use crate::cuda_layout_scope::CudaLayoutScope;
 use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
@@ -40,7 +36,6 @@ pub struct CudaMemoryLayout<
     pub layers: CudaDecoderStackRegions<TLayerKeyOrValueSliceOfEveryKvPage>,
     pub final_norm: CudaRmsNormRegions,
     pub logit_regions: CudaLogitRegions,
-    pub hidden_state_readout: CudaHiddenStateReadoutRegions,
     pub weight_uploads: Vec<WeightUpload>,
     pub workspace: CudaStepWorkspaceRegions,
     pub weights_and_workspace_bytes: u64,
@@ -58,8 +53,6 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
         step_capacity: CudaStepCapacity,
         token_granularity: CudaTokenGranularity,
         logit_readout: CudaLogitReadout,
-        hidden_state_readout: &CudaHiddenStateReadout,
-        scope: CudaLayoutScope,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
         let mut builder = MemoryLayoutBuilder::starting_at(base_device_pointer, token_granularity);
@@ -70,7 +63,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             final_norm,
             lm_head,
         } = decoder_layout;
-        let embedding_regions = builder.embedding_regions(embedding, scope);
+        let embedding_regions = builder.embedding_regions(embedding);
         let attention_regions = builder.attention_regions(attention);
         let decoder_stack_regions = builder.decoder_stack_regions(
             layers,
@@ -85,11 +78,6 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             &embedding_regions,
             step_capacity.batch_row_capacity,
         );
-        let hidden_state_readout_regions = builder.hidden_state_readout_regions(
-            hidden_state_readout,
-            embedding.width,
-            step_capacity.batch_row_capacity,
-        );
         let workspace = builder.workspace_regions(
             decoder_layout,
             attention_regions.widths,
@@ -97,7 +85,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             step_capacity,
         );
 
-        builder.finish(scope).map(
+        builder.finish().map(
             |FinishedMemoryLayout {
                  weight_uploads,
                  fixed_end_device_pointer,
@@ -109,7 +97,6 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
                 layers: decoder_stack_regions,
                 final_norm: final_norm_regions,
                 logit_regions,
-                hidden_state_readout: hidden_state_readout_regions,
                 weight_uploads,
                 workspace,
                 weights_and_workspace_bytes: fixed_end_device_pointer
@@ -134,7 +121,6 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             layers,
             final_norm,
             logit_regions,
-            hidden_state_readout,
             weight_uploads,
             workspace,
             weights_and_workspace_bytes,
@@ -176,7 +162,6 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
                                 layers,
                                 final_norm,
                                 logit_regions,
-                                hidden_state_readout,
                                 weight_uploads,
                                 workspace,
                                 weights_and_workspace_bytes,
@@ -205,7 +190,6 @@ impl CudaMemoryLayout {
         step_capacity: CudaStepCapacity,
         token_granularity: CudaTokenGranularity,
         logit_readout: CudaLogitReadout,
-        hidden_state_readout: &CudaHiddenStateReadout,
         cache_capacity: CudaCacheCapacity,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
@@ -214,51 +198,8 @@ impl CudaMemoryLayout {
             step_capacity,
             token_granularity,
             logit_readout,
-            hidden_state_readout,
-            CudaLayoutScope::WholeModel,
             base_device_pointer,
         )
         .and_then(|fixed_layout| fixed_layout.place_kv_page_pool(cache_capacity))
-    }
-}
-
-impl<TLayerKeyOrValueSliceOfEveryKvPage, TKvPagePool> MapTensorNames
-    for CudaMemoryLayout<TLayerKeyOrValueSliceOfEveryKvPage, TKvPagePool>
-{
-    fn with_mapped_tensor_names<TError>(
-        self,
-        map: &impl Fn(String) -> Result<String, TError>,
-    ) -> Result<Self, TError> {
-        Ok(self)
-            .and_then(|value| {
-                value
-                    .embedding
-                    .with_mapped_tensor_names(map)
-                    .map(|embedding| Self { embedding, ..value })
-            })
-            .and_then(|value| {
-                value
-                    .layers
-                    .with_mapped_tensor_names(map)
-                    .map(|layers| Self { layers, ..value })
-            })
-            .and_then(|value| {
-                value
-                    .final_norm
-                    .with_mapped_tensor_names(map)
-                    .map(|final_norm| Self {
-                        final_norm,
-                        ..value
-                    })
-            })
-            .and_then(|value| {
-                value
-                    .weight_uploads
-                    .with_mapped_tensor_names(map)
-                    .map(|weight_uploads| Self {
-                        weight_uploads,
-                        ..value
-                    })
-            })
     }
 }

@@ -8,7 +8,6 @@ use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDel
 use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernels_error::QuantizationCalibrationKernelsError;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 
@@ -57,14 +56,6 @@ pub enum LaunchListError {
     #[error("a paged attention launch is invalid at the step capacity")]
     PagedAttentionLaunchInvalidAtStepCapacity(#[source] PagedAttentionKernelsError),
     #[error(
-        "a listed quantization calibration launch names geometry {geometry_index}, which the round's planned quantization calibration launches do not hold"
-    )]
-    QuantizationCalibrationGeometryNotInRoundPlannedLaunches { geometry_index: usize },
-    #[error("a quantization calibration launch is invalid at the step capacity")]
-    QuantizationCalibrationLaunchInvalidAtStepCapacity(
-        #[source] QuantizationCalibrationKernelsError,
-    ),
-    #[error(
         "a listed SwiGLU launch names geometry {geometry_index}, which the round's planned SwiGLU launches do not hold"
     )]
     SwigluGeometryNotInRoundPlannedLaunches { geometry_index: usize },
@@ -94,8 +85,6 @@ pub enum LaunchListError {
     GatedDeltaRuleKernelNotLaunched(#[source] GatedDeltaRuleKernelsError),
     #[error("a paged attention kernel cannot be launched")]
     PagedAttentionKernelNotLaunched(#[source] PagedAttentionKernelsError),
-    #[error("a quantization calibration kernel cannot be launched")]
-    QuantizationCalibrationKernelNotLaunched(#[source] QuantizationCalibrationKernelsError),
     #[error("a SwiGLU kernel cannot be launched")]
     SwigluKernelNotLaunched(#[source] SwigluKernelsError),
     #[error("a normalization kernel cannot be launched")]

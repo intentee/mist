@@ -118,13 +118,6 @@ pub enum CudaMemoryLayoutError {
         query_and_gate_width: u64,
     },
     #[error(
-        "the readout program takes final hidden states {program_input_width} wide, but the decoder's are {hidden_width} wide"
-    )]
-    ReadoutProgramInputWidthMismatch {
-        program_input_width: NonZeroU32,
-        hidden_width: NonZeroU32,
-    },
-    #[error(
         "a recurrent state fragment of {fragment_byte_count} B does not fit a KV page of {bytes_per_kv_page} B"
     )]
     RecurrentStateFragmentLargerThanKvPage {
@@ -141,20 +134,6 @@ pub enum CudaMemoryLayoutError {
     RecurrentStatePageOrdinalExceedsU32(#[source] TryFromIntError),
     #[error("a decoder without full attention layers has no KV pages to size the pool by")]
     DecoderWithoutFullAttentionLayers,
-    #[error(
-        "the external embedding rows hold {region_byte_count} bytes, not the {required_byte_count} of their rows"
-    )]
-    ActivationStoreByteCountMismatch {
-        required_byte_count: usize,
-        region_byte_count: usize,
-    },
-    #[error(
-        "the single layer needs {single_layer_bytes_per_kv_page} bytes of every KV page, more than the model's {whole_model_bytes_per_kv_page}"
-    )]
-    SingleLayerKvSlicesExceedWholeModelKvPage {
-        single_layer_bytes_per_kv_page: u64,
-        whole_model_bytes_per_kv_page: NonZeroU64,
-    },
     #[error(
         "the slice of every KV page that holds a layer's keys or values cannot be carved out of the KV page pool"
     )]

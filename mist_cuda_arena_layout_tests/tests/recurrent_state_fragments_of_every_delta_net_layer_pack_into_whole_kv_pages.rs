@@ -1,10 +1,9 @@
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::cuda_recurrent_state_fragment_map::CudaRecurrentStateFragmentMap;
 use mist_cuda_arena_layout::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPlacement;
 use mist_cuda_arena_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
-use mist_cuda_arena_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
+use mist_cuda_arena_layout_tests::tiny_hybrid_decoder_layout::tiny_hybrid_decoder_layout;
 use mist_cuda_arena_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_arena_layout_tests::tiny_token_granularity::tiny_token_granularity;
 
@@ -20,11 +19,10 @@ fn recurrent_state_fragments_of_every_delta_net_layer_pack_into_whole_kv_pages()
 
     assert_eq!(
         CudaMemoryLayout::new(
-            &tiny_qwen3_5_decoder_layout().unwrap(),
+            &tiny_hybrid_decoder_layout().unwrap(),
             tiny_step_capacity(),
             tiny_token_granularity(),
             CudaLogitReadout::Enabled,
-            &CudaHiddenStateReadout::FinalHiddenStates,
             tiny_cache_capacity(),
             0,
         )

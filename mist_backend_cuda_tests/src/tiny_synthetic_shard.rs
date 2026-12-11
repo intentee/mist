@@ -1,6 +1,6 @@
+use mist_decoder_layout_fixtures::synthetic_decoder_spec::SyntheticDecoderSpec;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_nvfp4_activation_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
@@ -16,7 +16,6 @@ use mist_transformer_decoder_tensor_inventory::projection_layout::ProjectionLayo
 use mist_transformer_decoder_tensor_inventory::projection_weights::ProjectionWeights;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
-use crate::tiny_decoder_layout_and_tensor_schemas::tiny_decoder_layout_and_tensor_schemas;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TinySyntheticShard {
@@ -33,16 +32,16 @@ impl TinySyntheticShard {
 
     /// # Errors
     ///
-    /// Returns the [`CudaBackendTestsError`] of an architecture without a decoder layout and tensor schemas, or of a shard that cannot be generated or edited.
+    /// Returns the [`CudaBackendTestsError`] of a decoder layout and tensor schemas that cannot be derived, or of a shard that cannot be generated or edited.
     pub fn contents(
         self,
-        architecture: &dyn ModelArchitecture,
+        spec: SyntheticDecoderSpec,
     ) -> Result<SafetensorsShardContents, CudaBackendTestsError> {
-        tiny_decoder_layout_and_tensor_schemas(architecture).and_then(
-            |decoder_layout_and_tensor_schemas| {
+        spec.decoder_layout_and_tensor_schemas()
+            .map_err(CudaBackendTestsError::LayoutAndSchemasNotDerivable)
+            .and_then(|decoder_layout_and_tensor_schemas| {
                 self.contents_of(&decoder_layout_and_tensor_schemas)
-            },
-        )
+            })
     }
 
     /// # Errors

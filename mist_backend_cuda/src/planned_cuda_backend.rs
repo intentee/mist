@@ -1,5 +1,4 @@
 use mist_device_profile::device_profile::DeviceProfile;
-use mist_model_variant::model_variant::ModelVariant;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
@@ -16,11 +15,13 @@ impl PlannedCudaBackend {
     /// Returns [`CudaBackendError::CapacityNotPlanned`] when the device budget cannot hold the backend's fixed costs and one page-long request with its recurrent state.
     pub fn new(
         reserved_backend: ReservedCudaBackend,
-        variant: &dyn ModelVariant,
+        served_model_id: &'static str,
+        declared_context_tokens: u64,
         device: &dyn DeviceProfile,
     ) -> Result<Self, CudaBackendError> {
         CapacityPlan::new(
-            variant,
+            served_model_id,
+            declared_context_tokens,
             device.memory_budget_bytes(),
             &reserved_backend.fixed_memory.profile,
         )

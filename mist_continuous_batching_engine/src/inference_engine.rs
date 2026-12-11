@@ -1,7 +1,5 @@
-use std::iter;
 use std::mem;
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 use mist_admission_controller::admission_controller::AdmissionController;
 use mist_admission_controller::submission_outcome::SubmissionOutcome;
@@ -13,14 +11,9 @@ use mist_backend::sequence_readout_shape::SequenceReadoutShape;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 use mist_step_scheduler::step_scheduler::StepScheduler;
 use mist_token_constraint::token_constraint::TokenConstraint;
-use mist_tokenized_decision_request::decision_row::DecisionRow;
-use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
-use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 
 use crate::admission_demand::AdmissionDemand;
 use crate::admitted_sequence::AdmittedSequence;
-use crate::decision_id::DecisionId;
-use crate::decision_rows_validation_context::DecisionRowsValidationContext;
 use crate::engine_occupancy::EngineOccupancy;
 use crate::engine_step_events::EngineStepEvents;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
@@ -29,12 +22,10 @@ use crate::generation_request::GenerationRequest;
 use crate::inference_engine_error::InferenceEngineError;
 use crate::inference_engine_plan::InferenceEnginePlan;
 use crate::pending_sequence::PendingSequence;
-use crate::planned_decision_fork::PlannedDecisionFork;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_output::SequenceStepOutput;
 use crate::sequence_step_plan::SequenceStepPlan;
 use crate::step_participation::StepParticipation;
-use crate::validated_decision_rows_request::ValidatedDecisionRowsRequest;
 
 type EngineError<TBackend> = InferenceEngineError<<TBackend as Backend>::Error>;
 
@@ -44,7 +35,6 @@ pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint>
     step_scheduler: StepScheduler,
     tokens_per_kv_page: NonZeroUsize,
     state_snapshot_interval_tokens: NonZeroUsize,
-    snapshot_kv_pages_per_fork: usize,
     admitted_sequences: Vec<AdmittedSequence<TTokenConstraint>>,
     next_arrival_index: u64,
 }
@@ -64,7 +54,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             step_scheduler,
             tokens_per_kv_page,
             state_snapshot_interval_tokens,
-            snapshot_kv_pages_per_fork,
         }: &InferenceEnginePlan,
     ) -> Result<Self, InferenceEngineError<TBackend::Error>> {
         let backend_profile = backend.profile();
@@ -86,19 +75,9 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             step_scheduler: *step_scheduler,
             tokens_per_kv_page: *tokens_per_kv_page,
             state_snapshot_interval_tokens: *state_snapshot_interval_tokens,
-            snapshot_kv_pages_per_fork: *snapshot_kv_pages_per_fork,
             admitted_sequences: Vec::new(),
             next_arrival_index: 0,
         })
-    }
-
-    #[must_use]
-    pub fn decision_rows_validation_context(&self) -> DecisionRowsValidationContext {
-        DecisionRowsValidationContext {
-            embedding_row_count: self.backend.embedding_row_count(),
-            vocabulary_token_ids: Arc::clone(self.backend.vocabulary_token_ids()),
-            snapshot_kv_pages_per_fork: self.snapshot_kv_pages_per_fork,
-        }
     }
 
     #[must_use]
@@ -113,48 +92,10 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     #[must_use]
     pub fn occupancy(&self) -> EngineOccupancy {
-        let admitted_decisions = self
-            .admitted_sequences
-            .iter()
-            .filter(|admitted_sequence| matches!(admitted_sequence, AdmittedSequence::Decision(_)))
-            .count();
-
         EngineOccupancy {
             kv_memory: self.admission_controller.kv_memory.occupancy(),
             queued_requests: self.admission_controller.queued_request_count(),
-            admitted_generations: self
-                .admitted_sequences
-                .len()
-                .saturating_sub(admitted_decisions),
-            admitted_decisions,
-        }
-    }
-
-    /// # Errors
-    ///
-    /// Returns [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary or embedding row count than the engine's, or the [`InferenceEngineError`] of a worst case or snapshot page count that does not fit in 64 bits.
-    pub fn replanned_decision_rows(
-        &self,
-        ValidatedDecisionRowsRequest {
-            validation_context,
-            request,
-            worst_case_token_count,
-            ..
-        }: &ValidatedDecisionRowsRequest,
-    ) -> Result<ValidatedDecisionRowsRequest, InferenceEngineError<TBackend::Error>> {
-        let validation_context_of_engine = self.decision_rows_validation_context();
-
-        if validation_context.embedding_row_count
-            == validation_context_of_engine.embedding_row_count
-            && validation_context.vocabulary_token_ids
-                == validation_context_of_engine.vocabulary_token_ids
-        {
-            self.planned_decision_rows(request.clone(), *worst_case_token_count)
-        } else {
-            Err(InferenceEngineError::DecisionRowsValidationContextDiffers {
-                validation_context_of_request: Box::new(validation_context.clone()),
-                validation_context_of_engine: Box::new(validation_context_of_engine),
-            })
+            admitted_generations: self.admitted_sequences.len(),
         }
     }
 
@@ -260,21 +201,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
-    /// Returns [`InferenceEngineError::AdmissionControllerFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, the [`InferenceEngineError`] of a row without tokens, of a readout offset in the shared prefix, outside its row or out of order, of a token outside the embedding or one the vocabulary assigns no token to, of a worst case that does not fit in 64 bits, or of a request that admission control rejects.
-    pub fn submit_decision_rows(
-        &mut self,
-        request: DecisionRowsRequest,
-    ) -> Result<Result<DecisionId, EngineError<TBackend>>, EngineError<TBackend>> {
-        match self.validated_decision_rows(request) {
-            Err(rejection) => Ok(Err(rejection)),
-            Ok(validated_request) => {
-                self.submit_decision_rows_validated_for_engine(validated_request)
-            }
-        }
-    }
-
-    /// # Errors
-    ///
     /// Returns [`InferenceEngineError::AdmissionControllerFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, the [`InferenceEngineError`] of a request without prompt tokens, with a prompt token outside the embedding or one the vocabulary assigns no token to, whose worst case cannot be counted, or that admission control rejects.
     pub fn submit_generation(
         &mut self,
@@ -288,7 +214,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             Err(rejection) => Ok(Err(rejection)),
             Ok(admission_demand) => self
                 .submit_for_admission(
-                    PendingSequence::Generation {
+                    PendingSequence {
                         generation_id,
                         request,
                     },
@@ -296,69 +222,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 )
                 .map(|admission| admission.map(|()| generation_id)),
         }
-    }
-
-    /// # Errors
-    ///
-    /// Returns [`InferenceEngineError::AdmissionControllerFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary, embedding row count or snapshot pages per fork than the engine's, or the [`InferenceEngineError`] of a request that admission control rejects.
-    pub fn submit_validated_decision_rows(
-        &mut self,
-        validated_request: &ValidatedDecisionRowsRequest,
-    ) -> Result<Result<DecisionId, EngineError<TBackend>>, EngineError<TBackend>> {
-        let validation_context_of_engine = self.decision_rows_validation_context();
-
-        if validated_request.validation_context == validation_context_of_engine {
-            self.submit_decision_rows_validated_for_engine(validated_request.clone())
-        } else {
-            Ok(Err(
-                InferenceEngineError::DecisionRowsValidationContextDiffers {
-                    validation_context_of_request: Box::new(
-                        validated_request.validation_context.clone(),
-                    ),
-                    validation_context_of_engine: Box::new(validation_context_of_engine),
-                },
-            ))
-        }
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`InferenceEngineError`] of a row without tokens, of a readout offset in the shared prefix, outside its row or out of order, of a token outside the embedding or one the vocabulary assigns no token to, or of a worst case that does not fit in 64 bits.
-    pub fn validated_decision_rows(
-        &self,
-        request: DecisionRowsRequest,
-    ) -> Result<ValidatedDecisionRowsRequest, InferenceEngineError<TBackend::Error>> {
-        let DecisionRowsRequest {
-            shared_prefix_token_ids,
-            first_row,
-            later_rows,
-        } = &request;
-
-        for (row_index, row) in iter::once(first_row).chain(later_rows).enumerate() {
-            Self::validate_decision_row(row_index, shared_prefix_token_ids.len(), row)?;
-        }
-
-        self.ensure_token_ids_in_vocabulary(shared_prefix_token_ids.iter().chain(
-            iter::once(first_row).chain(later_rows).flat_map(
-                |DecisionRow {
-                     suffix_token_ids: token_ids,
-                     ..
-                 }| token_ids,
-            ),
-        ))?;
-
-        let worst_case_token_count = later_rows
-            .iter()
-            .map(
-                |DecisionRow {
-                     suffix_token_ids: token_ids,
-                     ..
-                 }| token_ids.len(),
-            )
-            .fold(first_row.suffix_token_ids.len(), usize::max)
-            .saturating_add(shared_prefix_token_ids.len());
-
-        self.planned_decision_rows(request, worst_case_token_count)
     }
 
     fn admission_demand(
@@ -383,7 +246,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     ) -> Result<EngineStepEvents<TTokenConstraint::Error>, InferenceEngineError<TBackend::Error>>
     {
         let mut events = EngineStepEvents {
-            completed_decision_rows: Vec::new(),
             generation_events: Vec::new(),
         };
         let mut continuing_sequences = Vec::new();
@@ -496,51 +358,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .and_then(|worst_case_token_count| Self::admission_demand(worst_case_token_count, 0))
     }
 
-    fn planned_decision_rows(
-        &self,
-        request: DecisionRowsRequest,
-        worst_case_token_count: usize,
-    ) -> Result<ValidatedDecisionRowsRequest, InferenceEngineError<TBackend::Error>> {
-        let planned_fork =
-            PlannedDecisionFork::of_request(&request, self.snapshot_kv_pages_per_fork);
-
-        Self::admission_demand(
-            worst_case_token_count,
-            planned_fork.snapshot_kv_page_count(),
-        )
-        .map(|admission_demand| ValidatedDecisionRowsRequest {
-            validation_context: self.decision_rows_validation_context(),
-            request,
-            planned_fork,
-            admission_demand,
-            worst_case_token_count,
-        })
-    }
-
-    fn submit_decision_rows_validated_for_engine(
-        &mut self,
-        ValidatedDecisionRowsRequest {
-            request,
-            planned_fork,
-            admission_demand,
-            ..
-        }: ValidatedDecisionRowsRequest,
-    ) -> Result<Result<DecisionId, EngineError<TBackend>>, EngineError<TBackend>> {
-        let decision_id = DecisionId {
-            arrival_index: self.next_arrival_index,
-        };
-
-        self.submit_for_admission(
-            PendingSequence::Decision {
-                decision_id,
-                request,
-                planned_fork,
-            },
-            admission_demand,
-        )
-        .map(|admission| admission.map(|()| decision_id))
-    }
-
     fn submit_for_admission(
         &mut self,
         pending_sequence: PendingSequence<TTokenConstraint>,
@@ -571,83 +388,23 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     })
             })
     }
-
-    fn validate_decision_row(
-        row_index: usize,
-        shared_prefix_token_count: usize,
-        DecisionRow {
-            suffix_token_ids,
-            readout,
-        }: &DecisionRow,
-    ) -> Result<(), InferenceEngineError<TBackend::Error>> {
-        if suffix_token_ids.is_empty() {
-            return Err(InferenceEngineError::DecisionRowWithoutTokens { row_index });
-        }
-
-        match readout {
-            DecisionRowReadout::FinalHiddenStates { row_token_offsets } => {
-                let row_token_count =
-                    shared_prefix_token_count.saturating_add(suffix_token_ids.len());
-
-                if let Some(&row_token_offset) = row_token_offsets
-                    .iter()
-                    .find(|row_token_offset| **row_token_offset < shared_prefix_token_count)
-                {
-                    return Err(
-                        InferenceEngineError::DecisionRowReadoutOffsetInSharedPrefix {
-                            row_index,
-                            row_token_offset,
-                            shared_prefix_token_count,
-                        },
-                    );
-                }
-
-                if let Some(&row_token_offset) = row_token_offsets
-                    .iter()
-                    .find(|row_token_offset| **row_token_offset >= row_token_count)
-                {
-                    return Err(InferenceEngineError::DecisionRowReadoutOffsetOutsideRow {
-                        row_index,
-                        row_token_offset,
-                        row_token_count,
-                    });
-                }
-
-                if row_token_offsets
-                    .windows(2)
-                    .any(|pair| pair.first() >= pair.last())
-                {
-                    return Err(
-                        InferenceEngineError::DecisionRowReadoutOffsetsNotStrictlyIncreasing {
-                            row_index,
-                        },
-                    );
-                }
-
-                Ok(())
-            }
-            DecisionRowReadout::LastTokenLogits => Ok(()),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
     use std::convert::Infallible;
-    use std::iter;
     use std::num::NonZeroUsize;
     use std::sync::Arc;
 
     use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
     use mist_backend::backend_profile::BackendProfile;
     use mist_backend_reference::reference_backend::ReferenceBackend;
+    use mist_backend_reference::synthetic_reference_transformer::SyntheticReferenceTransformer;
     use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
-    use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model::Qwen3_5ReferenceModel;
     use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
     use mist_serving_capacity_plan_tests::tiny_backend_profile::tiny_backend_profile;
     use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
-    use mist_serving_capacity_plan_tests::tiny_long_context_capacity_plan::tiny_long_context_capacity_plan;
     use mist_token_byte_table::token_byte_table::TokenByteTable;
     use mist_token_byte_table::token_bytes::TokenBytes;
     use mist_token_constraint::output_grammar::OutputGrammar;
@@ -657,15 +414,9 @@ mod tests {
     use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
     use mist_token_sampler::finite_logits_error::FiniteLogitsError;
     use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
-    use mist_tokenized_decision_request::decision_row::DecisionRow;
-    use mist_tokenized_decision_request::decision_row_readout::DecisionRowReadout;
-    use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
-    use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
     use mist_tokenizer_fixtures::tiny_token_byte_table::tiny_token_byte_table;
 
     use super::InferenceEngine;
-    use crate::completed_decision_rows::CompletedDecisionRows;
-    use crate::decision_id::DecisionId;
     use crate::generated_token::GeneratedToken;
     use crate::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
     use crate::generation_ending::GenerationEnding;
@@ -688,13 +439,13 @@ mod tests {
     }
 
     fn engine(
-        model: Qwen3_5ReferenceModel,
+        model: SyntheticReferenceTransformer,
     ) -> InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint> {
         engine_restricted_to(model, tiny_vocabulary_token_ids())
     }
 
     fn engine_restricted_to(
-        Qwen3_5ReferenceModel { transformer }: Qwen3_5ReferenceModel,
+        SyntheticReferenceTransformer { transformer }: SyntheticReferenceTransformer,
         vocabulary_token_ids: AllowedTokenIdSet,
     ) -> InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint> {
         InferenceEngine::new(
@@ -709,95 +460,12 @@ mod tests {
         .unwrap()
     }
 
-    fn long_context_engine() -> InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint> {
-        InferenceEngine::new(
-            ReferenceBackend::new(
-                Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
-                    .unwrap()
-                    .transformer,
-                tiny_backend_profile(),
-                Arc::new(tiny_vocabulary_token_ids()),
-            )
-            .unwrap(),
-            &planned(&tiny_long_context_capacity_plan(), &tiny_backend_profile()),
-        )
-        .unwrap()
-    }
-
-    fn hidden_state_row(token_ids: Vec<u32>, row_token_offsets: Vec<usize>) -> DecisionRow {
-        DecisionRow {
-            suffix_token_ids: token_ids,
-            readout: DecisionRowReadout::FinalHiddenStates { row_token_offsets },
-        }
-    }
-
-    fn decision_rows_request(
-        shared_prefix_token_ids: Vec<u32>,
-        first_row: DecisionRow,
-        later_rows: Vec<DecisionRow>,
-    ) -> DecisionRowsRequest {
-        DecisionRowsRequest {
-            shared_prefix_token_ids,
-            first_row,
-            later_rows,
-        }
-    }
-
-    fn decision_row_outputs(
-        engine: &mut InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint>,
-        decision_id: DecisionId,
-    ) -> Vec<DecisionRowReadoutVectors> {
-        iter::repeat_with(|| engine.step().unwrap().completed_decision_rows)
-            .flatten()
-            .find_map(
-                |CompletedDecisionRows {
-                     decision_id: completed_decision_id,
-                     row_readout_vectors,
-                 }| {
-                    (completed_decision_id == decision_id).then_some(row_readout_vectors)
-                },
-            )
-            .unwrap()
-    }
-
-    fn two_row_decision_request() -> DecisionRowsRequest {
-        decision_rows_request(
-            vec![1, 2, 3],
-            hidden_state_row(vec![4, 5], vec![3, 4]),
-            vec![hidden_state_row(vec![6, 7, 8], vec![5])],
-        )
-    }
-
-    fn two_row_decision_outputs_alone() -> Vec<DecisionRowReadoutVectors> {
-        vec![
-            DecisionRowReadoutVectors {
-                vectors: tiny_final_hidden_states(&[1, 2, 3, 4, 5], &[3, 4]),
-            },
-            DecisionRowReadoutVectors {
-                vectors: tiny_final_hidden_states(&[1, 2, 3, 6, 7, 8], &[5]),
-            },
-        ]
-    }
-
-    fn tiny_final_hidden_states(token_ids: &[u32], positions: &[usize]) -> Vec<Vec<f64>> {
-        let final_hidden_states = Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
-            .unwrap()
-            .transformer
-            .final_hidden_states(token_ids)
-            .unwrap();
-
-        positions
-            .iter()
-            .map(|position| final_hidden_states.get(*position).unwrap().clone())
-            .collect()
-    }
-
     fn tiny_vocabulary_token_ids() -> AllowedTokenIdSet {
         tiny_token_byte_table().unwrap().vocabulary_token_ids()
     }
 
     fn tiny_engine() -> InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint> {
-        engine(Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap())
+        engine(SyntheticReferenceTransformer::load_tiny_hybrid().unwrap())
     }
 
     fn greedy_request(
@@ -993,10 +661,8 @@ mod tests {
     #[test]
     fn non_finite_logits_fail_only_their_own_generation() {
         let mut engine = engine(
-            Qwen3_5ReferenceModel::load_tiny_untied_synthetic_shard_with_non_finite_embedding_row(
-                5,
-            )
-            .unwrap(),
+            SyntheticReferenceTransformer::load_tiny_untied_with_non_finite_embedding_row(5)
+                .unwrap(),
         );
         let failing_id = engine
             .submit_generation(greedy_request(vec![5], 2, BTreeSet::new()))
@@ -1039,7 +705,7 @@ mod tests {
     #[test]
     fn prompt_token_id_the_vocabulary_assigns_no_token_is_rejected() {
         let mut engine = engine_restricted_to(
-            Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap(),
+            SyntheticReferenceTransformer::load_tiny_hybrid().unwrap(),
             AllowedTokenIdSet {
                 bit_words: vec![u32::MAX ^ 1_u32.checked_shl(7).unwrap()],
             },
@@ -1058,7 +724,7 @@ mod tests {
         assert!(matches!(
             InferenceEngine::<_, LlguidanceTokenConstraint>::new(
                 ReferenceBackend::new(
-                    Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
+                    SyntheticReferenceTransformer::load_tiny_hybrid()
                         .unwrap()
                         .transformer,
                     tiny_backend_profile(),
@@ -1085,7 +751,7 @@ mod tests {
         };
         let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(
             ReferenceBackend::new(
-                Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
+                SyntheticReferenceTransformer::load_tiny_hybrid()
                     .unwrap()
                     .transformer,
                 backend_profile,
@@ -1124,7 +790,7 @@ mod tests {
             bit_words: vec![u32::MAX ^ 1_u32.checked_shl(unrestricted_token_id).unwrap()],
         };
         let mut restricted = engine_restricted_to(
-            Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap(),
+            SyntheticReferenceTransformer::load_tiny_hybrid().unwrap(),
             vocabulary_token_ids.clone(),
         );
         let restricted_id = restricted
@@ -1145,315 +811,6 @@ mod tests {
             ],
             [false, true]
         );
-    }
-
-    #[test]
-    fn decision_rows_read_the_final_hidden_states_of_their_prefix_and_row_alone() {
-        let mut engine = long_context_engine();
-        let decision_id = engine
-            .submit_decision_rows(two_row_decision_request())
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(
-            decision_row_outputs(&mut engine, decision_id),
-            two_row_decision_outputs_alone()
-        );
-    }
-
-    #[test]
-    fn decision_rows_batched_with_a_generation_read_what_they_read_alone() {
-        let mut engine = long_context_engine();
-
-        engine
-            .submit_generation(greedy_request(vec![9, 10], 4, BTreeSet::new()))
-            .unwrap()
-            .unwrap();
-
-        let decision_id = engine
-            .submit_decision_rows(two_row_decision_request())
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(
-            decision_row_outputs(&mut engine, decision_id),
-            two_row_decision_outputs_alone()
-        );
-    }
-
-    #[test]
-    fn validated_decision_rows_read_the_final_hidden_states_of_their_prefix_and_row() {
-        let mut engine = long_context_engine();
-        let validated_request = engine
-            .validated_decision_rows(two_row_decision_request())
-            .unwrap();
-        let decision_id = engine
-            .submit_validated_decision_rows(&validated_request)
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(
-            decision_row_outputs(&mut engine, decision_id),
-            two_row_decision_outputs_alone()
-        );
-    }
-
-    #[test]
-    fn decision_rows_validated_for_another_vocabulary_are_rejected() {
-        let validated_request = tiny_engine()
-            .validated_decision_rows(two_row_decision_request())
-            .unwrap();
-        let mut engine_of_another_vocabulary = engine_restricted_to(
-            Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap(),
-            AllowedTokenIdSet {
-                bit_words: vec![u32::MAX ^ 1_u32.checked_shl(7).unwrap()],
-            },
-        );
-
-        assert!(matches!(
-            engine_of_another_vocabulary.submit_validated_decision_rows(&validated_request),
-            Ok(Err(
-                InferenceEngineError::DecisionRowsValidationContextDiffers { .. }
-            ))
-        ));
-    }
-
-    #[test]
-    fn decision_rows_replanned_for_an_engine_of_their_vocabulary_read_what_they_read_alone() {
-        let validated_request = tiny_engine()
-            .validated_decision_rows(two_row_decision_request())
-            .unwrap();
-        let mut engine = long_context_engine();
-        let replanned_request = engine.replanned_decision_rows(&validated_request).unwrap();
-        let decision_id = engine
-            .submit_validated_decision_rows(&replanned_request)
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(
-            decision_row_outputs(&mut engine, decision_id),
-            two_row_decision_outputs_alone()
-        );
-    }
-
-    #[test]
-    fn decision_rows_replanned_for_an_engine_of_another_vocabulary_are_rejected() {
-        let validated_request = tiny_engine()
-            .validated_decision_rows(two_row_decision_request())
-            .unwrap();
-        let engine_of_another_vocabulary = engine_restricted_to(
-            Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap(),
-            AllowedTokenIdSet {
-                bit_words: vec![u32::MAX ^ 1_u32.checked_shl(7).unwrap()],
-            },
-        );
-
-        assert!(matches!(
-            engine_of_another_vocabulary.replanned_decision_rows(&validated_request),
-            Err(InferenceEngineError::DecisionRowsValidationContextDiffers { .. })
-        ));
-    }
-
-    #[test]
-    fn forked_decision_rows_of_the_served_context_read_what_they_read_alone() {
-        let served_context_tokens =
-            usize::try_from(tiny_long_context_capacity_plan().served_context_tokens).unwrap();
-        let last_position = served_context_tokens.checked_sub(1).unwrap();
-        let shared_prefix_token_ids = vec![1; served_context_tokens.checked_sub(2).unwrap()];
-        let first_row_token_ids = vec![4, 5];
-        let later_row_token_ids = vec![6, 7];
-        let mut engine = long_context_engine();
-        let decision_id = engine
-            .submit_decision_rows(decision_rows_request(
-                shared_prefix_token_ids.clone(),
-                hidden_state_row(first_row_token_ids.clone(), vec![last_position]),
-                vec![hidden_state_row(
-                    later_row_token_ids.clone(),
-                    vec![last_position],
-                )],
-            ))
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(
-            decision_row_outputs(&mut engine, decision_id),
-            [first_row_token_ids, later_row_token_ids].map(|row_token_ids| {
-                DecisionRowReadoutVectors {
-                    vectors: tiny_final_hidden_states(
-                        &[shared_prefix_token_ids.as_slice(), &row_token_ids].concat(),
-                        &[last_position],
-                    ),
-                }
-            })
-        );
-    }
-
-    #[test]
-    fn decision_prefix_is_computed_once_for_all_rows() {
-        let mut engine = long_context_engine();
-        let decision_id = engine
-            .submit_decision_rows(two_row_decision_request())
-            .unwrap()
-            .unwrap();
-
-        decision_row_outputs(&mut engine, decision_id);
-
-        assert_eq!(engine.backend.forwarded_token_count(), 8);
-    }
-
-    #[test]
-    fn decision_rows_without_a_shared_prefix_each_start_from_a_zeroed_state() {
-        let mut engine = long_context_engine();
-        let decision_id = engine
-            .submit_decision_rows(decision_rows_request(
-                Vec::new(),
-                hidden_state_row(vec![1, 2], vec![1]),
-                vec![hidden_state_row(vec![3], vec![0])],
-            ))
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(
-            decision_row_outputs(&mut engine, decision_id),
-            vec![
-                DecisionRowReadoutVectors {
-                    vectors: tiny_final_hidden_states(&[1, 2], &[1]),
-                },
-                DecisionRowReadoutVectors {
-                    vectors: tiny_final_hidden_states(&[3], &[0]),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn decision_row_reads_the_logits_of_its_last_token() {
-        let mut engine = long_context_engine();
-        let decision_id = engine
-            .submit_decision_rows(decision_rows_request(
-                vec![1, 2],
-                DecisionRow {
-                    suffix_token_ids: vec![3, 4],
-                    readout: DecisionRowReadout::LastTokenLogits,
-                },
-                Vec::new(),
-            ))
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(
-            decision_row_outputs(&mut engine, decision_id),
-            vec![DecisionRowReadoutVectors {
-                vectors: Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
-                    .unwrap()
-                    .transformer
-                    .logits_per_position(&[1, 2, 3, 4])
-                    .unwrap()
-                    .split_off(3),
-            }]
-        );
-    }
-
-    #[test]
-    fn occupancy_counts_admitted_decisions_apart_from_generations() {
-        let mut engine = long_context_engine();
-
-        engine
-            .submit_decision_rows(decision_rows_request(
-                vec![1],
-                hidden_state_row(vec![2], vec![1]),
-                Vec::new(),
-            ))
-            .unwrap()
-            .unwrap();
-
-        let occupancy = engine.occupancy();
-
-        assert_eq!(
-            [occupancy.admitted_decisions, occupancy.admitted_generations],
-            [1, 0]
-        );
-    }
-
-    #[test]
-    fn decision_row_without_tokens_is_rejected() {
-        assert!(matches!(
-            long_context_engine().submit_decision_rows(decision_rows_request(
-                vec![1],
-                hidden_state_row(vec![2], vec![1]),
-                vec![hidden_state_row(Vec::new(), Vec::new())],
-            )),
-            Ok(Err(InferenceEngineError::DecisionRowWithoutTokens {
-                row_index: 1
-            }))
-        ));
-    }
-
-    #[test]
-    fn decision_readout_offset_outside_its_row_is_rejected() {
-        assert!(matches!(
-            long_context_engine().submit_decision_rows(decision_rows_request(
-                vec![1],
-                hidden_state_row(vec![2, 3], vec![3]),
-                Vec::new(),
-            )),
-            Ok(Err(
-                InferenceEngineError::DecisionRowReadoutOffsetOutsideRow {
-                    row_index: 0,
-                    row_token_offset: 3,
-                    row_token_count: 3,
-                }
-            ))
-        ));
-    }
-
-    #[test]
-    fn decision_readout_offset_in_the_shared_prefix_is_rejected() {
-        assert!(matches!(
-            long_context_engine().submit_decision_rows(decision_rows_request(
-                vec![1],
-                hidden_state_row(vec![2, 3], vec![0]),
-                Vec::new(),
-            )),
-            Ok(Err(
-                InferenceEngineError::DecisionRowReadoutOffsetInSharedPrefix {
-                    row_index: 0,
-                    row_token_offset: 0,
-                    shared_prefix_token_count: 1,
-                }
-            ))
-        ));
-    }
-
-    #[test]
-    fn decision_readout_offsets_out_of_order_are_rejected() {
-        assert!(matches!(
-            long_context_engine().submit_decision_rows(decision_rows_request(
-                vec![1],
-                hidden_state_row(vec![2, 3], vec![2, 1]),
-                Vec::new(),
-            )),
-            Ok(Err(
-                InferenceEngineError::DecisionRowReadoutOffsetsNotStrictlyIncreasing {
-                    row_index: 0
-                }
-            ))
-        ));
-    }
-
-    #[test]
-    fn decision_token_outside_the_embedding_is_rejected() {
-        assert!(matches!(
-            long_context_engine().submit_decision_rows(decision_rows_request(
-                vec![1],
-                hidden_state_row(vec![2], vec![1]),
-                vec![hidden_state_row(vec![u32::MAX], vec![1])],
-            )),
-            Ok(Err(InferenceEngineError::PromptTokenIdOutsideEmbedding {
-                token_id: u32::MAX,
-                ..
-            }))
-        ));
     }
 
     #[test]

@@ -7,14 +7,14 @@ use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
+use mist_decoder_layout_fixtures::synthetic_decoder_spec::SyntheticDecoderSpec;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
-use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_dtype::dtype::Dtype;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
@@ -25,14 +25,12 @@ use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 use crate::constants::TINY_MAX_CONTEXT_TOKENS;
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_capacity_plan::tiny_capacity_plan;
-use crate::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
-use crate::tiny_decoder_layout_and_tensor_schemas::tiny_decoder_layout_and_tensor_schemas;
+use crate::tiny_cuda_hybrid_decoder::tiny_cuda_hybrid_decoder;
 use crate::tiny_synthetic_shard::TinySyntheticShard;
 
 fn tiny_cuda_backend_of_vocabulary(
     decoder_layout_and_tensor_schemas: &DecoderLayoutAndTensorSchemas,
     logit_readout: CudaLogitReadout,
-    hidden_state_readout: &CudaHiddenStateReadout,
     contents: &SafetensorsShardContents,
     vocabulary_of_embedding_rows: impl FnOnce(NonZeroU32) -> AllowedTokenIdSet,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
@@ -42,7 +40,6 @@ fn tiny_cuda_backend_of_vocabulary(
             tiny_cuda_backend_of_shard_and_vocabulary(
                 decoder_layout_and_tensor_schemas,
                 logit_readout,
-                hidden_state_readout,
                 &path,
                 vocabulary_of_embedding_rows,
             )
@@ -55,7 +52,6 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
         tensor_schemas,
     }: &DecoderLayoutAndTensorSchemas,
     logit_readout: CudaLogitReadout,
-    hidden_state_readout: &CudaHiddenStateReadout,
     shard_path: &Path,
     vocabulary_of_embedding_rows: impl FnOnce(NonZeroU32) -> AllowedTokenIdSet,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
@@ -76,10 +72,8 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
                 kernels,
                 decoder_layout,
                 logit_readout,
-                hidden_state_readout,
                 Rtx5090.memory_budget_bytes(),
                 &step_capacity,
-                CudaForwardPassPurpose::Serving,
             )
             .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
         })?;
@@ -105,33 +99,28 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
 ///
 /// Returns the [`CudaBackendTestsError`] of a synthetic shard, device, kernels or backend that cannot be set up.
 pub fn tiny_cuda_backend(
-    architecture: &dyn ModelArchitecture,
+    spec: SyntheticDecoderSpec,
     logit_readout: CudaLogitReadout,
-    hidden_state_readout: &CudaHiddenStateReadout,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
-    tiny_decoder_layout_and_tensor_schemas(architecture).and_then(
-        |decoder_layout_and_tensor_schemas| {
-            tiny_cuda_backend_of_decoder(
-                &decoder_layout_and_tensor_schemas,
-                logit_readout,
-                hidden_state_readout,
-            )
-        },
-    )
+    spec.decoder_layout_and_tensor_schemas()
+        .map_err(CudaBackendTestsError::LayoutAndSchemasNotDerivable)
+        .and_then(|decoder_layout_and_tensor_schemas| {
+            tiny_cuda_backend_of_decoder(&decoder_layout_and_tensor_schemas, logit_readout)
+        })
 }
 
 /// # Errors
 ///
 /// Returns the [`CudaBackendTestsError`] of a shard, device, kernels or backend that cannot be set up.
 pub fn tiny_cuda_backend_of_contents(
-    architecture: &dyn ModelArchitecture,
+    spec: SyntheticDecoderSpec,
     contents: &SafetensorsShardContents,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
-    tiny_decoder_layout_and_tensor_schemas(architecture).and_then(
-        |decoder_layout_and_tensor_schemas| {
+    spec.decoder_layout_and_tensor_schemas()
+        .map_err(CudaBackendTestsError::LayoutAndSchemasNotDerivable)
+        .and_then(|decoder_layout_and_tensor_schemas| {
             tiny_cuda_backend_of_decoder_and_contents(&decoder_layout_and_tensor_schemas, contents)
-        },
-    )
+        })
 }
 
 /// # Errors
@@ -140,12 +129,10 @@ pub fn tiny_cuda_backend_of_contents(
 pub fn tiny_cuda_backend_of_decoder(
     decoder_layout_and_tensor_schemas: &DecoderLayoutAndTensorSchemas,
     logit_readout: CudaLogitReadout,
-    hidden_state_readout: &CudaHiddenStateReadout,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
     tiny_cuda_backend_of_vocabulary(
         decoder_layout_and_tensor_schemas,
         logit_readout,
-        hidden_state_readout,
         &TinySyntheticShard::calibrated_to_unit_activation_absmax()
             .contents_of(decoder_layout_and_tensor_schemas)?,
         AllowedTokenIdSet::every_token_id_below,
@@ -162,7 +149,6 @@ pub fn tiny_cuda_backend_of_decoder_and_contents(
     tiny_cuda_backend_of_vocabulary(
         decoder_layout_and_tensor_schemas,
         CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
         contents,
         AllowedTokenIdSet::every_token_id_below,
     )
@@ -172,70 +158,66 @@ pub fn tiny_cuda_backend_of_decoder_and_contents(
 ///
 /// Returns the [`CudaBackendTestsError`] of a shard, device, kernels or backend that cannot be set up.
 pub fn tiny_cuda_backend_of_shard(
-    architecture: &dyn ModelArchitecture,
+    spec: SyntheticDecoderSpec,
     shard_path: &Path,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
-    tiny_decoder_layout_and_tensor_schemas(architecture).and_then(
-        |decoder_layout_and_tensor_schemas| {
+    spec.decoder_layout_and_tensor_schemas()
+        .map_err(CudaBackendTestsError::LayoutAndSchemasNotDerivable)
+        .and_then(|decoder_layout_and_tensor_schemas| {
             tiny_cuda_backend_of_shard_and_vocabulary(
                 &decoder_layout_and_tensor_schemas,
                 CudaLogitReadout::Enabled,
-                &CudaHiddenStateReadout::FinalHiddenStates,
                 shard_path,
                 AllowedTokenIdSet::every_token_id_below,
             )
-        },
-    )
+        })
 }
 
 /// # Errors
 ///
 /// Returns the [`CudaBackendTestsError`] of a synthetic shard, device, kernels or backend that cannot be set up.
 pub fn tiny_cuda_backend_with_empty_vocabulary(
-    architecture: &dyn ModelArchitecture,
+    spec: SyntheticDecoderSpec,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
-    tiny_decoder_layout_and_tensor_schemas(architecture).and_then(
-        |decoder_layout_and_tensor_schemas| {
+    spec.decoder_layout_and_tensor_schemas()
+        .map_err(CudaBackendTestsError::LayoutAndSchemasNotDerivable)
+        .and_then(|decoder_layout_and_tensor_schemas| {
             tiny_cuda_backend_of_vocabulary(
                 &decoder_layout_and_tensor_schemas,
                 CudaLogitReadout::Enabled,
-                &CudaHiddenStateReadout::FinalHiddenStates,
                 &TinySyntheticShard::calibrated_to_unit_activation_absmax()
                     .contents_of(&decoder_layout_and_tensor_schemas)?,
                 |_| AllowedTokenIdSet {
                     bit_words: Vec::new(),
                 },
             )
-        },
-    )
+        })
 }
 
 /// # Errors
 ///
 /// Returns the [`CudaBackendTestsError`] of a synthetic shard whose embedding row cannot be replaced, or of a device, kernels or backend that cannot be set up.
-pub fn tiny_cuda_qwen3_5_backend_with_non_finite_embedding_row(
+pub fn tiny_cuda_hybrid_backend_with_non_finite_embedding_row(
     token_id: usize,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
-    let architecture = tiny_cuda_qwen3_5_architecture();
-    let row_width = usize::try_from(architecture.hidden_size)
+    let spec = tiny_cuda_hybrid_decoder();
+    let row_width = usize::try_from(spec.hidden_size.get())
         .map_err(CudaBackendTestsError::EmbeddingWidthExceedsUsize)?;
-    let decoder_layout_and_tensor_schemas = tiny_decoder_layout_and_tensor_schemas(&architecture)?;
+    let decoder_layout_and_tensor_schemas = spec
+        .decoder_layout_and_tensor_schemas()
+        .map_err(CudaBackendTestsError::LayoutAndSchemasNotDerivable)?;
     let embedding = &decoder_layout_and_tensor_schemas.decoder_layout.embedding;
 
     tiny_cuda_backend_of_vocabulary(
         &decoder_layout_and_tensor_schemas,
         CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
         &SyntheticSafetensorsShard { seed: 1 }
             .generate_contents(&decoder_layout_and_tensor_schemas.tensor_schemas)
             .and_then(|contents| {
                 contents.with_row_replaced(
                     &embedding.tensor_name,
                     token_id,
-                    &embedding
-                        .dtype
-                        .dtype()
-                        .encode_from_f32(&vec![f32::NAN; row_width]),
+                    &Bf16Dtype.encode_from_f32(&vec![f32::NAN; row_width]),
                 )
             })
             .map_err(CudaBackendTestsError::ShardNotGenerated)?,

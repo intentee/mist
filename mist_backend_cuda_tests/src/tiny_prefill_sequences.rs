@@ -34,13 +34,6 @@ pub fn tiny_prefill_sequences(
 }
 
 #[must_use]
-pub fn final_hidden_state_of_every_token(token_ids: &[u32]) -> SequenceReadout {
-    SequenceReadout::FinalHiddenStates {
-        new_token_offsets: (0_u32..).take(token_ids.len()).collect(),
-    }
-}
-
-#[must_use]
 pub const fn no_readout(_token_ids: &[u32]) -> SequenceReadout {
     SequenceReadout::Nothing
 }

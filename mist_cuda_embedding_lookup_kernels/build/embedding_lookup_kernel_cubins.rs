@@ -5,7 +5,7 @@ use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 
 use crate::embedding_lookup_kernel_build_script_error::EmbeddingLookupKernelBuildScriptError;
 
-const KERNEL_NAMES: [&str; 2] = ["gather_embedding_rows", "gather_f32_embedding_rows"];
+const KERNEL_NAMES: [&str; 1] = ["gather_embedding_rows"];
 
 pub struct EmbeddingLookupKernelCubins {
     out_dir: PathBuf,

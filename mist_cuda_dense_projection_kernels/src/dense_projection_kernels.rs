@@ -7,7 +7,6 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
-use crate::affine_rows::AffineRows;
 use crate::dense_projection_kernel::DenseProjectionKernel;
 use crate::dense_projection_kernels_error::DenseProjectionKernelsError;
 use crate::dense_projection_launch::DenseProjectionLaunch;
@@ -16,7 +15,6 @@ use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::linear_rows::LinearRows;
-use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::nvfp4_weight::Nvfp4Weight;
@@ -41,33 +39,6 @@ impl DenseProjectionKernels {
         LoadedCudaKernelFamily::load(device)
             .map(|kernels| Self { kernels })
             .map_err(DenseProjectionKernelsError::KernelsNotLoaded)
-    }
-    /// # Errors
-    ///
-    /// Returns the [`DenseProjectionKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its F32 rows, weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn f32_affine_rows(
-        &self,
-        device: &CudaDevice,
-        f32_affine_rows: AffineRows,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        self.validate_then_launch_and_await(
-            device,
-            &DenseProjectionLaunch::F32AffineRows(f32_affine_rows),
-        )
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`DenseProjectionKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, F32 weight or F32 logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn f32_weight_logit_rows(
-        &self,
-        device: &CudaDevice,
-        f32_weight_logit_rows: LinearRows,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        self.validate_then_launch_and_await(
-            device,
-            &DenseProjectionLaunch::F32WeightLogitRows(f32_weight_logit_rows),
-        )
     }
 
     /// # Errors
@@ -110,12 +81,6 @@ impl DenseProjectionKernels {
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
         match *launch {
-            DenseProjectionLaunch::F32AffineRows(arguments) => {
-                self.launch_f32_affine_rows(device, arguments, planned)
-            }
-            DenseProjectionLaunch::F32WeightLogitRows(arguments) => {
-                self.launch_f32_weight_logit_rows(device, arguments, planned)
-            }
             DenseProjectionLaunch::PairedFp8E4m3AndBf16Projections(arguments) => self
                 .launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
                     device, arguments, planned,
@@ -132,9 +97,6 @@ impl DenseProjectionKernels {
             }
             DenseProjectionLaunch::RouterLogitRows(arguments) => {
                 self.launch_projection(device, arguments, planned)
-            }
-            DenseProjectionLaunch::LowRankUpdatedLinearRows(arguments) => {
-                self.launch_low_rank_updated_linear_rows(device, arguments, planned)
             }
             DenseProjectionLaunch::Nvfp4LinearRows(arguments) => {
                 self.launch_nvfp4_linear_rows_encoding_tensor_maps(device, arguments, planned)
@@ -244,20 +206,6 @@ impl DenseProjectionKernels {
 
     /// # Errors
     ///
-    /// Returns the [`DenseProjectionKernelsError`] of output columns past the grid limit, of a buffer too small for its rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn low_rank_updated_linear_rows(
-        &self,
-        device: &CudaDevice,
-        low_rank_updated_linear_rows: LowRankUpdatedLinearRows,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        self.validate_then_launch_and_await(
-            device,
-            &DenseProjectionLaunch::LowRankUpdatedLinearRows(low_rank_updated_linear_rows),
-        )
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`DenseProjectionKernelsError`] of input columns that are not whole NVFP4 blocks, of output columns past the grid limit, of a buffer too small for its rows, packed weight rows, block scales or global scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn nvfp4_linear_rows(
         &self,
@@ -321,55 +269,6 @@ impl DenseProjectionKernels {
         self.kernels
             .unload(device)
             .map_err(DenseProjectionKernelsError::KernelsNotUnloaded)
-    }
-
-    fn launch_f32_affine_rows(
-        &self,
-        device: &CudaDevice,
-        AffineRows {
-            projection:
-                LinearRows {
-                    input_rows,
-                    weight,
-                    row_count,
-                    input_column_count,
-                    output_column_count,
-                    output_rows,
-                },
-            bias,
-        }: AffineRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut weight_pointer = weight.device_pointer;
-        let mut bias_pointer = bias.device_pointer;
-        let mut input_column_count_argument = input_column_count.get();
-        let mut output_column_count_argument = output_column_count.get();
-        let mut row_count_argument = row_count.get();
-        let mut output_rows_pointer = output_rows.device_pointer;
-
-        self.launch_kernel(
-            device,
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut weight_pointer).cast(),
-                (&raw mut bias_pointer).cast(),
-                (&raw mut input_column_count_argument).cast(),
-                (&raw mut output_column_count_argument).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut output_rows_pointer).cast(),
-            ],
-        )
-    }
-
-    fn launch_f32_weight_logit_rows(
-        &self,
-        device: &CudaDevice,
-        f32_weight_logit_rows: LinearRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        self.launch_projection(device, f32_weight_logit_rows, planned)
     }
 
     fn launch_fp8_e4m3_linear_rows(
@@ -597,55 +496,6 @@ impl DenseProjectionKernels {
             .and_then(|tensor_maps| {
                 self.launch_linear_rows(device, arguments, tensor_maps.as_ref(), planned)
             })
-    }
-
-    fn launch_low_rank_updated_linear_rows(
-        &self,
-        device: &CudaDevice,
-        LowRankUpdatedLinearRows {
-            linear_rows:
-                LinearRows {
-                    input_rows,
-                    weight,
-                    row_count,
-                    input_column_count,
-                    output_column_count,
-                    output_rows,
-                },
-            low_rank_rows,
-            up_weight,
-            rank,
-            scale,
-        }: LowRankUpdatedLinearRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut weight_pointer = weight.device_pointer;
-        let mut low_rank_rows_pointer = low_rank_rows.device_pointer;
-        let mut up_weight_pointer = up_weight.device_pointer;
-        let mut scale_argument = scale;
-        let mut input_column_count_argument = input_column_count.get();
-        let mut output_column_count_argument = output_column_count.get();
-        let mut rank_argument = rank.get();
-        let mut row_count_argument = row_count.get();
-        let mut output_rows_pointer = output_rows.device_pointer;
-
-        self.launch_kernel(
-            device,
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut weight_pointer).cast(),
-                (&raw mut low_rank_rows_pointer).cast(),
-                (&raw mut up_weight_pointer).cast(),
-                (&raw mut scale_argument).cast(),
-                (&raw mut input_column_count_argument).cast(),
-                (&raw mut output_column_count_argument).cast(),
-                (&raw mut rank_argument).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut output_rows_pointer).cast(),
-            ],
-        )
     }
 
     fn launch_nvfp4_linear_rows(

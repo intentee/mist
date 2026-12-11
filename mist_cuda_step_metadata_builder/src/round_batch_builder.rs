@@ -20,7 +20,6 @@ pub struct RoundBatchBuilder<'step> {
     pub metadata: RoundMetadata,
     pub logit_readouts: Vec<RoundReadout>,
     pub highest_logit_readouts: Vec<RoundReadout>,
-    pub hidden_state_readouts: Vec<RoundReadout>,
     pub token_count: u32,
     pub sequence_count: u32,
     pub mid_segment_snapshot_saves: Vec<&'step RecurrentStateSnapshotSave>,
@@ -48,7 +47,6 @@ impl<'step> RoundBatchBuilder<'step> {
             },
             logit_readouts: Vec::new(),
             highest_logit_readouts: Vec::new(),
-            hidden_state_readouts: Vec::new(),
             token_count: 0,
             sequence_count: 0,
             mid_segment_snapshot_saves: Vec::new(),
@@ -60,7 +58,6 @@ impl<'step> RoundBatchBuilder<'step> {
         self.metadata.readout_row_indices = self
             .logit_readouts
             .iter()
-            .chain(&self.hidden_state_readouts)
             .map(|&RoundReadout { round_row, .. }| round_row)
             .collect();
     }
@@ -123,7 +120,6 @@ impl<'step> RoundBatchBuilder<'step> {
                 };
 
                 match kind {
-                    ReadoutKind::FinalHiddenState => self.hidden_state_readouts.push(readout),
                     ReadoutKind::HighestVocabularyLogit => {
                         self.highest_logit_readouts.push(readout);
                     }

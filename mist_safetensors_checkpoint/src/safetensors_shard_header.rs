@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io;
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -19,8 +19,7 @@ struct SafetensorsHeaderDocument {
     tensor_entries: BTreeMap<String, Value>,
 }
 
-struct OpenedShardFile {
-    file: File,
+struct ShardFileSizes {
     header_length: u64,
     file_byte_length: u64,
 }
@@ -39,35 +38,29 @@ impl SafetensorsShardHeader {
     ///
     /// Returns a [`SafetensorsCheckpointError`] when the shard cannot be read or its header is not a safetensors header.
     pub fn read(shard_path: &Path) -> Result<Self, SafetensorsCheckpointError> {
+        Self::open_shard_file(shard_path)
+            .and_then(|file| Self::read_from_open_file(shard_path, &file))
+    }
+
+    pub(crate) fn read_from_open_file(
+        shard_path: &Path,
+        file: &File,
+    ) -> Result<Self, SafetensorsCheckpointError> {
         let unreadable = |source| SafetensorsCheckpointError::ShardUnreadable {
             shard_path: shard_path.to_path_buf(),
             source,
         };
         let length_prefix_bytes = Self::length_prefix_bytes();
-        let OpenedShardFile {
-            file,
+        let mut prefix = [0_u8; 8];
+        let ShardFileSizes {
             header_length,
             file_byte_length,
-        } = File::open(shard_path)
-            .and_then(|file| {
-                FileByteRange {
-                    offset: 0,
-                    length: length_prefix_bytes,
-                }
-                .read_bytes_from(&file)
-                .and_then(|prefix| {
-                    prefix
-                        .as_slice()
-                        .try_into()
-                        .map(u64::from_le_bytes)
-                        .map_err(io::Error::other)
-                })
-                .and_then(|header_length| {
-                    file.metadata().map(|metadata| OpenedShardFile {
-                        header_length,
-                        file_byte_length: metadata.len(),
-                        file,
-                    })
+        } = file
+            .read_exact_at(&mut prefix, 0)
+            .and_then(|()| {
+                file.metadata().map(|metadata| ShardFileSizes {
+                    header_length: u64::from_le_bytes(prefix),
+                    file_byte_length: metadata.len(),
                 })
             })
             .map_err(unreadable)?;
@@ -86,7 +79,7 @@ impl SafetensorsShardHeader {
             offset: length_prefix_bytes,
             length: header_length,
         }
-        .read_bytes_from(&file)
+        .read_bytes_from(file)
         .map_err(unreadable)?;
         let SafetensorsHeaderDocument {
             metadata,
@@ -116,6 +109,13 @@ impl SafetensorsShardHeader {
             data_section_offset: length_prefix_bytes.saturating_add(header_length),
             metadata,
             tensor_entries,
+        })
+    }
+
+    pub(crate) fn open_shard_file(shard_path: &Path) -> Result<File, SafetensorsCheckpointError> {
+        File::open(shard_path).map_err(|source| SafetensorsCheckpointError::ShardUnreadable {
+            shard_path: shard_path.to_path_buf(),
+            source,
         })
     }
 

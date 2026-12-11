@@ -3,7 +3,6 @@ use std::num::NonZeroU32;
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
-use mist_cuda_dense_projection_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 use mist_cuda_dense_projection_kernels::vocabulary_logit_projection::VocabularyLogitProjection;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
@@ -26,14 +25,10 @@ impl WholeVocabularyArgmaxPerTokenChunk {
     /// Returns the [`WholeVocabularyArgmaxPerTokenChunkError`] of a projection whose rows, weight or logits cannot hold a chunk of its row count, of vocabulary token bits or highest logits that cannot hold a chunk's highest logits, or of an input width that does not fit usize.
     pub fn new(
         projection: LinearRows,
-        weight_dtype: LogitProjectionWeightDtype,
         vocabulary_token_bits: CudaDeviceRegion,
         highest_logits: CudaDeviceRegion,
     ) -> Result<Self, WholeVocabularyArgmaxPerTokenChunkError> {
-        let vocabulary_logit_projection = VocabularyLogitProjection {
-            rows: projection,
-            weight_dtype,
-        };
+        let vocabulary_logit_projection = VocabularyLogitProjection { rows: projection };
         let fixed_shape = vocabulary_logit_projection.fixed_launch_shape();
 
         let highest_logit_rows = HighestVocabularyLogitRows {
@@ -180,10 +175,7 @@ impl WholeVocabularyArgmaxPerTokenChunk {
                     row_count,
                     ..self.projection.rows
                 };
-                let chunk_projection = VocabularyLogitProjection {
-                    rows: chunk,
-                    ..self.projection
-                };
+                let chunk_projection = VocabularyLogitProjection { rows: chunk };
 
                 kernels
                     .dense_projection()

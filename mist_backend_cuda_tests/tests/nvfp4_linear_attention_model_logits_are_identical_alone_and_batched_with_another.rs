@@ -3,19 +3,21 @@ use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
-use mist_cuda_arena_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_arena_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_linear_attention_qwen3_5_architecture::tiny_nvfp4_linear_attention_qwen3_5_architecture;
+use mist_decoder_layout_fixtures::synthetic_decoder_spec::SyntheticDecoderSpec;
+use mist_decoder_layout_fixtures::tiny_nvfp4_decoder::tiny_nvfp4_decoder;
+use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
+use mist_transformer_decoder_tensor_inventory::projection_format::ProjectionFormat;
 
 #[test]
 fn nvfp4_linear_attention_model_logits_are_identical_alone_and_batched_with_another() {
-    let architecture = tiny_nvfp4_linear_attention_qwen3_5_architecture();
-    let mut alone_backend = tiny_cuda_backend(
-        &architecture,
-        CudaLogitReadout::Enabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
-    )
-    .unwrap();
+    let spec = SyntheticDecoderSpec {
+        linear_projection_format: ProjectionFormat::Nvfp4(
+            Nvfp4WeightGlobalScaleForm::F32OneElement,
+        ),
+        ..tiny_nvfp4_decoder()
+    };
+    let mut alone_backend = tiny_cuda_backend(spec, CudaLogitReadout::Enabled).unwrap();
     let profile = alone_backend.profile();
     let alone = step_vectors(
         &mut alone_backend,
@@ -29,12 +31,7 @@ fn nvfp4_linear_attention_model_logits_are_identical_alone_and_batched_with_anot
     .unwrap();
     alone_backend.close().unwrap();
     let batched = step_vectors(
-        &mut tiny_cuda_backend(
-            &architecture,
-            CudaLogitReadout::Enabled,
-            &CudaHiddenStateReadout::FinalHiddenStates,
-        )
-        .unwrap(),
+        &mut tiny_cuda_backend(spec, CudaLogitReadout::Enabled).unwrap(),
         vec![
             prefill_sequence(
                 2,

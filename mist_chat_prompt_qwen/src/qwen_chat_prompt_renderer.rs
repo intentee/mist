@@ -8,8 +8,6 @@ use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
-use mist_qwen_chat_template_variant::qwen_chat_dialect::QwenChatDialect;
-use mist_qwen_chat_template_variant::qwen_retained_history_reasoning::QwenRetainedHistoryReasoning;
 use mist_tool_call::tool_call::ToolCall;
 use mist_tool_call::tool_declaration::ToolDeclaration;
 
@@ -17,10 +15,8 @@ use crate::constants::QWEN_FIXED_TEXTS;
 use crate::qwen_chat_prompt_renderer_error::QwenChatPromptRendererError;
 use crate::qwen_fixed_text::QwenFixedText;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct QwenChatPromptRenderer {
-    pub dialect: QwenChatDialect,
-}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct QwenChatPromptRenderer;
 
 impl ChatPromptRenderer for QwenChatPromptRenderer {
     type Error = QwenChatPromptRendererError;
@@ -35,7 +31,7 @@ impl ChatPromptRenderer for QwenChatPromptRenderer {
         tool_declarations: &[ToolDeclaration],
         thinking_mode: ThinkingMode,
     ) -> Result<ChatPrompt, QwenChatPromptRendererError> {
-        let reasoning_effort_instruction = self.reasoning_effort_instruction(thinking_mode)?;
+        let reasoning_effort_instruction = Self::reasoning_effort_instruction(thinking_mode);
         let mut prompt = ChatPrompt::default();
         let system_content = match messages.first() {
             None => return Err(QwenChatPromptRendererError::NoMessages),
@@ -44,7 +40,7 @@ impl ChatPromptRenderer for QwenChatPromptRenderer {
         };
 
         if tool_declarations.is_empty() {
-            self.push_system_message(&mut prompt, reasoning_effort_instruction, system_content);
+            Self::push_system_message(&mut prompt, reasoning_effort_instruction, system_content);
         } else {
             Self::push_tools_system_message(
                 &mut prompt,
@@ -68,7 +64,6 @@ impl ChatPromptRenderer for QwenChatPromptRenderer {
                     messages,
                     index,
                     message,
-                    self.dialect.retained_history_reasoning(),
                     last_user_message_index,
                 )
             })?;
@@ -94,7 +89,6 @@ impl QwenChatPromptRenderer {
         messages: &[ChatMessage],
         index: usize,
         message: &ChatMessage,
-        retained_history_reasoning: QwenRetainedHistoryReasoning,
         last_user_message_index: usize,
     ) -> Result<(), QwenChatPromptRendererError> {
         match message {
@@ -114,14 +108,7 @@ impl QwenChatPromptRenderer {
                 prompt.push_marker(ChatMarker::MessageStart);
                 prompt.push_fixed_text(QwenFixedText::AssistantRoleAndLineEnd.text());
 
-                let renders_reasoning = match retained_history_reasoning {
-                    QwenRetainedHistoryReasoning::AfterLastUserMessage => {
-                        index > last_user_message_index
-                    }
-                    QwenRetainedHistoryReasoning::EveryAssistantMessage => true,
-                };
-
-                if renders_reasoning {
+                if index > last_user_message_index {
                     prompt.push_marker(ChatMarker::ThinkStart);
                     prompt.push_fixed_text(QwenFixedText::LineEnd.text());
                     prompt.push_text(reasoning);
@@ -194,15 +181,11 @@ impl QwenChatPromptRenderer {
     }
 
     fn push_system_message(
-        self,
         prompt: &mut ChatPrompt,
         reasoning_effort_instruction: Option<QwenFixedText>,
         system_content: Option<&str>,
     ) {
-        let rendered_content = match self.dialect {
-            QwenChatDialect::Qwen3_5 => system_content,
-            QwenChatDialect::Qwen3_8 => system_content.filter(|content| !content.is_empty()),
-        };
+        let rendered_content = system_content.filter(|content| !content.is_empty());
         let parts = reasoning_effort_instruction
             .map(QwenFixedText::text)
             .into_iter()
@@ -296,38 +279,19 @@ impl QwenChatPromptRenderer {
         prompt.push_fixed_text(QwenFixedText::LineEnd.text());
     }
 
-    const fn reasoning_effort_instruction(
-        self,
-        thinking_mode: ThinkingMode,
-    ) -> Result<Option<QwenFixedText>, QwenChatPromptRendererError> {
-        match self.dialect {
-            QwenChatDialect::Qwen3_5 => match thinking_mode {
-                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
-                | ThinkingMode::Disabled => Ok(None),
-                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(reasoning_effort)) => Err(
-                    QwenChatPromptRendererError::ReasoningEffortForDialectWithoutEfforts {
-                        dialect: self.dialect,
-                        reasoning_effort,
-                    },
-                ),
-            },
-            QwenChatDialect::Qwen3_8 => match thinking_mode {
-                ThinkingMode::Disabled
-                | ThinkingMode::Enabled(ReasoningEffortRequest::Requested(
-                    ReasoningEffort::Medium,
-                )) => Ok(None),
-                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)) => {
-                    Ok(Some(QwenFixedText::Qwen3_8LowReasoningInstructions))
-                }
-                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(
-                    ReasoningEffort::Xhigh,
-                )) => Ok(Some(QwenFixedText::Qwen3_8XhighReasoningInstructions)),
-                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested) => Err(
-                    QwenChatPromptRendererError::ThinkingWithoutReasoningEffort {
-                        dialect: self.dialect,
-                    },
-                ),
-            },
+    const fn reasoning_effort_instruction(thinking_mode: ThinkingMode) -> Option<QwenFixedText> {
+        match thinking_mode {
+            ThinkingMode::Disabled
+            | ThinkingMode::Enabled(
+                ReasoningEffortRequest::NotRequested
+                | ReasoningEffortRequest::Requested(ReasoningEffort::Medium),
+            ) => None,
+            ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)) => {
+                Some(QwenFixedText::LowReasoningInstructions)
+            }
+            ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Xhigh)) => {
+                Some(QwenFixedText::XhighReasoningInstructions)
+            }
         }
     }
 }
@@ -336,9 +300,9 @@ impl QwenChatPromptRenderer {
 mod tests {
     use mist_chat_prompt::chat_message::ChatMessage;
     use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+    use mist_chat_prompt::reasoning_effort::ReasoningEffort;
     use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
     use mist_chat_prompt::thinking_mode::ThinkingMode;
-    use mist_qwen_chat_template_variant::qwen_chat_dialect::QwenChatDialect;
 
     use super::QwenChatPromptRenderer;
     use crate::qwen_chat_prompt_renderer_error::QwenChatPromptRendererError;
@@ -346,10 +310,7 @@ mod tests {
     #[test]
     fn conversation_without_messages_is_rejected() {
         assert!(matches!(
-            QwenChatPromptRenderer {
-                dialect: QwenChatDialect::Qwen3_5,
-            }
-            .render_with_generation_prompt(
+            QwenChatPromptRenderer.render_with_generation_prompt(
                 &[],
                 &[],
                 ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
@@ -361,10 +322,7 @@ mod tests {
     #[test]
     fn conversation_without_user_message_is_rejected() {
         assert!(matches!(
-            QwenChatPromptRenderer {
-                dialect: QwenChatDialect::Qwen3_5,
-            }
-            .render_with_generation_prompt(
+            QwenChatPromptRenderer.render_with_generation_prompt(
                 &[ChatMessage::System {
                     content: "Be brief.".to_owned(),
                 }],
@@ -376,33 +334,33 @@ mod tests {
     }
 
     #[test]
-    fn qwen3_8_thinking_without_a_reasoning_effort_is_rejected() {
-        assert!(matches!(
-            QwenChatPromptRenderer {
-                dialect: QwenChatDialect::Qwen3_8,
-            }
+    fn reasoning_effort_instructions_are_rendered_in_the_system_message() {
+        let low = QwenChatPromptRenderer
             .render_with_generation_prompt(
                 &[ChatMessage::User {
                     content: "Hello".to_owned(),
                 }],
                 &[],
-                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
-            ),
-            Err(
-                QwenChatPromptRendererError::ThinkingWithoutReasoningEffort {
-                    dialect: QwenChatDialect::Qwen3_8
-                }
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)),
             )
-        ));
+            .unwrap();
+        let xhigh = QwenChatPromptRenderer
+            .render_with_generation_prompt(
+                &[ChatMessage::User {
+                    content: "Hello".to_owned(),
+                }],
+                &[],
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Xhigh)),
+            )
+            .unwrap();
+
+        assert_ne!(low, xhigh);
     }
 
     #[test]
     fn system_message_after_the_first_is_rejected() {
         assert!(matches!(
-            QwenChatPromptRenderer {
-                dialect: QwenChatDialect::Qwen3_5,
-            }
-            .render_with_generation_prompt(
+            QwenChatPromptRenderer.render_with_generation_prompt(
                 &[
                     ChatMessage::User {
                         content: "Hello".to_owned(),
@@ -421,10 +379,7 @@ mod tests {
     #[test]
     fn tool_response_not_directly_after_an_assistant_message_is_rejected() {
         assert!(matches!(
-            QwenChatPromptRenderer {
-                dialect: QwenChatDialect::Qwen3_5,
-            }
-            .render_with_generation_prompt(
+            QwenChatPromptRenderer.render_with_generation_prompt(
                 &[
                     ChatMessage::User {
                         content: "Hello".to_owned(),

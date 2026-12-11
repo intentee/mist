@@ -12,7 +12,6 @@ doctest = false
 mist_backend = { workspace = true }
 mist_continuous_batching_engine = { workspace = true }
 mist_token_constraint = { workspace = true }
-mist_tokenized_decision_request = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }

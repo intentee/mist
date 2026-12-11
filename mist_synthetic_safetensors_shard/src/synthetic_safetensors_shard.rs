@@ -94,16 +94,31 @@ impl SyntheticSafetensorsShard {
 
 #[cfg(test)]
 mod tests {
-    use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
+    use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+    use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
+    use mist_tensor_schema::tensor_schema::TensorSchema;
+    use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
     use super::SyntheticSafetensorsShard;
 
     #[test]
     fn same_seed_generates_identical_contents() {
-        let tensor_schemas = tiny_qwen3_5_architecture()
-            .decoder_layout_and_tensor_schemas()
-            .unwrap()
-            .tensor_schemas;
+        let tensor_schemas = ConsumedAndIgnoredTensorSchemas {
+            consumed: TensorSchema {
+                entries: vec![TensorSchemaEntry::new(
+                    "weight".to_owned(),
+                    vec![4, 4],
+                    &Bf16Dtype,
+                )],
+            },
+            ignored: TensorSchema {
+                entries: vec![TensorSchemaEntry::new(
+                    "ignored".to_owned(),
+                    vec![2, 2],
+                    &Bf16Dtype,
+                )],
+            },
+        };
         let shard = SyntheticSafetensorsShard { seed: 9 };
 
         assert_eq!(

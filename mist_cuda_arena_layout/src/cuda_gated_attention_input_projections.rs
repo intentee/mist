@@ -4,7 +4,7 @@ use crate::cuda_fp8_e4m3_weight_rows::CudaFp8E4m3WeightRows;
 use crate::cuda_projection_weights::CudaProjectionWeights;
 use crate::cuda_separate_attention_input_projections::CudaSeparateAttentionInputProjections;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CudaGatedAttentionInputProjections {
     Bf16Fused { weight: CudaDeviceRegion },
     Fp8E4m3Fused { weight: CudaFp8E4m3WeightRows },

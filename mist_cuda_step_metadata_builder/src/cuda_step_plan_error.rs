@@ -83,14 +83,6 @@ pub enum CudaStepPlanError {
         "a sequence slot's KV page table region cannot be carved from the resident KV page tables"
     )]
     KvPageTableRegionNotCarved(#[source] CudaDeviceRegionError),
-    #[error(
-        "the new token offset {new_token_offset} is outside the {new_token_count} new tokens of sequence slot {sequence_slot}"
-    )]
-    NewTokenOffsetOutsideNewTokens {
-        sequence_slot: u32,
-        new_token_offset: u32,
-        new_token_count: u32,
-    },
     #[error("the {new_token_count} new tokens of sequence slot {sequence_slot} do not fit 32 bits")]
     NewTokenCountExceedsU32 {
         sequence_slot: u32,

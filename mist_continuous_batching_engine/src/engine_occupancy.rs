@@ -7,5 +7,4 @@ pub struct EngineOccupancy {
     pub kv_memory: KvMemoryOccupancy,
     pub queued_requests: usize,
     pub admitted_generations: usize,
-    pub admitted_decisions: usize,
 }

@@ -9,7 +9,6 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-libm = { workspace = true }
 
 [lints]
 workspace = true

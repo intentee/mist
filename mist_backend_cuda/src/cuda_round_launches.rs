@@ -4,11 +4,9 @@ use mist_batch_dimension_expressions::readout_gather_count_expression::ReadoutGa
 use mist_batch_dimension_expressions::readout_gather_counts::ReadoutGatherCounts;
 use mist_cuda_arena_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_arena_layout::cuda_step_capacity::CudaStepCapacity;
-use mist_cuda_decision_head_launch_plan::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_builder::CudaForwardPassBuilder;
-use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_launch_list::kernel_launch::KernelLaunch;
 use mist_cuda_launch_list::launch_list::LaunchList;
 use mist_cuda_launch_list::launch_list_recorder::LaunchListRecorder;
@@ -21,66 +19,41 @@ pub struct CudaRoundLaunches {
     pub forward_pass: LaunchList<ForwardPassCountExpression>,
     pub readout_gather: LaunchList<ReadoutGatherCountExpression>,
     pub logit_projection: CudaLogitProjection,
-    pub hidden_state_readout: CudaHiddenStateReadoutLaunches,
 }
 
 impl CudaRoundLaunches {
     pub(crate) fn of_memory_layout(
         memory: &CudaMemoryLayout,
         step_capacity: &CudaStepCapacity,
-        forward_pass_purpose: &CudaForwardPassPurpose,
     ) -> Result<Self, CudaBackendError> {
         let mut readout_gather = LaunchListRecorder::new(ReadoutGatherCounts {
             final_hidden_state_rows: step_capacity.token_budget,
             readout_rows: step_capacity.token_budget,
         });
 
-        Self::forward_pass_launches(memory, step_capacity, forward_pass_purpose).and_then(
-            |forward_pass| {
-                readout_gather
-                    .push(KernelLaunch::EmbeddingLookup(
-                        EmbeddingLookupLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
-                            embedding_rows: memory.workspace.final_hidden,
-                            embedding_row_count: ReadoutGatherCountExpression::FinalHiddenRows,
-                            column_count: memory.embedding.layout.width,
-                            token_ids: memory.workspace.metadata.readout_row_indices,
-                            token_count: ReadoutGatherCountExpression::ReadoutRows,
-                            gathered_rows: memory.workspace.readout_rows,
-                        }),
-                    ))
-                    .map_err(CudaBackendError::ReadoutGatherLaunchInvalid)
-                    .and_then(|()| {
-                        CudaLogitProjection::of_memory_layout(memory, step_capacity).and_then(
-                            |logit_projection| {
-                                CudaHiddenStateReadoutLaunches::of_regions(
-                                    &memory.hidden_state_readout,
-                                )
-                                .map_err(CudaBackendError::HiddenStateReadoutLaunchesNotBuilt)
-                                .map(|hidden_state_readout| Self {
-                                    forward_pass,
-                                    readout_gather: readout_gather.finish(),
-                                    logit_projection,
-                                    hidden_state_readout,
-                                })
-                            },
-                        )
-                    })
-            },
-        )
-    }
-
-    pub(crate) fn with_forward_pass_of_purpose(
-        self,
-        memory: &CudaMemoryLayout,
-        step_capacity: &CudaStepCapacity,
-        forward_pass_purpose: &CudaForwardPassPurpose,
-    ) -> Result<Self, CudaBackendError> {
-        Self::forward_pass_launches(memory, step_capacity, forward_pass_purpose).map(
-            |forward_pass| Self {
-                forward_pass,
-                ..self
-            },
-        )
+        Self::forward_pass_launches(memory, step_capacity).and_then(|forward_pass| {
+            readout_gather
+                .push(KernelLaunch::EmbeddingLookup(
+                    EmbeddingLookupLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
+                        embedding_rows: memory.workspace.final_hidden,
+                        embedding_row_count: ReadoutGatherCountExpression::FinalHiddenRows,
+                        column_count: memory.embedding.layout.width,
+                        token_ids: memory.workspace.metadata.readout_row_indices,
+                        token_count: ReadoutGatherCountExpression::ReadoutRows,
+                        gathered_rows: memory.workspace.readout_rows,
+                    }),
+                ))
+                .map_err(CudaBackendError::ReadoutGatherLaunchInvalid)
+                .and_then(|()| {
+                    CudaLogitProjection::of_memory_layout(memory, step_capacity).map(
+                        |logit_projection| Self {
+                            forward_pass,
+                            readout_gather: readout_gather.finish(),
+                            logit_projection,
+                        },
+                    )
+                })
+        })
     }
 
     fn forward_pass_launches(
@@ -93,7 +66,6 @@ impl CudaRoundLaunches {
             mid_segment_snapshot_capacity,
             ..
         }: &CudaStepCapacity,
-        forward_pass_purpose: &CudaForwardPassPurpose,
     ) -> Result<LaunchList<ForwardPassCountExpression>, CudaBackendError> {
         CudaForwardPassBuilder::new(
             memory,
@@ -107,7 +79,6 @@ impl CudaRoundLaunches {
             },
             kv_page_table_entry_count,
             mid_segment_snapshot_capacity,
-            forward_pass_purpose,
         )
         .into_launch_list()
         .map_err(CudaBackendError::ForwardPassNotBuilt)

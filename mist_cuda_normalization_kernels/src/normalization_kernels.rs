@@ -11,7 +11,6 @@ use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
-use crate::layer_norm_rows::LayerNormRows;
 use crate::normalization_kernel::NormalizationKernel;
 use crate::normalization_kernels_error::NormalizationKernelsError;
 use crate::normalization_launch::NormalizationLaunch;
@@ -63,20 +62,6 @@ impl NormalizationKernels {
 
     /// # Errors
     ///
-    /// Returns the [`NormalizationKernelsError`] of a buffer too small for its F32 rows, F32 weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn f32_layer_norm_rows(
-        &self,
-        device: &CudaDevice,
-        f32_layer_norm_rows: LayerNormRows,
-    ) -> Result<(), NormalizationKernelsError> {
-        self.validate_then_launch_and_await(
-            device,
-            &NormalizationLaunch::F32LayerNorm(f32_layer_norm_rows),
-        )
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`NormalizationKernelsError`] of a buffer too small for its rows, gates or scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn gated_rms_norm_rows(
         &self,
@@ -112,10 +97,6 @@ impl NormalizationKernels {
             NormalizationLaunch::AddRmsNorm(arguments) => {
                 self.launch_add_rms_norm_rows(device, arguments, planned, dependent_launch)
             }
-            NormalizationLaunch::F32LayerNorm(arguments)
-            | NormalizationLaunch::LayerNorm(arguments) => {
-                self.launch_layer_norm(device, arguments, planned)
-            }
             NormalizationLaunch::GatedRmsNorm(arguments) => {
                 self.launch_gated_rms_norm_rows(device, arguments, planned, dependent_launch)
             }
@@ -123,20 +104,6 @@ impl NormalizationKernels {
                 self.launch_rms_norm_rows(device, arguments, planned, dependent_launch)
             }
         }
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`NormalizationKernelsError`] of a buffer too small for its rows, F32 weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn layer_norm_rows(
-        &self,
-        device: &CudaDevice,
-        layer_norm_rows: LayerNormRows,
-    ) -> Result<(), NormalizationKernelsError> {
-        self.validate_then_launch_and_await(
-            device,
-            &NormalizationLaunch::LayerNorm(layer_norm_rows),
-        )
     }
 
     /// # Errors
@@ -320,41 +287,6 @@ impl NormalizationKernels {
         self.kernels
             .launch(device, planned, kernel_parameters)
             .map_err(NormalizationKernelsError::KernelNotRun)
-    }
-
-    fn launch_layer_norm(
-        &self,
-        device: &CudaDevice,
-        LayerNormRows {
-            input_rows,
-            weight,
-            bias,
-            epsilon,
-            column_count,
-            output_rows,
-            ..
-        }: LayerNormRows,
-        planned: PlannedKernelLaunch<NormalizationKernel>,
-    ) -> Result<(), NormalizationKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut weight_pointer = weight.device_pointer;
-        let mut bias_pointer = bias.device_pointer;
-        let mut epsilon = epsilon;
-        let mut column_count = column_count.get();
-        let mut output_rows_pointer = output_rows.device_pointer;
-
-        self.launch_kernel(
-            device,
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut weight_pointer).cast(),
-                (&raw mut bias_pointer).cast(),
-                (&raw mut epsilon).cast(),
-                (&raw mut column_count).cast(),
-                (&raw mut output_rows_pointer).cast(),
-            ],
-        )
     }
 
     fn launch_rms_norm_rows(

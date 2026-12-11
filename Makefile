@@ -1,4 +1,5 @@
 CARGO_HOME ?= $(HOME)/.cargo
+CLANG_TIDY ?= clang-tidy
 HEISENBERG ?= heisenberg
 RUST_SYSROOT := $(shell rustc --print sysroot)
 HEISENBERG_WORKSPACE_ARGUMENTS := --cargo-home "$(CARGO_HOME)" --sysroot "$(RUST_SYSROOT)" --workspace "$(CURDIR)"
@@ -39,7 +40,7 @@ heisenberg.check: target/fetched/Cargo.lock
 
 .PHONY: lint.cuda
 lint.cuda: target/cuda_lint/compile_commands.json
-	clang-tidy -p target/cuda_lint --extra-arg=--cuda-path=$(CUDA_PATH) $(wildcard */kernels/*.cu)
+	$(CLANG_TIDY) -p target/cuda_lint --extra-arg=--cuda-path=$(CUDA_PATH) $(wildcard */kernels/*.cu)
 
 .PHONY: test
 test: target/fetched/Cargo.lock

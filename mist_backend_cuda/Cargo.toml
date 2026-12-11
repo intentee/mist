@@ -15,7 +15,6 @@ cuda = [
   "dep:mist_backend",
   "dep:mist_batch_dimension_expressions",
   "dep:mist_cuda_arena_layout",
-  "dep:mist_cuda_decision_head_launch_plan",
   "dep:mist_cuda_dense_projection_kernels",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
@@ -27,12 +26,9 @@ cuda = [
   "dep:mist_cuda_paged_attention_kernels",
   "dep:mist_cuda_step_metadata_builder",
   "dep:mist_cuda_whole_vocabulary_argmax_per_token_chunk",
-  "dep:mist_dense_float_dtype",
   "dep:mist_device_profile",
   "dep:mist_dtype",
-  "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
-  "dep:mist_model_variant",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_sampler",
@@ -40,7 +36,6 @@ cuda = [
   "dep:mist_weight_upload_encoder",
   "dep:thiserror",
   "mist_batch_dimension_expressions/cuda",
-  "mist_cuda_decision_head_launch_plan/cuda",
   "mist_cuda_dense_projection_kernels/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_embedding_lookup_kernels/cuda",
@@ -59,7 +54,6 @@ mist_argmax_slice_reduction = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
 mist_batch_dimension_expressions = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
-mist_cuda_decision_head_launch_plan = { workspace = true, optional = true }
 mist_cuda_dense_projection_kernels = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
@@ -71,12 +65,9 @@ mist_cuda_launch_list = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_cuda_step_metadata_builder = { workspace = true, optional = true }
 mist_cuda_whole_vocabulary_argmax_per_token_chunk = { workspace = true, optional = true }
-mist_dense_float_dtype = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
-mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
-mist_model_variant = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }

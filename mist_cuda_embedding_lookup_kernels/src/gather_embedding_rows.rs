@@ -6,9 +6,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::constants::GATHER_EMBEDDING_ROWS_FORMAT;
-use crate::constants::GATHER_F32_EMBEDDING_ROWS_FORMAT;
-use crate::embedding_gather_format::EmbeddingGatherFormat;
+use crate::embedding_lookup_buffer_argument::EmbeddingLookupBufferArgument;
 use crate::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,24 +44,6 @@ impl<TCount: CountExpression> GatherEmbeddingRows<TCount> {
 
 impl GatherEmbeddingRows {
     pub(crate) fn validate_gather_embedding_rows(&self) -> Result<(), EmbeddingLookupKernelsError> {
-        self.validate_gather(GATHER_EMBEDDING_ROWS_FORMAT)
-    }
-
-    pub(crate) fn validate_gather_f32_embedding_rows(
-        &self,
-    ) -> Result<(), EmbeddingLookupKernelsError> {
-        self.validate_gather(GATHER_F32_EMBEDDING_ROWS_FORMAT)
-    }
-
-    fn validate_gather(
-        &self,
-        EmbeddingGatherFormat {
-            embedding_element_bytes,
-            embedding_rows_argument,
-            token_ids_argument,
-            gathered_rows_argument,
-        }: EmbeddingGatherFormat,
-    ) -> Result<(), EmbeddingLookupKernelsError> {
         let &Self {
             embedding_rows,
             embedding_row_count,
@@ -75,15 +55,15 @@ impl GatherEmbeddingRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: embedding_rows_argument,
+                argument: EmbeddingLookupBufferArgument::EmbeddingRows,
                 allocation: embedding_rows,
                 required_byte_count: checked_region_byte_count(
                     &[embedding_row_count.get(), column_count.get()],
-                    embedding_element_bytes,
+                    size_of::<u16>(),
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: token_ids_argument,
+                argument: EmbeddingLookupBufferArgument::TokenIds,
                 allocation: token_ids,
                 required_byte_count: checked_region_byte_count(
                     &[token_count.get()],
@@ -91,7 +71,7 @@ impl GatherEmbeddingRows {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: gathered_rows_argument,
+                argument: EmbeddingLookupBufferArgument::GatheredRows,
                 allocation: gathered_rows,
                 required_byte_count: checked_region_byte_count(
                     &[token_count.get(), column_count.get()],

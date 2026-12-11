@@ -36,9 +36,7 @@ normalization_kernel_family!([
     AddRmsNormAndQuantizeFp8E4m3 => "add_rms_norm_and_quantize_fp8_e4m3_rows",
     AddRmsNormAndQuantizeNvfp4 => "add_rms_norm_and_quantize_nvfp4_rows",
     AddRmsNorm => "add_rms_norm_rows",
-    F32LayerNorm => "f32_layer_norm_rows",
     GatedRmsNorm => "gated_rms_norm_rows",
-    LayerNorm => "layer_norm_rows",
     RmsNorm => "rms_norm_rows",
 ]);
 
@@ -47,9 +45,7 @@ pub enum NormalizationKernel {
     AddRmsNormAndQuantizeFp8E4m3,
     AddRmsNormAndQuantizeNvfp4,
     AddRmsNorm,
-    F32LayerNorm,
     GatedRmsNorm,
-    LayerNorm,
     RmsNorm,
 }
 

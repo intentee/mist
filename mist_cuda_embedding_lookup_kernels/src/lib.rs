@@ -1,8 +1,6 @@
 #[cfg(feature = "cuda")]
 pub mod constants;
 #[cfg(feature = "cuda")]
-mod embedding_gather_format;
-#[cfg(feature = "cuda")]
 pub mod embedding_lookup_buffer_argument;
 #[cfg(feature = "cuda")]
 pub mod embedding_lookup_kernel;

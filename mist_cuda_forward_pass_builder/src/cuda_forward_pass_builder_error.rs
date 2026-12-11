@@ -6,14 +6,6 @@ use mist_cuda_launch_list::launch_list_error::LaunchListError;
 #[derive(Debug, Error)]
 pub enum CudaForwardPassBuilderError {
     #[error(
-        "calibration statistics need the BF16 rows of every projection input, but an NVFP4 down projection reads its input quantized"
-    )]
-    CalibrationStatisticsUnsupportedAtNvfp4DownProjectionInput,
-    #[error(
-        "calibration statistics of a mixture of experts are not collected: its experts read token rows grouped by expert"
-    )]
-    CalibrationStatisticsUnsupportedForMixtureOfExperts,
-    #[error(
         "the decay input rows after the beta input rows cannot be carved out of the token gate input region"
     )]
     DecayInputRowsNotCarvedAfterBetaInputRows(#[source] CudaDeviceRegionError),

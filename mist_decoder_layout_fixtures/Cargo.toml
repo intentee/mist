@@ -1,0 +1,24 @@
+[package]
+name = "mist_decoder_layout_fixtures"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_dtype = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
+mist_dtype_f32 = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true }
+mist_nvfp4_row_bytes = { workspace = true }
+mist_qwen4_checkpoint_schema = { workspace = true }
+mist_tensor_schema = { workspace = true }
+mist_transformer_decoder_tensor_inventory = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

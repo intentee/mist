@@ -4,11 +4,10 @@ use mist_chat_prompt::chat_prompt::ChatPrompt;
 use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_end_to_end_check_harness::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_end_to_end_check_macro::model_trial;
-use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
-#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+#[model_trial(fixture = Checkpoint)]
 fn adjacent_text_pushes_encode_as_one_text(
     ProvisionedCheckpoint {
         tokenizer:
@@ -39,7 +38,7 @@ fn adjacent_text_pushes_encode_as_one_text(
     );
 }
 
-#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+#[model_trial(fixture = Checkpoint)]
 fn marker_encodes_to_its_single_vocabulary_id(
     ProvisionedCheckpoint {
         tokenizer:

@@ -2,8 +2,6 @@
 pub mod add_rms_norm_rows_case;
 pub mod add_rms_norm_rows_output;
 #[cfg(feature = "cuda")]
-pub mod affine_rows_case;
-#[cfg(feature = "cuda")]
 pub mod attend_heads_case;
 #[cfg(feature = "cuda")]
 pub mod attend_heads_case_dimensions;
@@ -76,11 +74,7 @@ pub mod kernel_case_device_memory;
 #[cfg(feature = "cuda")]
 pub mod kernel_families_tests_error;
 #[cfg(feature = "cuda")]
-pub mod layer_norm_rows_case;
-#[cfg(feature = "cuda")]
 pub mod linear_rows_case;
-#[cfg(feature = "cuda")]
-pub mod low_rank_update_case;
 #[cfg(feature = "cuda")]
 pub mod normalize_and_rotate_attention_heads_case;
 #[cfg(feature = "cuda")]

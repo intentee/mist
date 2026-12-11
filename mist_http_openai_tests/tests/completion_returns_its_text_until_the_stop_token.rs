@@ -11,7 +11,7 @@ async fn completion_returns_its_text_until_the_stop_token() {
         "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),
-            "prompt": [12],
+            "prompt": [0],
             "max_tokens": 5,
             "temperature": 0.0,
             "logprobs": 2
@@ -34,12 +34,12 @@ async fn completion_returns_its_text_until_the_stop_token() {
         ],
         [
             Some(json!("text_completion")),
-            Some(json!(" qq")),
+            Some(json!("hh")),
             Some(json!("stop")),
-            Some(json!(["token_id:4", "token_id:21", "token_id:21"])),
-            Some(json!([0, 1, 2])),
+            Some(json!(["token_id:12", "token_id:12"])),
+            Some(json!([0, 1])),
             Some(json!(2)),
-            Some(json!({"prompt_tokens": 1, "completion_tokens": 4, "total_tokens": 5})),
+            Some(json!({"prompt_tokens": 1, "completion_tokens": 3, "total_tokens": 4})),
         ]
     );
 }

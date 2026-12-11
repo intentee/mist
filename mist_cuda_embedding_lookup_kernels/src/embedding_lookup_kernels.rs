@@ -36,20 +36,6 @@ impl EmbeddingLookupKernels {
         )
     }
 
-    /// # Errors
-    ///
-    /// Returns the [`EmbeddingLookupKernelsError`] of invalid arguments, or of a kernel that cannot be launched or does not complete.
-    pub fn gather_f32_embedding_rows(
-        &self,
-        device: &CudaDevice,
-        gather_f32_embedding_rows: GatherEmbeddingRows,
-    ) -> Result<(), EmbeddingLookupKernelsError> {
-        self.validate_then_launch_and_await(
-            device,
-            &EmbeddingLookupLaunch::GatherF32EmbeddingRows(gather_f32_embedding_rows),
-        )
-    }
-
     /// Queues a validated launch on the device's default stream.
     ///
     /// # Errors

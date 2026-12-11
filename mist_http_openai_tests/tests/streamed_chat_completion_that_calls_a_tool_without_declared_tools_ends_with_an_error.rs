@@ -16,7 +16,7 @@ async fn streamed_chat_completion_that_calls_a_tool_without_declared_tools_ends_
             "temperature": 1.0,
             "top_p": 1.0,
             "top_k": 32,
-            "seed": 251,
+            "seed": 47,
             "stream": true,
             "thinking": "disabled"
         }),

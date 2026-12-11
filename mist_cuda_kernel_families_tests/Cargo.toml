@@ -29,7 +29,6 @@ cuda = [
   "dep:mist_cuda_normalization_kernels",
   "dep:mist_cuda_paged_attention_kernels",
   "dep:mist_cuda_projection_tile_shapes",
-  "dep:mist_cuda_quantization_calibration_kernels",
   "dep:mist_cuda_quantized_activation_row_formats",
   "dep:mist_cuda_routed_experts_kernels",
   "dep:mist_cuda_swiglu_kernels",
@@ -66,7 +65,6 @@ cuda = [
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_paged_attention_kernels/cuda",
   "mist_cuda_projection_tile_shapes/cuda",
-  "mist_cuda_quantization_calibration_kernels/cuda",
   "mist_cuda_quantized_activation_row_formats/cuda",
   "mist_cuda_routed_experts_kernels/cuda",
   "mist_cuda_swiglu_kernels/cuda",
@@ -91,7 +89,6 @@ mist_cuda_logit_argmax_kernels = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_paged_attention_kernels = { workspace = true, optional = true }
 mist_cuda_projection_tile_shapes = { workspace = true, optional = true }
-mist_cuda_quantization_calibration_kernels = { workspace = true, optional = true }
 mist_cuda_quantized_activation_row_formats = { workspace = true, optional = true }
 mist_cuda_routed_experts_kernels = { workspace = true, optional = true }
 mist_cuda_swiglu_kernels = { workspace = true, optional = true }

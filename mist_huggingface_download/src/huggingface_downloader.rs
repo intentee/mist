@@ -39,9 +39,9 @@ impl HuggingFaceDownloader {
 
 #[cfg(test)]
 mod tests {
+    use mist_decoder_layout_fixtures::single_file_repository_pin::single_file_repository_pin;
     use mist_huggingface_hub_client::huggingface_hub_client_error::HuggingFaceHubClientError;
     use mist_huggingface_hub_client::pinned_checkpoint_file_reference::PinnedCheckpointFileReference;
-    use mist_single_file_huggingface_pin_fixture::qwen3_5_0_8b_pin_restricted_to_file::qwen3_5_0_8b_pin_restricted_to_file;
 
     use super::HuggingFaceDownloader;
     use crate::huggingface_download_error::HuggingFaceDownloadError;
@@ -51,7 +51,7 @@ mod tests {
         assert!(matches!(
             HuggingFaceDownloader::new()
                 .unwrap()
-                .download_into_cache(&qwen3_5_0_8b_pin_restricted_to_file("absent-file")),
+                .download_into_cache(&single_file_repository_pin("absent-file")),
             Err(HuggingFaceDownloadError::CheckpointDownloadFailed {
                 source: HuggingFaceHubClientError::FileRetrievalFailed {
                     file: PinnedCheckpointFileReference {

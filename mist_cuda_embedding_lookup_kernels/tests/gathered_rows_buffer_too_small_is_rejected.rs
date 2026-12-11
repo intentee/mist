@@ -29,7 +29,7 @@ fn gathered_rows_buffer_too_small_is_rejected() {
         ),
         Err(EmbeddingLookupKernelsError::BufferArgumentRejected(
             KernelBufferArgumentCheckError::BufferTooSmall {
-                argument: EmbeddingLookupBufferArgument::GatherEmbeddingRowsGatheredRows,
+                argument: EmbeddingLookupBufferArgument::GatheredRows,
                 required_byte_count: 18,
                 allocation_byte_count: 17
             }

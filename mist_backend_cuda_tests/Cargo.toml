@@ -16,38 +16,34 @@ cuda = [
   "dep:mist_backend",
   "dep:mist_backend_cuda",
   "dep:mist_cuda_arena_layout",
-  "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
-  "dep:mist_cuda_forward_pass_builder",
+  "dep:mist_cuda_generation_http_server",
   "dep:mist_cuda_kernel_families",
-  "dep:mist_cuda_kernel_families_tests",
+  "dep:mist_cuda_opened_device_with_kernels",
   "dep:mist_cuda_step_metadata_builder",
-  "dep:mist_decision_head_program_ir",
-  "dep:mist_dense_float_dtype",
+  "dep:mist_decoder_layout_fixtures",
   "dep:mist_device_profile",
   "dep:mist_device_profile_rtx_5090",
   "dep:mist_dtype",
+  "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
-  "dep:mist_f64_transformer",
-  "dep:mist_model_architecture",
-  "dep:mist_model_architecture_qwen3",
-  "dep:mist_model_architecture_qwen3_5",
-  "dep:mist_model_architecture_qwen3_5_tests",
-  "dep:mist_model_architecture_qwen3_tests",
-  "dep:mist_model_variant",
+  "dep:mist_http_node_lifecycle",
   "dep:mist_nvfp4_activation_quantization",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_checkpoint_tests",
   "dep:mist_serving_capacity_plan",
+  "dep:mist_supported_devices",
   "dep:mist_synthetic_safetensors_shard",
+  "dep:mist_token_constraint_llguidance",
+  "dep:mist_tokenizer",
   "dep:mist_transformer_decoder_tensor_inventory",
   "dep:mist_weight_upload_encoder",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_driver_api/cuda",
-  "mist_cuda_forward_pass_builder/cuda",
+  "mist_cuda_generation_http_server/cuda",
   "mist_cuda_kernel_families/cuda",
-  "mist_cuda_kernel_families_tests/cuda",
+  "mist_cuda_opened_device_with_kernels/cuda",
   "mist_cuda_step_metadata_builder/cuda",
 ]
 
@@ -56,44 +52,36 @@ mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_arena_layout = { workspace = true, optional = true }
-mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
-mist_cuda_forward_pass_builder = { workspace = true, optional = true }
+mist_cuda_generation_http_server = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }
-mist_cuda_kernel_families_tests = { workspace = true, optional = true }
+mist_cuda_opened_device_with_kernels = { workspace = true, optional = true }
 mist_cuda_step_metadata_builder = { workspace = true, optional = true }
-mist_decision_head_program_ir = { workspace = true, optional = true }
-mist_dense_float_dtype = { workspace = true, optional = true }
+mist_decoder_layout_fixtures = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_device_profile_rtx_5090 = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
+mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
-mist_f64_transformer = { workspace = true, optional = true }
-mist_model_architecture = { workspace = true, optional = true }
-mist_model_architecture_qwen3 = { workspace = true, optional = true }
-mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
-mist_model_architecture_qwen3_5_tests = { workspace = true, optional = true }
-mist_model_architecture_qwen3_tests = { workspace = true, optional = true }
-mist_model_variant = { workspace = true, optional = true }
+mist_http_node_lifecycle = { workspace = true, optional = true }
 mist_nvfp4_activation_quantization = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_checkpoint_tests = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
+mist_supported_devices = { workspace = true, optional = true }
 mist_synthetic_safetensors_shard = { workspace = true, optional = true }
+mist_token_constraint_llguidance = { workspace = true, optional = true }
+mist_tokenizer = { workspace = true, optional = true }
 mist_transformer_decoder_tensor_inventory = { workspace = true, optional = true }
 mist_weight_upload_encoder = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
-mist_cuda_decision_head_launch_plan = { workspace = true }
-mist_decision_clef = { workspace = true }
-mist_model_architecture_qwen3_5_tests = { workspace = true }
-mist_model_variant_clef_flash = { workspace = true }
-mist_model_variant_decision2_kai_0_6b = { workspace = true }
-mist_model_variant_qwen3_5_0_8b = { workspace = true }
-mist_model_variant_qwen3_6_35b_a3b = { workspace = true }
-mist_sequence_memory_reservations = { workspace = true }
+mist_http_test_client = { workspace = true }
 mist_token_sampler = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync"] }
 
 [[test]]
 name = "mist_backend_cuda_tests"

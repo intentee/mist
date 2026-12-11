@@ -6,14 +6,7 @@ use std::num::NonZeroU64;
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_decision_head_program_ir::readout_affine::ReadoutAffine;
-use mist_decision_head_program_ir::readout_bias::ReadoutBias;
-use mist_decision_head_program_ir::readout_instruction::ReadoutInstruction;
-use mist_decision_head_program_ir::readout_layer_norm::ReadoutLayerNorm;
-use mist_decision_head_program_ir::readout_operation::ReadoutOperation;
-use mist_decision_head_program_ir::readout_tensor_rows::ReadoutTensorRows;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
-use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
@@ -32,13 +25,11 @@ use mist_transformer_decoder_tensor_inventory::hybrid_stack_layout::HybridStackL
 use mist_transformer_decoder_tensor_inventory::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 use mist_transformer_decoder_tensor_inventory::kv_cache_scale_tensors::KvCacheScaleTensors;
 use mist_transformer_decoder_tensor_inventory::lm_head_layout::LmHeadLayout;
-use mist_transformer_decoder_tensor_inventory::low_rank_adaptation::LowRankAdaptation;
 use mist_transformer_decoder_tensor_inventory::mixture_of_experts_layout::MixtureOfExpertsLayout;
 use mist_transformer_decoder_tensor_inventory::mlp_layout::MlpLayout;
 use mist_transformer_decoder_tensor_inventory::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_transformer_decoder_tensor_inventory::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
 use mist_transformer_decoder_tensor_inventory::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
-use mist_transformer_decoder_tensor_inventory::projection_adaptation::ProjectionAdaptation;
 use mist_transformer_decoder_tensor_inventory::projection_input_width::ProjectionInputWidth;
 use mist_transformer_decoder_tensor_inventory::projection_layout::ProjectionLayout;
 use mist_transformer_decoder_tensor_inventory::projection_shape::ProjectionShape;
@@ -53,7 +44,6 @@ use crate::attention_widths::AttentionWidths;
 use crate::concatenated_rows_region::ConcatenatedRowsRegion;
 use crate::constants::FIXED_REGION_ALIGNMENT;
 use crate::constants::KERNEL_RECURRENT_STATE_DTYPE;
-use crate::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use crate::cuda_attention_norm_and_output_weight_regions::CudaAttentionNormAndOutputWeightRegions;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
@@ -72,19 +62,15 @@ use crate::cuda_fp8_e4m3_projection_weights::CudaFp8E4m3ProjectionWeights;
 use crate::cuda_fp8_e4m3_weight_rows::CudaFp8E4m3WeightRows;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
 use crate::cuda_gated_attention_input_projections::CudaGatedAttentionInputProjections;
-use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
 use crate::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_kv_cache_element::CudaKvCacheElement;
 use crate::cuda_kv_cache_scale_regions::CudaKvCacheScaleRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
-use crate::cuda_layout_scope::CudaLayoutScope;
 use crate::cuda_lm_head_weight::CudaLmHeadWeight;
 use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
-use crate::cuda_low_rank_update::CudaLowRankUpdate;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
 use crate::cuda_mixture_of_experts_workspace_regions::CudaMixtureOfExpertsWorkspaceRegions;
@@ -99,11 +85,7 @@ use crate::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use crate::cuda_nvfp4_input_regions::CudaNvfp4InputRegions;
 use crate::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
 use crate::cuda_nvfp4_weight_rows::CudaNvfp4WeightRows;
-use crate::cuda_projection_adaptation::CudaProjectionAdaptation;
 use crate::cuda_projection_weights::CudaProjectionWeights;
-use crate::cuda_readout_instruction_regions::CudaReadoutInstructionRegions;
-use crate::cuda_readout_operation_regions::CudaReadoutOperationRegions;
-use crate::cuda_readout_program_regions::CudaReadoutProgramRegions;
 use crate::cuda_recurrent_state_fragment_indices::CudaRecurrentStateFragmentIndices;
 use crate::cuda_recurrent_state_fragment_map::CudaRecurrentStateFragmentMap;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
@@ -132,7 +114,6 @@ pub struct MemoryLayoutBuilder {
     fixed_cursor: ArenaCursor,
     token_granularity: CudaTokenGranularity,
     weight_uploads: Vec<WeightUpload>,
-    widest_low_rank: u32,
     widest_fp8_e4m3_input_column_count: u32,
     widest_nvfp4_input_row_bytes: Option<Nvfp4RowBytes>,
     nvfp4_input_global_scales_by_tensor_names: BTreeMap<Vec<String>, CudaDeviceRegion>,
@@ -151,7 +132,6 @@ impl MemoryLayoutBuilder {
             fixed_cursor: ArenaCursor::starting_at(base_device_pointer),
             token_granularity,
             weight_uploads: Vec::new(),
-            widest_low_rank: 0,
             widest_fp8_e4m3_input_column_count: 0,
             widest_nvfp4_input_row_bytes: None,
             nvfp4_input_global_scales_by_tensor_names: BTreeMap::new(),
@@ -271,53 +251,21 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    pub fn embedding_regions(
-        &mut self,
-        embedding: &EmbeddingLayout,
-        scope: CudaLayoutScope,
-    ) -> CudaEmbeddingRegions {
-        let device_format = DeviceWeightFormat::of_checkpoint_dtype(embedding.dtype);
-
+    pub fn embedding_regions(&mut self, embedding: &EmbeddingLayout) -> CudaEmbeddingRegions {
         CudaEmbeddingRegions {
             layout: embedding.clone(),
-            rows: match scope {
-                CudaLayoutScope::WholeModel => self.tensor_rows(
-                    &embedding.tensor_name,
-                    embedding.width,
-                    vec![RowRange {
-                        first_row: 0,
-                        row_count: embedding.row_count.get(),
-                    }],
-                    device_format,
-                ),
-                CudaLayoutScope::SingleLayer(CudaActivationStoreAndKvPageSize {
-                    activation_store,
-                    ..
-                }) => {
-                    let required_byte_count = self.fixed_cursor.checked_byte_count_of_elements(
-                        &[embedding.row_count.get(), embedding.width.get()],
-                        device_format.element_byte_count(),
-                    );
-
-                    if required_byte_count != activation_store.byte_count {
-                        self.fixed_cursor.reject(
-                            CudaMemoryLayoutError::ActivationStoreByteCountMismatch {
-                                required_byte_count,
-                                region_byte_count: activation_store.byte_count,
-                            },
-                        );
-                    }
-
-                    activation_store
-                }
-            },
+            rows: self.bf16_rows(
+                &embedding.tensor_name,
+                embedding.width,
+                vec![RowRange {
+                    first_row: 0,
+                    row_count: embedding.row_count.get(),
+                }],
+            ),
         }
     }
 
-    pub fn finish(
-        self,
-        scope: CudaLayoutScope,
-    ) -> Result<FinishedMemoryLayout, CudaMemoryLayoutError> {
+    pub fn finish(self) -> Result<FinishedMemoryLayout, CudaMemoryLayoutError> {
         let Self {
             fixed_cursor,
             weight_uploads,
@@ -329,89 +277,31 @@ impl MemoryLayoutBuilder {
         fixed_cursor
             .end_device_pointer()
             .and_then(|fixed_end_device_pointer| {
-                match scope {
-                    CudaLayoutScope::WholeModel => NonZeroU64::new(bytes_per_kv_page)
-                        .ok_or(CudaMemoryLayoutError::DecoderWithoutFullAttentionLayers),
-                    CudaLayoutScope::SingleLayer(CudaActivationStoreAndKvPageSize {
-                        whole_model_bytes_per_kv_page,
-                        ..
-                    }) => (bytes_per_kv_page <= whole_model_bytes_per_kv_page.get())
-                        .then_some(whole_model_bytes_per_kv_page)
-                        .ok_or(
-                            CudaMemoryLayoutError::SingleLayerKvSlicesExceedWholeModelKvPage {
-                                single_layer_bytes_per_kv_page: bytes_per_kv_page,
-                                whole_model_bytes_per_kv_page,
-                            },
-                        ),
-                }
-                .and_then(|bytes_per_kv_page| {
-                    u64::try_from(FIXED_REGION_ALIGNMENT)
-                        .ok()
-                        .and_then(NonZeroU64::new)
-                        .ok_or(CudaMemoryLayoutError::ArenaByteCountOverflow)
-                        .and_then(|fragment_alignment| {
-                            CudaRecurrentStateFragmentMap::packed(
-                                &recurrent_state_fragment_byte_counts,
-                                bytes_per_kv_page,
-                                fragment_alignment,
-                            )
-                        })
-                        .map(|recurrent_state_fragment_map| FinishedMemoryLayout {
-                            weight_uploads,
-                            fixed_end_device_pointer,
-                            kv_page_pool: UnplacedKvPagePool {
-                                bytes_per_kv_page,
-                                tokens_per_kv_page: self.token_granularity.tokens_per_kv_page,
-                            },
-                            recurrent_state_fragment_map,
-                        })
-                })
-            })
-    }
-
-    pub fn hidden_state_readout_regions(
-        &mut self,
-        hidden_state_readout: &CudaHiddenStateReadout,
-        hidden_width: NonZeroU32,
-        chunk_row_capacity: NonZeroU32,
-    ) -> CudaHiddenStateReadoutRegions {
-        match hidden_state_readout {
-            CudaHiddenStateReadout::FinalHiddenStates => {
-                CudaHiddenStateReadoutRegions::FinalHiddenStates
-            }
-            CudaHiddenStateReadout::Program(readout_program) => {
-                let program_input_width = readout_program.input_width();
-
-                if program_input_width != hidden_width {
-                    self.fixed_cursor.reject(
-                        CudaMemoryLayoutError::ReadoutProgramInputWidthMismatch {
-                            program_input_width,
-                            hidden_width,
-                        },
-                    );
-                }
-
-                let final_hidden_state_rows = self.fixed_cursor.region_of_elements(
-                    &[chunk_row_capacity.get(), hidden_width.get()],
-                    size_of::<u16>(),
-                    FIXED_REGION_ALIGNMENT,
-                );
-                let instructions = readout_program
-                    .instructions()
-                    .iter()
-                    .map(|instruction| {
-                        self.readout_instruction_regions(instruction, chunk_row_capacity)
+                NonZeroU64::new(bytes_per_kv_page)
+                    .ok_or(CudaMemoryLayoutError::DecoderWithoutFullAttentionLayers)
+                    .and_then(|bytes_per_kv_page| {
+                        u64::try_from(FIXED_REGION_ALIGNMENT)
+                            .ok()
+                            .and_then(NonZeroU64::new)
+                            .ok_or(CudaMemoryLayoutError::ArenaByteCountOverflow)
+                            .and_then(|fragment_alignment| {
+                                CudaRecurrentStateFragmentMap::packed(
+                                    &recurrent_state_fragment_byte_counts,
+                                    bytes_per_kv_page,
+                                    fragment_alignment,
+                                )
+                            })
+                            .map(|recurrent_state_fragment_map| FinishedMemoryLayout {
+                                weight_uploads,
+                                fixed_end_device_pointer,
+                                kv_page_pool: UnplacedKvPagePool {
+                                    bytes_per_kv_page,
+                                    tokens_per_kv_page: self.token_granularity.tokens_per_kv_page,
+                                },
+                                recurrent_state_fragment_map,
+                            })
                     })
-                    .collect();
-
-                CudaHiddenStateReadoutRegions::Program(CudaReadoutProgramRegions {
-                    final_hidden_state_rows,
-                    instructions,
-                    chunk_row_capacity,
-                    returned_width: readout_program.returned_width(),
-                })
-            }
-        }
+            })
     }
 
     pub fn logit_regions(
@@ -419,13 +309,9 @@ impl MemoryLayoutBuilder {
         logit_readout: CudaLogitReadout,
         lm_head: &LmHeadLayout,
         CudaEmbeddingRegions {
-            layout:
-                EmbeddingLayout {
-                    row_count,
-                    width,
-                    dtype,
-                    ..
-                },
+            layout: EmbeddingLayout {
+                row_count, width, ..
+            },
             rows,
         }: &CudaEmbeddingRegions,
         batch_row_capacity: NonZeroU32,
@@ -438,10 +324,7 @@ impl MemoryLayoutBuilder {
 
                     return CudaLogitRegions::NotLaidOut;
                 }
-                LmHeadLayout::TiedToEmbedding => CudaLmHeadWeight {
-                    rows: *rows,
-                    dtype: *dtype,
-                },
+                LmHeadLayout::TiedToEmbedding => CudaLmHeadWeight { rows: *rows },
                 LmHeadLayout::Untied { tensor_name } => CudaLmHeadWeight {
                     rows: self.bf16_rows(
                         tensor_name,
@@ -451,7 +334,6 @@ impl MemoryLayoutBuilder {
                             row_count: row_count.get(),
                         }],
                     ),
-                    dtype: DenseFloatDtype::Bf16,
                 },
             },
             CudaLogitReadout::Disabled => return CudaLogitRegions::NotLaidOut,
@@ -530,11 +412,6 @@ impl MemoryLayoutBuilder {
             ),
             mlp_intermediates: self.mlp_intermediate_regions(tokens, intermediate_width),
             mixture_of_experts: self.mixture_of_experts_workspace_regions(tokens, width.get()),
-            low_rank_rows: self.fixed_cursor.region_of_elements(
-                &[tokens, self.widest_low_rank],
-                size_of::<f32>(),
-                FIXED_REGION_ALIGNMENT,
-            ),
             fp8_e4m3_inputs: CudaFp8E4m3InputRegions {
                 code_rows: self.fixed_cursor.region_of_elements(
                     &[tokens, self.widest_fp8_e4m3_input_column_count],
@@ -641,52 +518,13 @@ impl MemoryLayoutBuilder {
     fn bf16_projection_pieces<const PIECE_COUNT: usize>(
         &mut self,
         tensor_name: &str,
-        adaptation: &ProjectionAdaptation,
         input_width: NonZeroU32,
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
     ) -> CudaBf16ProjectionWeights<PIECE_COUNT> {
-        let pieces = piece_row_ranges
-            .clone()
-            .map(|row_ranges| self.bf16_rows(tensor_name, input_width, row_ranges));
+        let pieces =
+            piece_row_ranges.map(|row_ranges| self.bf16_rows(tensor_name, input_width, row_ranges));
 
-        CudaBf16ProjectionWeights {
-            pieces,
-            adaptation: match adaptation {
-                ProjectionAdaptation::LowRank(low_rank_adaptation) => {
-                    let LowRankAdaptation {
-                        down_tensor_name,
-                        up_tensor_name,
-                        rank,
-                        scale,
-                    } = low_rank_adaptation.as_ref();
-
-                    self.widest_low_rank = self.widest_low_rank.max(rank.get());
-
-                    CudaProjectionAdaptation::LowRank(Box::new(CudaLowRankUpdate {
-                        down: self.tensor_rows(
-                            down_tensor_name,
-                            input_width,
-                            vec![RowRange {
-                                first_row: 0,
-                                row_count: rank.get(),
-                            }],
-                            DeviceWeightFormat::F32,
-                        ),
-                        up_pieces: piece_row_ranges.map(|row_ranges| {
-                            self.tensor_rows(
-                                up_tensor_name,
-                                *rank,
-                                row_ranges,
-                                DeviceWeightFormat::F32,
-                            )
-                        }),
-                        rank: *rank,
-                        scale: *scale,
-                    }))
-                }
-                ProjectionAdaptation::Unadapted => CudaProjectionAdaptation::Unadapted,
-            },
-        }
+        CudaBf16ProjectionWeights { pieces }
     }
 
     fn bf16_rows(
@@ -964,18 +802,16 @@ impl MemoryLayoutBuilder {
     ) -> DeltaNetStateFragmentByteCounts {
         let convolution_state_element_byte_count = self.kernel_cache_element_byte_count(
             *convolution_state_dtype,
-            KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
                 declared_dtype: *convolution_state_dtype,
-                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.dtype().safetensors_dtype(),
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE,
             },
         );
         let delta_rule_state_element_byte_count = self.kernel_cache_element_byte_count(
             *delta_rule_state_dtype,
-            KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
                 declared_dtype: *delta_rule_state_dtype,
-                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.dtype().safetensors_dtype(),
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE,
             },
         );
         let chunk_tokens = self.token_granularity.tokens_per_delta_rule_chunk.get();
@@ -1434,24 +1270,20 @@ impl MemoryLayoutBuilder {
     const fn is_unadapted_unquantized(ProjectionLayout { weights, .. }: &ProjectionLayout) -> bool {
         matches!(
             weights,
-            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                adaptation: ProjectionAdaptation::Unadapted,
-                ..
-            })
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights { .. })
         )
     }
 
     fn kernel_cache_element_byte_count(
         &mut self,
         declared_dtype: SafetensorsDtype,
-        kernel_dtype: DenseFloatDtype,
         unsupported_error: CudaMemoryLayoutError,
     ) -> usize {
-        if declared_dtype != kernel_dtype.dtype().safetensors_dtype() {
+        if declared_dtype != KERNEL_RECURRENT_STATE_DTYPE {
             self.fixed_cursor.reject(unsupported_error);
         }
 
-        DeviceWeightFormat::of_checkpoint_dtype(kernel_dtype).element_byte_count()
+        size_of::<f32>()
     }
 
     fn key_or_value_slice_byte_count(
@@ -2227,15 +2059,13 @@ impl MemoryLayoutBuilder {
                     input_global_scale,
                 ))
             }
-            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                tensor_name,
-                adaptation,
-            }) => CudaProjectionWeights::Bf16(self.bf16_projection_pieces(
-                tensor_name,
-                adaptation,
-                input_width.columns(),
-                piece_row_ranges,
-            )),
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights { tensor_name }) => {
+                CudaProjectionWeights::Bf16(self.bf16_projection_pieces(
+                    tensor_name,
+                    input_width.columns(),
+                    piece_row_ranges,
+                ))
+            }
         }
     }
 
@@ -2256,101 +2086,6 @@ impl MemoryLayoutBuilder {
             query_projection,
             piece_row_ranges,
             &[query_projection, key_projection, value_projection],
-        )
-    }
-
-    fn readout_instruction_regions(
-        &mut self,
-        instruction: &ReadoutInstruction,
-        chunk_row_capacity: NonZeroU32,
-    ) -> CudaReadoutInstructionRegions {
-        let output_width = instruction.output_width();
-        let output_rows = self.fixed_cursor.region_of_elements(
-            &[chunk_row_capacity.get(), output_width.get()],
-            size_of::<f32>(),
-            FIXED_REGION_ALIGNMENT,
-        );
-
-        match &instruction.operation {
-            ReadoutOperation::Affine(ReadoutAffine {
-                input,
-                input_width,
-                weight,
-                bias,
-            }) => {
-                let weight =
-                    self.readout_tensor_rows(weight, *input_width, DeviceWeightFormat::Bf16);
-                let bias = match bias {
-                    ReadoutBias::Rows(bias) => {
-                        self.readout_tensor_rows(bias, NonZeroU32::MIN, DeviceWeightFormat::F32)
-                    }
-                    ReadoutBias::Zero => {
-                        let region = self.fixed_cursor.region_of_elements(
-                            &[output_width.get()],
-                            size_of::<f32>(),
-                            FIXED_REGION_ALIGNMENT,
-                        );
-
-                        self.weight_uploads.push(WeightUpload {
-                            region,
-                            source: WeightUploadSource::Zeros,
-                        });
-
-                        region
-                    }
-                };
-
-                CudaReadoutInstructionRegions {
-                    input: *input,
-                    input_width: *input_width,
-                    operation: CudaReadoutOperationRegions::Affine { weight, bias },
-                    output_rows,
-                    output_width,
-                    output_disposition: instruction.disposition,
-                }
-            }
-            ReadoutOperation::LayerNorm(ReadoutLayerNorm {
-                input,
-                weight,
-                bias,
-                epsilon,
-            }) => CudaReadoutInstructionRegions {
-                input: *input,
-                input_width: weight.row_count,
-                operation: CudaReadoutOperationRegions::LayerNorm {
-                    weight: self.readout_tensor_rows(
-                        weight,
-                        NonZeroU32::MIN,
-                        DeviceWeightFormat::F32,
-                    ),
-                    bias: self.readout_tensor_rows(bias, NonZeroU32::MIN, DeviceWeightFormat::F32),
-                    epsilon: *epsilon,
-                },
-                output_rows,
-                output_width,
-                output_disposition: instruction.disposition,
-            },
-        }
-    }
-
-    fn readout_tensor_rows(
-        &mut self,
-        ReadoutTensorRows {
-            tensor_name,
-            first_row,
-            row_count,
-        }: &ReadoutTensorRows,
-        row_width: NonZeroU32,
-        device_format: DeviceWeightFormat,
-    ) -> CudaDeviceRegion {
-        self.tensor_rows(
-            tensor_name,
-            row_width,
-            vec![RowRange {
-                first_row: *first_row,
-                row_count: row_count.get(),
-            }],
-            device_format,
         )
     }
 

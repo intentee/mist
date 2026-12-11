@@ -16,7 +16,7 @@ fn tensor_entry_with_an_unknown_field_is_rejected() {
     assert!(matches!(
         WrittenShard::write(&contents)
             .unwrap()
-            .validate_against_tiny_qwen3_5_architecture()
+            .validate_against_tiny_hybrid_decoder()
             .unwrap(),
         Err(SafetensorsCheckpointError::TensorEntryUnparsable { .. })
     ));

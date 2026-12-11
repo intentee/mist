@@ -1,13 +1,12 @@
-/// The constant texts of Qwen's chat templates, verbatim from `chat_template.jinja` of `Qwen/Qwen3.5-0.8B` at `2fc06364` and `RedHatAI/Qwen3.8-27B-NVFP4` at `5dd2bd1f`; the reasoning instructions only from the latter, its lines 52 and 54.
+/// Constant texts of Qwen's chat template.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QwenFixedText {
     AssistantRoleAndLineEnd,
     FunctionClosingTagLine,
     LineEnd,
     LineEndAndParameterClosingTagLine,
+    LowReasoningInstructions,
     ParagraphBreak,
-    Qwen3_8LowReasoningInstructions,
-    Qwen3_8XhighReasoningInstructions,
     SystemRole,
     SystemRoleAndLineEnd,
     ToolCallExample,
@@ -16,6 +15,7 @@ pub enum QwenFixedText {
     ToolsEndAndCallFormat,
     ToolsHeading,
     UserRole,
+    XhighReasoningInstructions,
 }
 
 impl QwenFixedText {
@@ -27,10 +27,10 @@ impl QwenFixedText {
             Self::LineEnd => "\n",
             Self::LineEndAndParameterClosingTagLine => "\n</parameter>\n",
             Self::ParagraphBreak => "\n\n",
-            Self::Qwen3_8LowReasoningInstructions => {
+            Self::LowReasoningInstructions => {
                 "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
             }
-            Self::Qwen3_8XhighReasoningInstructions => {
+            Self::XhighReasoningInstructions => {
                 "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
             }
             Self::SystemRole => "system",

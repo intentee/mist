@@ -21,7 +21,6 @@ mist_generation_over_engine_client = { workspace = true }
 mist_generation_over_engine_client_fixtures = { workspace = true }
 mist_http_openai = { workspace = true }
 mist_http_test_client = { workspace = true }
-mist_qwen_chat_template_variant = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
 mist_tokenizer = { workspace = true }
@@ -29,7 +28,6 @@ mist_tokenizer_fixtures = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_f64_transformer_qwen3_5_loader = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 

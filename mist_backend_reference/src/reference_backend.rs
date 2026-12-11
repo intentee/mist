@@ -18,7 +18,6 @@ use mist_token_sampler::highest_logit::HighestLogit;
 
 use crate::kv_cell_location::KvCellLocation;
 use crate::reference_backend_error::ReferenceBackendError;
-use crate::reference_hidden_state_readout::ReferenceHiddenStateReadout;
 use crate::reference_page::ReferencePage;
 use crate::reference_sequence_pages::ReferenceSequencePages;
 use crate::reference_sequence_slot::ReferenceSequenceSlot;
@@ -26,7 +25,6 @@ use crate::reference_sequence_slot::ReferenceSequenceSlot;
 #[derive(Debug)]
 pub struct ReferenceBackend {
     transformer: ReferenceTransformer,
-    hidden_state_readout: ReferenceHiddenStateReadout,
     profile: BackendProfile,
     sequence_slots: BTreeMap<u32, ReferenceSequenceSlot>,
     pages: BTreeMap<u32, ReferencePage>,
@@ -64,7 +62,6 @@ impl ReferenceBackend {
 
         Ok(Self {
             transformer,
-            hidden_state_readout: ReferenceHiddenStateReadout::FinalHiddenStates,
             profile,
             sequence_slots: (0..batch_row_capacity)
                 .map(|sequence_slot| {
@@ -81,17 +78,6 @@ impl ReferenceBackend {
             embedding_row_count,
             vocabulary_token_ids,
         })
-    }
-
-    #[must_use]
-    pub fn with_hidden_state_readout(
-        self,
-        hidden_state_readout: ReferenceHiddenStateReadout,
-    ) -> Self {
-        Self {
-            hidden_state_readout,
-            ..self
-        }
     }
 
     #[must_use]
@@ -243,7 +229,6 @@ impl ReferenceBackend {
 
     fn readout_output(
         transformer: &ReferenceTransformer,
-        hidden_state_readout: &ReferenceHiddenStateReadout,
         vocabulary_token_ids: &AllowedTokenIdSet,
         readout: &SequenceReadout,
         new_final_hidden_states: &[Vec<f64>],
@@ -282,32 +267,6 @@ impl ReferenceBackend {
                     })
                     .collect(),
             )),
-            SequenceReadout::FinalHiddenStates { new_token_offsets } => new_token_offsets
-                .iter()
-                .map(|&new_token_offset| {
-                    usize::try_from(new_token_offset)
-                        .map_err(ReferenceBackendError::PositionExceedsUsize)
-                        .and_then(|row_index| {
-                            new_final_hidden_states.get(row_index).ok_or(
-                                ReferenceBackendError::NewTokenOffsetOutsideNewTokens {
-                                    new_token_offset,
-                                    new_token_count: new_final_hidden_states.len(),
-                                },
-                            )
-                        })
-                        .and_then(|final_hidden_state| match hidden_state_readout {
-                            ReferenceHiddenStateReadout::FinalHiddenStates => {
-                                Ok(final_hidden_state.clone())
-                            }
-                            ReferenceHiddenStateReadout::Program(readout_program) => {
-                                readout_program
-                                    .execute(final_hidden_state)
-                                    .map_err(ReferenceBackendError::ReadoutProgramNotExecuted)
-                            }
-                        })
-                })
-                .collect::<Result<Vec<Vec<f64>>, ReferenceBackendError>>()
-                .map(Self::vectors_output),
         }
     }
 
@@ -325,7 +284,6 @@ impl ReferenceBackend {
     ) -> Result<SequenceReadoutOutput, ReferenceBackendError> {
         let Self {
             transformer,
-            hidden_state_readout,
             profile,
             sequence_slots,
             pages,
@@ -424,7 +382,6 @@ impl ReferenceBackend {
 
         Self::readout_output(
             transformer,
-            hidden_state_readout,
             vocabulary_token_ids,
             readout,
             &new_final_hidden_states,
@@ -538,9 +495,12 @@ mod tests {
     use mist_backend::scheduled_sequence::ScheduledSequence;
     use mist_backend::sequence_pages_source::SequencePagesSource;
     use mist_backend::sequence_readout::SequenceReadout;
+    use mist_decoder_layout_fixtures::synthetic_decoder_spec::SyntheticDecoderSpec;
+    use mist_decoder_layout_fixtures::tiny_full_attention_decoder::tiny_full_attention_decoder;
+    use mist_decoder_layout_fixtures::tiny_hybrid_decoder::tiny_hybrid_decoder;
+    use mist_f64_transformer::reference_tensor_values::ReferenceTensorValues;
     use mist_f64_transformer::reference_transformer::ReferenceTransformer;
-    use mist_f64_transformer_qwen3_5_loader::qwen3_5_reference_model::Qwen3_5ReferenceModel;
-    use mist_f64_transformer_qwen3_loader::qwen3_reference_model::Qwen3ReferenceModel;
+    use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 
     use super::ReferenceBackend;
     use crate::reference_backend_error::ReferenceBackendError;
@@ -592,10 +552,18 @@ mod tests {
         }
     }
 
-    fn tiny_qwen3_5_transformer() -> ReferenceTransformer {
-        Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
-            .unwrap()
-            .transformer
+    fn reference_transformer_of(spec: SyntheticDecoderSpec) -> ReferenceTransformer {
+        let DecoderLayoutAndTensorSchemas {
+            decoder_layout,
+            tensor_schemas,
+        } = spec.decoder_layout_and_tensor_schemas().unwrap();
+        let tensor_values = ReferenceTensorValues::read_synthetic_shard(&tensor_schemas).unwrap();
+
+        ReferenceTransformer::from_decoder_layout(&decoder_layout, tensor_values).unwrap()
+    }
+
+    fn tiny_hybrid_transformer() -> ReferenceTransformer {
+        reference_transformer_of(tiny_hybrid_decoder())
     }
 
     fn sequence(
@@ -697,14 +665,14 @@ mod tests {
     }
 
     fn whole_sequence_logits(token_ids: &[u32]) -> Vec<Vec<f64>> {
-        tiny_qwen3_5_transformer()
+        tiny_hybrid_transformer()
             .logits_per_position(token_ids)
             .unwrap()
     }
 
     #[test]
     fn decode_after_prefill_matches_one_pass_over_the_whole_sequence() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         backend
             .run_step(&step(0, vec![3, 7], SequenceReadout::Nothing))
@@ -725,7 +693,7 @@ mod tests {
     #[test]
     fn request_for_every_new_token_returns_one_row_per_new_token() {
         assert_eq!(
-            reference_backend(tiny_qwen3_5_transformer())
+            reference_backend(tiny_hybrid_transformer())
                 .run_step(&step(
                     0,
                     vec![3, 7, 11],
@@ -741,57 +709,8 @@ mod tests {
     }
 
     #[test]
-    fn final_hidden_states_are_read_at_the_requested_new_token_offsets() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
-
-        backend
-            .run_step(&step(0, vec![3, 7], SequenceReadout::Nothing))
-            .unwrap();
-
-        assert_eq!(
-            backend
-                .run_step(&step(
-                    2,
-                    vec![11, 13, 17],
-                    SequenceReadout::FinalHiddenStates {
-                        new_token_offsets: vec![2, 0]
-                    }
-                ))
-                .unwrap()
-                .sequences
-                .first()
-                .unwrap()
-                .vectors,
-            {
-                let final_hidden_states = tiny_qwen3_5_transformer()
-                    .final_hidden_states(&[3, 7, 11, 13, 17])
-                    .unwrap();
-
-                [4, 2].map(|position| final_hidden_states.get(position).unwrap().clone())
-            }
-        );
-    }
-
-    #[test]
-    fn final_hidden_state_offset_past_the_new_tokens_is_rejected() {
-        assert!(matches!(
-            reference_backend(tiny_qwen3_5_transformer()).run_step(&step(
-                0,
-                vec![3, 7],
-                SequenceReadout::FinalHiddenStates {
-                    new_token_offsets: vec![2]
-                }
-            )),
-            Err(ReferenceBackendError::NewTokenOffsetOutsideNewTokens {
-                new_token_offset: 2,
-                new_token_count: 2,
-            })
-        ));
-    }
-
-    #[test]
     fn zeroed_recurrent_state_source_discards_the_previous_state_of_the_sequence_slot() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         backend
             .run_step(&step(0, vec![3, 7], SequenceReadout::Nothing))
@@ -813,7 +732,7 @@ mod tests {
     fn new_tokens_that_skip_positions_are_rejected() {
         assert!(matches!(
             run(
-                &mut reference_backend(tiny_qwen3_5_transformer()),
+                &mut reference_backend(tiny_hybrid_transformer()),
                 sequence(
                     0,
                     (0..8).collect(),
@@ -833,7 +752,7 @@ mod tests {
     fn resident_pages_of_a_sequence_slot_never_assigned_any_are_rejected() {
         assert!(matches!(
             run(
-                &mut reference_backend(tiny_qwen3_5_transformer()),
+                &mut reference_backend(tiny_hybrid_transformer()),
                 ScheduledSequence {
                     pages_source: SequencePagesSource::Resident,
                     ..sequence(0, Vec::new(), 0, vec![3], RecurrentStateSource::Zeroed)
@@ -847,7 +766,7 @@ mod tests {
     fn kv_page_table_shorter_than_the_sequence_is_rejected() {
         assert!(matches!(
             run(
-                &mut reference_backend(tiny_qwen3_5_transformer()),
+                &mut reference_backend(tiny_hybrid_transformer()),
                 sequence(0, vec![0], 0, vec![3, 7], RecurrentStateSource::Zeroed)
             ),
             Err(ReferenceBackendError::KvPageTableTooShort {
@@ -859,7 +778,7 @@ mod tests {
 
     #[test]
     fn snapshot_resumes_another_sequence_slot_after_its_saved_tokens() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         prefill_with_snapshot(&mut backend, 0, vec![0, 1, 2], vec![3, 7, 11], vec![5]);
 
@@ -882,9 +801,7 @@ mod tests {
 
     #[test]
     fn snapshots_holding_no_pages_resume_the_prefix_their_kv_pages_hold() {
-        let transformer = Qwen3ReferenceModel::load_tiny_synthetic_shard()
-            .unwrap()
-            .transformer;
+        let transformer = reference_transformer_of(tiny_full_attention_decoder());
         let mut backend = reference_backend(transformer.clone());
         let prefill = |sequence_slot: u32, kv_page_table: Vec<u32>, new_token_ids: Vec<u32>| {
             without_recurrent_state_pages(ScheduledSequence {
@@ -928,7 +845,7 @@ mod tests {
 
     #[test]
     fn snapshot_holding_no_pages_is_rejected_for_a_model_with_recurrent_state() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         prefill_with_snapshot(&mut backend, 0, vec![0, 1, 2], vec![3, 7, 11], vec![5]);
 
@@ -951,7 +868,7 @@ mod tests {
 
     #[test]
     fn snapshot_token_count_before_the_new_tokens_is_rejected() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         last_row(
             &mut backend,
@@ -987,7 +904,7 @@ mod tests {
 
     #[test]
     fn snapshot_that_was_never_saved_is_rejected() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         last_row(
             &mut backend,
@@ -1015,7 +932,7 @@ mod tests {
 
     #[test]
     fn snapshot_of_another_prefix_is_rejected() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         prefill_with_snapshot(&mut backend, 0, vec![0, 1, 2], vec![3, 7, 11], vec![5]);
         last_row(
@@ -1044,7 +961,7 @@ mod tests {
 
     #[test]
     fn snapshot_kv_page_holding_kv_cells_is_not_a_snapshot() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         last_row(
             &mut backend,
@@ -1072,7 +989,7 @@ mod tests {
 
     #[test]
     fn kv_page_holding_a_snapshot_is_not_a_kv_prefix() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         prefill_with_snapshot(&mut backend, 0, vec![0, 1, 2], vec![3, 7, 11], vec![5]);
 
@@ -1095,7 +1012,7 @@ mod tests {
 
     #[test]
     fn zeroed_state_after_a_kv_prefix_is_rejected() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         last_row(
             &mut backend,
@@ -1116,7 +1033,7 @@ mod tests {
 
     #[test]
     fn resident_state_of_another_prefix_is_rejected() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         last_row(
             &mut backend,
@@ -1151,7 +1068,7 @@ mod tests {
             [RecurrentStateSource::Zeroed, RecurrentStateSource::Resident].map(
                 |recurrent_state_source| matches!(
                     run(
-                        &mut reference_backend(tiny_qwen3_5_transformer()),
+                        &mut reference_backend(tiny_hybrid_transformer()),
                         sequence(7, vec![0], 0, vec![11], recurrent_state_source)
                     ),
                     Err(ReferenceBackendError::SequenceSlotOutsideProfile { sequence_slot: 7 })
@@ -1165,7 +1082,7 @@ mod tests {
     fn recurrent_state_page_count_other_than_the_profile_is_rejected() {
         assert!(matches!(
             run(
-                &mut reference_backend(tiny_qwen3_5_transformer()),
+                &mut reference_backend(tiny_hybrid_transformer()),
                 ScheduledSequence {
                     pages_source: SequencePagesSource::Assigned {
                         kv_pages: vec![0],
@@ -1186,7 +1103,7 @@ mod tests {
 
     #[test]
     fn resident_state_page_holding_kv_cells_is_rejected() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         last_row(
             &mut backend,
@@ -1213,7 +1130,7 @@ mod tests {
 
     #[test]
     fn resident_state_page_never_written_is_rejected() {
-        let mut backend = reference_backend(tiny_qwen3_5_transformer());
+        let mut backend = reference_backend(tiny_hybrid_transformer());
 
         last_row(
             &mut backend,
@@ -1241,7 +1158,7 @@ mod tests {
     #[test]
     fn model_with_recurrent_state_and_a_profile_without_state_pages_is_rejected() {
         assert!(matches!(
-            reference_backend_of_profile(tiny_qwen3_5_transformer(), 0),
+            reference_backend_of_profile(tiny_hybrid_transformer(), 0),
             Err(ReferenceBackendError::NoRecurrentStatePagesForStatefulModel)
         ));
     }
@@ -1250,9 +1167,7 @@ mod tests {
     fn model_without_recurrent_state_and_a_profile_with_state_pages_is_rejected() {
         assert!(matches!(
             reference_backend_of_profile(
-                Qwen3ReferenceModel::load_tiny_synthetic_shard()
-                    .unwrap()
-                    .transformer,
+                reference_transformer_of(tiny_full_attention_decoder()),
                 1
             ),
             Err(

@@ -6,7 +6,6 @@ use mist_cuda_gated_delta_rule_kernels::delta_rule_input_planned_launches::Delta
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernel::GatedDeltaRuleKernel;
 use mist_cuda_normalization_kernels::normalization_kernel::NormalizationKernel;
 use mist_cuda_paged_attention_kernels::paged_attention_kernel::PagedAttentionKernel;
-use mist_cuda_quantization_calibration_kernels::quantization_calibration_kernel::QuantizationCalibrationKernel;
 use mist_cuda_routed_experts_kernels::routed_experts_kernel::RoutedExpertsKernel;
 use mist_cuda_swiglu_kernels::swiglu_kernel::SwigluKernel;
 
@@ -17,7 +16,6 @@ pub struct RoundPlannedLaunches {
     pub embedding_lookup_launches: Vec<PlannedKernelLaunch<EmbeddingLookupKernel>>,
     pub normalization_launches: Vec<PlannedKernelLaunch<NormalizationKernel>>,
     pub swiglu_launches: Vec<PlannedKernelLaunch<SwigluKernel>>,
-    pub quantization_calibration_launches: Vec<PlannedKernelLaunch<QuantizationCalibrationKernel>>,
     pub paged_attention_launches: Vec<PlannedKernelLaunch<PagedAttentionKernel>>,
     pub gated_delta_rule_launches: Vec<PlannedKernelLaunch<GatedDeltaRuleKernel>>,
     pub routed_experts_launches: Vec<PlannedKernelLaunch<RoutedExpertsKernel>>,

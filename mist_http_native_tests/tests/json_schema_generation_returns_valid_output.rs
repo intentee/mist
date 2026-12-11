@@ -35,7 +35,7 @@ async fn json_schema_generation_returns_valid_output() {
             Some(json!(2)),
             Some(json!(5)),
             Some(json!(2)),
-            Some(json!(27))
+            Some(json!(31))
         ]
     );
 }

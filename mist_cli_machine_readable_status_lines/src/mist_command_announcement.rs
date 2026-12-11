@@ -10,9 +10,6 @@ pub enum MistCommandAnnouncement<'model> {
     Loads {
         served_model_id: &'model str,
     },
-    Quantizes {
-        served_model_id: &'model str,
-    },
     Serves {
         served_model_id: &'model str,
         address: SocketAddr,
@@ -52,9 +49,6 @@ impl Display for MistCommandAnnouncement<'_> {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Loads { served_model_id } => write!(formatter, "mist loads {served_model_id}"),
-            Self::Quantizes { served_model_id } => {
-                write!(formatter, "mist quantizes {served_model_id}")
-            }
             Self::Serves {
                 served_model_id,
                 address,
@@ -82,11 +76,11 @@ mod tests {
         assert_eq!(
             MistCommandAnnouncement::served_address(
                 &MistCommandAnnouncement::Serves {
-                    served_model_id: "qwen3.5-0.8b",
+                    served_model_id: "qwen4-35b-a3b",
                     address,
                 }
                 .to_string(),
-                "qwen3.5-0.8b"
+                "qwen4-35b-a3b"
             )
             .unwrap(),
             address
@@ -98,10 +92,10 @@ mod tests {
         assert!(matches!(
             MistCommandAnnouncement::served_address(
                 &MistCommandAnnouncement::Loads {
-                    served_model_id: "qwen3.5-0.8b"
+                    served_model_id: "qwen4-35b-a3b"
                 }
                 .to_string(),
-                "qwen3.5-0.8b"
+                "qwen4-35b-a3b"
             ),
             Err(MistCommandAnnouncementError::ModelNotAnnouncedAsServed { .. })
         ));
@@ -110,7 +104,7 @@ mod tests {
     #[test]
     fn serving_announcement_whose_address_is_not_a_socket_address_is_rejected() {
         assert!(matches!(
-            MistCommandAnnouncement::served_address("mist serves qwen3.5-0.8b at nowhere", "qwen3.5-0.8b"),
+            MistCommandAnnouncement::served_address("mist serves qwen4-35b-a3b at nowhere", "qwen4-35b-a3b"),
             Err(MistCommandAnnouncementError::ServedAddressNotParsed { announced_address, .. })
                 if announced_address == "nowhere"
         ));

@@ -7,8 +7,6 @@ use mist_backend::backend::Backend;
 use mist_continuous_batching_engine::engine_occupancy::EngineOccupancy;
 use mist_continuous_batching_engine::generation_request::GenerationRequest;
 use mist_token_constraint::token_constraint::TokenConstraint;
-use mist_tokenized_decision_request::decision_row_readout_vectors::DecisionRowReadoutVectors;
-use mist_tokenized_decision_request::decision_rows_request::DecisionRowsRequest;
 
 use crate::engine_client_error::EngineClientError;
 use crate::engine_command::EngineCommand;
@@ -55,30 +53,6 @@ where
 
     pub fn request_shutdown(&self) {
         self.send_command(EngineCommand::Shutdown);
-    }
-
-    /// # Errors
-    ///
-    /// Returns [`EngineClientError::SubmissionRejected`] when the engine rejects the request, or [`EngineClientError::EngineStopped`] when the engine no longer answers.
-    pub async fn submit_decision_rows(
-        &self,
-        request: DecisionRowsRequest,
-    ) -> Result<oneshot::Receiver<Vec<DecisionRowReadoutVectors>>, EngineClientError<TBackend>>
-    {
-        let (row_readout_vectors_sender, row_readout_vectors) = oneshot::channel();
-        let (reply, decision_id) = oneshot::channel();
-
-        self.send_command(EngineCommand::SubmitDecisionRows {
-            request,
-            row_readout_vectors: row_readout_vectors_sender,
-            reply,
-        });
-
-        decision_id
-            .await
-            .map_err(EngineClientError::EngineStopped)?
-            .map(|_| row_readout_vectors)
-            .map_err(EngineClientError::SubmissionRejected)
     }
 
     /// # Errors

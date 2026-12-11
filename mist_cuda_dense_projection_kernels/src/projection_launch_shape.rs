@@ -2,16 +2,12 @@ use std::num::NonZeroU32;
 
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
-use mist_cuda_cubin_kernel_launcher::grid_and_block_dimensions::GridAndBlockDimensions;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
-use mist_cuda_projection_tile_shapes::constants::PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP;
 use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
 
 use crate::constants::MMA_TALL_TILES_MAX_CALL_ROWS;
-use crate::constants::PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS;
-use crate::constants::PROJECTION_ROWS_KERNEL_WARPS;
 use crate::dense_projection_kernel::DenseProjectionKernel;
 use crate::dense_projection_kernel_selector::DenseProjectionKernelSelector;
 use crate::dense_projection_kernels_error::DenseProjectionKernelsError;
@@ -33,9 +29,6 @@ impl ProjectionLaunchShape {
         Self {
             kernels,
             fixed_shape: match kernels {
-                DenseProjectionKernelSelector::RowsAndRowTiles { .. } => {
-                    Self::rows_kernel_fixed_launch_shape(output_column_count, row_tiling)
-                }
                 DenseProjectionKernelSelector::MmaTiles { .. } => FixedLaunchShape {
                     row_tiling,
                     ..Self::chain_segment_fixed_launch_shape(output_column_count)
@@ -73,8 +66,7 @@ impl ProjectionLaunchShape {
             ) => Err(DenseProjectionKernelsError::MmaOperandsNotVectorAligned {
                 kernel: short_tiles_kernel,
             }),
-            (DenseProjectionKernelSelector::MmaTiles { .. }, RowTiling::Available { .. })
-            | (DenseProjectionKernelSelector::RowsAndRowTiles { .. }, _) => Ok(()),
+            (DenseProjectionKernelSelector::MmaTiles { .. }, RowTiling::Available { .. }) => Ok(()),
         }
     }
 
@@ -90,15 +82,6 @@ impl ProjectionLaunchShape {
         } = self;
 
         match kernels {
-            DenseProjectionKernelSelector::RowsAndRowTiles {
-                rows_kernel,
-                row_tiles_kernel,
-            } => Self::planned_rows_or_row_tiles_launch(
-                fixed_shape,
-                row_count,
-                rows_kernel,
-                row_tiles_kernel,
-            ),
             DenseProjectionKernelSelector::MmaTiles {
                 short_tiles_kernel,
                 tall_tiles_kernel,
@@ -144,54 +127,6 @@ impl ProjectionLaunchShape {
                     )
                 }
             }
-        }
-    }
-
-    pub(crate) const fn rows_kernel_fixed_launch_shape(
-        output_column_count: NonZeroU32,
-        row_tiling: RowTiling,
-    ) -> FixedLaunchShape {
-        let max_output_columns_per_block = PROJECTION_ROWS_KERNEL_WARPS;
-        let output_column_count = output_column_count.get();
-        let output_columns_per_block = if output_column_count < max_output_columns_per_block {
-            output_column_count
-        } else {
-            max_output_columns_per_block
-        };
-
-        FixedLaunchShape {
-            block_count_y: output_column_count.div_ceil(output_columns_per_block),
-            threads_per_block: output_columns_per_block.saturating_mul(THREADS_PER_WARP),
-            row_tiling,
-        }
-    }
-
-    const fn planned_rows_or_row_tiles_launch(
-        fixed_shape: FixedLaunchShape,
-        row_count: NonZeroU32,
-        rows_kernel: DenseProjectionKernel,
-        row_tiles_kernel: DenseProjectionKernel,
-    ) -> PlannedKernelLaunch<DenseProjectionKernel> {
-        match fixed_shape.row_tiling {
-            RowTiling::Available { column_block_count }
-                if row_count.get().saturating_mul(column_block_count)
-                    > PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS =>
-            {
-                PlannedKernelLaunch {
-                    kernel: row_tiles_kernel,
-                    shape: GridAndBlockDimensions {
-                        block_count_x: row_count.get().div_ceil(PROJECTION_TILE.rows),
-                        block_count_y: column_block_count,
-                        threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
-                    },
-                }
-            }
-            RowTiling::Available { .. } | RowTiling::Unavailable => fixed_shape.planned_launch(
-                rows_kernel,
-                row_count
-                    .get()
-                    .div_ceil(PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP),
-            ),
         }
     }
 }

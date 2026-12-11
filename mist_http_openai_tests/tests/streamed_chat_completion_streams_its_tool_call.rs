@@ -18,7 +18,7 @@ async fn streamed_chat_completion_streams_its_tool_call() {
             "temperature": 2.0,
             "top_p": 1.0,
             "top_k": 272,
-            "seed": 38,
+            "seed": 12,
             "stream": true,
             "thinking": "disabled",
             "tools": [{
@@ -57,7 +57,7 @@ async fn streamed_chat_completion_streams_its_tool_call() {
                 "index": 0,
                 "type": "function",
                 "id": "call_1_0",
-                "function": {"name": "w", "arguments": "{\"d\":2}"}
+                "function": {"name": "w", "arguments": "{\"d\":3}"}
             }]])),
             Some(json!("tool_calls")),
             Some(json!(true)),

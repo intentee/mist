@@ -19,8 +19,4 @@ pub enum CheckpointLocationError {
     CheckpointPathNotAFile { path: PathBuf },
     #[error("two files of the checkpoint are declared at {path_in_checkpoint}")]
     PathInCheckpointDeclaredTwice { path_in_checkpoint: &'static str },
-    #[error(
-        "a quantized checkpoint is never looked for in the Hugging Face cache; pass the directory `mist quantize` writes as `--checkpoint-directory`"
-    )]
-    QuantizedCheckpointGivenHuggingFaceCacheLocation,
 }
