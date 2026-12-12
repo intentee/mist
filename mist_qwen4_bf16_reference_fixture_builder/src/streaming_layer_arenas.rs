@@ -6,6 +6,9 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_qwen4_sparse_attention_kernels::constants::{
+    QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K, QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS,
+};
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -430,6 +433,7 @@ struct PlannedWorkspace {
     qsa_index_q: PackedSlice,
     qsa_selected_counts: PackedSlice,
     qsa_selected_indices: PackedSlice,
+    qsa_split_k_scratch: PackedSlice,
     qsa_attn_out: PackedSlice,
     ws_moe_router_logits: PackedSlice,
     ws_moe_token_experts: PackedSlice,
@@ -525,6 +529,15 @@ impl PlannedWorkspace {
             qsa_index_q: packer.reserve(&[tokens, indexer_query_width], 2),
             qsa_selected_counts: packer.reserve(&[tokens], 4),
             qsa_selected_indices: packer.reserve(&[tokens, qsa_budget], 4),
+            qsa_split_k_scratch: packer.reserve(
+                &[
+                    tokens,
+                    dims.full_attention_query_head_count.get(),
+                    QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K,
+                    QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS,
+                ],
+                4,
+            ),
             qsa_attn_out: packer.reserve(&[tokens, qsa_q_w], 2),
             ws_moe_router_logits: packer.reserve(&[tokens, experts], 4),
             ws_moe_token_experts: packer.reserve(&[assignments], 4),
@@ -594,6 +607,7 @@ impl PlannedWorkspace {
             qsa_index_q: ArenaPacker::carve(arena, self.qsa_index_q)?,
             qsa_selected_counts: ArenaPacker::carve(arena, self.qsa_selected_counts)?,
             qsa_selected_indices: ArenaPacker::carve(arena, self.qsa_selected_indices)?,
+            qsa_split_k_scratch: ArenaPacker::carve(arena, self.qsa_split_k_scratch)?,
             qsa_attn_out: ArenaPacker::carve(arena, self.qsa_attn_out)?,
             ws_moe_router_logits: ArenaPacker::carve(arena, self.ws_moe_router_logits)?,
             ws_moe_token_experts: ArenaPacker::carve(arena, self.ws_moe_token_experts)?,
@@ -732,6 +746,7 @@ pub struct WorkspaceRegions {
     pub qsa_index_q: CudaDeviceRegion,
     pub qsa_selected_counts: CudaDeviceRegion,
     pub qsa_selected_indices: CudaDeviceRegion,
+    pub qsa_split_k_scratch: CudaDeviceRegion,
     pub qsa_attn_out: CudaDeviceRegion,
     pub ws_moe_router_logits: CudaDeviceRegion,
     pub ws_moe_token_experts: CudaDeviceRegion,

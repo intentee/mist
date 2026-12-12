@@ -45,6 +45,7 @@ pub struct StepWorkspaceRegions {
     pub qsa_index_q: CudaDeviceRegion,
     pub qsa_selected_counts: CudaDeviceRegion,
     pub qsa_selected_indices: CudaDeviceRegion,
+    pub qsa_split_k_scratch: CudaDeviceRegion,
     pub qsa_attn_out: CudaDeviceRegion,
     pub moe_router_logits: CudaDeviceRegion,
     pub moe_token_experts: CudaDeviceRegion,

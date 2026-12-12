@@ -5,12 +5,14 @@ use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 
 use crate::qwen4_sparse_attention_kernel_build_script_error::Qwen4SparseAttentionKernelBuildScriptError;
 
-const KERNEL_NAMES: [&str; 5] = [
+const KERNEL_NAMES: [&str; 7] = [
     "qwen4_qsa_compress_index_keys",
     "qwen4_qsa_prep_qkv_and_write_kv_pages",
     "qwen4_qsa_prepare_index_queries",
     "qwen4_qsa_score_and_select_groups",
     "qwen4_qsa_sparse_attend_and_gate",
+    "qwen4_qsa_sparse_attend_gqa8_split_k",
+    "qwen4_qsa_sparse_attend_split_k_reduce",
 ];
 
 pub struct Qwen4SparseAttentionKernelCubins {

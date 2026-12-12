@@ -11,6 +11,8 @@ use mist_cuda_driver_api::cuda_pinned_host_allocation::CudaPinnedHostAllocation;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_qwen4_sparse_attention_kernels::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K;
+use mist_cuda_qwen4_sparse_attention_kernels::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
@@ -424,6 +426,15 @@ fn plan_workspace_attention(
         qsa_index_q: builder.reserve_elements(&[tokens, qsa_index_query_width], size_of::<u16>()),
         qsa_selected_counts: builder.reserve_elements(&[tokens], size_of::<u32>()),
         qsa_selected_indices: builder.reserve_elements(&[tokens, qsa_budget], size_of::<u32>()),
+        qsa_split_k_scratch: builder.reserve_elements(
+            &[
+                tokens,
+                dimensions.full_attention_query_head_count.get(),
+                QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K,
+                QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS,
+            ],
+            size_of::<f32>(),
+        ),
         qsa_attn_out: builder.reserve_elements(&[tokens, qsa_q_w], size_of::<u16>()),
     }
 }
@@ -838,6 +849,7 @@ fn carve_workspace(
         qsa_index_q: c.carve(attn.qsa_index_q),
         qsa_selected_counts: c.carve(attn.qsa_selected_counts),
         qsa_selected_indices: c.carve(attn.qsa_selected_indices),
+        qsa_split_k_scratch: c.carve(attn.qsa_split_k_scratch),
         qsa_attn_out: c.carve(attn.qsa_attn_out),
         moe_router_logits: c.carve(moe.moe_router_logits),
         moe_token_experts: c.carve(moe.moe_token_experts),
@@ -985,6 +997,7 @@ struct WorkspaceAttentionPlan {
     qsa_index_q: ArenaSlicePlan,
     qsa_selected_counts: ArenaSlicePlan,
     qsa_selected_indices: ArenaSlicePlan,
+    qsa_split_k_scratch: ArenaSlicePlan,
     qsa_attn_out: ArenaSlicePlan,
 }
 

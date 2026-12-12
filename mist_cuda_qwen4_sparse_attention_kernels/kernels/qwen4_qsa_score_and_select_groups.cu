@@ -19,6 +19,12 @@ constexpr std::uint32_t selection_wave_size = mist::qsa_max_group_budget;
 constexpr std::uint32_t selection_merge_size = selection_wave_size * 2U;
 constexpr std::uint32_t invalid_group_index = 0xFFFFFFFFU;
 constexpr std::uint32_t bf16_per_uint4 = sizeof(uint4) / sizeof(__nv_bfloat16);
+constexpr std::size_t words_per_uint4 = sizeof(uint4) / sizeof(std::uint32_t);
+constexpr std::uint32_t coalesced_index_heads = 4U;
+constexpr std::uint32_t coalesced_index_head_dim = 128U;
+constexpr std::uint32_t lanes_per_coalesced_group = coalesced_index_head_dim / bf16_per_uint4;
+constexpr std::uint32_t lower_half_warp_mask = 0x0000FFFFU;
+constexpr std::uint32_t upper_half_warp_mask = 0xFFFF0000U;
 
 struct ScoredGroup {
     float score;
@@ -163,6 +169,87 @@ struct SelectionWaveBounds {
     std::uint32_t bounded_budget;
 };
 
+__device__ inline void unpack_uint4_bf16(const __nv_bfloat16* const source, float (&values)[bf16_per_uint4])
+{
+    uint4 raw {};
+    std::memcpy(&raw, __builtin_assume_aligned(source, sizeof(uint4)), sizeof(raw));
+    const std::uint32_t words[words_per_uint4] {raw.x, raw.y, raw.z, raw.w};
+
+#pragma unroll
+    for (std::size_t idx = 0U; idx < words_per_uint4; ++idx) {
+        values[idx * 2U] = mist::even_bf16_of_pair(words[idx]);
+        values[(idx * 2U) + 1U] = mist::odd_bf16_of_pair(words[idx]);
+    }
+}
+
+__device__ inline float subwarp16_sum(float value, const std::uint32_t subwarp_mask)
+{
+#pragma unroll
+    for (std::uint32_t delta = lanes_per_coalesced_group / 2U; delta > 0U; delta >>= 1U) {
+        value = __fadd_rn(
+            value,
+            __shfl_xor_sync(
+                subwarp_mask, value, static_cast<int>(delta), static_cast<int>(lanes_per_coalesced_group)));
+    }
+    return value;
+}
+
+__device__ inline void score_wave_coalesced_4x128(
+    const GroupScoringContext& ctx,
+    const __nv_bfloat16 (&query_shared)[mist::qsa_max_index_heads * mist::qsa_max_index_head_dim],
+    const SelectionWaveBounds bounds,
+    ScoredGroup (&merge_buffer)[selection_merge_size])
+{
+    const std::uint32_t tid = threadIdx.x;
+    const std::uint32_t subwarp = tid / lanes_per_coalesced_group;
+    const std::uint32_t sublane = tid % lanes_per_coalesced_group;
+    const std::uint32_t subwarp_mask = ((subwarp & 1U) == 0U) ? lower_half_warp_mask : upper_half_warp_mask;
+    const std::uint32_t subwarps_per_block = blockDim.x / lanes_per_coalesced_group;
+    const std::uint32_t lane_col = sublane * bf16_per_uint4;
+    const auto neg_inf = mist::Maximum::identity<float>();
+
+    float query_regs[coalesced_index_heads][bf16_per_uint4];
+#pragma unroll
+    for (std::uint32_t head = 0U; head < coalesced_index_heads; ++head) {
+        unpack_uint4_bf16(&query_shared[(head * coalesced_index_head_dim) + lane_col], query_regs[head]);
+    }
+
+    for (std::uint32_t local_idx = subwarp; local_idx < selection_wave_size; local_idx += subwarps_per_block) {
+        const std::uint32_t group_index = bounds.wave_start + local_idx;
+
+        if (group_index < bounds.complete_groups) {
+            const std::uint32_t physical_page =
+                ctx.page_tables[ctx.page_table_offset + (group_index / ctx.groups_per_page)];
+            const std::uint32_t group_in_page = group_index % ctx.groups_per_page;
+            const std::uint64_t key_base =
+                ((static_cast<std::uint64_t>(physical_page) * ctx.groups_per_page) + group_in_page) *
+                coalesced_index_head_dim;
+
+            float key_vals[bf16_per_uint4];
+            unpack_uint4_bf16(&ctx.compressed_key_pages[key_base + lane_col], key_vals);
+
+            float score_sum = 0.0F;
+#pragma unroll
+            for (const auto& query_head_regs : query_regs) {
+                float partial = 0.0F;
+#pragma unroll
+                for (std::uint32_t elem = 0U; elem < bf16_per_uint4; ++elem) {
+                    partial = __fmaf_rn(query_head_regs[elem], key_vals[elem], partial);
+                }
+                const float dot = subwarp16_sum(partial, subwarp_mask);
+                score_sum = __fadd_rn(score_sum, fmaxf(dot, 0.0F));
+            }
+
+            if (sublane == 0U) {
+                merge_buffer[selection_wave_size + local_idx] =
+                    ScoredGroup {__fdiv_rn(score_sum, ctx.score_divisor), group_index};
+            }
+        } else if (sublane == 0U) {
+            merge_buffer[selection_wave_size + local_idx] = ScoredGroup {neg_inf, invalid_group_index};
+        }
+    }
+}
+
 __device__ inline void score_and_merge_wave(
     const GroupScoringContext& ctx,
     const __nv_bfloat16 (&query_shared)[mist::qsa_max_index_heads * mist::qsa_max_index_head_dim],
@@ -171,13 +258,21 @@ __device__ inline void score_and_merge_wave(
 {
     const std::uint32_t tid = threadIdx.x;
     const auto neg_inf = mist::Maximum::identity<float>();
+    const bool use_coalesced =
+        ctx.index_n_heads == coalesced_index_heads &&
+        ctx.index_head_dim == coalesced_index_head_dim &&
+        mist::is_uint4_aligned(ctx.compressed_key_pages);
 
-    for (std::uint32_t local_idx = tid; local_idx < selection_wave_size; local_idx += blockDim.x) {
-        const std::uint32_t group_index = bounds.wave_start + local_idx;
+    if (use_coalesced) {
+        score_wave_coalesced_4x128(ctx, query_shared, bounds, merge_buffer);
+    } else {
+        for (std::uint32_t local_idx = tid; local_idx < selection_wave_size; local_idx += blockDim.x) {
+            const std::uint32_t group_index = bounds.wave_start + local_idx;
 
-        merge_buffer[selection_wave_size + local_idx] = group_index < bounds.complete_groups
-            ? ScoredGroup {score_one_group(ctx, query_shared, group_index), group_index}
-            : ScoredGroup {neg_inf, invalid_group_index};
+            merge_buffer[selection_wave_size + local_idx] = group_index < bounds.complete_groups
+                ? ScoredGroup {score_one_group(ctx, query_shared, group_index), group_index}
+                : ScoredGroup {neg_inf, invalid_group_index};
+        }
     }
     __syncthreads();
 

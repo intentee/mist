@@ -1162,6 +1162,7 @@ impl StreamingPass<'_> {
                     token_positions: arenas.state.token_positions,
                     selected_key_block_counts: arenas.ws.qsa_selected_counts,
                     selected_key_block_indices: arenas.ws.qsa_selected_indices,
+                    split_k_scratch: arenas.ws.qsa_split_k_scratch,
                     query_head_count: dims.full_attention_query_head_count,
                     kv_head_count: dims.full_attention_kv_head_count,
                     head_dim: dims.full_attention_head_dim,

@@ -4,9 +4,16 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
+use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_COMPRESS_RATIO;
+use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_HEAD_DIM;
+use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_HEADS_PER_KV;
+use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K;
+use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS;
 use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM;
 use crate::qwen4_sparse_attention_buffer_argument::Qwen4SparseAttentionBufferArgument;
 use crate::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
+
+const UINT4_ALIGNMENT_BYTES: u64 = 16;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SparseAttendAndGate {
@@ -19,6 +26,7 @@ pub struct SparseAttendAndGate {
     pub token_positions: CudaDeviceRegion,
     pub selected_key_block_counts: CudaDeviceRegion,
     pub selected_key_block_indices: CudaDeviceRegion,
+    pub split_k_scratch: CudaDeviceRegion,
     pub query_head_count: NonZeroU32,
     pub kv_head_count: NonZeroU32,
     pub head_dim: NonZeroU32,
@@ -31,6 +39,33 @@ pub struct SparseAttendAndGate {
 }
 
 impl SparseAttendAndGate {
+    pub(crate) fn uses_gqa8_split_k(&self) -> bool {
+        let heads_per_kv = self
+            .query_head_count
+            .get()
+            .checked_div(self.kv_head_count.get())
+            .unwrap_or(0);
+        heads_per_kv == QWEN4_SPARSE_ATTENTION_GQA8_HEADS_PER_KV
+            && self.head_dim.get() == QWEN4_SPARSE_ATTENTION_GQA8_HEAD_DIM
+            && self.compress_ratio.get() == QWEN4_SPARSE_ATTENTION_GQA8_COMPRESS_RATIO
+            && self
+                .prepared_queries
+                .device_pointer
+                .is_multiple_of(UINT4_ALIGNMENT_BYTES)
+            && self
+                .key_pages
+                .device_pointer
+                .is_multiple_of(UINT4_ALIGNMENT_BYTES)
+            && self
+                .value_pages
+                .device_pointer
+                .is_multiple_of(UINT4_ALIGNMENT_BYTES)
+            && self
+                .split_k_scratch
+                .device_pointer
+                .is_multiple_of(UINT4_ALIGNMENT_BYTES)
+    }
+
     pub(crate) fn validate(&self) -> Result<u32, Qwen4SparseAttentionKernelsError> {
         let total_heads = self
             .token_count
@@ -47,6 +82,26 @@ impl SparseAttendAndGate {
                 reason: "invalid sparse attention head or grid geometry",
             })?;
 
+        self.validate_buffers().map(|()| total_heads)
+    }
+
+    fn required_split_k_scratch_bytes(&self) -> Option<usize> {
+        if self.uses_gqa8_split_k() {
+            checked_region_byte_count(
+                &[
+                    self.token_count.get(),
+                    self.query_head_count.get(),
+                    QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K,
+                    QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS,
+                ],
+                size_of::<f32>(),
+            )
+        } else {
+            Some(0)
+        }
+    }
+
+    fn validate_buffers(&self) -> Result<(), Qwen4SparseAttentionKernelsError> {
         let tokens = self.token_count.get();
         let query_bytes = checked_region_byte_count(
             &[tokens, self.query_head_count.get(), self.head_dim.get()],
@@ -109,6 +164,11 @@ impl SparseAttendAndGate {
                 checked_region_byte_count(&[tokens, self.key_block_budget.get()], size_of::<u32>()),
             ),
             (
+                Qwen4SparseAttentionBufferArgument::SplitKScratch,
+                self.split_k_scratch,
+                self.required_split_k_scratch_bytes(),
+            ),
+            (
                 Qwen4SparseAttentionBufferArgument::AttentionOutput,
                 self.attention_output,
                 query_bytes,
@@ -126,6 +186,5 @@ impl SparseAttendAndGate {
                 .ensure_satisfied()
             })
             .map_err(Qwen4SparseAttentionKernelsError::BufferArgumentRejected)
-            .map(|()| total_heads)
     }
 }

@@ -38,6 +38,8 @@ qwen4_sparse_attention_kernel_family!([
     PrepareQkvAndWriteKvPages => "qwen4_qsa_prep_qkv_and_write_kv_pages",
     ScoreAndSelectKeyBlocks => "qwen4_qsa_score_and_select_groups",
     SparseAttendAndGate => "qwen4_qsa_sparse_attend_and_gate",
+    SparseAttendGqa8SplitK => "qwen4_qsa_sparse_attend_gqa8_split_k",
+    SparseAttendSplitKReduce => "qwen4_qsa_sparse_attend_split_k_reduce",
 ]);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,6 +49,8 @@ pub enum Qwen4SparseAttentionKernel {
     PrepareQkvAndWriteKvPages,
     ScoreAndSelectKeyBlocks,
     SparseAttendAndGate,
+    SparseAttendGqa8SplitK,
+    SparseAttendSplitKReduce,
 }
 
 #[cfg(test)]

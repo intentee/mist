@@ -1281,6 +1281,7 @@ impl ForwardContext<'_> {
                     token_positions: ws.metadata.token_positions,
                     selected_key_block_counts: ws.qsa_selected_counts,
                     selected_key_block_indices: ws.qsa_selected_indices,
+                    split_k_scratch: ws.qsa_split_k_scratch,
                     query_head_count: dims.full_attention_query_head_count,
                     kv_head_count: dims.full_attention_kv_head_count,
                     head_dim: dims.full_attention_head_dim,

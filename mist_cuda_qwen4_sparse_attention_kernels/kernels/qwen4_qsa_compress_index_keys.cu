@@ -76,6 +76,121 @@ __device__ inline void emit_compressed_group(
     __syncthreads();
 }
 
+struct SequenceCompressionContext {
+    std::uint32_t token_start;
+    std::uint32_t token_count;
+    std::uint32_t past_length;
+    std::uint32_t first_group;
+    std::uint32_t completed_groups;
+    std::uint32_t tail_length_before;
+    std::uint32_t tail_length_after;
+    std::uint32_t max_tail;
+    std::uint64_t qk_stride;
+    std::uint64_t k_column_offset;
+    std::uint64_t tail_slot_base;
+    const __nv_bfloat16* index_qk_rows;
+    __nv_bfloat16* compression_tail_states;
+};
+
+struct KeyColumnCoords {
+    std::uint32_t step;
+    std::uint32_t col;
+};
+
+__device__ inline __nv_bfloat16 load_sequence_key_column(
+    const SequenceCompressionContext& seq,
+    const KeyColumnCoords coords)
+{
+    const std::uint64_t token_base =
+        (static_cast<std::uint64_t>(seq.token_start + coords.step) * seq.qk_stride) + seq.k_column_offset;
+    return seq.index_qk_rows[token_base + coords.col];
+}
+
+__device__ inline void write_updated_tail_state(
+    const GroupCompressionConfig& config,
+    const SequenceCompressionContext& seq,
+    const __nv_bfloat16 (&old_tail)[mist::qsa_max_compress_ratio])
+{
+    const std::uint32_t col = threadIdx.x;
+
+    if (col >= config.index_head_dim) {
+        return;
+    }
+
+    const std::uint32_t new_tail_start_step = seq.token_count - seq.tail_length_after;
+
+    for (std::uint32_t idx = 0U; idx < seq.max_tail; ++idx) {
+        __nv_bfloat16 value = __float2bfloat16_rn(0.0F);
+
+        if (idx < seq.tail_length_after) {
+            if (seq.completed_groups == 0U) {
+                value = idx < seq.tail_length_before
+                    ? old_tail[idx]
+                    : load_sequence_key_column(seq, KeyColumnCoords {idx - seq.tail_length_before, col});
+            } else {
+                value = load_sequence_key_column(seq, KeyColumnCoords {new_tail_start_step + idx, col});
+            }
+        }
+        seq.compression_tail_states
+            [seq.tail_slot_base + (static_cast<std::uint64_t>(idx) * config.index_head_dim) + col] = value;
+    }
+}
+
+__device__ inline void compress_first_group_and_update_tail(
+    const GroupCompressionConfig& config,
+    const SequenceCompressionContext& seq,
+    mist::BlockReductionScratch<float>& warp_sums,
+    float (&group_key)[mist::qsa_max_index_head_dim])
+{
+    const std::uint32_t col = threadIdx.x;
+    __nv_bfloat16 old_tail[mist::qsa_max_compress_ratio] {};
+
+    if (col < config.index_head_dim) {
+        for (std::uint32_t idx = 0U; idx < seq.tail_length_before; ++idx) {
+            old_tail[idx] = seq.compression_tail_states
+                                [seq.tail_slot_base + (static_cast<std::uint64_t>(idx) * config.index_head_dim) + col];
+        }
+    }
+
+    if (seq.completed_groups > 0U) {
+        __nv_bfloat16 first_group_values[mist::qsa_max_compress_ratio] {};
+
+        if (col < config.index_head_dim) {
+            for (std::uint32_t idx = 0U; idx < config.compress_ratio; ++idx) {
+                first_group_values[idx] = idx < seq.tail_length_before
+                    ? old_tail[idx]
+                    : load_sequence_key_column(seq, KeyColumnCoords {idx - seq.tail_length_before, col});
+            }
+        }
+        emit_compressed_group(config, first_group_values, seq.first_group, warp_sums, group_key);
+    }
+
+    write_updated_tail_state(config, seq, old_tail);
+}
+
+__device__ inline void compress_independent_groups(
+    const GroupCompressionConfig& config,
+    const SequenceCompressionContext& seq,
+    const std::uint32_t first_local_group,
+    mist::BlockReductionScratch<float>& warp_sums,
+    float (&group_key)[mist::qsa_max_index_head_dim])
+{
+    const std::uint32_t col = threadIdx.x;
+
+    for (std::uint32_t local_group = first_local_group; local_group < seq.completed_groups; local_group += gridDim.y) {
+        const std::uint32_t group_index = seq.first_group + local_group;
+        const std::uint32_t first_step = (group_index * config.compress_ratio) - seq.past_length;
+        __nv_bfloat16 group_values[mist::qsa_max_compress_ratio] {};
+
+        if (col < config.index_head_dim) {
+            for (std::uint32_t idx = 0U; idx < config.compress_ratio; ++idx) {
+                group_values[idx] = load_sequence_key_column(seq, KeyColumnCoords {first_step + idx, col});
+            }
+        }
+        emit_compressed_group(config, group_values, group_index, warp_sums, group_key);
+    }
+}
+
 }
 
 extern "C" __global__ void qwen4_qsa_compress_index_keys(
@@ -106,7 +221,6 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
     __shared__ float group_key[mist::qsa_max_index_head_dim];
 
     const std::uint32_t sequence = blockIdx.x;
-    const std::uint32_t col = threadIdx.x;
 
     if (sequence >= sequence_count.value || index_head_dim.value == 0U ||
         index_head_dim.value > mist::qsa_max_index_head_dim || compress_ratio.value < 2U ||
@@ -122,12 +236,11 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
     }
 
     const std::uint32_t slot = sequence_slots.elements[sequence];
-    const std::uint32_t token_start = sequence_token_starts.elements[sequence];
     const std::uint32_t past_length = sequence_past_lengths.elements[sequence];
+    const std::uint32_t total_positions = past_length + token_count;
+    const std::uint32_t first_group = past_length / compress_ratio.value;
+    const std::uint32_t completed_groups = (total_positions / compress_ratio.value) - first_group;
     const std::uint32_t max_tail = compress_ratio.value - 1U;
-    const std::uint64_t qk_stride = static_cast<std::uint64_t>(index_n_heads.value + 1U) * index_head_dim.value;
-    const std::uint64_t k_column_offset = static_cast<std::uint64_t>(index_n_heads.value) * index_head_dim.value;
-    const std::uint64_t tail_slot_base = static_cast<std::uint64_t>(slot) * max_tail * index_head_dim.value;
     const GroupCompressionConfig config {
         index_head_dim.value,
         rotary_dim.value,
@@ -140,37 +253,26 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
         page_tables.elements,
         compressed_key_pages.elements,
     };
+    const SequenceCompressionContext seq {
+        sequence_token_starts.elements[sequence],
+        token_count,
+        past_length,
+        first_group,
+        completed_groups,
+        past_length % compress_ratio.value,
+        total_positions % compress_ratio.value,
+        max_tail,
+        static_cast<std::uint64_t>(index_n_heads.value + 1U) * index_head_dim.value,
+        static_cast<std::uint64_t>(index_n_heads.value) * index_head_dim.value,
+        static_cast<std::uint64_t>(slot) * max_tail * index_head_dim.value,
+        index_qk_rows.elements,
+        compression_tail_states.elements,
+    };
 
-    __nv_bfloat16 tail_values[mist::qsa_max_compress_ratio] {};
-    std::uint32_t tail_length = past_length % compress_ratio.value;
-
-    if (col < index_head_dim.value) {
-        for (std::uint32_t idx = 0U; idx < tail_length; ++idx) {
-            tail_values[idx] =
-                compression_tail_states.elements[tail_slot_base + (static_cast<std::uint64_t>(idx) * index_head_dim.value) + col];
-        }
-    }
-
-    for (std::uint32_t step = 0U; step < token_count; ++step) {
-        const std::uint32_t position = past_length + step;
-        const std::uint64_t token_base =
-            (static_cast<std::uint64_t>(token_start + step) * qk_stride) + k_column_offset;
-
-        if (col < index_head_dim.value) {
-            tail_values[tail_length] = index_qk_rows.elements[token_base + col];
-        }
-        ++tail_length;
-
-        if (tail_length == compress_ratio.value) {
-            emit_compressed_group(config, tail_values, position / compress_ratio.value, warp_sums, group_key);
-            tail_length = 0U;
-        }
-    }
-
-    if (col < index_head_dim.value) {
-        for (std::uint32_t idx = 0U; idx < max_tail; ++idx) {
-            compression_tail_states.elements[tail_slot_base + (static_cast<std::uint64_t>(idx) * index_head_dim.value) + col] =
-                idx < tail_length ? tail_values[idx] : __float2bfloat16_rn(0.0F);
-        }
+    if (blockIdx.y == 0U) {
+        compress_first_group_and_update_tail(config, seq, warp_sums, group_key);
+        compress_independent_groups(config, seq, gridDim.y, warp_sums, group_key);
+    } else {
+        compress_independent_groups(config, seq, blockIdx.y, warp_sums, group_key);
     }
 }
