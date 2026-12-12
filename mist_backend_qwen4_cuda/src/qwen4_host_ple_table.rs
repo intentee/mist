@@ -341,7 +341,7 @@ impl Qwen4HostPleTable {
         }
     }
 
-    pub const fn total_pinned_bytes(&self) -> u64 {
+    pub fn total_pinned_bytes(&self) -> u64 {
         match &self.storage {
             HostPleStorage::Fp8(table) => table.total_pinned_bytes() as u64,
             HostPleStorage::Bf16(table) => table.pinned_memory.byte_count() as u64,

@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+mod abandoning_generation_while_previous_step_events_are_buffered_flushes_cleanly;
 mod dropped_engine_thread_stops_its_engine;
 mod dropped_generation_receiver_cancels_in_flight_generation;
 mod engine_thread_awaited_until_ready_is_ready;

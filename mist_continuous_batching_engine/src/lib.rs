@@ -22,6 +22,7 @@ pub mod log_probability_request;
 mod model_logits;
 pub mod output_constraint;
 pub mod output_token;
+pub mod pending_engine_step;
 mod pending_sequence;
 mod planned_state_snapshot;
 mod preempted_generation;

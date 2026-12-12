@@ -11,6 +11,9 @@ use mist_cuda_driver_api::cuda_pinned_host_allocation::CudaPinnedHostAllocation;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_logit_sampling_kernels::constants::ROW_SAMPLING_CONFIG_BYTE_COUNT;
+use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT;
+use mist_cuda_logit_sampling_kernels::row_sampling_config::RowSamplingConfig;
 use mist_cuda_qwen4_sparse_attention_kernels::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K;
 use mist_cuda_qwen4_sparse_attention_kernels::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
@@ -18,6 +21,7 @@ use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
+use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 
 use crate::arena_builder::ArenaBuilder;
 use crate::arena_carver::ArenaCarver;
@@ -28,6 +32,9 @@ use crate::qsa_layer_kv_pages::QsaLayerKvPages;
 use crate::qwen4_backend_capacity::Qwen4BackendCapacity;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
+use crate::readout_destination::ReadoutDestination;
+use crate::readout_target::ReadoutTarget;
+use crate::round_readout_kind::RoundReadoutKind;
 use crate::step_metadata_device_regions::StepMetadataDeviceRegions;
 use crate::step_workspace_regions::StepWorkspaceRegions;
 
@@ -49,9 +56,10 @@ fn plan_kv_pool(
     builder: &mut ArenaBuilder,
     dimensions: &Qwen4ModelDimensions,
     capacity: &Qwen4BackendCapacity,
+    total_kv_pages: NonZeroU32,
 ) -> Result<KvPoolPlan, Qwen4CudaBackendError> {
     let qsa_layers = dimensions.qsa_layer_count();
-    let pages = capacity.kv_page_count.get();
+    let pages = total_kv_pages.get();
     let kv_heads = dimensions.full_attention_kv_head_count.get();
     let tokens_per_page = capacity.tokens_per_kv_page.get();
     let head_dim = dimensions.full_attention_head_dim.get();
@@ -307,7 +315,8 @@ fn plan_workspace_metadata(
     let token_ids = builder.reserve_elements(&[tokens], size_of::<u32>());
     let token_positions = builder.reserve_elements(&[tokens], size_of::<u32>());
     let token_page_table_offsets = builder.reserve_elements(&[tokens], size_of::<u32>());
-    let page_tables = builder.reserve_elements(&[sequences, pages_per_seq], size_of::<u32>());
+    let page_table_words = sequences.saturating_mul(pages_per_seq).saturating_add(1);
+    let page_tables = builder.reserve_elements(&[page_table_words], size_of::<u32>());
     let sequence_slots = builder.reserve_elements(&[sequences], size_of::<u32>());
     let sequence_token_starts = builder.reserve_elements(&[sequences], size_of::<u32>());
     let sequence_token_counts = builder.reserve_elements(&[sequences], size_of::<u32>());
@@ -534,27 +543,71 @@ fn plan_workspace_moe_and_readout(
                 logits_f32: builder.reserve_elements(&[readout_rows, vocab], size_of::<f32>()),
                 highest_logits: builder
                     .reserve_elements(&[readout_rows], HighestVocabularyLogitRow::row_byte_count()),
+                sampling_row_allowed_bitmasks: builder
+                    .reserve_elements(&[readout_rows, vocab_bit_words], size_of::<u32>()),
+                sampling_row_disallowed_token_ids: builder.reserve_elements(
+                    &[readout_rows.saturating_mul(64).max(4_096)],
+                    size_of::<u32>(),
+                ),
+                sampling_row_configs: builder
+                    .reserve_elements(&[readout_rows], ROW_SAMPLING_CONFIG_BYTE_COUNT),
+                sampled_logit_records: builder
+                    .reserve_elements(&[readout_rows], SAMPLED_LOGIT_RECORD_BYTE_COUNT),
                 vocabulary_token_bits: builder
                     .reserve_elements(&[vocab_bit_words], size_of::<u32>()),
             }
         })
 }
 
+fn plan_pool_counts(
+    &Qwen4BackendCapacity {
+        kv_page_count,
+        recurrent_state_slot_count,
+        recurrent_state_snapshot_slot_count,
+        ..
+    }: &Qwen4BackendCapacity,
+) -> Result<PoolSlotCounts, Qwen4CudaBackendError> {
+    kv_page_count
+        .get()
+        .checked_add(1)
+        .and_then(NonZeroU32::new)
+        .zip(
+            recurrent_state_slot_count
+                .get()
+                .checked_add(1)
+                .and_then(NonZeroU32::new),
+        )
+        .and_then(|(total_kv_pages, total_active_slots)| {
+            total_active_slots
+                .get()
+                .checked_add(recurrent_state_snapshot_slot_count)
+                .and_then(NonZeroU32::new)
+                .map(|recurrent_slots| PoolSlotCounts {
+                    kv_pages: total_kv_pages,
+                    active_slots: total_active_slots,
+                    recurrent_slots,
+                })
+        })
+        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+}
+
 fn plan_all_pools(
     dimensions: &Qwen4ModelDimensions,
     capacity: &Qwen4BackendCapacity,
 ) -> Result<AllPoolsPlan, Qwen4CudaBackendError> {
-    capacity
-        .total_recurrent_slots()
-        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-        .and_then(|total_slots| {
+    plan_pool_counts(capacity).and_then(
+        |PoolSlotCounts {
+             kv_pages: total_kv_pages,
+             active_slots: total_active_slots,
+             recurrent_slots: total_slots,
+         }| {
             let mut builder = ArenaBuilder::default();
-            plan_kv_pool(&mut builder, dimensions, capacity).and_then(|kv| {
+            plan_kv_pool(&mut builder, dimensions, capacity, total_kv_pages).and_then(|kv| {
                 plan_gdn_slot_layout(dimensions).and_then(|gdn_layout| {
                     plan_recurrent_pool(
                         &mut builder,
                         dimensions,
-                        capacity.recurrent_state_slot_count,
+                        total_active_slots,
                         capacity.recurrent_state_snapshot_slot_count,
                         total_slots,
                         &gdn_layout,
@@ -565,47 +618,64 @@ fn plan_all_pools(
                             capacity,
                             gdn_layout.fragments_per_slot,
                         );
-                        let attention =
-                            plan_workspace_attention(&mut builder, dimensions, capacity);
+                        let attention = plan_workspace_attention(&mut builder, dimensions, capacity);
                         plan_workspace_moe_and_readout(&mut builder, dimensions, capacity).and_then(
                             |moe_readout| {
                                 let workspace_byte_count = moe_readout
-                                    .highest_logits
+                                    .sampled_logit_records
                                     .byte_offset
-                                    .saturating_add(moe_readout.highest_logits.byte_count)
+                                    .saturating_add(moe_readout.sampled_logit_records.byte_count)
                                     .saturating_sub(metadata.token_ids.byte_offset);
+                                let sampling_upload_bytes = moe_readout
+                                    .sampling_row_allowed_bitmasks
+                                    .byte_count
+                                    .saturating_add(
+                                        moe_readout.sampling_row_disallowed_token_ids.byte_count,
+                                    )
+                                    .saturating_add(moe_readout.sampling_row_configs.byte_count);
                                 let readout_bytes = moe_readout
                                     .logits_f32
                                     .byte_count
-                                    .max(moe_readout.highest_logits.byte_count);
-                                builder.total_bytes().and_then(|total_device_bytes| {
-                                    metadata
-                                        .metadata_bytes
-                                        .checked_next_multiple_of(256)
-                                        .and_then(|readout_offset| {
-                                            readout_offset
-                                                .checked_add(readout_bytes)
-                                                .and_then(NonZeroUsize::new)
-                                                .map(|total| (readout_offset, total))
+                                    .max(moe_readout.highest_logits.byte_count)
+                                    .max(moe_readout.sampled_logit_records.byte_count);
+                                metadata
+                                    .metadata_bytes
+                                    .checked_add(sampling_upload_bytes)
+                                    .and_then(|bytes| bytes.checked_next_multiple_of(256))
+                                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                    .and_then(|pinned_upload_slot_bytes| {
+                                        builder.total_bytes().and_then(|total_device_bytes| {
+                                            pinned_upload_slot_bytes
+                                                .checked_mul(2)
+                                                .and_then(|readout_offset| {
+                                                    readout_offset
+                                                        .checked_add(readout_bytes)
+                                                        .and_then(NonZeroUsize::new)
+                                                        .map(|total| (readout_offset, total))
+                                                })
+                                                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                                .map(|(pinned_readout_offset_bytes, pinned_total_bytes)| {
+                                                    AllPoolsPlan {
+                                                        total_device_bytes,
+                                                        workspace_byte_count,
+                                                        total_kv_pages,
+                                                        total_active_slots,
+                                                        total_recurrent_slots: total_slots,
+                                                        pinned_upload_slot_bytes,
+                                                        pinned_readout_offset_bytes,
+                                                        pinned_total_bytes,
+                                                        kv,
+                                                        recurrent,
+                                                        gdn_layout,
+                                                        workspace: WorkspacePlan {
+                                                            metadata,
+                                                            attention,
+                                                            moe_readout,
+                                                        },
+                                                    }
+                                                })
                                         })
-                                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                        .map(|(pinned_readout_offset_bytes, pinned_total_bytes)| {
-                                            AllPoolsPlan {
-                                                total_device_bytes,
-                                                workspace_byte_count,
-                                                pinned_readout_offset_bytes,
-                                                pinned_total_bytes,
-                                                kv,
-                                                recurrent,
-                                                gdn_layout,
-                                                workspace: WorkspacePlan {
-                                                    metadata,
-                                                    attention,
-                                                    moe_readout,
-                                                },
-                                            }
-                                        })
-                                })
+                                    })
                             },
                         )
                     })
@@ -876,6 +946,10 @@ fn carve_workspace(
         readout_hidden: c.carve(moe.readout_hidden),
         logits_f32: c.carve(moe.logits_f32),
         highest_logits: c.carve(moe.highest_logits),
+        sampling_row_allowed_bitmasks: c.carve(moe.sampling_row_allowed_bitmasks),
+        sampling_row_disallowed_token_ids: c.carve(moe.sampling_row_disallowed_token_ids),
+        sampling_row_configs: c.carve(moe.sampling_row_configs),
+        sampled_logit_records: c.carve(moe.sampled_logit_records),
     };
     c.finish().map(|()| workspace)
 }
@@ -1027,6 +1101,10 @@ struct WorkspaceMoeAndReadoutPlan {
     readout_hidden: ArenaSlicePlan,
     logits_f32: ArenaSlicePlan,
     highest_logits: ArenaSlicePlan,
+    sampling_row_allowed_bitmasks: ArenaSlicePlan,
+    sampling_row_disallowed_token_ids: ArenaSlicePlan,
+    sampling_row_configs: ArenaSlicePlan,
+    sampled_logit_records: ArenaSlicePlan,
     vocabulary_token_bits: ArenaSlicePlan,
 }
 
@@ -1036,9 +1114,19 @@ struct WorkspacePlan {
     moe_readout: WorkspaceMoeAndReadoutPlan,
 }
 
+struct PoolSlotCounts {
+    kv_pages: NonZeroU32,
+    active_slots: NonZeroU32,
+    recurrent_slots: NonZeroU32,
+}
+
 struct AllPoolsPlan {
     total_device_bytes: usize,
     workspace_byte_count: usize,
+    total_kv_pages: NonZeroU32,
+    total_active_slots: NonZeroU32,
+    total_recurrent_slots: NonZeroU32,
+    pinned_upload_slot_bytes: usize,
     pinned_readout_offset_bytes: usize,
     pinned_total_bytes: NonZeroUsize,
     kv: KvPoolPlan,
@@ -1052,14 +1140,35 @@ struct MetadataUploadSlice<'slice> {
     region: CudaDeviceRegion,
 }
 
-/// Static dual-pool device memory, pre-sized step workspace, and pinned host staging
-/// for round metadata and logit readouts.
+struct MaskedRowBitmask<'slice> {
+    row_index: usize,
+    bit_words: &'slice [u32],
+}
+
+struct SamplingUploadArrays<'slice> {
+    configs: Vec<RowSamplingConfig>,
+    disallowed_words: Vec<u32>,
+    masked_rows: Vec<MaskedRowBitmask<'slice>>,
+}
+
+struct StagedRowBitmaskCopy {
+    host_offset: usize,
+    row_index: usize,
+}
+
+/// Static dual-pool device memory, pre-sized step workspace, and double-buffered pinned host staging
+/// for round metadata, GPU sampling parameters, and logit readouts.
 #[derive(Debug)]
 pub struct Qwen4DevicePools {
     device_allocation: CudaDeviceAllocation,
     workspace_byte_count: usize,
     pub pinned_host_staging: CudaPinnedHostAllocation,
     pub kv_layers: Vec<QsaLayerKvPages>,
+    pub total_kv_pages: NonZeroU32,
+    pub dummy_kv_page: u32,
+    pub total_active_slots: NonZeroU32,
+    pub total_recurrent_slots: NonZeroU32,
+    pub dummy_active_slot: u32,
     pub bytes_per_kv_page: NonZeroU64,
     pub active_gdn_slot_byte_count: usize,
     pub persistent_gdn_slot_byte_count: usize,
@@ -1073,9 +1182,11 @@ pub struct Qwen4DevicePools {
     pub qsa_tail_states: Vec<CudaDeviceRegion>,
     pub qsa_tail_slot_bytes: usize,
     pub vocabulary_token_bits: CudaDeviceRegion,
+    pub vocabulary_bitmask_words: usize,
     pub workspace: StepWorkspaceRegions,
-    pub pinned_metadata_capacity_bytes: usize,
+    pub pinned_upload_slot_bytes: usize,
     pub pinned_readout_offset_bytes: usize,
+    active_upload_slot: usize,
 }
 
 impl Qwen4DevicePools {
@@ -1085,6 +1196,8 @@ impl Qwen4DevicePools {
         capacity: &Qwen4BackendCapacity,
         vocabulary_token_ids: &AllowedTokenIdSet,
     ) -> Result<Self, Qwen4CudaBackendError> {
+        let vocabulary_bitmask_words =
+            dimensions.vocabulary_size.get().div_ceil(u32::BITS).max(1) as usize;
         plan_all_pools(dimensions, capacity).and_then(|plan| {
             CudaPinnedHostAllocation::new(device, plan.pinned_total_bytes)
                 .map_err(Qwen4CudaBackendError::CudaDriver)
@@ -1101,7 +1214,7 @@ impl Qwen4DevicePools {
                                         device,
                                         region,
                                         &plan,
-                                        capacity.recurrent_state_slot_count,
+                                        plan.total_active_slots,
                                         capacity.recurrent_state_snapshot_slot_count,
                                         vocabulary_token_ids,
                                         dimensions.vocabulary_size.get(),
@@ -1127,6 +1240,11 @@ impl Qwen4DevicePools {
                                     workspace_byte_count: plan.workspace_byte_count,
                                     pinned_host_staging,
                                     kv_layers,
+                                    total_kv_pages: plan.total_kv_pages,
+                                    dummy_kv_page: capacity.kv_page_count.get(),
+                                    total_active_slots: plan.total_active_slots,
+                                    total_recurrent_slots: plan.total_recurrent_slots,
+                                    dummy_active_slot: capacity.recurrent_state_slot_count.get(),
                                     bytes_per_kv_page: plan.kv.bytes_per_kv_page,
                                     active_gdn_slot_byte_count: plan.gdn_layout.gdn_slot_bytes,
                                     persistent_gdn_slot_byte_count: plan
@@ -1142,12 +1260,11 @@ impl Qwen4DevicePools {
                                     qsa_tail_states,
                                     qsa_tail_slot_bytes: plan.recurrent.qsa_tail_slot_bytes,
                                     vocabulary_token_bits,
+                                    vocabulary_bitmask_words,
                                     workspace,
-                                    pinned_metadata_capacity_bytes: plan
-                                        .workspace
-                                        .metadata
-                                        .metadata_bytes,
+                                    pinned_upload_slot_bytes: plan.pinned_upload_slot_bytes,
                                     pinned_readout_offset_bytes: plan.pinned_readout_offset_bytes,
+                                    active_upload_slot: 0,
                                 },
                             )
                         })
@@ -1197,13 +1314,20 @@ impl Qwen4DevicePools {
             .saturating_add(qsa_tail_total)
     }
 
-    /// Copies per-round `u32` metadata arrays into pinned host memory and queues async H2D copies on `stream`.
+    /// Copies per-round metadata and optional GPU sampling inputs into the active double-buffered
+    /// pinned host slot and queues asynchronous H2D copies on `stream`.
     pub fn upload_round_metadata_async(
         &mut self,
         device: &CudaDevice,
         stream: &CudaStream,
         round: &PreparedRound,
     ) -> Result<(), Qwen4CudaBackendError> {
+        let slot_base = self
+            .active_upload_slot
+            .saturating_mul(self.pinned_upload_slot_bytes);
+        self.active_upload_slot = usize::from(self.active_upload_slot == 0);
+        let slot_end = slot_base.saturating_add(self.pinned_upload_slot_bytes);
+
         let uploads = Self::metadata_upload_slices(self.workspace.metadata, round);
         let mut host_offsets = [0_usize; 12];
         let mut host_lengths = [0_usize; 12];
@@ -1211,7 +1335,7 @@ impl Qwen4DevicePools {
 
         self.pinned_host_staging
             .as_mut_slice()
-            .get_mut(..self.pinned_metadata_capacity_bytes)
+            .get_mut(slot_base..slot_end)
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|host_slice| {
                 uploads
@@ -1239,7 +1363,7 @@ impl Qwen4DevicePools {
                                             {
                                                 *chunk = word.to_le_bytes();
                                             }
-                                            *offset_slot = cursor;
+                                            *offset_slot = slot_base.saturating_add(cursor);
                                             *length_slot = byte_len;
                                             cursor = end;
                                         })
@@ -1270,10 +1394,104 @@ impl Qwen4DevicePools {
                         },
                     )
             })
+            .and_then(|()| {
+                if round.readout_kind == RoundReadoutKind::GpuSampled {
+                    self.upload_sampling_metadata_async(device, stream, round, slot_base, cursor)
+                } else {
+                    Ok(())
+                }
+            })
     }
 
     pub const fn workspace_bytes(&self) -> u64 {
         self.workspace_byte_count as u64
+    }
+
+    fn build_sampling_upload_arrays(
+        PreparedRound {
+            readout_row_indices,
+            readout_destinations,
+            ..
+        }: &PreparedRound,
+        max_disallowed_words: usize,
+    ) -> Result<SamplingUploadArrays<'_>, Qwen4CudaBackendError> {
+        let total_rows = readout_row_indices.len();
+        let mut configs = Vec::with_capacity(total_rows);
+        let mut disallowed_words: Vec<u32> = Vec::new();
+        let mut masked_rows: Vec<MaskedRowBitmask<'_>> = Vec::new();
+
+        readout_destinations
+            .iter()
+            .enumerate()
+            .try_for_each(
+                |(row_index, ReadoutDestination { target, .. })| match target {
+                    ReadoutTarget::HighestLogit | ReadoutTarget::FullLogits => {
+                        configs.push(RowSamplingConfig::greedy_dummy());
+                        Ok(())
+                    }
+                    ReadoutTarget::FilteredHighestLogit {
+                        disallowed_token_ids,
+                    } => u32::try_from(disallowed_words.len())
+                        .ok()
+                        .zip(u32::try_from(disallowed_token_ids.len()).ok())
+                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                        .map(|(offset, count)| {
+                            disallowed_words.extend(disallowed_token_ids.iter().copied());
+                            configs.push(RowSamplingConfig {
+                                mode: RowSamplingMode::Greedy,
+                                sequence_position: 0,
+                                has_allowed_bitmask: false,
+                                disallowed_offset: offset,
+                                disallowed_count: count,
+                            });
+                        }),
+                    ReadoutTarget::SampledToken {
+                        sampling,
+                        allowed_token_mask,
+                        disallowed_token_ids,
+                        sequence_position,
+                    } => u32::try_from(disallowed_words.len())
+                        .ok()
+                        .zip(u32::try_from(disallowed_token_ids.len()).ok())
+                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                        .map(|(offset, count)| {
+                            disallowed_words.extend(disallowed_token_ids.iter().copied());
+                            let has_mask = allowed_token_mask.as_ref().is_some_and(|mask| {
+                                masked_rows.push(MaskedRowBitmask {
+                                    row_index,
+                                    bit_words: &mask.bit_words,
+                                });
+                                true
+                            });
+                            configs.push(RowSamplingConfig {
+                                mode: *sampling,
+                                sequence_position: *sequence_position,
+                                has_allowed_bitmask: has_mask,
+                                disallowed_offset: offset,
+                                disallowed_count: count,
+                            });
+                        }),
+                },
+            )
+            .and_then(|()| {
+                while configs.len() < total_rows {
+                    configs.push(RowSamplingConfig::greedy_dummy());
+                }
+                if disallowed_words.is_empty() {
+                    disallowed_words.push(0);
+                }
+                if disallowed_words.len() > max_disallowed_words {
+                    Err(Qwen4CudaBackendError::InvalidStep {
+                        reason: "disallowed token count exceeds sampling buffer capacity",
+                    })
+                } else {
+                    Ok(SamplingUploadArrays {
+                        configs,
+                        disallowed_words,
+                        masked_rows,
+                    })
+                }
+            })
     }
 
     fn metadata_upload_slices(
@@ -1357,6 +1575,167 @@ impl Qwen4DevicePools {
                 region: readout_row_indices_region,
             },
         ]
+    }
+
+    fn stage_sampling_upload_bytes(
+        host_slice: &mut [u8],
+        slot_base: usize,
+        mut local_cursor: usize,
+        mask_bytes_per_row: usize,
+        SamplingUploadArrays {
+            configs,
+            disallowed_words,
+            masked_rows,
+        }: &SamplingUploadArrays<'_>,
+    ) -> Result<Vec<StagedRowBitmaskCopy>, Qwen4CudaBackendError> {
+        let configs_bytes_len = configs.len().saturating_mul(ROW_SAMPLING_CONFIG_BYTE_COUNT);
+        let disallowed_bytes_len = disallowed_words.len().saturating_mul(size_of::<u32>());
+        let mut mask_copies = Vec::with_capacity(masked_rows.len());
+
+        let configs_end = local_cursor.saturating_add(configs_bytes_len);
+        host_slice
+            .get_mut(local_cursor..configs_end)
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .map(|configs_dst| {
+                for (dst_chunk, config) in configs_dst
+                    .as_chunks_mut::<ROW_SAMPLING_CONFIG_BYTE_COUNT>()
+                    .0
+                    .iter_mut()
+                    .zip(configs)
+                {
+                    *dst_chunk = config.to_le_bytes();
+                }
+                local_cursor = configs_end;
+            })
+            .and_then(|()| {
+                let disallowed_end = local_cursor.saturating_add(disallowed_bytes_len);
+                host_slice
+                    .get_mut(local_cursor..disallowed_end)
+                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                    .map(|disallowed_dst| {
+                        for (dst_chunk, &word) in disallowed_dst
+                            .as_chunks_mut::<4>()
+                            .0
+                            .iter_mut()
+                            .zip(disallowed_words)
+                        {
+                            *dst_chunk = word.to_le_bytes();
+                        }
+                        local_cursor = disallowed_end;
+                    })
+            })
+            .and_then(|()| {
+                masked_rows.iter().try_for_each(
+                    |&MaskedRowBitmask {
+                         row_index,
+                         bit_words,
+                     }| {
+                        let mask_end = local_cursor.saturating_add(mask_bytes_per_row);
+                        host_slice
+                            .get_mut(local_cursor..mask_end)
+                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                            .map(|mask_dst| {
+                                mask_dst.fill(0);
+                                for (dst_chunk, &word) in
+                                    mask_dst.as_chunks_mut::<4>().0.iter_mut().zip(bit_words)
+                                {
+                                    *dst_chunk = word.to_le_bytes();
+                                }
+                                mask_copies.push(StagedRowBitmaskCopy {
+                                    host_offset: slot_base.saturating_add(local_cursor),
+                                    row_index,
+                                });
+                                local_cursor = mask_end;
+                            })
+                    },
+                )
+            })
+            .map(|()| mask_copies)
+    }
+
+    fn upload_sampling_metadata_async(
+        &mut self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        round: &PreparedRound,
+        slot_base: usize,
+        local_cursor: usize,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let mask_bytes_per_row = self
+            .vocabulary_bitmask_words
+            .saturating_mul(size_of::<u32>());
+        let max_disallowed_words = self
+            .workspace
+            .sampling_row_disallowed_token_ids
+            .byte_count
+            .checked_div(size_of::<u32>())
+            .unwrap_or(0);
+        Self::build_sampling_upload_arrays(round, max_disallowed_words).and_then(|upload| {
+            let configs_bytes_len = upload
+                .configs
+                .len()
+                .saturating_mul(ROW_SAMPLING_CONFIG_BYTE_COUNT);
+            let disallowed_bytes_len = upload
+                .disallowed_words
+                .len()
+                .saturating_mul(size_of::<u32>());
+            let slot_end = slot_base.saturating_add(self.pinned_upload_slot_bytes);
+            let configs_host_offset = slot_base.saturating_add(local_cursor);
+            let disallowed_host_offset = configs_host_offset.saturating_add(configs_bytes_len);
+
+            self.pinned_host_staging
+                .as_mut_slice()
+                .get_mut(slot_base..slot_end)
+                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                .and_then(|host_slice| {
+                    Self::stage_sampling_upload_bytes(
+                        host_slice,
+                        slot_base,
+                        local_cursor,
+                        mask_bytes_per_row,
+                        &upload,
+                    )
+                })
+                .and_then(|mask_copies| {
+                    stream
+                        .copy_pinned_host_to_device_async(
+                            device,
+                            &self.pinned_host_staging,
+                            configs_host_offset,
+                            &self.workspace.sampling_row_configs,
+                            0,
+                            configs_bytes_len,
+                        )
+                        .and_then(|()| {
+                            stream.copy_pinned_host_to_device_async(
+                                device,
+                                &self.pinned_host_staging,
+                                disallowed_host_offset,
+                                &self.workspace.sampling_row_disallowed_token_ids,
+                                0,
+                                disallowed_bytes_len,
+                            )
+                        })
+                        .and_then(|()| {
+                            mask_copies.into_iter().try_for_each(
+                                |StagedRowBitmaskCopy {
+                                     host_offset,
+                                     row_index,
+                                 }| {
+                                    stream.copy_pinned_host_to_device_async(
+                                        device,
+                                        &self.pinned_host_staging,
+                                        host_offset,
+                                        &self.workspace.sampling_row_allowed_bitmasks,
+                                        row_index.saturating_mul(mask_bytes_per_row),
+                                        mask_bytes_per_row,
+                                    )
+                                },
+                            )
+                        })
+                        .map_err(Qwen4CudaBackendError::CudaDriver)
+                })
+        })
     }
 }
 

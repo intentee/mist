@@ -20,6 +20,7 @@ use crate::qwen4_backend_capacity::Qwen4BackendCapacity;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 use crate::readout_destination::ReadoutDestination;
+use crate::readout_target::ReadoutTarget;
 use crate::round_readout_kind::RoundReadoutKind;
 use crate::slot_preparation::SlotPreparation;
 use crate::slot_resident_state::SlotResidentState;
@@ -219,6 +220,37 @@ fn insert_gdn_chunk_cuts(first_new_token_position: u32, cut_points: &mut BTreeSe
     }
 }
 
+fn segment_readout(readout: &SequenceReadout, is_last: bool) -> SequenceReadout {
+    match readout {
+        SequenceReadout::EveryNewTokenLogits => SequenceReadout::EveryNewTokenLogits,
+        SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
+            disallowed_token_ids,
+        } if is_last => SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
+            disallowed_token_ids: Arc::clone(disallowed_token_ids),
+        },
+        SequenceReadout::LastNewTokenHighestVocabularyLogit if is_last => {
+            SequenceReadout::LastNewTokenHighestVocabularyLogit
+        }
+        SequenceReadout::LastNewTokenSampled {
+            sampling,
+            allowed_token_mask,
+            disallowed_token_ids,
+            sequence_position,
+        } if is_last => SequenceReadout::LastNewTokenSampled {
+            sampling: *sampling,
+            allowed_token_mask: allowed_token_mask.as_ref().map(Arc::clone),
+            disallowed_token_ids: Arc::clone(disallowed_token_ids),
+            sequence_position: *sequence_position,
+        },
+        SequenceReadout::LastNewTokenLogits if is_last => SequenceReadout::LastNewTokenLogits,
+        SequenceReadout::Nothing
+        | SequenceReadout::LastNewTokenFilteredArgmaxAndLogit { .. }
+        | SequenceReadout::LastNewTokenHighestVocabularyLogit
+        | SequenceReadout::LastNewTokenSampled { .. }
+        | SequenceReadout::LastNewTokenLogits => SequenceReadout::Nothing,
+    }
+}
+
 fn split_sequence(
     step_sequence_index: usize,
     sequence: &ScheduledSequence,
@@ -267,34 +299,7 @@ fn split_sequence(
                                 reason: "segment slice out of bounds",
                             })
                             .map(|token_slice| {
-                                let readout = match &sequence.readout {
-                                    SequenceReadout::EveryNewTokenLogits => {
-                                        SequenceReadout::EveryNewTokenLogits
-                                    }
-                                    SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
-                                        disallowed_token_ids,
-                                    } if is_last => {
-                                        SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
-                                            disallowed_token_ids: Arc::clone(disallowed_token_ids),
-                                        }
-                                    }
-                                    SequenceReadout::LastNewTokenHighestVocabularyLogit
-                                        if is_last =>
-                                    {
-                                        SequenceReadout::LastNewTokenHighestVocabularyLogit
-                                    }
-                                    SequenceReadout::LastNewTokenLogits if is_last => {
-                                        SequenceReadout::LastNewTokenLogits
-                                    }
-                                    SequenceReadout::Nothing
-                                    | SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
-                                        ..
-                                    }
-                                    | SequenceReadout::LastNewTokenHighestVocabularyLogit
-                                    | SequenceReadout::LastNewTokenLogits => {
-                                        SequenceReadout::Nothing
-                                    }
-                                };
+                                let readout = segment_readout(&sequence.readout, is_last);
                                 let segment_saves: Vec<u32> = saves_by_cut
                                     .iter()
                                     .filter_map(
@@ -601,15 +606,16 @@ impl RoundAccumulators {
             SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                 disallowed_token_ids,
             } => {
-                if self.readout_kind == RoundReadoutKind::None {
-                    self.readout_kind = RoundReadoutKind::HighestLogit;
+                if self.readout_kind != RoundReadoutKind::FullLogits {
+                    self.readout_kind = RoundReadoutKind::GpuSampled;
                 }
                 let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
                 self.readout_row_indices.push(last_row);
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
-                    return_full_logits: false,
-                    disallowed_token_ids: Some(Arc::clone(disallowed_token_ids)),
+                    target: ReadoutTarget::FilteredHighestLogit {
+                        disallowed_token_ids: Arc::clone(disallowed_token_ids),
+                    },
                 });
             }
             SequenceReadout::LastNewTokenHighestVocabularyLogit => {
@@ -620,8 +626,28 @@ impl RoundAccumulators {
                 self.readout_row_indices.push(last_row);
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
-                    return_full_logits: false,
-                    disallowed_token_ids: None,
+                    target: ReadoutTarget::HighestLogit,
+                });
+            }
+            SequenceReadout::LastNewTokenSampled {
+                sampling,
+                allowed_token_mask,
+                disallowed_token_ids,
+                sequence_position,
+            } => {
+                if self.readout_kind != RoundReadoutKind::FullLogits {
+                    self.readout_kind = RoundReadoutKind::GpuSampled;
+                }
+                let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
+                self.readout_row_indices.push(last_row);
+                self.readout_destinations.push(ReadoutDestination {
+                    step_sequence_index,
+                    target: ReadoutTarget::SampledToken {
+                        sampling: *sampling,
+                        allowed_token_mask: allowed_token_mask.as_ref().map(Arc::clone),
+                        disallowed_token_ids: Arc::clone(disallowed_token_ids),
+                        sequence_position: *sequence_position,
+                    },
                 });
             }
             SequenceReadout::LastNewTokenLogits => {
@@ -630,8 +656,7 @@ impl RoundAccumulators {
                 self.readout_row_indices.push(last_row);
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
-                    return_full_logits: true,
-                    disallowed_token_ids: None,
+                    target: ReadoutTarget::FullLogits,
                 });
             }
             SequenceReadout::EveryNewTokenLogits => {
@@ -641,8 +666,7 @@ impl RoundAccumulators {
                         .push(token_start.saturating_add(offset));
                     self.readout_destinations.push(ReadoutDestination {
                         step_sequence_index,
-                        return_full_logits: true,
-                        disallowed_token_ids: None,
+                        target: ReadoutTarget::FullLogits,
                     });
                 }
             }

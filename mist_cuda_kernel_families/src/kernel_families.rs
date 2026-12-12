@@ -4,6 +4,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels::GatedDeltaRuleKernels;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels::LogitArgmaxKernels;
+use mist_cuda_logit_sampling_kernels::logit_sampling_kernels::LogitSamplingKernels;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels::Qwen4HyperConnectionKernels;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels::Qwen4MoeKernels;
@@ -33,6 +34,7 @@ pub struct KernelFamilies {
     embedding_lookup: EmbeddingLookupKernels,
     gated_delta_rule: GatedDeltaRuleKernels,
     logit_argmax: LogitArgmaxKernels,
+    logit_sampling: LogitSamplingKernels,
     normalization: NormalizationKernels,
     qwen4_hyper_connection: Qwen4HyperConnectionKernels,
     qwen4_moe: Qwen4MoeKernels,
@@ -56,6 +58,7 @@ impl KernelFamilies {
                 embedding_lookup,
                 gated_delta_rule,
                 logit_argmax,
+                logit_sampling,
                 normalization,
                 qwen4_hyper_connection,
                 qwen4_moe,
@@ -71,6 +74,7 @@ impl KernelFamilies {
                 normalization: NormalizationKernels => KernelFamiliesError::NormalizationKernelsNotLoaded,
                 swiglu: SwigluKernels => KernelFamiliesError::SwigluKernelsNotLoaded,
                 logit_argmax: LogitArgmaxKernels => KernelFamiliesError::LogitArgmaxKernelsNotLoaded,
+                logit_sampling: LogitSamplingKernels => KernelFamiliesError::LogitSamplingKernelsNotLoaded,
                 gated_delta_rule: GatedDeltaRuleKernels => KernelFamiliesError::GatedDeltaRuleKernelsNotLoaded,
                 routed_experts: RoutedExpertsKernels => KernelFamiliesError::RoutedExpertsKernelsNotLoaded,
                 qwen4_hyper_connection: Qwen4HyperConnectionKernels => KernelFamiliesError::Qwen4HyperConnectionKernelsNotLoaded,
@@ -109,6 +113,11 @@ impl KernelFamilies {
     #[must_use]
     pub const fn logit_argmax(&self) -> &LogitArgmaxKernels {
         &self.logit_argmax
+    }
+
+    #[must_use]
+    pub const fn logit_sampling(&self) -> &LogitSamplingKernels {
+        &self.logit_sampling
     }
 
     #[must_use]
@@ -157,6 +166,7 @@ impl KernelFamilies {
             embedding_lookup,
             gated_delta_rule,
             logit_argmax,
+            logit_sampling,
             normalization,
             qwen4_hyper_connection,
             qwen4_moe,
@@ -186,6 +196,9 @@ impl KernelFamilies {
             logit_argmax
                 .unload(&device)
                 .map_err(KernelFamiliesError::LogitArgmaxKernelsNotUnloaded),
+            logit_sampling
+                .unload(&device)
+                .map_err(KernelFamiliesError::LogitSamplingKernelsNotUnloaded),
             gated_delta_rule
                 .unload(&device)
                 .map_err(KernelFamiliesError::GatedDeltaRuleKernelsNotUnloaded),

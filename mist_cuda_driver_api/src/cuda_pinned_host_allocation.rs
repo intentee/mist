@@ -4,6 +4,9 @@ use std::mem::ManuallyDrop;
 use std::num::NonZeroUsize;
 use std::ptr;
 use std::slice;
+use std::sync::atomic::AtomicU8;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 use crate::cuda_device::CudaDevice;
 use crate::cuda_driver_error::CudaDriverError;
@@ -103,6 +106,48 @@ impl CudaPinnedHostAllocation {
                 unsafe { cu_mem_free_host(freed.pointer.cast()) },
                 CudaDriverError::PinnedHostMemoryNotFreed,
             )
+        })
+    }
+
+    /// Copies `source` into `self` at `byte_offset` using relaxed atomic stores so multiple
+    /// threads sharing an `Arc<Self>` can populate disjoint ranges concurrently without aliasing UB.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CudaDriverError::PinnedHostRangeOutOfBounds`] when `byte_offset + source.len()`
+    /// exceeds the allocation size.
+    pub fn write_disjoint_range(
+        &self,
+        byte_offset: usize,
+        source: &[u8],
+    ) -> Result<(), CudaDriverError> {
+        self.ensure_byte_range(byte_offset, source.len()).map(|()| {
+            let destination_ptr = unsafe { self.pointer.add(byte_offset) };
+            let atomic_bytes =
+                unsafe { slice::from_raw_parts(destination_ptr.cast::<AtomicU8>(), source.len()) };
+            let (prefix, middle, suffix) = unsafe { atomic_bytes.align_to::<AtomicU64>() };
+            let prefix_len = prefix.len();
+            let middle_bytes = middle.len().saturating_mul(size_of::<u64>());
+            let suffix_start = prefix_len.saturating_add(middle_bytes);
+
+            for (destination_byte, &source_byte) in prefix.iter().zip(source) {
+                destination_byte.store(source_byte, Ordering::Relaxed);
+            }
+            for (destination_word, &source_word) in middle.iter().zip(
+                source
+                    .get(prefix_len..)
+                    .unwrap_or_default()
+                    .as_chunks::<8>()
+                    .0,
+            ) {
+                destination_word.store(u64::from_le_bytes(source_word), Ordering::Relaxed);
+            }
+            for (destination_byte, &source_byte) in suffix
+                .iter()
+                .zip(source.get(suffix_start..).unwrap_or_default())
+            {
+                destination_byte.store(source_byte, Ordering::Relaxed);
+            }
         })
     }
 

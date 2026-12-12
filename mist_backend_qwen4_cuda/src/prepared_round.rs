@@ -1,5 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_gated_delta_rule_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_gated_delta_rule_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 
 use crate::readout_destination::ReadoutDestination;
@@ -31,4 +33,57 @@ pub struct PreparedRound {
     pub readout_row_indices: Vec<u32>,
     pub readout_destinations: Vec<ReadoutDestination>,
     pub readout_kind: RoundReadoutKind,
+}
+
+impl PreparedRound {
+    /// Pads an identity decode round up to `bucket_size` using `dummy_slot` and `dummy_kv_page`
+    /// so fixed bucketed CUDA graphs can replay without per-batch-size recapture.
+    /// Leaves `readout_destinations` unchanged so only real sequences are read back.
+    pub fn pad_for_decode_bucket(
+        &mut self,
+        bucket_size: NonZeroU32,
+        dummy_slot: u32,
+        dummy_kv_page: u32,
+    ) -> bool {
+        let actual = self.token_count.get();
+        let target = bucket_size.get();
+        if target <= actual {
+            return false;
+        }
+
+        let dummy_pt_offset = u32::try_from(self.page_tables.len()).unwrap_or(0);
+        self.page_tables.push(dummy_kv_page);
+
+        for padded_index in actual..target {
+            self.token_ids.push(0);
+            self.token_positions.push(0);
+            self.token_page_table_offsets.push(dummy_pt_offset);
+            self.sequence_slots.push(dummy_slot);
+            self.sequence_token_starts.push(padded_index);
+            self.sequence_token_counts.push(1);
+            self.sequence_past_lengths.push(0);
+            self.sequence_page_table_offsets.push(dummy_pt_offset);
+            self.ple_row_ids.push([0; PLE_NGRAM_HEAD_COUNT]);
+            self.readout_row_indices.push(padded_index);
+
+            for chunk in CausalConvolveChannels::token_chunks_of_segment(padded_index, 1) {
+                self.conv_token_chunks
+                    .extend_from_slice(&chunk.to_device_words());
+            }
+            for chunk in NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients::chunks_of_segment(
+                padded_index,
+                0,
+                1,
+            ) {
+                self.delta_rule_chunks
+                    .extend_from_slice(&chunk.to_device_words());
+            }
+        }
+
+        self.token_count = bucket_size;
+        self.sequence_count = bucket_size;
+        self.conv_chunk_count = bucket_size;
+        self.delta_rule_chunk_count = bucket_size;
+        true
+    }
 }

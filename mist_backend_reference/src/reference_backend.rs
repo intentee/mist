@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
@@ -14,7 +15,13 @@ use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_f64_transformer::reference_transformer::ReferenceTransformer;
+use mist_token_sampler::finite_logits::FiniteLogits;
+use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 use mist_token_sampler::highest_logit::HighestLogit;
+use mist_token_sampler::row_sampling_mode::RowSamplingMode;
+use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
+use mist_token_sampler::token_sampler::TokenSampler;
+use mist_token_sampler_top_k_top_p::top_k_top_p_sampler::TopKTopPSampler;
 
 use crate::kv_cell_location::KvCellLocation;
 use crate::reference_backend_error::ReferenceBackendError;
@@ -257,6 +264,7 @@ impl ReferenceBackend {
                 .map(|highest_vocabulary_logits| SequenceReadoutOutput {
                     vectors: Vec::new(),
                     highest_vocabulary_logits,
+                    sampled_token_logits: Vec::new(),
                 }),
             SequenceReadout::LastNewTokenHighestVocabularyLogit => last_new_token_logits()
                 .map(|logits| {
@@ -269,6 +277,29 @@ impl ReferenceBackend {
                 .map(|highest_vocabulary_logits| SequenceReadoutOutput {
                     vectors: Vec::new(),
                     highest_vocabulary_logits,
+                    sampled_token_logits: Vec::new(),
+                }),
+            SequenceReadout::LastNewTokenSampled {
+                sampling,
+                allowed_token_mask,
+                disallowed_token_ids,
+                sequence_position,
+            } => last_new_token_logits()
+                .map(|logits| {
+                    Self::sample_reference_logits(
+                        logits,
+                        vocabulary_token_ids,
+                        allowed_token_mask.as_deref(),
+                        disallowed_token_ids,
+                        *sampling,
+                        *sequence_position,
+                    )
+                })
+                .collect::<Result<Vec<SampledTokenLogit>, ReferenceBackendError>>()
+                .map(|sampled_token_logits| SequenceReadoutOutput {
+                    vectors: Vec::new(),
+                    highest_vocabulary_logits: Vec::new(),
+                    sampled_token_logits,
                 }),
             SequenceReadout::LastNewTokenLogits => {
                 Ok(Self::vectors_output(last_new_token_logits().collect()))
@@ -405,6 +436,45 @@ impl ReferenceBackend {
         )
     }
 
+    fn sample_reference_logits(
+        logits: Vec<f64>,
+        vocabulary_token_ids: &AllowedTokenIdSet,
+        allowed_token_mask: Option<&AllowedTokenIdSet>,
+        disallowed_token_ids: &BTreeSet<u32>,
+        sampling: RowSamplingMode,
+        sequence_position: u32,
+    ) -> Result<SampledTokenLogit, ReferenceBackendError> {
+        match FiniteLogits::new(logits) {
+            Err(FiniteLogitsError::NonFiniteLogit { token_id }) => {
+                Ok(SampledTokenLogit::NonFinite {
+                    lowest_non_finite_token_id: token_id,
+                })
+            }
+            Err(error) => Err(ReferenceBackendError::HighestVocabularyLogitNotFound(error)),
+            Ok(finite) => {
+                let retained = finite.retaining(|token_id| {
+                    vocabulary_token_ids.contains(token_id)
+                        && allowed_token_mask.is_none_or(|mask| mask.contains(token_id))
+                        && !disallowed_token_ids.contains(&token_id)
+                });
+                match retained {
+                    Err(FiniteLogitsError::NoAllowedTokenId) => {
+                        Ok(SampledTokenLogit::NoAllowedTokenId)
+                    }
+                    Err(error) => Err(ReferenceBackendError::HighestVocabularyLogitNotFound(error)),
+                    Ok(allowed) => match sampling {
+                        RowSamplingMode::Greedy => {
+                            Ok(SampledTokenLogit::Sampled(allowed.highest()))
+                        }
+                        RowSamplingMode::TopKTopP(spec) => Ok(SampledTokenLogit::Sampled(
+                            TopKTopPSampler::from_spec(spec).sample(&allowed, sequence_position),
+                        )),
+                    },
+                }
+            }
+        }
+    }
+
     fn save_snapshots(
         pages: &mut BTreeMap<u32, ReferencePage>,
         tokens: &[u32],
@@ -448,6 +518,7 @@ impl ReferenceBackend {
         SequenceReadoutOutput {
             vectors,
             highest_vocabulary_logits: Vec::new(),
+            sampled_token_logits: Vec::new(),
         }
     }
 
@@ -471,24 +542,32 @@ impl ReferenceBackend {
 
 impl Backend for ReferenceBackend {
     type Error = ReferenceBackendError;
+    type PendingStep = BackendStepOutput;
+
+    fn complete_step(
+        &mut self,
+        pending_step: Self::PendingStep,
+    ) -> Result<BackendStepOutput, Self::Error> {
+        Ok(pending_step)
+    }
 
     fn embedding_row_count(&self) -> u32 {
         self.embedding_row_count
     }
 
-    fn profile(&self) -> BackendProfile {
-        self.profile
-    }
-
-    fn run_step(
+    fn enqueue_step(
         &mut self,
         BackendStep { sequences }: &BackendStep,
-    ) -> Result<BackendStepOutput, Self::Error> {
+    ) -> Result<Self::PendingStep, Self::Error> {
         sequences
             .iter()
             .map(|sequence| self.run_sequence(sequence))
             .collect::<Result<Vec<SequenceReadoutOutput>, ReferenceBackendError>>()
             .map(|sequences| BackendStepOutput { sequences })
+    }
+
+    fn profile(&self) -> BackendProfile {
+        self.profile
     }
 
     fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {

@@ -14,6 +14,7 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_sampler::finite_logits::FiniteLogits;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 use mist_token_sampler::logits_with_log_normalizer::LogitsWithLogNormalizer;
+use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 use mist_token_sampler::sampler_logit_readout::SamplerLogitReadout;
 use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
@@ -43,7 +44,7 @@ use crate::sequence_step_plan::SequenceStepPlan;
 use crate::token_generation::TokenGeneration;
 use crate::token_sampling_outcome::TokenSamplingOutcome;
 
-pub struct AdmittedGeneration<TTokenConstraint> {
+pub struct AdmittedGeneration<TTokenConstraint: TokenConstraint> {
     pub generation_id: GenerationId,
     admitted_sequence_memory: AdmittedSequenceMemory,
     known_token_ids: Vec<u32>,
@@ -57,7 +58,7 @@ pub struct AdmittedGeneration<TTokenConstraint> {
     log_probability_request: LogProbabilityRequest,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     reported_grammar_capture_count: usize,
-    sampling_readout: SequenceReadout,
+    pending_constraint_error: Option<TTokenConstraint::Error>,
 }
 
 impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
@@ -75,7 +76,6 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             log_probability_request,
             vocabulary_token_ids,
             reported_grammar_capture_count,
-            sampling_readout,
         }: PreemptedGeneration<TTokenConstraint>,
         sequence_memory: SequenceMemory,
     ) -> Self {
@@ -93,7 +93,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             log_probability_request,
             vocabulary_token_ids,
             reported_grammar_capture_count,
-            sampling_readout,
+            pending_constraint_error: None,
         }
     }
 
@@ -112,13 +112,6 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         sequence_memory: SequenceMemory,
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     ) -> Self {
-        let sampling_readout = Self::sampling_readout(
-            sampler.logit_readout(),
-            log_probability_request,
-            &output_constraint,
-            &disallowed_token_ids,
-        );
-
         Self {
             generation_id,
             admitted_sequence_memory: AdmittedSequenceMemory::new(sequence_memory),
@@ -133,7 +126,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             log_probability_request,
             vocabulary_token_ids,
             reported_grammar_capture_count: 0,
-            sampling_readout,
+            pending_constraint_error: None,
         }
     }
 
@@ -196,7 +189,6 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 log_probability_request: self.log_probability_request,
                 vocabulary_token_ids: self.vocabulary_token_ids,
                 reported_grammar_capture_count: self.reported_grammar_capture_count,
-                sampling_readout: self.sampling_readout,
             }),
             releasable_memory,
             current_token_count,
@@ -208,7 +200,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     }
 
     pub fn plan_step<TBackendError: Error + 'static>(
-        &self,
+        &mut self,
         token_count: usize,
         tokens_per_kv_page: NonZeroUsize,
         state_snapshot_interval_tokens: NonZeroUsize,
@@ -217,18 +209,35 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         let token_span = self.admitted_sequence_memory.step_token_span(token_count);
         let prompt_last_full_page_tokens =
             (self.prompt_token_count / tokens_per_kv_page).saturating_mul(tokens_per_kv_page.get());
+        let needs_readout = token_span.next_cached_token_count == self.known_token_ids.len();
+        let known_token_ids = &self.known_token_ids;
+        let memory = &self.admitted_sequence_memory;
+        let sampler = &*self.sampler;
+        let log_probability_request = self.log_probability_request;
+        let disallowed_token_ids = &self.disallowed_token_ids;
+        let output_constraint = &mut self.output_constraint;
+        let pending_constraint_error = &mut self.pending_constraint_error;
 
-        self.admitted_sequence_memory.plan_step(
-            &self.known_token_ids,
+        memory.plan_step(
+            known_token_ids,
             AdmittedSequenceMemoryStep {
                 token_span,
                 prompt_last_full_page_tokens,
-                readout: if token_span.next_cached_token_count == self.known_token_ids.len() {
-                    self.sampling_readout.clone()
+                fork_snapshot_saves: Vec::new(),
+            },
+            |next_position| {
+                if needs_readout {
+                    Self::plan_sampling_readout(
+                        sampler,
+                        log_probability_request,
+                        disallowed_token_ids,
+                        output_constraint,
+                        pending_constraint_error,
+                        next_position,
+                    )
                 } else {
                     SequenceReadout::Nothing
-                },
-                fork_snapshot_saves: Vec::new(),
+                }
             },
             state_snapshot_interval_tokens,
             kv_memory,
@@ -260,10 +269,22 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         SequenceReadoutOutput {
             vectors,
             highest_vocabulary_logits,
+            sampled_token_logits,
         }: SequenceReadoutOutput,
         generation_events: &mut Vec<GenerationEvent<TTokenConstraint::Error>>,
     ) -> SequenceAdvance<Self> {
         let generation_id = self.generation_id;
+
+        if let Some(error) = self.pending_constraint_error.take() {
+            generation_events.push(GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Failed {
+                    failure: GenerationFailure::TokenConstraint(error),
+                },
+            });
+
+            return SequenceAdvance::Ended(self.admitted_sequence_memory.end());
+        }
 
         let Ok([model_logits]) = <[Result<ModelLogits, FiniteLogitsError>; 1]>::try_from(
             vectors
@@ -273,6 +294,11 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                     highest_logit
                         .into_finite_logits()
                         .map(ModelLogits::HighestVocabularyLogit)
+                }))
+                .chain(sampled_token_logits.into_iter().map(|sampled_logit| {
+                    sampled_logit
+                        .into_finite_logits()
+                        .map(ModelLogits::SampledToken)
                 }))
                 .collect::<Vec<Result<ModelLogits, FiniteLogitsError>>>(),
         ) else {
@@ -358,6 +384,50 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         }
     }
 
+    fn plan_sampling_readout(
+        sampler: &(dyn TokenSampler + Send),
+        log_probability_request: LogProbabilityRequest,
+        disallowed_token_ids: &Arc<BTreeSet<u32>>,
+        output_constraint: &mut OutputConstraint<TTokenConstraint>,
+        pending_constraint_error: &mut Option<TTokenConstraint::Error>,
+        sequence_position: u32,
+    ) -> SequenceReadout {
+        let sampling_mode = match (sampler.logit_readout(), log_probability_request) {
+            (SamplerLogitReadout::HighestAllowedLogit, LogProbabilityRequest::Omitted) => {
+                if matches!(output_constraint, OutputConstraint::Unconstrained)
+                    && disallowed_token_ids.is_empty()
+                {
+                    return SequenceReadout::LastNewTokenHighestVocabularyLogit;
+                }
+                RowSamplingMode::Greedy
+            }
+            (SamplerLogitReadout::TopKTopPSampled(spec), LogProbabilityRequest::Omitted) => {
+                RowSamplingMode::TopKTopP(spec)
+            }
+            _ => return SequenceReadout::LastNewTokenLogits,
+        };
+
+        let allowed_token_mask = match output_constraint {
+            OutputConstraint::Unconstrained => None,
+            OutputConstraint::Constrained { token_constraint } => {
+                match token_constraint.compute_allowed_token_ids() {
+                    Ok(allowed) => Some(Arc::new(allowed)),
+                    Err(error) => {
+                        *pending_constraint_error = Some(error);
+                        return SequenceReadout::Nothing;
+                    }
+                }
+            }
+        };
+
+        SequenceReadout::LastNewTokenSampled {
+            sampling: sampling_mode,
+            allowed_token_mask,
+            disallowed_token_ids: Arc::clone(disallowed_token_ids),
+            sequence_position,
+        }
+    }
+
     fn sample_next_token(
         &mut self,
         model_logits: &ModelLogits,
@@ -368,6 +438,14 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         let generated_token = match model_logits {
             ModelLogits::HighestVocabularyLogit(logits) => {
                 let sampled_token_logit = self.sampler.sample(logits, sampled_token_position);
+
+                Ok(GeneratedToken {
+                    token_id: sampled_token_logit.token_id,
+                    log_probabilities: self.log_probabilities_of(logits, sampled_token_logit),
+                })
+            }
+            ModelLogits::SampledToken(logits) => {
+                let sampled_token_logit = logits.first();
 
                 Ok(GeneratedToken {
                     token_id: sampled_token_logit.token_id,
@@ -429,12 +507,6 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
 
                 if self.single_use_token_ids.remove(&generated_token.token_id) {
                     Arc::make_mut(&mut self.disallowed_token_ids).insert(generated_token.token_id);
-                    self.sampling_readout = Self::sampling_readout(
-                        self.sampler.logit_readout(),
-                        self.log_probability_request,
-                        &self.output_constraint,
-                        &self.disallowed_token_ids,
-                    );
                 }
 
                 match &mut self.output_constraint {
@@ -457,29 +529,5 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             .map_or_else(TokenSamplingOutcome::Failed, |token_generation| {
                 TokenSamplingOutcome::Sampled { token_generation }
             })
-    }
-
-    fn sampling_readout(
-        logit_readout: SamplerLogitReadout,
-        log_probability_request: LogProbabilityRequest,
-        output_constraint: &OutputConstraint<TTokenConstraint>,
-        disallowed_token_ids: &Arc<BTreeSet<u32>>,
-    ) -> SequenceReadout {
-        match (logit_readout, log_probability_request, output_constraint) {
-            (
-                SamplerLogitReadout::HighestAllowedLogit,
-                LogProbabilityRequest::Omitted,
-                OutputConstraint::Unconstrained,
-            ) => {
-                if disallowed_token_ids.is_empty() {
-                    SequenceReadout::LastNewTokenHighestVocabularyLogit
-                } else {
-                    SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
-                        disallowed_token_ids: Arc::clone(disallowed_token_ids),
-                    }
-                }
-            }
-            _ => SequenceReadout::LastNewTokenLogits,
-        }
     }
 }

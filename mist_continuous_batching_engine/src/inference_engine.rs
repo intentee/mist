@@ -22,6 +22,7 @@ use crate::generation_id::GenerationId;
 use crate::generation_request::GenerationRequest;
 use crate::inference_engine_error::InferenceEngineError;
 use crate::inference_engine_plan::InferenceEnginePlan;
+use crate::pending_engine_step::PendingEngineStep;
 use crate::pending_sequence::PendingSequence;
 use crate::planned_state_snapshot::PlannedStateSnapshot;
 use crate::preempted_sequence::PreemptedSequence;
@@ -88,6 +89,33 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         })
     }
 
+    /// Plans and asynchronously enqueues the next inference step on the backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`InferenceEngineError`] of scheduling, page allocation, or backend enqueueing.
+    pub fn begin_step(
+        &mut self,
+    ) -> Result<PendingEngineStep<TBackend::PendingStep>, InferenceEngineError<TBackend::Error>>
+    {
+        self.schedule_and_ensure_kv_pages()
+            .and_then(|token_counts| {
+                let mut scheduled_commits = Vec::new();
+
+                match self.plan_and_enqueue_step(token_counts, &mut scheduled_commits) {
+                    Ok(pending_step) => Ok(pending_step),
+                    Err(error) => {
+                        Self::release_uncommitted_state_snapshots(
+                            &mut self.admission_controller.kv_memory,
+                            scheduled_commits,
+                        );
+
+                        Err(error)
+                    }
+                }
+            })
+    }
+
     /// # Errors
     ///
     /// Returns [`InferenceEngineError::SequenceReleaseFailed`] when admission control cannot release the cancelled sequence or admit queued requests unblocked by cancellation.
@@ -135,6 +163,85 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         })
     }
 
+    /// Completes an in-flight step returned by [`Self::begin_step`] and advances sequence state.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`InferenceEngineError`] of backend completion, readout mismatch, or sequence advancement.
+    pub fn finish_step(
+        &mut self,
+        PendingEngineStep {
+            pending_backend_step,
+            scheduled_commits,
+            requested_readout_shapes,
+        }: PendingEngineStep<TBackend::PendingStep>,
+    ) -> Result<EngineStepEvents<TTokenConstraint::Error>, InferenceEngineError<TBackend::Error>>
+    {
+        let scheduled_sequence_count = scheduled_commits.len();
+        let completed = self
+            .backend
+            .complete_step(pending_backend_step)
+            .map_err(InferenceEngineError::BackendStepFailed)
+            .and_then(
+                |BackendStepOutput {
+                     sequences: readout_outputs,
+                 }| {
+                    let output_sequence_count = readout_outputs.len();
+
+                    (output_sequence_count == scheduled_sequence_count)
+                        .then_some(readout_outputs)
+                        .ok_or(InferenceEngineError::BackendOutputCountMismatch {
+                            scheduled_sequence_count,
+                            output_sequence_count,
+                        })
+                },
+            )
+            .and_then(|readout_outputs| {
+                let returned_readout_shapes: Vec<SequenceReadoutShape> = readout_outputs
+                    .iter()
+                    .map(SequenceReadoutOutput::shape)
+                    .collect();
+
+                (returned_readout_shapes == requested_readout_shapes)
+                    .then_some(readout_outputs)
+                    .ok_or(InferenceEngineError::BackendReadoutShapesMismatch {
+                        requested_readout_shapes,
+                        returned_readout_shapes,
+                    })
+            });
+
+        match completed {
+            Ok(readout_outputs) => {
+                let sequence_step_outputs: Vec<SequenceStepOutput> = scheduled_commits
+                    .into_iter()
+                    .zip(readout_outputs)
+                    .map(
+                        |(
+                            StepParticipation {
+                                sequence_index,
+                                commit,
+                            },
+                            readout_output,
+                        )| SequenceStepOutput {
+                            sequence_index,
+                            commit,
+                            readout_output,
+                        },
+                    )
+                    .collect();
+                self.advance_sequences(sequence_step_outputs)
+            }
+            Err(error) => {
+                Self::release_uncommitted_state_snapshots(
+                    &mut self.admission_controller.kv_memory,
+                    scheduled_commits,
+                );
+
+                Err(error)
+            }
+        }
+    }
+
     #[must_use]
     pub fn has_work(&self) -> bool {
         !self.admitted_sequences.is_empty() || self.admission_controller.queued_request_count() > 0
@@ -166,22 +273,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         &mut self,
     ) -> Result<EngineStepEvents<TTokenConstraint::Error>, InferenceEngineError<TBackend::Error>>
     {
-        self.schedule_and_ensure_kv_pages()
-            .and_then(|token_counts| {
-                let mut scheduled_commits = Vec::new();
-
-                match self.plan_and_run_step(token_counts, &mut scheduled_commits) {
-                    Ok(sequence_step_outputs) => self.advance_sequences(sequence_step_outputs),
-                    Err(error) => {
-                        Self::release_uncommitted_state_snapshots(
-                            &mut self.admission_controller.kv_memory,
-                            scheduled_commits,
-                        );
-
-                        Err(error)
-                    }
-                }
-            })
+        self.begin_step()
+            .and_then(|pending_step| self.finish_step(pending_step))
     }
 
     /// # Errors
@@ -413,18 +506,19 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             })
     }
 
-    fn plan_and_run_step(
+    fn plan_and_enqueue_step(
         &mut self,
         token_counts: Vec<usize>,
         scheduled_commits: &mut Vec<StepParticipation>,
-    ) -> Result<Vec<SequenceStepOutput>, InferenceEngineError<TBackend::Error>> {
+    ) -> Result<PendingEngineStep<TBackend::PendingStep>, InferenceEngineError<TBackend::Error>>
+    {
         let tokens_per_kv_page = self.tokens_per_kv_page;
         let state_snapshot_interval_tokens = self.state_snapshot_interval_tokens;
         let kv_memory = &mut self.admission_controller.kv_memory;
         let mut sequences = Vec::new();
 
         self.admitted_sequences
-            .iter()
+            .iter_mut()
             .zip(token_counts)
             .enumerate()
             .try_for_each(|(sequence_index, (admitted_sequence, token_count))| {
@@ -453,7 +547,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 }
             })
             .and_then(|()| {
-                let scheduled_sequence_count = sequences.len();
                 let requested_readout_shapes: Vec<SequenceReadoutShape> = sequences
                     .iter()
                     .map(
@@ -466,53 +559,12 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .collect();
 
                 self.backend
-                    .run_step(&BackendStep { sequences })
+                    .enqueue_step(&BackendStep { sequences })
                     .map_err(InferenceEngineError::BackendStepFailed)
-                    .and_then(
-                        |BackendStepOutput {
-                             sequences: readout_outputs,
-                         }| {
-                            let output_sequence_count = readout_outputs.len();
-
-                            (output_sequence_count == scheduled_sequence_count)
-                                .then_some(readout_outputs)
-                                .ok_or(InferenceEngineError::BackendOutputCountMismatch {
-                                    scheduled_sequence_count,
-                                    output_sequence_count,
-                                })
-                        },
-                    )
-                    .and_then(|readout_outputs| {
-                        let returned_readout_shapes: Vec<SequenceReadoutShape> = readout_outputs
-                            .iter()
-                            .map(SequenceReadoutOutput::shape)
-                            .collect();
-
-                        (returned_readout_shapes == requested_readout_shapes)
-                            .then_some(readout_outputs)
-                            .ok_or(InferenceEngineError::BackendReadoutShapesMismatch {
-                                requested_readout_shapes,
-                                returned_readout_shapes,
-                            })
-                    })
-                    .map(|readout_outputs| {
-                        mem::take(scheduled_commits)
-                            .into_iter()
-                            .zip(readout_outputs)
-                            .map(
-                                |(
-                                    StepParticipation {
-                                        sequence_index,
-                                        commit,
-                                    },
-                                    readout_output,
-                                )| SequenceStepOutput {
-                                    sequence_index,
-                                    commit,
-                                    readout_output,
-                                },
-                            )
-                            .collect()
+                    .map(|pending_backend_step| PendingEngineStep {
+                        pending_backend_step,
+                        scheduled_commits: mem::take(scheduled_commits),
+                        requested_readout_shapes,
                     })
             })
     }
@@ -664,12 +716,16 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 mod tests {
     use std::collections::BTreeSet;
     use std::convert::Infallible;
+    use std::io;
     use std::num::NonZeroU64;
     use std::num::NonZeroUsize;
     use std::sync::Arc;
 
     use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+    use mist_backend::backend::Backend;
     use mist_backend::backend_profile::BackendProfile;
+    use mist_backend::backend_step::BackendStep;
+    use mist_backend::backend_step_output::BackendStepOutput;
     use mist_backend_reference::reference_backend::ReferenceBackend;
     use mist_backend_reference::synthetic_reference_transformer::SyntheticReferenceTransformer;
     use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
@@ -678,7 +734,9 @@ mod tests {
     use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
     use mist_token_byte_table::token_byte_table::TokenByteTable;
     use mist_token_byte_table::token_bytes::TokenBytes;
+    use mist_token_constraint::grammar_capture::GrammarCapture;
     use mist_token_constraint::output_grammar::OutputGrammar;
+    use mist_token_constraint::token_constraint::TokenConstraint;
     use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
     use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
     use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
@@ -817,6 +875,63 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[derive(Debug)]
+    struct CompleteStepFailingBackend {
+        profile: BackendProfile,
+        vocabulary_token_ids: Arc<AllowedTokenIdSet>,
+    }
+
+    impl Backend for CompleteStepFailingBackend {
+        type Error = io::Error;
+        type PendingStep = ();
+
+        fn complete_step(
+            &mut self,
+            (): Self::PendingStep,
+        ) -> Result<BackendStepOutput, Self::Error> {
+            Err(io::Error::other("simulated complete_step failure"))
+        }
+
+        fn embedding_row_count(&self) -> u32 {
+            16
+        }
+
+        fn enqueue_step(&mut self, _step: &BackendStep) -> Result<Self::PendingStep, Self::Error> {
+            Ok(())
+        }
+
+        fn profile(&self) -> BackendProfile {
+            self.profile
+        }
+
+        fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {
+            &self.vocabulary_token_ids
+        }
+    }
+
+    #[derive(Debug)]
+    struct FailingMaskConstraint;
+
+    impl TokenConstraint for FailingMaskConstraint {
+        type Error = io::Error;
+
+        fn captures_after(&self, _reported_capture_count: usize) -> Vec<GrammarCapture> {
+            Vec::new()
+        }
+
+        fn compute_allowed_token_ids(&mut self) -> Result<AllowedTokenIdSet, Self::Error> {
+            Err(io::Error::other("simulated constraint mask failure"))
+        }
+
+        fn consume_token_id(&mut self, _token_id: u32) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn independent_copy(&self) -> Self {
+            Self
+        }
     }
 
     #[test]
@@ -1673,6 +1788,99 @@ mod tests {
         assert_eq!(
             engine.backend.forwarded_token_count() - forwarded_after_first,
             1
+        );
+    }
+
+    #[test]
+    fn failing_token_constraint_mask_fails_only_that_generation_without_failing_batch() {
+        let mut engine = InferenceEngine::<_, FailingMaskConstraint>::new(
+            ReferenceBackend::new(
+                SyntheticReferenceTransformer::load_tiny_hybrid()
+                    .unwrap()
+                    .transformer,
+                tiny_backend_profile(),
+                Arc::new(tiny_vocabulary_token_ids()),
+            )
+            .unwrap(),
+            &planned(&tiny_capacity_plan(), &tiny_backend_profile()),
+        )
+        .unwrap();
+
+        let failing_id = engine
+            .submit_generation(GenerationRequest {
+                prompt_token_ids: vec![1],
+                max_generated_token_count: NonZeroUsize::MIN,
+                stop_token_ids: BTreeSet::new(),
+                disallowed_token_ids: Arc::new(BTreeSet::new()),
+                single_use_token_ids: BTreeSet::new(),
+                sampler: Box::new(GreedySampler),
+                output_constraint: OutputConstraint::Constrained {
+                    token_constraint: FailingMaskConstraint,
+                },
+                log_probability_request: LogProbabilityRequest::Omitted,
+            })
+            .unwrap()
+            .unwrap();
+        let healthy_id = engine
+            .submit_generation(GenerationRequest {
+                prompt_token_ids: vec![2],
+                max_generated_token_count: NonZeroUsize::MIN,
+                stop_token_ids: BTreeSet::new(),
+                disallowed_token_ids: Arc::new(BTreeSet::new()),
+                single_use_token_ids: BTreeSet::new(),
+                sampler: Box::new(GreedySampler),
+                output_constraint: OutputConstraint::Unconstrained,
+                log_probability_request: LogProbabilityRequest::Omitted,
+            })
+            .unwrap()
+            .unwrap();
+
+        let events = engine.step().unwrap().generation_events;
+        assert!(events.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Failed {
+                    failure: GenerationFailure::TokenConstraint(_),
+                },
+            } if *generation_id == failing_id
+        )));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Finished { .. },
+            } if *generation_id == healthy_id
+        )));
+        assert!(!engine.has_work());
+    }
+
+    #[test]
+    fn backend_complete_step_failure_releases_planned_state_snapshot_storage() {
+        let backend_profile = tiny_backend_profile();
+        let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(
+            CompleteStepFailingBackend {
+                profile: backend_profile,
+                vocabulary_token_ids: Arc::new(tiny_vocabulary_token_ids()),
+            },
+            &planned(&tiny_capacity_plan(), &backend_profile),
+        )
+        .unwrap();
+
+        engine
+            .submit_generation(greedy_request(vec![1, 2], 1, BTreeSet::new()))
+            .unwrap()
+            .unwrap();
+        let unreserved_before_step = engine.occupancy().kv_memory.unreserved_kv_pages;
+
+        let pending = engine.begin_step().unwrap();
+        assert!(matches!(
+            engine.finish_step(pending),
+            Err(InferenceEngineError::BackendStepFailed(_))
+        ));
+        assert_eq!(
+            engine.occupancy().kv_memory.unreserved_kv_pages,
+            unreserved_before_step
         );
     }
 }

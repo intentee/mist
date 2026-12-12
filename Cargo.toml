@@ -32,6 +32,7 @@ members = [
   "mist_cuda_kernel_families_tests",
   "mist_cuda_loaded_engine",
   "mist_cuda_logit_argmax_kernels",
+  "mist_cuda_logit_sampling_kernels",
   "mist_cuda_normalization_kernels",
   "mist_cuda_opened_device_with_kernels",
   "mist_cuda_primary_context_leak_check",
@@ -175,6 +176,7 @@ mist_cuda_kernel_buffer_argument_checks = { path = "mist_cuda_kernel_buffer_argu
 mist_cuda_kernel_families = { path = "mist_cuda_kernel_families" }
 mist_cuda_loaded_engine = { path = "mist_cuda_loaded_engine" }
 mist_cuda_logit_argmax_kernels = { path = "mist_cuda_logit_argmax_kernels" }
+mist_cuda_logit_sampling_kernels = { path = "mist_cuda_logit_sampling_kernels" }
 mist_cuda_normalization_kernels = { path = "mist_cuda_normalization_kernels" }
 mist_cuda_opened_device_with_kernels = { path = "mist_cuda_opened_device_with_kernels" }
 mist_cuda_primary_context_leak_check = { path = "mist_cuda_primary_context_leak_check" }

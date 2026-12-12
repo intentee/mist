@@ -8,6 +8,7 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
+use mist_cuda_logit_sampling_kernels::logit_sampling_kernels_error::LogitSamplingKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels_error::Qwen4MoeKernelsError;
@@ -59,6 +60,8 @@ pub enum Qwen4CudaBackendError {
     InvalidStep { reason: &'static str },
     #[error("logit argmax kernel failed")]
     LogitArgmaxKernel(#[source] LogitArgmaxKernelsError),
+    #[error("logit sampling kernel failed")]
+    LogitSamplingKernel(#[source] LogitSamplingKernelsError),
     #[error("mixture-of-experts kernel failed")]
     MoeKernel(#[source] Qwen4MoeKernelsError),
     #[error("PLE n-gram hash setup failed")]

@@ -5,6 +5,7 @@ use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DensePro
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
+use mist_cuda_logit_sampling_kernels::logit_sampling_kernels_error::LogitSamplingKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels_error::Qwen4MoeKernelsError;
@@ -39,6 +40,10 @@ pub enum KernelFamiliesError {
     LogitArgmaxKernelsNotLoaded(#[source] LogitArgmaxKernelsError),
     #[error("the logit argmax kernels cannot be unloaded")]
     LogitArgmaxKernelsNotUnloaded(#[source] LogitArgmaxKernelsError),
+    #[error("the logit sampling kernels cannot be loaded")]
+    LogitSamplingKernelsNotLoaded(#[source] LogitSamplingKernelsError),
+    #[error("the logit sampling kernels cannot be unloaded")]
+    LogitSamplingKernelsNotUnloaded(#[source] LogitSamplingKernelsError),
     #[error("the SwiGLU kernels cannot be loaded")]
     SwigluKernelsNotLoaded(#[source] SwigluKernelsError),
     #[error("the SwiGLU kernels cannot be unloaded")]

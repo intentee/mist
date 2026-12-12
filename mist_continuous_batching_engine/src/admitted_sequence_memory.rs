@@ -6,6 +6,7 @@ use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_pages_source::SequencePagesSource;
+use mist_backend::sequence_readout::SequenceReadout;
 use mist_kv_memory::kv_memory::KvMemory;
 use mist_kv_memory::sequence_memory::SequenceMemory;
 use mist_prefix_cache::kv_page_insertion::KvPageInsertion;
@@ -149,9 +150,9 @@ impl AdmittedSequenceMemory {
                     next_cached_token_count,
                 },
             prompt_last_full_page_tokens,
-            readout,
             fork_snapshot_saves,
         }: AdmittedSequenceMemoryStep,
+        plan_readout: impl FnOnce(u32) -> SequenceReadout,
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
@@ -235,7 +236,7 @@ impl AdmittedSequenceMemory {
                                     .take(new_token_count)
                                     .copied()
                                     .collect(),
-                                readout,
+                                readout: plan_readout(next_token_position),
                                 recurrent_state_source: self.next_recurrent_state_source.clone(),
                                 recurrent_state_snapshot_saves: cache_snapshot_saves
                                     .chain(fork_snapshot_saves)

@@ -20,7 +20,7 @@ use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
 
-pub struct AdmittedSequence<TTokenConstraint> {
+pub struct AdmittedSequence<TTokenConstraint: TokenConstraint> {
     generation: AdmittedGeneration<TTokenConstraint>,
 }
 
@@ -94,7 +94,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
     }
 
     pub fn plan_step<TBackendError: Error + 'static>(
-        &self,
+        &mut self,
         token_count: usize,
         tokens_per_kv_page: NonZeroUsize,
         state_snapshot_interval_tokens: NonZeroUsize,

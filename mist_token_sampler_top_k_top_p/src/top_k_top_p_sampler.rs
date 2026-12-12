@@ -5,6 +5,7 @@ use mist_token_sampler::finite_logits::FiniteLogits;
 use mist_token_sampler::sampler_logit_readout::SamplerLogitReadout;
 use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
+use mist_token_sampler::top_k_top_p_spec::TopKTopPSpec;
 
 use crate::top_k_top_p_parameters::TopKTopPParameters;
 use crate::top_k_top_p_sampler_error::TopKTopPSamplerError;
@@ -18,26 +19,54 @@ struct WeightedToken {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TopKTopPSampler {
     parameters: TopKTopPParameters,
+    spec: TopKTopPSpec,
     kept_token_count: NonZeroUsize,
     generator: Philox4x32_10,
 }
 
 impl TopKTopPSampler {
+    /// Constructs a sampler directly from an already-validated [`TopKTopPSpec`].
+    #[must_use]
+    pub fn from_spec(spec: TopKTopPSpec) -> Self {
+        let [first, second, third, fourth, fifth, sixth, seventh, eighth] =
+            spec.seed().to_le_bytes();
+        let parameters = TopKTopPParameters {
+            temperature: spec.temperature(),
+            top_k: spec.top_k(),
+            top_p: spec.top_p(),
+            seed: spec.seed(),
+        };
+        let kept_token_count =
+            NonZeroUsize::MIN.saturating_add((spec.top_k().get() as usize).saturating_sub(1));
+
+        Self {
+            parameters,
+            spec,
+            kept_token_count,
+            generator: Philox4x32_10::new([
+                u32::from_le_bytes([first, second, third, fourth]),
+                u32::from_le_bytes([fifth, sixth, seventh, eighth]),
+            ]),
+        }
+    }
+
     /// # Errors
     ///
     /// Returns [`TopKTopPSamplerError::TemperatureOutOfRange`] or [`TopKTopPSamplerError::TopPOutOfRange`] for parameters that define no distribution.
     pub fn new(parameters: TopKTopPParameters) -> Result<Self, TopKTopPSamplerError> {
         let TopKTopPParameters {
-            temperature, top_p, ..
+            temperature,
+            top_k,
+            top_p,
+            seed,
         } = parameters;
 
         if !(temperature.is_finite() && temperature > 0.0) {
             return Err(TopKTopPSamplerError::TemperatureOutOfRange { temperature });
         }
 
-        if !(top_p > 0.0 && top_p <= 1.0) {
-            return Err(TopKTopPSamplerError::TopPOutOfRange { top_p });
-        }
+        let spec = TopKTopPSpec::new(temperature, top_k, top_p, seed)
+            .ok_or(TopKTopPSamplerError::TopPOutOfRange { top_p })?;
 
         let [first, second, third, fourth, fifth, sixth, seventh, eighth] =
             parameters.seed.to_le_bytes();
@@ -45,6 +74,7 @@ impl TopKTopPSampler {
         NonZeroUsize::try_from(parameters.top_k)
             .map(|kept_token_count| Self {
                 parameters,
+                spec,
                 kept_token_count,
                 generator: Philox4x32_10::new([
                     u32::from_le_bytes([first, second, third, fourth]),
@@ -63,7 +93,7 @@ impl TopKTopPSampler {
 
 impl TokenSampler for TopKTopPSampler {
     fn logit_readout(&self) -> SamplerLogitReadout {
-        SamplerLogitReadout::EveryLogit
+        SamplerLogitReadout::TopKTopPSampled(self.spec)
     }
 
     fn sample(&self, logits: &FiniteLogits, sequence_position: u32) -> TokenLogit {

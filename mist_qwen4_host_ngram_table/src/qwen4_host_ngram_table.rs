@@ -1,4 +1,5 @@
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -13,6 +14,7 @@ use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
+use crate::ple_gather_pool::PleGatherPool;
 use crate::qwen4_host_ngram_table_error::Qwen4HostNgramTableError;
 use crate::staging_slot::StagingSlot;
 
@@ -26,10 +28,14 @@ struct PinnedTableLayout {
     total_pinned_bytes: NonZeroUsize,
 }
 
-/// Page-locked host-RAM resident FP8 E4M3 PLE n-gram table with double-buffered async H2D staging.
+/// Page-locked host-RAM resident FP8 E4M3 PLE n-gram table with double-buffered async H2D staging
+/// and a persistent worker pool for parallel host-side n-gram gathering.
 #[derive(Debug)]
 pub struct Qwen4HostNgramTable {
-    pinned_memory: CudaPinnedHostAllocation,
+    gather_pool: PleGatherPool,
+    pinned_memory: Arc<CudaPinnedHostAllocation>,
+    staging_events: [CudaEvent; 2],
+    staging_slot_in_flight: [bool; 2],
     table_byte_count: usize,
     staging_slot_byte_count: usize,
     active_staging_slot: StagingSlot,
@@ -37,7 +43,6 @@ pub struct Qwen4HostNgramTable {
     row_byte_width: usize,
     weight_scale: f32,
     max_tokens_per_step: usize,
-    worker_count: usize,
 }
 
 impl Qwen4HostNgramTable {
@@ -84,32 +89,62 @@ impl Qwen4HostNgramTable {
             .unwrap_or((&mut [], &mut []));
         Self::stream_and_verify_shards(&shard_tensors, table_slice, worker_count)?;
 
-        Ok(Self {
-            pinned_memory,
-            table_byte_count,
-            staging_slot_byte_count,
-            active_staging_slot: StagingSlot::First,
-            row_count,
-            row_byte_width: row_byte_width.get(),
-            weight_scale,
-            max_tokens_per_step: max_tokens_per_step.get(),
-            worker_count,
-        })
+        CudaEvent::new(device)
+            .and_then(|first_event| {
+                CudaEvent::new(device).map(|second_event| [first_event, second_event])
+            })
+            .map_err(Qwen4HostNgramTableError::CudaDriver)
+            .map(|staging_events| {
+                let pinned_memory = Arc::new(pinned_memory);
+                let gather_pool = PleGatherPool::new(
+                    Arc::clone(&pinned_memory),
+                    table_byte_count,
+                    row_byte_width.get(),
+                    worker_count,
+                );
+
+                Self {
+                    gather_pool,
+                    pinned_memory,
+                    staging_events,
+                    staging_slot_in_flight: [false, false],
+                    table_byte_count,
+                    staging_slot_byte_count,
+                    active_staging_slot: StagingSlot::First,
+                    row_count,
+                    row_byte_width: row_byte_width.get(),
+                    weight_scale,
+                    max_tokens_per_step: max_tokens_per_step.get(),
+                }
+            })
     }
 
-    /// Explicitly frees the page-locked host allocation on `device`.
+    /// Explicitly stops persistent gather workers, destroys staging events, and frees the
+    /// page-locked host allocation on `device`.
     ///
     /// # Errors
     ///
-    /// Returns [`Qwen4HostNgramTableError::CudaDriver`] when freeing the pinned allocation fails.
-    pub fn free(self, device: &CudaDevice) -> Result<(), Qwen4HostNgramTableError> {
-        self.pinned_memory
-            .free(device)
-            .map_err(Qwen4HostNgramTableError::CudaDriver)
+    /// Returns [`Qwen4HostNgramTableError::CudaDriver`] when freeing resources fails.
+    pub fn free(mut self, device: &CudaDevice) -> Result<(), Qwen4HostNgramTableError> {
+        self.gather_pool.shutdown();
+        drop(self.gather_pool);
+        let [first_event, second_event] = self.staging_events;
+        let first_destroy = first_event
+            .destroy(device)
+            .map_err(Qwen4HostNgramTableError::CudaDriver);
+        let second_destroy = second_event
+            .destroy(device)
+            .map_err(Qwen4HostNgramTableError::CudaDriver);
+        let free_pinned = Arc::try_unwrap(self.pinned_memory).map_or(Ok(()), |pinned| {
+            pinned
+                .free(device)
+                .map_err(Qwen4HostNgramTableError::CudaDriver)
+        });
+        first_destroy.and(second_destroy).and(free_pinned)
     }
 
-    /// Gathers all `token_row_ids.len() * 16` FP8 rows in parallel across CPU cores into the
-    /// active double-buffered pinned staging slot, queues an asynchronous host-to-device copy on
+    /// Gathers all `token_row_ids.len() * 16` FP8 rows into the active double-buffered pinned
+    /// staging slot using the persistent worker pool, queues an asynchronous host-to-device copy on
     /// `transfer_stream`, and records `transfer_complete_event`.
     ///
     /// # Errors
@@ -146,45 +181,41 @@ impl Qwen4HostNgramTable {
         let transfer_bytes = token_count
             .saturating_mul(PLE_NGRAM_HEAD_COUNT)
             .saturating_mul(self.row_byte_width);
-        let slot_offset_in_staging = match self.active_staging_slot {
-            StagingSlot::First => 0,
-            StagingSlot::Second => self.staging_slot_byte_count,
+        let [first_event, second_event] = &self.staging_events;
+        let [first_in_flight, second_in_flight] = &mut self.staging_slot_in_flight;
+        let (slot_event, slot_in_flight, slot_offset_in_staging) = match self.active_staging_slot {
+            StagingSlot::First => (first_event, first_in_flight, 0_usize),
+            StagingSlot::Second => (second_event, second_in_flight, self.staging_slot_byte_count),
         };
         let source_offset_bytes = self.table_byte_count.saturating_add(slot_offset_in_staging);
         self.active_staging_slot = self.active_staging_slot.toggled();
 
-        if transfer_bytes > 0 {
-            let (table_slice, staging_region) = self
-                .pinned_memory
-                .as_mut_slice()
-                .split_at_mut_checked(self.table_byte_count)
-                .unwrap_or((&mut [], &mut []));
-            let (_, slot_tail) = staging_region
-                .split_at_mut_checked(slot_offset_in_staging)
-                .unwrap_or((&mut [], &mut []));
-            let (staging_active, _) = slot_tail
-                .split_at_mut_checked(transfer_bytes)
-                .unwrap_or((&mut [], &mut []));
-            Self::parallel_gather(
-                table_slice,
-                self.row_byte_width,
-                self.worker_count,
-                token_row_ids,
-                staging_active,
-            );
-        }
+        let sync_prior = if *slot_in_flight {
+            slot_event.synchronize(device)
+        } else {
+            Ok(())
+        };
 
-        transfer_stream
-            .copy_pinned_host_to_device_async(
-                device,
-                &self.pinned_memory,
-                source_offset_bytes,
-                destination_device_region,
-                0,
-                transfer_bytes,
-            )
+        sync_prior
+            .and_then(|()| {
+                if transfer_bytes > 0 {
+                    self.gather_pool.gather(source_offset_bytes, token_row_ids);
+                }
+                transfer_stream.copy_pinned_host_to_device_async(
+                    device,
+                    &self.pinned_memory,
+                    source_offset_bytes,
+                    destination_device_region,
+                    0,
+                    transfer_bytes,
+                )
+            })
+            .and_then(|()| transfer_stream.record_event(device, slot_event))
             .and_then(|()| transfer_stream.record_event(device, transfer_complete_event))
             .map_err(Qwen4HostNgramTableError::CudaDriver)
+            .map(|()| {
+                *slot_in_flight = true;
+            })
     }
 
     /// Returns total rows stored across all loaded shards.
@@ -195,7 +226,7 @@ impl Qwen4HostNgramTable {
 
     /// Returns the total pinned host bytes held by the table and both staging slots.
     #[must_use]
-    pub const fn total_pinned_bytes(&self) -> usize {
+    pub fn total_pinned_bytes(&self) -> usize {
         self.pinned_memory.byte_count()
     }
 
@@ -238,33 +269,6 @@ impl Qwen4HostNgramTable {
             .any(|&byte| byte == FP8_E4M3_POSITIVE_NAN || byte == FP8_E4M3_NEGATIVE_NAN)
     }
 
-    fn gather_token_chunk(
-        table_bytes: &[u8],
-        row_byte_width: usize,
-        token_chunk: &[[u64; PLE_NGRAM_HEAD_COUNT]],
-        destination_chunk: &mut [u8],
-    ) {
-        let token_stride = PLE_NGRAM_HEAD_COUNT.saturating_mul(row_byte_width);
-
-        for (row_ids, token_destination) in token_chunk
-            .iter()
-            .zip(destination_chunk.chunks_exact_mut(token_stride))
-        {
-            for (&row_index, head_destination) in row_ids
-                .iter()
-                .zip(token_destination.chunks_exact_mut(row_byte_width))
-            {
-                let start = usize::try_from(row_index)
-                    .unwrap_or(0)
-                    .saturating_mul(row_byte_width);
-                table_bytes
-                    .get(start..start.saturating_add(row_byte_width))
-                    .into_iter()
-                    .for_each(|source_row| head_destination.copy_from_slice(source_row));
-            }
-        }
-    }
-
     fn locate_shards<'checkpoint>(
         checkpoint: &'checkpoint ValidatedSafetensorsCheckpoint,
         shard_tensor_names: &[String],
@@ -305,42 +309,6 @@ impl Qwen4HostNgramTable {
                 Ok(tensor)
             })
             .collect()
-    }
-
-    fn parallel_gather(
-        table_bytes: &[u8],
-        row_byte_width: usize,
-        available_workers: usize,
-        token_row_ids: &[[u64; PLE_NGRAM_HEAD_COUNT]],
-        destination: &mut [u8],
-    ) {
-        let worker_count = available_workers.min(token_row_ids.len());
-
-        if worker_count <= 1 {
-            Self::gather_token_chunk(table_bytes, row_byte_width, token_row_ids, destination);
-            return;
-        }
-
-        let tokens_per_worker = token_row_ids.len().div_ceil(worker_count);
-        let bytes_per_worker = tokens_per_worker
-            .saturating_mul(PLE_NGRAM_HEAD_COUNT)
-            .saturating_mul(row_byte_width);
-
-        thread::scope(|scope| {
-            for (token_chunk, destination_chunk) in token_row_ids
-                .chunks(tokens_per_worker)
-                .zip(destination.chunks_mut(bytes_per_worker))
-            {
-                scope.spawn(move || {
-                    Self::gather_token_chunk(
-                        table_bytes,
-                        row_byte_width,
-                        token_chunk,
-                        destination_chunk,
-                    );
-                });
-            }
-        });
     }
 
     fn read_weight_scale(

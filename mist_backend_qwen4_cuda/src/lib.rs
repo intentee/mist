@@ -9,6 +9,10 @@ mod attention_layer_weights;
 #[cfg(feature = "cuda")]
 mod decode_graph_cache;
 #[cfg(feature = "cuda")]
+mod decode_graph_key;
+#[cfg(feature = "cuda")]
+mod decode_graph_readout_kind;
+#[cfg(feature = "cuda")]
 mod decoder_layer_weights;
 #[cfg(feature = "cuda")]
 mod forward_context;
@@ -22,6 +26,12 @@ mod hyper_connection_mix_weights;
 mod hyper_connection_weights;
 #[cfg(feature = "cuda")]
 mod moe_layer_weights;
+#[cfg(feature = "cuda")]
+mod pending_final_round_readout;
+#[cfg(feature = "cuda")]
+pub mod pending_qwen4_step;
+#[cfg(feature = "cuda")]
+mod pending_readout_kind;
 #[cfg(feature = "cuda")]
 mod ple_layer_weights;
 #[cfg(feature = "cuda")]
@@ -48,6 +58,8 @@ mod qwen4_host_ple_table;
 pub mod qwen4_model_dimensions;
 #[cfg(feature = "cuda")]
 mod readout_destination;
+#[cfg(feature = "cuda")]
+mod readout_target;
 #[cfg(feature = "cuda")]
 mod round_readout_kind;
 #[cfg(feature = "cuda")]

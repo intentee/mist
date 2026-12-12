@@ -33,6 +33,7 @@ use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_argmax_kernels::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
+use mist_cuda_logit_sampling_kernels::sample_logit_rows::SampleLogitRows;
 use mist_cuda_normalization_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
@@ -123,12 +124,24 @@ pub struct ForwardContext<'ctx> {
 }
 
 impl ForwardContext<'_> {
-    /// Enqueues the entire Qwen4 forward pass and requested readout for `self.round` on `self.stream`.
-    pub fn enqueue(&self) -> Result<(), Qwen4CudaBackendError> {
+    /// Enqueues the PLE layer, all subsequent decoder layers, and the requested final readout.
+    pub fn enqueue_post_ple(&self) -> Result<(), Qwen4CudaBackendError> {
+        let ple_split = self.dimensions.ple_layer_index as usize;
+        self.weights
+            .layers
+            .iter()
+            .skip(ple_split)
+            .try_for_each(|layer| self.enqueue_decoder_layer(layer))
+            .and_then(|()| self.enqueue_final_readout())
+    }
+
+    /// Enqueues embedding lookup, hyper-stream expansion, and all layers before the PLE layer.
+    pub fn enqueue_pre_ple(&self) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
         let tokens = self.round.token_count;
+        let ple_split = dims.ple_layer_index as usize;
 
         self.kernels
             .embedding_lookup()
@@ -163,36 +176,12 @@ impl ForwardContext<'_> {
                     .map_err(Qwen4CudaBackendError::HyperConnectionKernel)
             })
             .and_then(|()| {
-                self.weights.layers.iter().try_for_each(
-                    |DecoderLayerWeights {
-                         attn_hc,
-                         attention,
-                         mlp_hc,
-                         moe,
-                         ple,
-                     }| {
-                        let ple_res =
-                            ple.map_or(Ok(()), |ple_weights| self.enqueue_ple_layer(&ple_weights));
-                        ple_res
-                            .and_then(|()| self.enqueue_hc_mix(&attn_hc.mix, ws.block_input))
-                            .and_then(|()| match *attention {
-                                AttentionLayerWeights::Gdn {
-                                    gdn_layer_index,
-                                    weights,
-                                } => self.enqueue_gdn_layer(gdn_layer_index, &weights),
-                                AttentionLayerWeights::Qsa {
-                                    qsa_layer_index,
-                                    weights,
-                                } => self.enqueue_qsa_layer(qsa_layer_index, &weights),
-                            })
-                            .and_then(|()| self.enqueue_hc_inject(attn_hc))
-                            .and_then(|()| self.enqueue_hc_mix(&mlp_hc.mix, ws.block_input))
-                            .and_then(|()| self.enqueue_moe_layer(moe))
-                            .and_then(|()| self.enqueue_hc_inject(mlp_hc))
-                    },
-                )
+                self.weights
+                    .layers
+                    .iter()
+                    .take(ple_split)
+                    .try_for_each(|layer| self.enqueue_decoder_layer(layer))
             })
-            .and_then(|()| self.enqueue_final_readout())
     }
 
     fn build_gdn_derive_inputs(
@@ -298,7 +287,7 @@ impl ForwardContext<'_> {
     ) -> Result<GdnLayerLaunchParts, Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
-        let active_slots = self.capacity.recurrent_state_slot_count;
+        let active_slots = self.pools.total_active_slots;
         self.pools
             .gdn_layer_fragments
             .get(gdn_layer_index)
@@ -335,6 +324,36 @@ impl ForwardContext<'_> {
                     decays_since_chunk_start: ws.gdn_decays_since_chunk_start,
                 },
             })
+    }
+
+    fn enqueue_decoder_layer(
+        &self,
+        DecoderLayerWeights {
+            attn_hc,
+            attention,
+            mlp_hc,
+            moe,
+            ple,
+        }: &DecoderLayerWeights,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        let ple_res = ple.map_or(Ok(()), |ple_weights| self.enqueue_ple_layer(&ple_weights));
+        ple_res
+            .and_then(|()| self.enqueue_hc_mix(&attn_hc.mix, ws.block_input))
+            .and_then(|()| match *attention {
+                AttentionLayerWeights::Gdn {
+                    gdn_layer_index,
+                    weights,
+                } => self.enqueue_gdn_layer(gdn_layer_index, &weights),
+                AttentionLayerWeights::Qsa {
+                    qsa_layer_index,
+                    weights,
+                } => self.enqueue_qsa_layer(qsa_layer_index, &weights),
+            })
+            .and_then(|()| self.enqueue_hc_inject(attn_hc))
+            .and_then(|()| self.enqueue_hc_mix(&mlp_hc.mix, ws.block_input))
+            .and_then(|()| self.enqueue_moe_layer(moe))
+            .and_then(|()| self.enqueue_hc_inject(mlp_hc))
     }
 
     fn enqueue_final_readout(&self) -> Result<(), Qwen4CudaBackendError> {
@@ -402,25 +421,41 @@ impl ForwardContext<'_> {
                             )
                             .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
                     })
-                    .and_then(|()| {
-                        if self.round.readout_kind == RoundReadoutKind::HighestLogit {
-                            self.kernels
-                                .logit_argmax()
-                                .enqueue_on_stream(
-                                    device,
-                                    self.stream,
-                                    HighestVocabularyLogitRows {
-                                        logit_rows: ws.logits_f32,
-                                        vocabulary_token_bits: self.vocabulary_token_bits,
-                                        row_count: readout_count,
-                                        logit_row_width: dims.vocabulary_size,
-                                        highest_logits: ws.highest_logits,
-                                    },
-                                )
-                                .map_err(Qwen4CudaBackendError::LogitArgmaxKernel)
-                        } else {
-                            Ok(())
-                        }
+                    .and_then(|()| match self.round.readout_kind {
+                        RoundReadoutKind::HighestLogit => self
+                            .kernels
+                            .logit_argmax()
+                            .enqueue_on_stream(
+                                device,
+                                self.stream,
+                                HighestVocabularyLogitRows {
+                                    logit_rows: ws.logits_f32,
+                                    vocabulary_token_bits: self.vocabulary_token_bits,
+                                    row_count: readout_count,
+                                    logit_row_width: dims.vocabulary_size,
+                                    highest_logits: ws.highest_logits,
+                                },
+                            )
+                            .map_err(Qwen4CudaBackendError::LogitArgmaxKernel),
+                        RoundReadoutKind::GpuSampled => self
+                            .kernels
+                            .logit_sampling()
+                            .enqueue_on_stream(
+                                device,
+                                self.stream,
+                                SampleLogitRows {
+                                    logit_rows: ws.logits_f32,
+                                    vocabulary_token_bits: self.vocabulary_token_bits,
+                                    row_allowed_bitmasks: ws.sampling_row_allowed_bitmasks,
+                                    row_disallowed_token_ids: ws.sampling_row_disallowed_token_ids,
+                                    row_configs: ws.sampling_row_configs,
+                                    row_count: readout_count,
+                                    logit_row_width: dims.vocabulary_size,
+                                    sampled_records: ws.sampled_logit_records,
+                                },
+                            )
+                            .map_err(Qwen4CudaBackendError::LogitSamplingKernel),
+                        RoundReadoutKind::FullLogits | RoundReadoutKind::None => Ok(()),
                     })
             })
     }
@@ -970,10 +1005,10 @@ impl ForwardContext<'_> {
         let dims = self.dimensions;
         let tokens = self.round.token_count;
 
+        let total_slots = self.pools.total_recurrent_slots;
         NonZeroU32::new(dims.hyper_width())
-            .zip(self.capacity.total_recurrent_slots())
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-            .and_then(|(hc_width, total_slots)| {
+            .and_then(|hc_width| {
                 self.ple_fp8_weight_scale
                     .map_or(Ok(()), |weight_scale| {
                         self.kernels
@@ -1043,7 +1078,6 @@ impl ForwardContext<'_> {
         let device = self.kernels.device();
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
-        let cap = self.capacity;
         let tokens = self.round.token_count;
 
         self.kernels
@@ -1090,7 +1124,7 @@ impl ForwardContext<'_> {
                             rotary_dim: dims.full_attention_rotary_dim,
                             compress_ratio: dims.indexer_compress_ratio,
                             key_blocks_per_page,
-                            page_count: cap.kv_page_count,
+                            page_count: self.pools.total_kv_pages,
                             slot_count: total_slots,
                             sequence_count: self.round.sequence_count,
                             total_token_count: tokens,
@@ -1117,7 +1151,7 @@ impl ForwardContext<'_> {
                                 compress_ratio: dims.indexer_compress_ratio,
                                 key_block_budget: dims.indexer_key_block_budget,
                                 key_blocks_per_page,
-                                page_count: cap.kv_page_count,
+                                page_count: self.pools.total_kv_pages,
                                 token_count: tokens,
                                 selected_key_block_counts: ws.qsa_selected_counts,
                                 selected_key_block_indices: ws.qsa_selected_indices,
@@ -1139,14 +1173,14 @@ impl ForwardContext<'_> {
         let cap = self.capacity;
         let tokens = self.round.token_count;
 
+        let total_slots = self.pools.total_recurrent_slots;
         NonZeroU32::new(dims.qsa_query_width())
             .zip(NonZeroU32::new(cap.key_blocks_per_kv_page(dims)))
-            .zip(cap.total_recurrent_slots())
             .zip(self.pools.kv_layers.get(qsa_layer_index).copied())
             .zip(self.pools.qsa_tail_states.get(qsa_layer_index).copied())
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(
-                |((((q_width, key_blocks_per_page), total_slots), kv_pages), tail_states)| {
+                |(((q_width, key_blocks_per_page), kv_pages), tail_states)| {
                     self.enqueue_qsa_projections(qsa)
                         .and_then(|()| self.enqueue_qsa_prep_qkv(qsa, kv_pages))
                         .and_then(|()| {
@@ -1203,7 +1237,7 @@ impl ForwardContext<'_> {
                     head_dim: dims.full_attention_head_dim,
                     rotary_dim: dims.full_attention_rotary_dim,
                     tokens_per_page: cap.tokens_per_kv_page,
-                    page_count: cap.kv_page_count,
+                    page_count: self.pools.total_kv_pages,
                     token_count: self.round.token_count,
                     prepared_queries: ws.qsa_prepared_q,
                     attention_gate_rows: ws.qsa_gate,
@@ -1288,7 +1322,7 @@ impl ForwardContext<'_> {
                     compress_ratio: dims.indexer_compress_ratio,
                     key_block_budget: dims.indexer_key_block_budget,
                     tokens_per_page: cap.tokens_per_kv_page,
-                    page_count: cap.kv_page_count,
+                    page_count: self.pools.total_kv_pages,
                     token_count: self.round.token_count,
                     attention_output: ws.qsa_attn_out,
                 }),

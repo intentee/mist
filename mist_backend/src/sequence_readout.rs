@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+use mist_token_sampler::row_sampling_mode::RowSamplingMode;
+
 use crate::sequence_readout_shape::SequenceReadoutShape;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -11,6 +14,12 @@ pub enum SequenceReadout {
     },
     LastNewTokenHighestVocabularyLogit,
     LastNewTokenLogits,
+    LastNewTokenSampled {
+        sampling: RowSamplingMode,
+        allowed_token_mask: Option<Arc<AllowedTokenIdSet>>,
+        disallowed_token_ids: Arc<BTreeSet<u32>>,
+        sequence_position: u32,
+    },
     Nothing,
 }
 
@@ -21,21 +30,30 @@ impl SequenceReadout {
 
         match self {
             Self::EveryNewTokenLogits => SequenceReadoutShape {
-                vector_count: new_token_count,
-                highest_vocabulary_logit_count: 0,
+                vectors: new_token_count,
+                highest_vocabulary_logits: 0,
+                sampled_token_logits: 0,
             },
             Self::LastNewTokenFilteredArgmaxAndLogit { .. }
             | Self::LastNewTokenHighestVocabularyLogit => SequenceReadoutShape {
-                vector_count: 0,
-                highest_vocabulary_logit_count: last_new_token_count,
+                vectors: 0,
+                highest_vocabulary_logits: last_new_token_count,
+                sampled_token_logits: 0,
             },
             Self::LastNewTokenLogits => SequenceReadoutShape {
-                vector_count: last_new_token_count,
-                highest_vocabulary_logit_count: 0,
+                vectors: last_new_token_count,
+                highest_vocabulary_logits: 0,
+                sampled_token_logits: 0,
+            },
+            Self::LastNewTokenSampled { .. } => SequenceReadoutShape {
+                vectors: 0,
+                highest_vocabulary_logits: 0,
+                sampled_token_logits: last_new_token_count,
             },
             Self::Nothing => SequenceReadoutShape {
-                vector_count: 0,
-                highest_vocabulary_logit_count: 0,
+                vectors: 0,
+                highest_vocabulary_logits: 0,
+                sampled_token_logits: 0,
             },
         }
     }
@@ -45,6 +63,8 @@ impl SequenceReadout {
 mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
+
+    use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 
     use super::SequenceReadout;
     use crate::sequence_readout_shape::SequenceReadoutShape;
@@ -59,13 +79,28 @@ mod tests {
                 },
                 SequenceReadout::LastNewTokenHighestVocabularyLogit,
                 SequenceReadout::LastNewTokenLogits,
+                SequenceReadout::LastNewTokenSampled {
+                    sampling: RowSamplingMode::Greedy,
+                    allowed_token_mask: None,
+                    disallowed_token_ids: Arc::new(BTreeSet::new()),
+                    sequence_position: 0,
+                },
                 SequenceReadout::Nothing,
             ]
             .map(|readout| readout.output_shape(3)),
-            [[3, 0], [0, 1], [0, 1], [1, 0], [0, 0]].map(
-                |[vector_count, highest_vocabulary_logit_count]| SequenceReadoutShape {
-                    vector_count,
-                    highest_vocabulary_logit_count,
+            [
+                [3, 0, 0],
+                [0, 1, 0],
+                [0, 1, 0],
+                [1, 0, 0],
+                [0, 0, 1],
+                [0, 0, 0]
+            ]
+            .map(
+                |[vectors, highest_vocabulary_logits, sampled_token_logits]| SequenceReadoutShape {
+                    vectors,
+                    highest_vocabulary_logits,
+                    sampled_token_logits,
                 }
             )
         );

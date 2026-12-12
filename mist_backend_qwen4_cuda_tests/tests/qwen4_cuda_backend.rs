@@ -47,7 +47,10 @@ use mist_qwen4_fidelity_metrics::full_logit_comparison::FullLogitComparison;
 use mist_qwen4_fidelity_metrics::token_fidelity_observation::TokenFidelityObservation;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_token_sampler::highest_logit::HighestLogit;
+use mist_token_sampler::row_sampling_mode::RowSamplingMode;
+use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
 use mist_token_sampler::token_logit::TokenLogit;
+use mist_token_sampler::top_k_top_p_spec::TopKTopPSpec;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
@@ -1413,6 +1416,207 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
         ),
         &Some(expected_second),
         "mixed full-logit round must apply disallowed filter",
+    )?;
+
+    backend.unload()?;
+    drop(synthetic);
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn qwen4_gpu_sampling_bucketed_graphs_match_masks_and_reject_overflow() -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 0x5A39_1E04)?;
+    let spec = TopKTopPSpec::new(0.8, NonZeroU32::new(8).ok_or("non-zero")?, 0.9, 1234)
+        .ok_or("valid spec")?;
+    let odd_mask = Arc::new(AllowedTokenIdSet {
+        bit_words: vec![0xAAAA_AAAA_u32; 2],
+    });
+
+    backend.run_step(&BackendStep {
+        sequences: (0_u32..3)
+            .map(|slot| ScheduledSequence {
+                sequence_slot: slot,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![slot],
+                    recurrent_state_pages: Vec::new(),
+                },
+                first_new_token_position: 0,
+                new_token_ids: vec![slot.saturating_add(1)],
+                readout: SequenceReadout::Nothing,
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: Vec::new(),
+            })
+            .collect(),
+    })?;
+
+    let resident_seq = |slot, pos, tok, readout| ScheduledSequence {
+        sequence_slot: slot,
+        pages_source: SequencePagesSource::Resident,
+        first_new_token_position: pos,
+        new_token_ids: vec![tok],
+        readout,
+        recurrent_state_source: RecurrentStateSource::Resident,
+        recurrent_state_snapshot_saves: Vec::new(),
+    };
+    let padded_out = backend.run_step(&BackendStep {
+        sequences: vec![
+            resident_seq(
+                0,
+                1,
+                2,
+                SequenceReadout::LastNewTokenSampled {
+                    sampling: RowSamplingMode::TopKTopP(spec),
+                    allowed_token_mask: Some(Arc::clone(&odd_mask)),
+                    disallowed_token_ids: Arc::new(BTreeSet::from([1])),
+                    sequence_position: 1,
+                },
+            ),
+            resident_seq(1, 1, 3, SequenceReadout::LastNewTokenHighestVocabularyLogit),
+            resident_seq(
+                2,
+                1,
+                4,
+                SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
+                    disallowed_token_ids: Arc::new(BTreeSet::from([0])),
+                },
+            ),
+        ],
+    })?;
+    let sampled_first = padded_out
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 sampled_token_logits,
+                 ..
+             }| sampled_token_logits.first().copied(),
+        )
+        .ok_or("missing GPU sampled output")?;
+    ensure(
+        matches!(sampled_first, SampledTokenLogit::Sampled(TokenLogit { token_id, .. }) if token_id != 1 && odd_mask.contains(token_id)),
+        "GPU sampled token must obey both bitmask and disallowed set",
+    )?;
+    ensure(
+        padded_out.sequences.get(1).is_some_and(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.len() == 1,
+        ) && padded_out.sequences.get(2).is_some_and(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.len() == 1,
+        ),
+        "mixed GPU-sampled round must also populate highest and filtered-argmax sequences",
+    )?;
+
+    backend.unload()?;
+    drop(synthetic);
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn qwen4_oversized_disallowed_token_set_fails_without_leaking_gpu_state() -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 0x5A39_1E06)?;
+    let overflow_err = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: vec![7],
+            readout: SequenceReadout::LastNewTokenSampled {
+                sampling: RowSamplingMode::Greedy,
+                allowed_token_mask: None,
+                disallowed_token_ids: Arc::new((0_u32..5000).collect()),
+                sequence_position: 1,
+            },
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    });
+    ensure(
+        matches!(overflow_err, Err(Qwen4CudaBackendError::InvalidStep { .. })),
+        "over-capacity disallowed token set must fail cleanly without leaking GPU state",
+    )?;
+    backend.unload()?;
+    drop(synthetic);
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn qwen4_mixed_full_logit_and_sampled_round_uses_cpu_fallback() -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 0x5A39_1E05)?;
+    let spec = TopKTopPSpec::new(0.8, NonZeroU32::new(8).ok_or("non-zero")?, 0.9, 5678)
+        .ok_or("valid spec")?;
+    let odd_mask = Arc::new(AllowedTokenIdSet {
+        bit_words: vec![0xAAAA_AAAA_u32; 2],
+    });
+
+    let mixed = backend.run_step(&BackendStep {
+        sequences: vec![
+            ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![0],
+                    recurrent_state_pages: Vec::new(),
+                },
+                first_new_token_position: 0,
+                new_token_ids: vec![5],
+                readout: SequenceReadout::LastNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: Vec::new(),
+            },
+            ScheduledSequence {
+                sequence_slot: 1,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![1],
+                    recurrent_state_pages: Vec::new(),
+                },
+                first_new_token_position: 0,
+                new_token_ids: vec![6],
+                readout: SequenceReadout::LastNewTokenSampled {
+                    sampling: RowSamplingMode::TopKTopP(spec),
+                    allowed_token_mask: Some(Arc::clone(&odd_mask)),
+                    disallowed_token_ids: Arc::new(BTreeSet::new()),
+                    sequence_position: 1,
+                },
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: Vec::new(),
+            },
+        ],
+    })?;
+    let sampled = mixed
+        .sequences
+        .get(1)
+        .and_then(
+            |SequenceReadoutOutput {
+                 sampled_token_logits,
+                 ..
+             }| sampled_token_logits.first().copied(),
+        )
+        .ok_or("missing CPU fallback sampled token")?;
+    ensure(
+        matches!(sampled, SampledTokenLogit::Sampled(TokenLogit { token_id, .. }) if odd_mask.contains(token_id)),
+        "mixed full-logit round must produce masked CPU fallback sampled token",
     )?;
 
     backend.unload()?;

@@ -19,6 +19,7 @@ mist_f64_transformer = { workspace = true }
 mist_safetensors_checkpoint_tests = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
 mist_token_sampler = { workspace = true }
+mist_token_sampler_top_k_top_p = { workspace = true }
 mist_transformer_decoder_tensor_inventory = { workspace = true }
 thiserror = { workspace = true }
 

@@ -1,0 +1,388 @@
+use std::error::Error;
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
+use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT;
+use mist_cuda_logit_sampling_kernels::logit_sampling_kernels::LogitSamplingKernels;
+use mist_cuda_logit_sampling_kernels::logit_sampling_kernels_error::LogitSamplingKernelsError;
+use mist_cuda_logit_sampling_kernels::row_sampling_config::RowSamplingConfig;
+use mist_cuda_logit_sampling_kernels::sample_logit_rows::SampleLogitRows;
+use mist_cuda_logit_sampling_kernels::sampled_logit_row::SampledLogitRow;
+use mist_token_sampler::finite_logits::FiniteLogits;
+use mist_token_sampler::row_sampling_mode::RowSamplingMode;
+use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
+use mist_token_sampler::token_logit::TokenLogit;
+use mist_token_sampler::token_sampler::TokenSampler;
+use mist_token_sampler::top_k_top_p_spec::TopKTopPSpec;
+use mist_token_sampler_top_k_top_p::top_k_top_p_parameters::TopKTopPParameters;
+use mist_token_sampler_top_k_top_p::top_k_top_p_sampler::TopKTopPSampler;
+
+fn alloc_bytes(device: &CudaDevice, bytes: &[u8]) -> Result<CudaDeviceAllocation, Box<dyn Error>> {
+    let allocation = device.allocate_memory(bytes.len().max(16))?;
+    device.copy_to_device(&allocation, 0, bytes)?;
+    Ok(allocation)
+}
+
+fn encode_f32s(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|val| val.to_le_bytes()).collect()
+}
+
+fn encode_u32s(values: &[u32]) -> Vec<u8> {
+    values.iter().flat_map(|val| val.to_le_bytes()).collect()
+}
+
+fn encode_configs(configs: &[RowSamplingConfig]) -> Vec<u8> {
+    configs
+        .iter()
+        .flat_map(|config| config.to_le_bytes())
+        .collect()
+}
+
+fn full_bitmask(vocab_size: usize) -> Vec<u32> {
+    let word_count = vocab_size.div_ceil(32);
+    let mut words = vec![u32::MAX; word_count];
+    let remainder = vocab_size % 32;
+    if remainder != 0
+        && let Some(last) = words.last_mut()
+    {
+        *last = (1_u32 << remainder).saturating_sub(1);
+    }
+    words
+}
+
+fn deterministic_logit(seed: usize) -> f32 {
+    let seed_u64 = u64::try_from(seed).unwrap_or(0);
+    let mixed = seed_u64
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    let bucket = u16::try_from((mixed >> 40) & 0xFFF).unwrap_or(0);
+    (f32::from(bucket) / 512.0_f32) - 4.0_f32
+}
+
+fn run_gpu_sampling(
+    device: &CudaDevice,
+    stream: &CudaStream,
+    kernels: &LogitSamplingKernels,
+    &SamplingBatchInputs {
+        vocab_size,
+        logit_rows,
+        vocab_bits,
+        row_masks,
+        disallowed_ids,
+        configs,
+    }: &SamplingBatchInputs<'_>,
+) -> Result<Vec<SampledTokenLogit>, Box<dyn Error>> {
+    let row_count = configs.len();
+    let logits_buf = alloc_bytes(device, &encode_f32s(logit_rows))?;
+    let vocab_buf = alloc_bytes(device, &encode_u32s(vocab_bits))?;
+    let mask_buf = alloc_bytes(device, &encode_u32s(row_masks))?;
+    let disallowed_buf = alloc_bytes(device, &encode_u32s(disallowed_ids))?;
+    let config_buf = alloc_bytes(device, &encode_configs(configs))?;
+    let out_bytes_len = row_count.saturating_mul(SAMPLED_LOGIT_RECORD_BYTE_COUNT);
+    let out_buf = device.allocate_memory(out_bytes_len)?;
+
+    kernels.enqueue_on_stream(
+        device,
+        stream,
+        SampleLogitRows {
+            logit_rows: logits_buf.region,
+            vocabulary_token_bits: vocab_buf.region,
+            row_allowed_bitmasks: mask_buf.region,
+            row_disallowed_token_ids: disallowed_buf.region,
+            row_configs: config_buf.region,
+            row_count: NonZeroU32::new(u32::try_from(row_count)?).ok_or("zero row count")?,
+            logit_row_width: NonZeroU32::new(u32::try_from(vocab_size)?)
+                .ok_or("zero vocab size")?,
+            sampled_records: out_buf.region,
+        },
+    )?;
+    stream.synchronize(device)?;
+
+    let mut host_out = vec![0_u8; out_bytes_len];
+    device.copy_from_device(&out_buf, 0, &mut host_out)?;
+    let decoded = SampledLogitRow::decoded_rows(&host_out)?;
+
+    for alloc in [
+        out_buf,
+        config_buf,
+        disallowed_buf,
+        mask_buf,
+        vocab_buf,
+        logits_buf,
+    ] {
+        device.free_memory(alloc)?;
+    }
+
+    Ok(decoded)
+}
+
+fn cpu_sample_row(
+    row: &[f32],
+    spec: TopKTopPSpec,
+    sequence_position: u32,
+) -> Result<SampledTokenLogit, Box<dyn Error>> {
+    let sampler = TopKTopPSampler::new(TopKTopPParameters {
+        temperature: spec.temperature(),
+        top_k: spec.top_k(),
+        top_p: spec.top_p(),
+        seed: spec.seed(),
+    })?;
+    let finite = FiniteLogits::new(row.iter().map(|&val| f64::from(val)).collect())?;
+    Ok(SampledTokenLogit::Sampled(
+        sampler.sample(&finite, sequence_position),
+    ))
+}
+
+fn build_masked_greedy_batch(vocab_size: usize) -> MaskedGreedyBatch {
+    let words_per_row = vocab_size.div_ceil(32);
+    let mut row0 = vec![0.0_f32; vocab_size];
+    if let Some(slot) = row0.get_mut(7) {
+        *slot = 5.0;
+    }
+    if let Some(slot) = row0.get_mut(11) {
+        *slot = 5.0;
+    }
+
+    let mut row1 = vec![1.0_f32; vocab_size];
+    if let Some(slot) = row1.get_mut(3) {
+        *slot = f32::NAN;
+    }
+
+    let row2 = vec![2.0_f32; vocab_size];
+    let mut row3: Vec<f32> = (0..vocab_size)
+        .map(|idx| f32::from(u16::try_from(idx).unwrap_or(0)))
+        .collect();
+    if let Some(slot) = row3.get_mut(127) {
+        *slot = 200.0;
+    }
+
+    let mut all_logits = Vec::new();
+    all_logits.extend_from_slice(&row0);
+    all_logits.extend_from_slice(&row1);
+    all_logits.extend_from_slice(&row2);
+    all_logits.extend_from_slice(&row3);
+
+    let mut row_masks = vec![u32::MAX; 4_usize.saturating_mul(words_per_row)];
+    if let Some(mask1) = row_masks.get_mut(words_per_row..words_per_row.saturating_mul(2)) {
+        mask1.fill(0);
+    }
+    if let Some(mask2) =
+        row_masks.get_mut(words_per_row.saturating_mul(2)..words_per_row.saturating_mul(3))
+    {
+        mask2.fill(0);
+    }
+
+    let mut disallowed_ids: Vec<u32> = vec![7];
+    let large_offset = u32::try_from(disallowed_ids.len()).unwrap_or(0);
+    for token_id in 60_u32..128_u32 {
+        disallowed_ids.push(token_id);
+    }
+
+    let configs = vec![
+        RowSamplingConfig {
+            mode: RowSamplingMode::Greedy,
+            sequence_position: 0,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: 1,
+        },
+        RowSamplingConfig {
+            mode: RowSamplingMode::Greedy,
+            sequence_position: 0,
+            has_allowed_bitmask: true,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+        },
+        RowSamplingConfig {
+            mode: RowSamplingMode::Greedy,
+            sequence_position: 0,
+            has_allowed_bitmask: true,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+        },
+        RowSamplingConfig {
+            mode: RowSamplingMode::Greedy,
+            sequence_position: 0,
+            has_allowed_bitmask: false,
+            disallowed_offset: large_offset,
+            disallowed_count: 68,
+        },
+    ];
+
+    MaskedGreedyBatch {
+        all_logits,
+        row_masks,
+        disallowed_ids,
+        configs,
+    }
+}
+
+struct SamplingBatchInputs<'batch> {
+    vocab_size: usize,
+    logit_rows: &'batch [f32],
+    vocab_bits: &'batch [u32],
+    row_masks: &'batch [u32],
+    disallowed_ids: &'batch [u32],
+    configs: &'batch [RowSamplingConfig],
+}
+
+struct MaskedGreedyBatch {
+    all_logits: Vec<f32>,
+    row_masks: Vec<u32>,
+    disallowed_ids: Vec<u32>,
+    configs: Vec<RowSamplingConfig>,
+}
+
+#[test]
+fn greedy_masks_disallowed_lists_non_finite_and_buffer_validation() -> Result<(), Box<dyn Error>> {
+    let device = CudaDevice::open_only_visible()?;
+    let stream = CudaStream::new(&device)?;
+    let kernels = LogitSamplingKernels::load(&device)?;
+    let vocab_size = 128_usize;
+    let vocab_bits = full_bitmask(vocab_size);
+    let batch = build_masked_greedy_batch(vocab_size);
+
+    let results = run_gpu_sampling(
+        &device,
+        &stream,
+        &kernels,
+        &SamplingBatchInputs {
+            vocab_size,
+            logit_rows: &batch.all_logits,
+            vocab_bits: &vocab_bits,
+            row_masks: &batch.row_masks,
+            disallowed_ids: &batch.disallowed_ids,
+            configs: &batch.configs,
+        },
+    )?;
+
+    let expected = vec![
+        SampledTokenLogit::Sampled(TokenLogit {
+            token_id: 11,
+            logit: 5.0,
+        }),
+        SampledTokenLogit::NonFinite {
+            lowest_non_finite_token_id: 3,
+        },
+        SampledTokenLogit::NoAllowedTokenId,
+        SampledTokenLogit::Sampled(TokenLogit {
+            token_id: 59,
+            logit: 59.0,
+        }),
+    ];
+    if results != expected {
+        return Err(format!(
+            "unexpected masked greedy results: got {results:?}, expected {expected:?}"
+        )
+        .into());
+    }
+
+    let tiny = device.allocate_memory(4)?;
+    let rejected = kernels.enqueue_on_stream(
+        &device,
+        &stream,
+        SampleLogitRows {
+            logit_rows: tiny.region,
+            vocabulary_token_bits: tiny.region,
+            row_allowed_bitmasks: tiny.region,
+            row_disallowed_token_ids: tiny.region,
+            row_configs: tiny.region,
+            row_count: NonZeroU32::MIN,
+            logit_row_width: NonZeroU32::new(128).ok_or("invalid width")?,
+            sampled_records: tiny.region,
+        },
+    );
+    if !matches!(
+        rejected,
+        Err(LogitSamplingKernelsError::BufferArgumentRejected(_))
+    ) {
+        return Err("undersized buffers must be rejected".into());
+    }
+
+    device.free_memory(tiny)?;
+    stream.destroy(&device)?;
+    kernels.unload(&device)?;
+    device.close()?;
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn gpu_philox_top_k_top_p_matches_cpu_across_small_and_large_k_and_edge_temperatures()
+-> Result<(), Box<dyn Error>> {
+    let device = CudaDevice::open_only_visible()?;
+    let stream = CudaStream::new(&device)?;
+    let kernels = LogitSamplingKernels::load(&device)?;
+
+    let vocab_size = 2048_usize;
+    let words_per_row = vocab_size.div_ceil(32);
+    let vocab_bits = full_bitmask(vocab_size);
+
+    let cases: [(f64, u32, f64, u64, u32, bool); 8] = [
+        (0.7, 1, 0.9, 42, 0, false),
+        (0.7, 16, 0.9, 42, 3, false),
+        (1.5, 64, 0.95, 99, 11, false),
+        (1e-308, 32, 0.9, 7, 5, false),
+        (0.7, 2048, 0.9, 1234, 17, false),
+        (1.5, 1024, 0.85, 5678, 29, false),
+        (1.0, 2048, 1.0, 777, 13, true),
+        (1e-308, 2048, 1.0, 888, 19, true),
+    ];
+
+    let mut all_logits = Vec::with_capacity(cases.len().saturating_mul(vocab_size));
+    let mut configs = Vec::with_capacity(cases.len());
+    let mut expected = Vec::with_capacity(cases.len());
+
+    for (case_idx, &(temp, top_k, top_p, seed, pos, all_equal)) in cases.iter().enumerate() {
+        let row: Vec<f32> = if all_equal {
+            vec![0.25_f32; vocab_size]
+        } else {
+            (0..vocab_size)
+                .map(|tok| deterministic_logit(case_idx.saturating_mul(10_000).saturating_add(tok)))
+                .collect()
+        };
+        let top_k_nz = NonZeroU32::new(top_k).ok_or("zero top_k")?;
+        let spec =
+            TopKTopPSpec::new(temp, top_k_nz, top_p, seed).ok_or("test spec must be valid")?;
+        expected.push(cpu_sample_row(&row, spec, pos)?);
+        all_logits.extend_from_slice(&row);
+        configs.push(RowSamplingConfig {
+            mode: RowSamplingMode::TopKTopP(spec),
+            sequence_position: pos,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+        });
+    }
+
+    let row_masks = vec![0_u32; cases.len().saturating_mul(words_per_row)];
+    let disallowed_ids = vec![0_u32];
+    let gpu_results = run_gpu_sampling(
+        &device,
+        &stream,
+        &kernels,
+        &SamplingBatchInputs {
+            vocab_size,
+            logit_rows: &all_logits,
+            vocab_bits: &vocab_bits,
+            row_masks: &row_masks,
+            disallowed_ids: &disallowed_ids,
+            configs: &configs,
+        },
+    )?;
+
+    if gpu_results != expected {
+        return Err(format!(
+            "GPU vs CPU TopKTopP mismatch:\n  gpu: {gpu_results:?}\n  cpu: {expected:?}"
+        )
+        .into());
+    }
+
+    stream.destroy(&device)?;
+    kernels.unload(&device)?;
+    device.close()?;
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}

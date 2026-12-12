@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
@@ -6,110 +6,135 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_executable_graph::CudaExecutableGraph;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
+use crate::decode_graph_key::DecodeGraphKey;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
-/// Bounded cache of instantiated decode CUDA graphs keyed by 1-based decode batch size.
+const DECODE_GRAPH_BUCKETS: [u32; 16] =
+    [1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128];
+
+fn capture_executable_graph(
+    device: &CudaDevice,
+    stream: &CudaStream,
+    enqueue_work: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
+) -> Result<CudaExecutableGraph, Qwen4CudaBackendError> {
+    stream
+        .begin_capture(device)
+        .map_err(Qwen4CudaBackendError::CudaDriver)
+        .and_then(|()| match enqueue_work() {
+            Ok(()) => stream
+                .end_capture(device)
+                .map_err(Qwen4CudaBackendError::CudaDriver),
+            Err(error) => {
+                let _: Result<(), CudaDriverError> = stream
+                    .end_capture(device)
+                    .and_then(|aborted| aborted.destroy(device));
+                Err(error)
+            }
+        })
+        .and_then(|captured| {
+            captured
+                .instantiate(device)
+                .and_then(|executable| captured.destroy(device).map(|()| executable))
+                .map_err(Qwen4CudaBackendError::CudaDriver)
+        })
+}
+
+#[derive(Debug)]
+struct PrePostPleGraph {
+    pre_ple: CudaExecutableGraph,
+    post_ple: CudaExecutableGraph,
+}
+
+/// Bucketed cache of pre-PLE and post-PLE decode CUDA graph pairs keyed by `(readout_kind, bucket_size)`.
 #[derive(Debug)]
 pub struct DecodeGraphCache {
-    graphs: Vec<Option<CudaExecutableGraph>>,
-    cached_indices: VecDeque<usize>,
-    max_cached_graphs: usize,
+    graphs: BTreeMap<DecodeGraphKey, PrePostPleGraph>,
+    max_batch_size: u32,
 }
 
 impl DecodeGraphCache {
-    /// Preallocates entries for batch sizes `1..=max_batch_size` with a resident cap of `max_cached_graphs`.
-    pub fn with_max_batch_and_cached_graphs(
-        max_batch_size: usize,
-        max_cached_graphs: usize,
-    ) -> Self {
+    #[must_use]
+    pub const fn with_max_batch_size(max_batch_size: u32) -> Self {
         Self {
-            graphs: (0..max_batch_size).map(|_| None).collect(),
-            cached_indices: VecDeque::with_capacity(max_cached_graphs),
-            max_cached_graphs,
+            graphs: BTreeMap::new(),
+            max_batch_size,
         }
     }
 
-    /// Destroys every cached executable graph on `device`, returning the first driver error.
+    #[must_use]
+    pub fn bucket_for_batch_size(&self, batch_size: NonZeroU32) -> Option<NonZeroU32> {
+        let requested = batch_size.get();
+        if requested > self.max_batch_size {
+            return None;
+        }
+        let bucket = DECODE_GRAPH_BUCKETS
+            .iter()
+            .copied()
+            .find(|&candidate| candidate >= requested)
+            .map_or(self.max_batch_size, |candidate| {
+                candidate.min(self.max_batch_size)
+            });
+        NonZeroU32::new(bucket)
+    }
+
+    /// Destroys every cached pre/post-PLE executable graph on `device`, returning the first driver error.
     pub fn destroy(self, device: &CudaDevice) -> Result<(), Qwen4CudaBackendError> {
         let mut status = Ok(());
-        for executable_graph in self.graphs.into_iter().flatten() {
-            let next = executable_graph
+        for (_, PrePostPleGraph { pre_ple, post_ple }) in self.graphs {
+            let pre_res = pre_ple
                 .destroy(device)
                 .map_err(Qwen4CudaBackendError::CudaDriver);
-            status = status.and(next);
+            let post_res = post_ple
+                .destroy(device)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+            status = status.and(pre_res).and(post_res);
         }
         status
     }
 
-    /// Launches the cached graph for `batch_size`, or captures, instantiates, caches, and launches it on first use.
-    /// Batch sizes above `max_batch_size` execute `enqueue_work` eagerly without capture.
-    pub fn launch_cached_or_capture(
+    /// Launches the cached pre/post-PLE graph pair for `key` with
+    /// `between_pre_and_post` executed outside capture between them, or captures and caches on first use.
+    pub fn launch_pre_post_ple_or_capture(
         &mut self,
         device: &CudaDevice,
         stream: &CudaStream,
-        batch_size: NonZeroU32,
-        enqueue_work: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
+        key: DecodeGraphKey,
+        enqueue_pre_ple: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
+        between_pre_and_post: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
+        enqueue_post_ple: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
     ) -> Result<(), Qwen4CudaBackendError> {
-        let index = (batch_size.get() as usize).saturating_sub(1);
-        match self.graphs.get(index) {
-            None => enqueue_work(),
-            Some(Some(executable_graph)) => stream
-                .launch_graph(device, executable_graph)
-                .map_err(Qwen4CudaBackendError::CudaDriver),
-            Some(None) => self
-                .evict_oldest_if_full(device, stream)
+        if let Some(PrePostPleGraph { pre_ple, post_ple }) = self.graphs.get(&key) {
+            return stream
+                .launch_graph(device, pre_ple)
+                .map_err(Qwen4CudaBackendError::CudaDriver)
+                .and_then(|()| between_pre_and_post())
                 .and_then(|()| {
                     stream
-                        .begin_capture(device)
+                        .launch_graph(device, post_ple)
                         .map_err(Qwen4CudaBackendError::CudaDriver)
-                })
-                .and_then(|()| match enqueue_work() {
-                    Ok(()) => stream
-                        .end_capture(device)
-                        .map_err(Qwen4CudaBackendError::CudaDriver),
-                    Err(error) => {
-                        let _: Result<(), CudaDriverError> = stream
-                            .end_capture(device)
-                            .and_then(|aborted| aborted.destroy(device));
-                        Err(error)
-                    }
-                })
-                .and_then(|captured| {
-                    captured
-                        .instantiate(device)
-                        .and_then(|executable_graph| {
-                            captured.destroy(device).map(|()| executable_graph)
-                        })
-                        .map_err(Qwen4CudaBackendError::CudaDriver)
-                })
-                .and_then(|executable_graph| {
-                    let launch = stream
-                        .launch_graph(device, &executable_graph)
-                        .map_err(Qwen4CudaBackendError::CudaDriver);
-                    let _: Option<()> = self.graphs.get_mut(index).map(|entry| {
-                        *entry = Some(executable_graph);
-                        self.cached_indices.push_back(index);
-                    });
-                    launch
-                }),
+                });
         }
-    }
 
-    fn evict_oldest_if_full(
-        &mut self,
-        device: &CudaDevice,
-        stream: &CudaStream,
-    ) -> Result<(), Qwen4CudaBackendError> {
-        if self.cached_indices.len() >= self.max_cached_graphs
-            && let Some(evicted_index) = self.cached_indices.pop_front()
-            && let Some(evicted_graph) = self.graphs.get_mut(evicted_index).and_then(Option::take)
-        {
-            stream
-                .synchronize(device)
-                .and_then(|()| evicted_graph.destroy(device))
-                .map_err(Qwen4CudaBackendError::CudaDriver)
-        } else {
-            Ok(())
+        let pre_ple = capture_executable_graph(device, stream, enqueue_pre_ple)?;
+        let post_result = stream
+            .launch_graph(device, &pre_ple)
+            .map_err(Qwen4CudaBackendError::CudaDriver)
+            .and_then(|()| between_pre_and_post())
+            .and_then(|()| capture_executable_graph(device, stream, enqueue_post_ple));
+
+        match post_result {
+            Ok(post_ple) => {
+                let launch = stream
+                    .launch_graph(device, &post_ple)
+                    .map_err(Qwen4CudaBackendError::CudaDriver);
+                self.graphs
+                    .insert(key, PrePostPleGraph { pre_ple, post_ple });
+                launch
+            }
+            Err(error) => {
+                let _: Result<(), CudaDriverError> = pre_ple.destroy(device);
+                Err(error)
+            }
         }
     }
 }
@@ -122,52 +147,104 @@ mod tests {
     use mist_cuda_driver_api::cuda_stream::CudaStream;
 
     use super::DecodeGraphCache;
+    use crate::decode_graph_key::DecodeGraphKey;
+    use crate::decode_graph_readout_kind::DecodeGraphReadoutKind;
     use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
     #[test]
-    fn decode_graph_cache_captures_replays_evicts_handles_failure_and_releases_cleanly() {
+    fn decode_graph_cache_buckets_captures_replays_and_cleans_up_on_failure() {
         let device = CudaDevice::open_only_visible().unwrap();
         let stream = CudaStream::new(&device).unwrap();
         let allocation = device.allocate_memory(64).unwrap();
-        let mut cache = DecodeGraphCache::with_max_batch_and_cached_graphs(3, 1);
+        let mut cache = DecodeGraphCache::with_max_batch_size(65);
 
-        cache
-            .launch_cached_or_capture(&device, &stream, NonZeroU32::new(1).unwrap(), || {
-                stream
-                    .zero_memory_async(&device, &allocation.region)
-                    .map_err(Qwen4CudaBackendError::CudaDriver)
-            })
-            .unwrap();
-        cache
-            .launch_cached_or_capture(&device, &stream, NonZeroU32::new(1).unwrap(), || {
-                Err(Qwen4CudaBackendError::ByteSizeOverflow)
-            })
-            .unwrap();
-        cache
-            .launch_cached_or_capture(&device, &stream, NonZeroU32::new(3).unwrap(), || {
-                stream
-                    .zero_memory_async(&device, &allocation.region)
-                    .map_err(Qwen4CudaBackendError::CudaDriver)
-            })
-            .unwrap();
+        assert_eq!(
+            cache.bucket_for_batch_size(NonZeroU32::new(5).unwrap()),
+            NonZeroU32::new(8)
+        );
+        assert_eq!(
+            cache.bucket_for_batch_size(NonZeroU32::new(65).unwrap()),
+            NonZeroU32::new(65)
+        );
+        assert_eq!(
+            cache.bucket_for_batch_size(NonZeroU32::new(99).unwrap()),
+            None
+        );
 
-        let failed =
-            cache.launch_cached_or_capture(&device, &stream, NonZeroU32::new(2).unwrap(), || {
-                Err(Qwen4CudaBackendError::ByteSizeOverflow)
-            });
+        let mut between_calls = 0_u32;
+        let highest_one = DecodeGraphKey {
+            readout_kind: DecodeGraphReadoutKind::HighestLogit,
+            bucket_size: NonZeroU32::new(1).unwrap(),
+        };
+        let sampled_two = DecodeGraphKey {
+            readout_kind: DecodeGraphReadoutKind::GpuSampled,
+            bucket_size: NonZeroU32::new(2).unwrap(),
+        };
+        cache
+            .launch_pre_post_ple_or_capture(
+                &device,
+                &stream,
+                highest_one,
+                || {
+                    stream
+                        .zero_memory_async(&device, &allocation.region)
+                        .map_err(Qwen4CudaBackendError::CudaDriver)
+                },
+                || {
+                    between_calls = between_calls.saturating_add(1);
+                    Ok(())
+                },
+                || {
+                    stream
+                        .zero_memory_async(&device, &allocation.region)
+                        .map_err(Qwen4CudaBackendError::CudaDriver)
+                },
+            )
+            .unwrap();
+        cache
+            .launch_pre_post_ple_or_capture(
+                &device,
+                &stream,
+                highest_one,
+                || Err(Qwen4CudaBackendError::ByteSizeOverflow),
+                || {
+                    between_calls = between_calls.saturating_add(1);
+                    Ok(())
+                },
+                || Err(Qwen4CudaBackendError::ByteSizeOverflow),
+            )
+            .unwrap();
+        assert_eq!(between_calls, 2);
+
+        let pre_failed = cache.launch_pre_post_ple_or_capture(
+            &device,
+            &stream,
+            sampled_two,
+            || Err(Qwen4CudaBackendError::ByteSizeOverflow),
+            || Ok(()),
+            || Ok(()),
+        );
         assert!(matches!(
-            failed,
+            pre_failed,
             Err(Qwen4CudaBackendError::ByteSizeOverflow)
         ));
 
-        let mut eager_ran = false;
-        cache
-            .launch_cached_or_capture(&device, &stream, NonZeroU32::new(99).unwrap(), || {
-                eager_ran = true;
-                Ok(())
-            })
-            .unwrap();
-        assert!(eager_ran);
+        let post_failed = cache.launch_pre_post_ple_or_capture(
+            &device,
+            &stream,
+            sampled_two,
+            || {
+                stream
+                    .zero_memory_async(&device, &allocation.region)
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            },
+            || Ok(()),
+            || Err(Qwen4CudaBackendError::ByteSizeOverflow),
+        );
+        assert!(matches!(
+            post_failed,
+            Err(Qwen4CudaBackendError::ByteSizeOverflow)
+        ));
 
         stream.synchronize(&device).unwrap();
         cache.destroy(&device).unwrap();

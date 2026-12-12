@@ -20,6 +20,7 @@ use mist_serving_capacity_plan_tests::tiny_byte_level_backend_profile::tiny_byte
 use mist_serving_capacity_plan_tests::tiny_byte_level_capacity_plan::tiny_byte_level_capacity_plan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_sampler::highest_logit::HighestLogit;
+use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
 use mist_token_sampler::token_logit::TokenLogit;
 
 #[derive(Debug)]
@@ -29,19 +30,23 @@ struct ConstantTokenBackend {
 
 impl Backend for ConstantTokenBackend {
     type Error = Infallible;
+    type PendingStep = BackendStepOutput;
+
+    fn complete_step(
+        &mut self,
+        pending_step: Self::PendingStep,
+    ) -> Result<BackendStepOutput, Self::Error> {
+        Ok(pending_step)
+    }
 
     fn embedding_row_count(&self) -> u32 {
         2
     }
 
-    fn profile(&self) -> BackendProfile {
-        tiny_byte_level_backend_profile()
-    }
-
-    fn run_step(
+    fn enqueue_step(
         &mut self,
         BackendStep { sequences }: &BackendStep,
-    ) -> Result<BackendStepOutput, Self::Error> {
+    ) -> Result<Self::PendingStep, Self::Error> {
         Ok(BackendStepOutput {
             sequences: sequences
                 .iter()
@@ -49,6 +54,7 @@ impl Backend for ConstantTokenBackend {
                     SequenceReadout::Nothing => SequenceReadoutOutput {
                         vectors: Vec::new(),
                         highest_vocabulary_logits: Vec::new(),
+                        sampled_token_logits: Vec::new(),
                     },
                     SequenceReadout::LastNewTokenFilteredArgmaxAndLogit { .. }
                     | SequenceReadout::LastNewTokenHighestVocabularyLogit => {
@@ -58,17 +64,31 @@ impl Backend for ConstantTokenBackend {
                                 token_id: 1,
                                 logit: 1.0,
                             })],
+                            sampled_token_logits: Vec::new(),
                         }
                     }
+                    SequenceReadout::LastNewTokenSampled { .. } => SequenceReadoutOutput {
+                        vectors: Vec::new(),
+                        highest_vocabulary_logits: Vec::new(),
+                        sampled_token_logits: vec![SampledTokenLogit::Sampled(TokenLogit {
+                            token_id: 1,
+                            logit: 1.0,
+                        })],
+                    },
                     SequenceReadout::LastNewTokenLogits | SequenceReadout::EveryNewTokenLogits => {
                         SequenceReadoutOutput {
                             vectors: vec![vec![0.0, 1.0]],
                             highest_vocabulary_logits: Vec::new(),
+                            sampled_token_logits: Vec::new(),
                         }
                     }
                 })
                 .collect(),
         })
+    }
+
+    fn profile(&self) -> BackendProfile {
+        tiny_byte_level_backend_profile()
     }
 
     fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::thread;
@@ -55,6 +56,8 @@ where
                     readiness: ReadinessChannel::new(readiness_sender),
                     shutdown_requested: loop_shutdown_requested,
                     generation_senders: BTreeMap::new(),
+                    pending_events: None,
+                    buffered_commands: VecDeque::new(),
                 }
                 .run(engine_warmup)
             })

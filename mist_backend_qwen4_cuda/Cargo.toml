@@ -26,6 +26,7 @@ cuda = [
   "dep:mist_cuda_kernel_buffer_argument_checks",
   "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_logit_argmax_kernels",
+  "dep:mist_cuda_logit_sampling_kernels",
   "dep:mist_cuda_normalization_kernels",
   "dep:mist_cuda_quantized_activation_row_formats",
   "dep:mist_cuda_qwen4_hyper_connection_kernels",
@@ -44,6 +45,7 @@ cuda = [
   "dep:mist_safetensors_checkpoint",
   "dep:mist_segment_chunk",
   "dep:mist_token_sampler",
+  "dep:mist_token_sampler_top_k_top_p",
   "dep:thiserror",
   "mist_cuda_activation_quantization_kernels/cuda",
   "mist_cuda_dense_projection_kernels/cuda",
@@ -52,6 +54,7 @@ cuda = [
   "mist_cuda_gated_delta_rule_kernels/cuda",
   "mist_cuda_kernel_families/cuda",
   "mist_cuda_logit_argmax_kernels/cuda",
+  "mist_cuda_logit_sampling_kernels/cuda",
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_qwen4_hyper_connection_kernels/cuda",
   "mist_cuda_qwen4_moe_kernels/cuda",
@@ -77,6 +80,7 @@ mist_cuda_gated_delta_rule_kernels = { workspace = true, optional = true }
 mist_cuda_kernel_buffer_argument_checks = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_logit_argmax_kernels = { workspace = true, optional = true }
+mist_cuda_logit_sampling_kernels = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_quantized_activation_row_formats = { workspace = true, optional = true }
 mist_cuda_qwen4_hyper_connection_kernels = { workspace = true, optional = true }
@@ -95,4 +99,5 @@ mist_qwen4_ngram_hash = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_segment_chunk = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
+mist_token_sampler_top_k_top_p = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
