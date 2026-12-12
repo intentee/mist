@@ -1,4 +1,3 @@
-use std::iter;
 use std::num::NonZeroUsize;
 
 use mist_philox::philox4x32_10::Philox4x32_10;
@@ -93,24 +92,22 @@ impl TokenSampler for TopKTopPSampler {
 
         ranked.sort_by(ranking);
 
-        let highest_ranked = ranked.remove(0);
-        let highest = highest_ranked.logit / temperature;
-        let weighted: Vec<WeightedToken> = iter::once(WeightedToken {
-            token_logit: highest_ranked,
-            weight: 1.0,
-        })
-        .chain(ranked.into_iter().map(|token_logit| WeightedToken {
-            token_logit,
-            weight: (token_logit.logit / temperature - highest).exp(),
-        }))
-        .collect();
+        let fallback_token = logits.first();
+        let highest_ranked = ranked.first().copied().unwrap_or(fallback_token);
+        let weighted: Vec<WeightedToken> = ranked
+            .into_iter()
+            .map(|token_logit| WeightedToken {
+                token_logit,
+                weight: ((token_logit.logit - highest_ranked.logit) / temperature).exp(),
+            })
+            .collect();
         let total: f64 = weighted
             .iter()
             .map(|&WeightedToken { weight, .. }| weight)
             .sum();
         let nucleus_mass = top_p * total;
         let mut preceding = 0.0;
-        let mut nucleus: Vec<WeightedToken> = weighted
+        let nucleus: Vec<WeightedToken> = weighted
             .into_iter()
             .take_while(|&WeightedToken { weight, .. }| {
                 let inside = preceding < nucleus_mass;
@@ -135,7 +132,11 @@ impl TokenSampler for TopKTopPSampler {
             .take_while(|cumulative| *cumulative <= target)
             .count();
 
-        nucleus.swap_remove(chosen).token_logit
+        nucleus
+            .get(chosen)
+            .map_or(highest_ranked, |&WeightedToken { token_logit, .. }| {
+                token_logit
+            })
     }
 }
 
@@ -220,5 +221,46 @@ mod tests {
             TopKTopPSampler::new(parameters(1, 0.0)),
             Err(TopKTopPSamplerError::TopPOutOfRange { .. })
         ));
+    }
+
+    #[test]
+    fn subnormal_and_extreme_temperatures_sample_without_panicking() {
+        for temperature in [1e-308, f64::MIN_POSITIVE, 1e-12] {
+            assert_eq!(
+                sampled_tokens(
+                    TopKTopPParameters {
+                        temperature,
+                        ..parameters(3, 0.9)
+                    },
+                    vec![10.0, 20.0, 15.0],
+                ),
+                vec![1; 64]
+            );
+            assert_eq!(
+                sampled_tokens(
+                    TopKTopPParameters {
+                        temperature,
+                        ..parameters(3, 1.0)
+                    },
+                    vec![10.0, 20.0, 20.0],
+                )
+                .into_iter()
+                .collect::<BTreeSet<u32>>(),
+                BTreeSet::from([1, 2])
+            );
+        }
+
+        assert_eq!(
+            sampled_tokens(
+                TopKTopPParameters {
+                    temperature: f64::MAX,
+                    ..parameters(3, 1.0)
+                },
+                vec![-100.0, 0.0, 100.0],
+            )
+            .into_iter()
+            .collect::<BTreeSet<u32>>(),
+            BTreeSet::from([0, 1, 2])
+        );
     }
 }

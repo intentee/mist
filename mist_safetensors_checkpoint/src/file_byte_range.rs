@@ -35,7 +35,7 @@ impl FileByteRange {
                             .and_then(|()| {
                                 bytes.resize(start.saturating_add(byte_count), 0);
 
-                                let (_, destination) = bytes.split_at_mut(start);
+                                let destination = bytes.get_mut(start..).unwrap_or(&mut []);
 
                                 file.read_exact_at(destination, offset).map(|()| bytes)
                             })

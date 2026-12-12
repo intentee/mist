@@ -25,14 +25,20 @@ fn read_bf16_shards_into_pinned(
                 .ok()
                 .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
                 .and_then(|shard_len| {
-                    let (slice, rest) = remaining.split_at_mut(shard_len);
-                    tensor
-                        .read_exact_into(slice)
-                        .map_err(|source| Qwen4CudaBackendError::CheckpointTensorUnreadable {
-                            name: tensor.schema_entry.name.clone(),
-                            source: Box::new(source),
+                    remaining
+                        .split_at_mut_checked(shard_len)
+                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                        .and_then(|(slice, rest)| {
+                            tensor
+                                .read_exact_into(slice)
+                                .map_err(|source| {
+                                    Qwen4CudaBackendError::CheckpointTensorUnreadable {
+                                        name: tensor.schema_entry.name.clone(),
+                                        source: Box::new(source),
+                                    }
+                                })
+                                .map(|()| rest)
                         })
-                        .map(|()| rest)
                 })
         })
         .map(|_| ())
@@ -129,18 +135,20 @@ impl Bf16HostNgramTable {
                                 CudaPinnedHostAllocation::new(device, total_pinned_bytes)
                                     .map_err(Qwen4CudaBackendError::CudaDriver)
                                     .and_then(|mut pinned_memory| {
-                                        let (table_slice, _) = pinned_memory
+                                        pinned_memory
                                             .as_mut_slice()
-                                            .split_at_mut(table_byte_count);
-                                        read_bf16_shards_into_pinned(&shards, table_slice).map(
-                                            |()| Self {
+                                            .split_at_mut_checked(table_byte_count)
+                                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                            .and_then(|(table_slice, _)| {
+                                                read_bf16_shards_into_pinned(&shards, table_slice)
+                                            })
+                                            .map(|()| Self {
                                                 pinned_memory,
                                                 table_byte_count,
                                                 staging_slot_byte_count,
                                                 active_staging_slot: Bf16StagingSlot::First,
                                                 row_byte_width: row_byte_width.get(),
-                                            },
-                                        )
+                                            })
                                     })
                             })
                     })
@@ -175,9 +183,14 @@ impl Bf16HostNgramTable {
         let (table_slice, staging_region) = self
             .pinned_memory
             .as_mut_slice()
-            .split_at_mut(self.table_byte_count);
-        let (_, slot_tail) = staging_region.split_at_mut(slot_offset);
-        let (staging_active, _) = slot_tail.split_at_mut(transfer_bytes);
+            .split_at_mut_checked(self.table_byte_count)
+            .unwrap_or((&mut [], &mut []));
+        let (_, slot_tail) = staging_region
+            .split_at_mut_checked(slot_offset)
+            .unwrap_or((&mut [], &mut []));
+        let (staging_active, _) = slot_tail
+            .split_at_mut_checked(transfer_bytes)
+            .unwrap_or((&mut [], &mut []));
         let token_stride = PLE_NGRAM_HEAD_COUNT.saturating_mul(self.row_byte_width);
         let row_byte_width = self.row_byte_width;
         token_row_ids

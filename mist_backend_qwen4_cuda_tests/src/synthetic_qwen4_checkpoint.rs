@@ -752,16 +752,16 @@ fn apply_mutation(
             if let Some(entry_pos) = entries
                 .iter()
                 .position(|TensorSchemaEntry { name: item, .. }| item == *name)
+                && let Some(tail) = entries.get_mut(entry_pos..)
             {
-                let entry = entries.remove(entry_pos);
-                entries.push(entry);
+                tail.rotate_left(1);
             }
             if let Some(tensor_pos) = tensors
                 .iter()
                 .position(|NamedTensorBytes { name: item, .. }| item == *name)
+                && let Some(tail) = tensors.get_mut(tensor_pos..)
             {
-                let tensor = tensors.remove(tensor_pos);
-                tensors.push(tensor);
+                tail.rotate_left(1);
             }
         }
     }

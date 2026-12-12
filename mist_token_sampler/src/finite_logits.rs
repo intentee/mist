@@ -57,6 +57,11 @@ impl FiniteLogits {
     }
 
     #[must_use]
+    pub const fn first(&self) -> TokenLogit {
+        self.first
+    }
+
+    #[must_use]
     pub fn highest(&self) -> TokenLogit {
         self.token_logits().fold(self.first, |highest, candidate| {
             if candidate.logit > highest.logit {

@@ -109,8 +109,12 @@ impl GatedDeltaNet {
             .into_iter()
             .map(silu)
             .collect();
-        let (queries, rest) = mixed.split_at(query_or_key_width);
-        let (keys, values) = rest.split_at(query_or_key_width);
+        let (queries, rest) = mixed
+            .split_at_checked(query_or_key_width)
+            .unwrap_or((&[], &[]));
+        let (keys, values) = rest
+            .split_at_checked(query_or_key_width)
+            .unwrap_or((&[], &[]));
         let repeat = |vectors: &[f64], scale: f64| -> Vec<Vec<f64>> {
             vectors
                 .chunks_exact(query_key_head_dimension)

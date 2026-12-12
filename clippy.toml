@@ -1,3 +1,11 @@
 allow-expect-in-tests = true
 allow-unwrap-in-tests = true
 avoid-breaking-exported-api = false
+disallowed-methods = [
+    { path = "alloc::vec::Vec::remove", reason = "panics when index >= len; use checked extraction or retain" },
+    { path = "alloc::vec::Vec::swap_remove", reason = "panics when index >= len; use checked indexing or retain" },
+    { path = "alloc::vec::Vec::insert", reason = "panics when index > len; use push or checked insertion" },
+    { path = "alloc::vec::Vec::split_off", reason = "panics when at > len; use get + truncate" },
+    { path = "slice::split_at", reason = "panics when mid > len; use split_at_checked" },
+    { path = "slice::split_at_mut", reason = "panics when mid > len; use split_at_mut_checked" },
+]

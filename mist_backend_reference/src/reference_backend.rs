@@ -366,10 +366,12 @@ impl ReferenceBackend {
             recurrent_state_snapshot_saves,
         )?;
 
-        let new_final_hidden_states = transformer
+        let new_final_hidden_states: Vec<Vec<f64>> = transformer
             .final_hidden_states(&tokens)
             .map_err(ReferenceBackendError::ReferenceTransformer)?
-            .split_off(held_token_count);
+            .into_iter()
+            .skip(held_token_count)
+            .collect();
 
         for &recurrent_state_page in recurrent_state_pages.iter() {
             pages.insert(

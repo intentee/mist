@@ -23,7 +23,10 @@ impl GatedFullAttention {
             .map(|query_and_gate| {
                 query_and_gate
                     .chunks_exact(query_and_gate_width)
-                    .flat_map(|head| head.split_at(self.attention.heads.head_dimension).0)
+                    .flat_map(|head| {
+                        head.split_at_checked(self.attention.heads.head_dimension)
+                            .map_or(&[][..], |(query, _)| query)
+                    })
                     .copied()
                     .collect()
             })
@@ -39,7 +42,10 @@ impl GatedFullAttention {
                     .zip(
                         query_and_gate
                             .chunks_exact(query_and_gate_width)
-                            .flat_map(|head| head.split_at(self.attention.heads.head_dimension).1),
+                            .flat_map(|head| {
+                                head.split_at_checked(self.attention.heads.head_dimension)
+                                    .map_or(&[][..], |(_, gate)| gate)
+                            }),
                     )
                     .map(|(output, gate)| output * sigmoid(*gate))
                     .collect();

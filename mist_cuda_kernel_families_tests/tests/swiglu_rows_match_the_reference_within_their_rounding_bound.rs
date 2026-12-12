@@ -61,7 +61,9 @@ fn swiglu_rows_match_the_reference_within_their_rounding_bound() {
     let reference_output: Vec<f64> = operands
         .chunks_exact(usize::try_from(2 * column_count).unwrap())
         .flat_map(|row| {
-            let (gate, up) = row.split_at(usize::try_from(column_count).unwrap());
+            let (gate, up) = row
+                .split_at_checked(usize::try_from(column_count).unwrap())
+                .unwrap();
 
             gate.iter()
                 .zip(up)

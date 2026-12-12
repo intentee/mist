@@ -92,12 +92,20 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         &mut self,
         generation_id: GenerationId,
     ) -> Result<(), InferenceEngineError<TBackend::Error>> {
-        if let Some(admitted_sequence) = self
-            .admitted_sequences
-            .iter()
-            .position(|sequence| sequence.generation_id() == generation_id)
-            .map(|position| self.admitted_sequences.remove(position))
-        {
+        let mut remaining = Vec::with_capacity(self.admitted_sequences.len());
+        let mut cancelled = None;
+
+        for sequence in mem::take(&mut self.admitted_sequences) {
+            if cancelled.is_none() && sequence.generation_id() == generation_id {
+                cancelled = Some(sequence);
+            } else {
+                remaining.push(sequence);
+            }
+        }
+
+        self.admitted_sequences = remaining;
+
+        if let Some(admitted_sequence) = cancelled {
             let ReleasableSequenceMemory {
                 private_reservation,
                 referenced_node_path,

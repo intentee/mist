@@ -19,8 +19,11 @@ impl RotaryPositionEmbedding {
     #[must_use]
     pub fn rotate(&self, head: &[f64], position: u32) -> Vec<f64> {
         let pair_count = self.inverse_frequencies.len();
-        let (rotated, passed) = head.split_at(pair_count.saturating_mul(2));
-        let (first_halves, second_halves) = rotated.split_at(pair_count);
+        let (rotated, passed) = head
+            .split_at_checked(pair_count.saturating_mul(2))
+            .unwrap_or((&[], &[]));
+        let (first_halves, second_halves) =
+            rotated.split_at_checked(pair_count).unwrap_or((&[], &[]));
         let angles: Vec<f64> = self
             .inverse_frequencies
             .iter()

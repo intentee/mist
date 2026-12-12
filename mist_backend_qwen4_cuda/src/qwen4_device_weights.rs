@@ -532,9 +532,12 @@ fn stage_one_nvfp4_expert(
     expert_index: usize,
 ) -> Result<Nvfp4ExpertScaleSummary, Qwen4CudaBackendError> {
     let expert_prefix = format!("{mlp_prefix}.experts.{expert_index}");
-    let (gate_packed_dst, up_packed_dst) = gate_up_packed.split_at_mut(gate_up_packed.len() / 2);
-    let (gate_scale_dst, up_scale_dst) =
-        gate_up_block_scales.split_at_mut(gate_up_block_scales.len() / 2);
+    let (gate_packed_dst, up_packed_dst) = gate_up_packed
+        .split_at_mut_checked(gate_up_packed.len() / 2)
+        .unwrap_or((&mut [], &mut []));
+    let (gate_scale_dst, up_scale_dst) = gate_up_block_scales
+        .split_at_mut_checked(gate_up_block_scales.len() / 2)
+        .unwrap_or((&mut [], &mut []));
 
     read_tensor_exact_into(
         checkpoint,

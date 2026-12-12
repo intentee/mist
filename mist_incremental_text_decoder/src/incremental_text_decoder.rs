@@ -85,9 +85,14 @@ impl IncrementalTextDecoder {
             }
             Err(utf8_error) => {
                 if utf8_error.error_len().is_some() {
-                    return Err(IncrementalTextDecoderError::InvalidUtf8 {
-                        invalid_bytes: self.pending_bytes.split_off(utf8_error.valid_up_to()),
-                    });
+                    let invalid_start = utf8_error.valid_up_to();
+                    let invalid_bytes = self
+                        .pending_bytes
+                        .get(invalid_start..)
+                        .map_or_else(Vec::new, <[u8]>::to_vec);
+                    self.pending_bytes.truncate(invalid_start);
+
+                    return Err(IncrementalTextDecoderError::InvalidUtf8 { invalid_bytes });
                 }
 
                 let completed_text = self

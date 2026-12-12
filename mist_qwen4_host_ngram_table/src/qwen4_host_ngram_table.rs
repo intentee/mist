@@ -78,7 +78,10 @@ impl Qwen4HostNgramTable {
         let mut pinned_memory = CudaPinnedHostAllocation::new(device, total_pinned_bytes)
             .map_err(Qwen4HostNgramTableError::CudaDriver)?;
 
-        let (table_slice, _) = pinned_memory.as_mut_slice().split_at_mut(table_byte_count);
+        let (table_slice, _) = pinned_memory
+            .as_mut_slice()
+            .split_at_mut_checked(table_byte_count)
+            .unwrap_or((&mut [], &mut []));
         Self::stream_and_verify_shards(&shard_tensors, table_slice, worker_count)?;
 
         Ok(Self {
@@ -154,9 +157,14 @@ impl Qwen4HostNgramTable {
             let (table_slice, staging_region) = self
                 .pinned_memory
                 .as_mut_slice()
-                .split_at_mut(self.table_byte_count);
-            let (_, slot_tail) = staging_region.split_at_mut(slot_offset_in_staging);
-            let (staging_active, _) = slot_tail.split_at_mut(transfer_bytes);
+                .split_at_mut_checked(self.table_byte_count)
+                .unwrap_or((&mut [], &mut []));
+            let (_, slot_tail) = staging_region
+                .split_at_mut_checked(slot_offset_in_staging)
+                .unwrap_or((&mut [], &mut []));
+            let (staging_active, _) = slot_tail
+                .split_at_mut_checked(transfer_bytes)
+                .unwrap_or((&mut [], &mut []));
             Self::parallel_gather(
                 table_slice,
                 self.row_byte_width,
@@ -375,7 +383,9 @@ impl Qwen4HostNgramTable {
     ) -> Result<(), Qwen4HostNgramTableError> {
         for tensor in shard_tensors {
             let shard_length = usize::try_from(tensor.byte_range.length).unwrap_or(0);
-            let (shard_slice, rest) = remaining_destination.split_at_mut(shard_length);
+            let (shard_slice, rest) = remaining_destination
+                .split_at_mut_checked(shard_length)
+                .unwrap_or((&mut [], &mut []));
             remaining_destination = rest;
 
             tensor.read_exact_into(shard_slice).map_err(|source| {
