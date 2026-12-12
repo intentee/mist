@@ -40,6 +40,7 @@ pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint>
     step_scheduler: StepScheduler,
     tokens_per_kv_page: NonZeroUsize,
     state_snapshot_interval_tokens: NonZeroUsize,
+    served_context_tokens: usize,
     admitted_sequences: Vec<AdmittedSequence<TTokenConstraint>>,
     next_arrival_index: u64,
 }
@@ -80,6 +81,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             step_scheduler: *step_scheduler,
             tokens_per_kv_page: *tokens_per_kv_page,
             state_snapshot_interval_tokens: *state_snapshot_interval_tokens,
+            served_context_tokens: usize::try_from(capacity_plan.served_context_tokens)
+                .unwrap_or(usize::MAX),
             admitted_sequences: Vec::new(),
             next_arrival_index: 0,
         })
@@ -149,6 +152,11 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             queued_requests: self.admission_controller.queued_request_count(),
             admitted_generations: self.admitted_sequences.len(),
         }
+    }
+
+    #[must_use]
+    pub const fn served_context_tokens(&self) -> usize {
+        self.served_context_tokens
     }
 
     /// # Errors

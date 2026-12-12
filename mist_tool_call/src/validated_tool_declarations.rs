@@ -46,30 +46,24 @@ impl ValidatedToolDeclarations {
     }
 
     #[must_use]
+    pub fn filtered_to_tool(&self, name: &str) -> Option<Self> {
+        self.tools
+            .iter()
+            .find(|ValidatedTool { declaration, .. }| declaration.name == name)
+            .cloned()
+            .map(|tool| Self { tools: vec![tool] })
+    }
+
+    #[must_use]
     pub fn tools(&self) -> &[ValidatedTool] {
         &self.tools
     }
 
-    fn declared_parameter_type(
-        name: &str,
-        parameter_name: &str,
-        schema: &Value,
-    ) -> Result<ToolParameterType, ToolError> {
+    fn declared_parameter_type(schema: &Value) -> ToolParameterType {
         schema
             .get("type")
-            .ok_or_else(|| ToolError::ToolParameterTypeMissing {
-                name: name.to_owned(),
-                parameter_name: parameter_name.to_owned(),
-            })
-            .and_then(|declared_type| {
-                ToolParameterType::deserialize(declared_type).map_err(|source| {
-                    ToolError::ToolParameterTypeNotOneJsonType {
-                        name: name.to_owned(),
-                        parameter_name: parameter_name.to_owned(),
-                        source,
-                    }
-                })
-            })
+            .and_then(|declared_type| ToolParameterType::deserialize(declared_type).ok())
+            .unwrap_or(ToolParameterType::JsonSchema)
     }
 
     fn is_valid_identifier(identifier: &str) -> bool {
@@ -122,14 +116,14 @@ impl ValidatedToolDeclarations {
                     });
                 }
 
-                Self::declared_parameter_type(&declaration.name, &parameter_name, &schema).map(
-                    |declared_type| ToolParameter {
-                        required: required.contains(&parameter_name),
-                        name: parameter_name,
-                        schema,
-                        declared_type,
-                    },
-                )
+                let declared_type = Self::declared_parameter_type(&schema);
+
+                Ok(ToolParameter {
+                    required: required.contains(&parameter_name),
+                    name: parameter_name,
+                    schema,
+                    declared_type,
+                })
             })
             .collect::<Result<Vec<ToolParameter>, ToolError>>()
             .map(|parameters| ValidatedTool {
@@ -266,27 +260,29 @@ mod tests {
     }
 
     #[test]
-    fn parameter_without_a_declared_type_is_rejected() {
-        assert!(matches!(
-            ValidatedToolDeclarations::new(vec![declaration(
-                "a",
-                json!({"type": "object", "properties": {"b": {"enum": ["c"]}}})
-            )]),
-            Err(ToolError::ToolParameterTypeMissing { name, parameter_name })
-                if [name.as_str(), parameter_name.as_str()] == ["a", "b"]
-        ));
-    }
+    fn parameter_without_a_single_declared_type_uses_json_schema() {
+        let declarations = ValidatedToolDeclarations::new(vec![declaration(
+            "a",
+            json!({
+                "type": "object",
+                "properties": {
+                    "b": {"enum": ["c"]},
+                    "d": {"type": ["string", "null"]},
+                    "e": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+                }
+            }),
+        )])
+        .unwrap();
+        let types: Vec<ToolParameterType> = declarations
+            .tools()
+            .first()
+            .unwrap()
+            .parameters
+            .iter()
+            .map(|&ToolParameter { declared_type, .. }| declared_type)
+            .collect();
 
-    #[test]
-    fn parameter_declaring_several_types_is_rejected() {
-        assert!(matches!(
-            ValidatedToolDeclarations::new(vec![declaration(
-                "a",
-                json!({"type": "object", "properties": {"b": {"type": ["string", "null"]}}})
-            )]),
-            Err(ToolError::ToolParameterTypeNotOneJsonType { name, parameter_name, .. })
-                if [name.as_str(), parameter_name.as_str()] == ["a", "b"]
-        ));
+        assert_eq!(types, vec![ToolParameterType::JsonSchema; 3]);
     }
 
     #[test]

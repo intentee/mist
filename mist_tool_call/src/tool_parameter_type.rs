@@ -6,6 +6,8 @@ pub enum ToolParameterType {
     Array,
     Boolean,
     Integer,
+    #[serde(skip)]
+    JsonSchema,
     Null,
     Number,
     Object,

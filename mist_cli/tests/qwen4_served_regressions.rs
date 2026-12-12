@@ -984,3 +984,62 @@ async fn served_qwen4_masks_stray_think_end_on_issue_14_prompt(
         "Issue #14 streamed prompt failed: {streamed:?}"
     );
 }
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_accepts_models_endpoint_and_pi_wire_payload(
+    ServedModel {
+        model_id: served_model_id,
+        address,
+        ..
+    }: &ServedModel,
+) {
+    let models = SocketJsonResponse::get(*address, "/v1/models").await;
+    assert!(
+        matches!(
+            &models,
+            Ok(resp)
+                if resp.status.is_success()
+                    && resp.field("/object") == Some(Value::String("list".to_owned()))
+                    && resp.field("/data/0/id") == Some(Value::String((*served_model_id).to_owned()))
+        ),
+        "Issue #18 GET /v1/models failed: {models:?}"
+    );
+
+    let pi_body = json!({
+        "model": served_model_id,
+        "messages": [
+            {"role": "developer", "content": "Reply with one word: OK."},
+            {"role": "user", "content": [{"type": "text", "text": "Acknowledge."}]}
+        ],
+        "stream": true,
+        "stream_options": {"include_usage": true},
+        "store": false,
+        "reasoning_effort": "medium",
+        "max_completion_tokens": 128,
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": "read_file",
+                    "description": "Read a file",
+                    "strict": false,
+                    "parameters": {
+                        "$schema": "http://json-schema.org/draft-07/schema#",
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "offset": {"anyOf": [{"type": "integer"}, {"type": "null"}]}
+                        },
+                        "required": ["path"]
+                    }
+                }
+            }
+        ]
+    });
+    let streamed =
+        SocketEventStreamResponse::post(*address, "/v1/chat/completions", &pi_body).await;
+    assert!(
+        matches!(&streamed, Ok(resp) if resp.status.is_success() && resp.data.last() == Some(&ServerSentData::Done)),
+        "Issue #18 raw pi payload failed: {streamed:?}"
+    );
+}

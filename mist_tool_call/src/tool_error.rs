@@ -29,20 +29,6 @@ pub enum ToolError {
         #[source]
         source: serde_json::Error,
     },
-    #[error("the parameter {parameter_name} of the tool {name} declares no type")]
-    ToolParameterTypeMissing {
-        name: String,
-        parameter_name: String,
-    },
-    #[error(
-        "the parameter {parameter_name} of the tool {name} does not declare exactly one JSON type"
-    )]
-    ToolParameterTypeNotOneJsonType {
-        name: String,
-        parameter_name: String,
-        #[source]
-        source: serde_json::Error,
-    },
     #[error("the tool {name} requires the parameter {parameter_name}, which it does not declare")]
     RequiredParameterWithoutProperty {
         name: String,

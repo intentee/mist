@@ -17,6 +17,7 @@ impl ParameterValueKind {
             ToolParameterType::Array
             | ToolParameterType::Boolean
             | ToolParameterType::Integer
+            | ToolParameterType::JsonSchema
             | ToolParameterType::Null
             | ToolParameterType::Number
             | ToolParameterType::Object => Self::Json,

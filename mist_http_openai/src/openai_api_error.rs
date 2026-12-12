@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::num::NonZeroUsize;
 use std::time::SystemTimeError;
 
 use axum::Json;
@@ -15,11 +16,11 @@ use mist_chat_output_splitter::chat_output_error::ChatOutputError;
 use mist_chat_prompt::chat_prompt_error::ChatPromptError;
 use mist_error_chain_message::error_chain_message::error_chain_message;
 use mist_generation_over_engine_client::generation_gateway_error::GenerationGatewayError;
+use mist_output_validator_json_schema::json_schema_output_validator_error::JsonSchemaOutputValidatorError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
+use mist_tokenizer::tokenizer_error::TokenizerError;
 use mist_tool_call::tool_error::ToolError;
 use mist_tool_call_format_qwen_xml::qwen_xml_tool_call_error::QwenXmlToolCallError;
-
-use crate::sampling_parameter::SamplingParameter;
 
 #[derive(Debug, Error)]
 pub enum OpenAiApiError<
@@ -40,6 +41,17 @@ pub enum OpenAiApiError<
     ChatPromptNotEncodable(#[source] ChatPromptError),
     #[error("the chat messages cannot be rendered into a prompt")]
     ChatPromptNotRenderable(#[source] TRendererError),
+    #[error("the completion prompt cannot be encoded into tokens")]
+    CompletionPromptNotEncodable(#[source] TokenizerError),
+    #[error("max_tokens ({max_tokens}) and max_completion_tokens ({max_completion_tokens}) differ")]
+    ConflictingMaxTokenLimits {
+        max_tokens: NonZeroUsize,
+        max_completion_tokens: NonZeroUsize,
+    },
+    #[error("the JSON Schema cannot be compiled into an output validator")]
+    ContentJsonSchemaNotCompilable(#[source] JsonSchemaOutputValidatorError),
+    #[error("the generated content violates its JSON Schema")]
+    ContentViolatesJsonSchema(#[source] JsonSchemaOutputValidatorError),
     #[error("the completion contains the control token {token_id}, which has no text")]
     ControlTokenInCompletion { token_id: u32 },
     #[error("the creation time is before the Unix epoch")]
@@ -63,28 +75,26 @@ pub enum OpenAiApiError<
         requested_model: String,
         served_model_id: String,
     },
+    #[error("n={requested} is not supported; mist generates one choice per request")]
+    MultipleChoicesNotSupported { requested: NonZeroUsize },
     #[error("the request body is not a valid request")]
     RequestBodyRejected(#[source] JsonRejection),
+    #[error("store=true is not supported; mist does not persist requests")]
+    RequestStorageNotSupported,
     #[error("a reasoning effort applies only to thinking, but thinking is disabled")]
     ReasoningEffortWithThinkingDisabled,
-    #[error(
-        "a response format cannot constrain output that starts with reasoning; disable thinking"
-    )]
-    ResponseFormatWithThinking,
-    #[error(
-        "sampling with a positive temperature needs the parameters {:?}",
-        SamplingParameter::request_field_names(parameters)
-    )]
-    SamplingParametersMissing { parameters: Vec<SamplingParameter> },
-    #[error(
-        "greedy decoding with a zero temperature takes none of the parameters {:?}",
-        SamplingParameter::request_field_names(parameters)
-    )]
-    SamplingParametersWithGreedyDecoding { parameters: Vec<SamplingParameter> },
+    #[error("stop sequences must not be empty")]
+    StopSequenceEmpty,
     #[error("stream_options requires stream set to true")]
     StreamOptionsWithoutStream,
     #[error("the model called a tool, but the request declares no tools")]
     GeneratedToolCallWithoutDeclaredTools,
+    #[error("stop has {requested} sequences, exceeding the maximum of {maximum}")]
+    TooManyStopSequences { requested: usize, maximum: usize },
+    #[error("the tool_choice function {name:?} is not declared in tools")]
+    ToolChoiceUnknownTool { name: String },
+    #[error("tool_choice requires tools to be declared")]
+    ToolChoiceWithoutDeclaredTools,
     #[error(
         "the tool calls {tool_call_ids:?} of an assistant message are not answered by the tool messages that follow it"
     )]
@@ -110,6 +120,11 @@ pub enum OpenAiApiError<
     TopLogprobsWithoutLogprobs { top_count: usize },
     #[error("tools cannot be combined with a response format, because both constrain the output")]
     ToolsWithResponseFormat,
+    #[error("{field_name} {value} is not supported; only 0.0 is supported")]
+    UnsupportedPenalty {
+        field_name: &'static str,
+        value: f64,
+    },
 }
 
 impl<TBackend, TCompilerError, TConstraintError, TRendererError>
@@ -148,6 +163,10 @@ where
             Self::ChatOutputNotSplittable(_) => "chat_output_not_splittable",
             Self::ChatPromptNotEncodable(_) => "chat_prompt_not_encodable",
             Self::ChatPromptNotRenderable(_) => "chat_prompt_not_renderable",
+            Self::CompletionPromptNotEncodable(_) => "completion_prompt_not_encodable",
+            Self::ConflictingMaxTokenLimits { .. } => "conflicting_max_token_limits",
+            Self::ContentJsonSchemaNotCompilable(_) => "json_schema_validator_not_compilable",
+            Self::ContentViolatesJsonSchema(_) => "output_violates_json_schema",
             Self::ControlTokenInCompletion { .. } => "control_token_in_completion",
             Self::CreationTimeBeforeUnixEpoch(_) => "creation_time_before_unix_epoch",
             Self::EmptyMessageContentParts { .. } => "empty_message_content_parts",
@@ -160,17 +179,18 @@ where
             }
             Self::LogProbabilityTokenIdUnassigned { .. } => "log_probability_token_id_unassigned",
             Self::ModelNotServed { .. } => "model_not_served",
+            Self::MultipleChoicesNotSupported { .. } => "multiple_choices_not_supported",
             Self::RequestBodyRejected(_) => "request_body_rejected",
+            Self::RequestStorageNotSupported => "request_storage_not_supported",
             Self::ReasoningEffortWithThinkingDisabled => "reasoning_effort_with_thinking_disabled",
-            Self::ResponseFormatWithThinking => "response_format_with_thinking",
-            Self::SamplingParametersMissing { .. } => "sampling_parameter_missing",
-            Self::SamplingParametersWithGreedyDecoding { .. } => {
-                "sampling_parameter_with_greedy_decoding"
-            }
+            Self::StopSequenceEmpty => "stop_sequence_empty",
             Self::StreamOptionsWithoutStream => "stream_options_without_stream",
             Self::GeneratedToolCallWithoutDeclaredTools => {
                 "generated_tool_call_without_declared_tools"
             }
+            Self::TooManyStopSequences { .. } => "too_many_stop_sequences",
+            Self::ToolChoiceUnknownTool { .. } => "tool_choice_unknown_tool",
+            Self::ToolChoiceWithoutDeclaredTools => "tool_choice_without_declared_tools",
             Self::ToolCallsNotAnswered { .. } => "tool_calls_not_answered",
             Self::ToolDeclarationsRejected(_) => "tool_declarations_rejected",
             Self::ToolMessageAnswersAnotherToolCall { .. } => {
@@ -182,6 +202,7 @@ where
             Self::TopLogprobsExceedsMaximum { .. } => "top_logprobs_exceeds_maximum",
             Self::TopLogprobsWithoutLogprobs { .. } => "top_logprobs_without_logprobs",
             Self::ToolsWithResponseFormat => "tools_with_response_format",
+            Self::UnsupportedPenalty { .. } => "unsupported_penalty",
         }
     }
 
@@ -193,11 +214,21 @@ where
             Self::ChatPromptNotEncodable(ChatPromptError::TextNotTokenizable {
                 location, ..
             }) => location.request_param(),
+            Self::CompletionPromptNotEncodable(_) => Some("prompt".to_owned()),
+            Self::ConflictingMaxTokenLimits { .. } => Some("max_tokens".to_owned()),
+            Self::ContentJsonSchemaNotCompilable(_) => Some("response_format".to_owned()),
             Self::EmptyMessageContentParts { message_index } => {
                 Some(format!("messages[{message_index}].content"))
             }
+            Self::MultipleChoicesNotSupported { .. } => Some("n".to_owned()),
+            Self::RequestStorageNotSupported => Some("store".to_owned()),
+            Self::StopSequenceEmpty | Self::TooManyStopSequences { .. } => Some("stop".to_owned()),
             Self::StreamOptionsWithoutStream => Some("stream_options".to_owned()),
-            Self::TopLogprobsExceedsMaximum { field_name, .. } => Some((*field_name).to_owned()),
+            Self::ToolChoiceUnknownTool { .. } | Self::ToolChoiceWithoutDeclaredTools => {
+                Some("tool_choice".to_owned())
+            }
+            Self::TopLogprobsExceedsMaximum { field_name, .. }
+            | Self::UnsupportedPenalty { field_name, .. } => Some((*field_name).to_owned()),
             _ => None,
         }
     }
@@ -205,6 +236,7 @@ where
     fn status_code(&self) -> StatusCode {
         match self {
             Self::ChatOutputNotSplittable(_)
+            | Self::ContentViolatesJsonSchema(_)
             | Self::ControlTokenInCompletion { .. }
             | Self::GeneratedToolCallRejected(_)
             | Self::GeneratedToolCallWithoutDeclaredTools => StatusCode::UNPROCESSABLE_ENTITY,
@@ -224,20 +256,27 @@ where
             | Self::AssistantToolCallArgumentsNotJson(_)
             | Self::ChatPromptNotEncodable(_)
             | Self::ChatPromptNotRenderable(_)
+            | Self::CompletionPromptNotEncodable(_)
+            | Self::ConflictingMaxTokenLimits { .. }
+            | Self::ContentJsonSchemaNotCompilable(_)
             | Self::EmptyMessageContentParts { .. }
             | Self::JsonSchemaStrictFlagFalse
+            | Self::MultipleChoicesNotSupported { .. }
             | Self::ReasoningEffortWithThinkingDisabled
-            | Self::ResponseFormatWithThinking
-            | Self::SamplingParametersMissing { .. }
-            | Self::SamplingParametersWithGreedyDecoding { .. }
+            | Self::RequestStorageNotSupported
+            | Self::StopSequenceEmpty
             | Self::StreamOptionsWithoutStream
+            | Self::TooManyStopSequences { .. }
             | Self::ToolCallsNotAnswered { .. }
+            | Self::ToolChoiceUnknownTool { .. }
+            | Self::ToolChoiceWithoutDeclaredTools
             | Self::ToolDeclarationsRejected(_)
             | Self::ToolMessageAnswersAnotherToolCall { .. }
             | Self::ToolMessageWithoutAwaitedToolCall { .. }
             | Self::TopLogprobsExceedsMaximum { .. }
             | Self::TopLogprobsWithoutLogprobs { .. }
-            | Self::ToolsWithResponseFormat => StatusCode::BAD_REQUEST,
+            | Self::ToolsWithResponseFormat
+            | Self::UnsupportedPenalty { .. } => StatusCode::BAD_REQUEST,
         }
     }
 }

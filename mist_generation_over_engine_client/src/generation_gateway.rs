@@ -140,7 +140,7 @@ where
 
     /// # Errors
     ///
-    /// Returns the [`GenerationGatewayError`] of a specification the engine cannot serve, or [`GenerationGatewayError::JsonSchemaOutputNotStreamable`] for output that must be validated before it is returned.
+    /// Returns the [`GenerationGatewayError`] of a specification the engine cannot serve.
     pub async fn stream(
         &self,
         specification: GenerationSpecification,
@@ -149,16 +149,10 @@ where
         GatewayError<TBackend, TCompiler>,
     > {
         let PreparedGeneration {
-            generation_request,
-            output_validation,
+            generation_request, ..
         } = self.prepare(specification)?;
 
-        match output_validation {
-            OutputValidation::JsonSchema { .. } => {
-                Err(GenerationGatewayError::JsonSchemaOutputNotStreamable)
-            }
-            OutputValidation::NotRequested => self.submit(generation_request).await,
-        }
+        self.submit(generation_request).await
     }
 
     fn decoded_text_pieces(

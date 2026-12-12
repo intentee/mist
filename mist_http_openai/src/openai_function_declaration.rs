@@ -6,5 +6,6 @@ use serde_json::Value;
 pub struct OpenAiFunctionDeclaration {
     pub name: String,
     pub description: Option<String>,
-    pub parameters: Value,
+    pub parameters: Option<Value>,
+    pub strict: Option<bool>,
 }

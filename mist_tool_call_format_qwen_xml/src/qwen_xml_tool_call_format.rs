@@ -14,6 +14,7 @@ use crate::captured_tool_call_part::CapturedToolCallPart;
 use crate::parameter_value_kind::ParameterValueKind;
 use crate::parsed_tool_calls::ParsedToolCalls;
 use crate::qwen_xml_tool_call_error::QwenXmlToolCallError;
+use crate::tool_call_format_options::ToolCallFormatOptions;
 
 #[derive(Clone, Debug)]
 pub struct QwenXmlToolCallFormat {
@@ -26,18 +27,29 @@ impl QwenXmlToolCallFormat {
     pub fn new(
         validated_tool_declarations: &ValidatedToolDeclarations,
         thinking_mode: ThinkingMode,
+        ToolCallFormatOptions { required, parallel }: ToolCallFormatOptions,
     ) -> Self {
         let mut captured_parts = BTreeMap::new();
+        let tool_calls_clause = if required {
+            "tool_calls"
+        } else {
+            "tool_calls?"
+        };
+        let tool_calls_rule = if parallel {
+            "tool_calls: tool_call (\"\\n\" tool_call)*"
+        } else {
+            "tool_calls: tool_call"
+        };
         let mut rules = vec![
             match thinking_mode {
-                ThinkingMode::Disabled => "start: CONTENT? tool_calls?".to_owned(),
+                ThinkingMode::Disabled => format!("start: CONTENT? {tool_calls_clause}"),
                 ThinkingMode::Enabled(_) => {
-                    "start: REASONING? </think> CONTENT? tool_calls?".to_owned()
+                    format!("start: REASONING? </think> CONTENT? {tool_calls_clause}")
                 }
             },
             "REASONING: /(.|\\n)+/".to_owned(),
             "CONTENT: /(.|\\n)+/".to_owned(),
-            "tool_calls: tool_call (\"\\n\" tool_call)*".to_owned(),
+            tool_calls_rule.to_owned(),
         ];
         let mut function_names = Vec::new();
 
@@ -176,6 +188,7 @@ mod tests {
 
     use super::QwenXmlToolCallFormat;
     use crate::qwen_xml_tool_call_error::QwenXmlToolCallError;
+    use crate::tool_call_format_options::ToolCallFormatOptions;
 
     fn weather_grammar(thinking_mode: ThinkingMode) -> QwenXmlToolCallFormat {
         QwenXmlToolCallFormat::new(
@@ -190,6 +203,10 @@ mod tests {
             }])
             .unwrap(),
             thinking_mode,
+            ToolCallFormatOptions {
+                required: false,
+                parallel: true,
+            },
         )
     }
 

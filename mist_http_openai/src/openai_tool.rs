@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use serde_json::json;
 
 use mist_tool_call::tool_declaration::ToolDeclaration;
 
@@ -18,13 +19,15 @@ impl From<OpenAiTool> for ToolDeclaration {
                     name,
                     description,
                     parameters,
+                    strict: _,
                 },
         }: OpenAiTool,
     ) -> Self {
         Self {
             name,
             description,
-            parameters_schema: parameters,
+            parameters_schema: parameters
+                .unwrap_or_else(|| json!({"type": "object", "properties": {}})),
         }
     }
 }

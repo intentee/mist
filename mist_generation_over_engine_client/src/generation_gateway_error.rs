@@ -20,10 +20,6 @@ pub enum GenerationGatewayError<TBackend: Backend<Error: 'static>, TCompilerErro
     GenerationFailed {
         failure: GenerationFailure<TConstraintError>,
     },
-    #[error(
-        "output generated under a JSON Schema is validated before it is returned, so it cannot be streamed"
-    )]
-    JsonSchemaOutputNotStreamable,
     #[error("the JSON Schema cannot be compiled into an output validator")]
     JsonSchemaValidatorNotCompilable(#[source] JsonSchemaOutputValidatorError),
     #[error("the output grammar cannot be compiled into a token constraint")]
@@ -53,7 +49,6 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
             Self::EngineStoppedDuringGeneration(_) => "engine_stopped_during_generation",
             Self::EngineStoppedBeforeSubmission(_) => "engine_stopped_before_submission",
             Self::GenerationFailed { .. } => "generation_failed",
-            Self::JsonSchemaOutputNotStreamable => "json_schema_output_not_streamable",
             Self::JsonSchemaValidatorNotCompilable(_) => "json_schema_validator_not_compilable",
             Self::OutputGrammarNotCompilable(_) => "output_grammar_not_compilable",
             Self::OutputNotDecodable(_) => "output_not_decodable",
@@ -76,7 +71,6 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
                 StatusCode::TOO_MANY_REQUESTS
             }
             Self::SubmissionRejected(_)
-            | Self::JsonSchemaOutputNotStreamable
             | Self::JsonSchemaValidatorNotCompilable(_)
             | Self::OutputGrammarNotCompilable(_)
             | Self::PromptTokenIdOutsideTokenByteTable { .. }

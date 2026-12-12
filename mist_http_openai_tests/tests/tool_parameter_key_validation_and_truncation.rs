@@ -6,16 +6,6 @@ use mist_http_test_client::event_stream_response::EventStreamResponse;
 use mist_http_test_client::json_response::JsonResponse;
 use mist_http_test_client::server_sent_data::ServerSentData;
 
-fn collect_streamed_field(response: &EventStreamResponse, pointer: &str) -> String {
-    (0..response.data.len())
-        .filter_map(|index| {
-            response
-                .json_field(index, pointer)
-                .and_then(|value| value.as_str().map(str::to_owned))
-        })
-        .collect()
-}
-
 #[tokio::test]
 async fn tool_parameter_key_with_xml_delimiters_is_rejected() {
     let response = JsonResponse::post(
@@ -131,9 +121,8 @@ async fn truncated_tool_call_preserves_preceding_output_and_matches_between_whol
     .await
     .unwrap();
 
-    let streamed_reasoning =
-        collect_streamed_field(&streamed, "/choices/0/delta/reasoning_content");
-    let streamed_content = collect_streamed_field(&streamed, "/choices/0/delta/content");
+    let streamed_reasoning = streamed.joined_json_strings("/choices/0/delta/reasoning_content");
+    let streamed_content = streamed.joined_json_strings("/choices/0/delta/content");
     let streamed_has_tool_calls = (0..streamed.data.len()).any(|index| {
         streamed
             .json_field(index, "/choices/0/delta/tool_calls")

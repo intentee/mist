@@ -30,6 +30,16 @@ impl EventStreamResponse {
     }
 
     #[must_use]
+    pub fn joined_json_strings(&self, pointer: &str) -> String {
+        (0..self.data.len())
+            .filter_map(|index| {
+                self.json_field(index, pointer)
+                    .and_then(|value| value.as_str().map(str::to_owned))
+            })
+            .collect()
+    }
+
+    #[must_use]
     pub fn json_field(&self, index: usize, pointer: &str) -> Option<Value> {
         self.data
             .get(index)

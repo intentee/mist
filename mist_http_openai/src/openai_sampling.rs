@@ -1,124 +1,94 @@
 use std::cmp::Ordering;
-use std::error::Error;
 use std::num::NonZeroU32;
 
-use mist_backend::backend::Backend;
 use mist_generation_over_engine_client::token_sampling::TokenSampling;
 use mist_token_sampler_top_k_top_p::top_k_top_p_parameters::TopKTopPParameters;
 
-use crate::openai_api_error::OpenAiApiError;
-use crate::sampling_parameter::SamplingParameter;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OpenAiSampling {
-    pub temperature: f64,
+    pub temperature: Option<f64>,
     pub top_p: Option<f64>,
     pub top_k: Option<NonZeroU32>,
     pub seed: Option<u64>,
 }
 
 impl OpenAiSampling {
-    /// # Errors
-    ///
-    /// Returns [`OpenAiApiError::SamplingParametersWithGreedyDecoding`] naming every sampling parameter given with a zero temperature, or [`OpenAiApiError::SamplingParametersMissing`] naming every one missing with a positive temperature.
-    pub fn token_sampling<
-        TBackend: Backend<Error: 'static>,
-        TCompilerError: Error + 'static,
-        TConstraintError: Error,
-        TRendererError: Error + 'static,
-    >(
-        self,
-    ) -> Result<
-        TokenSampling,
-        OpenAiApiError<TBackend, TCompilerError, TConstraintError, TRendererError>,
-    > {
+    #[must_use]
+    pub fn token_sampling(self) -> TokenSampling {
         let Self {
             temperature,
             top_p,
             top_k,
             seed,
         } = self;
+        let temperature = temperature.unwrap_or(0.0);
 
         if matches!(temperature.partial_cmp(&0.0), Some(Ordering::Equal)) {
-            let parameters: Vec<SamplingParameter> = [
-                top_p.and(Some(SamplingParameter::TopP)),
-                top_k.and(Some(SamplingParameter::TopK)),
-                seed.and(Some(SamplingParameter::Seed)),
-            ]
-            .into_iter()
-            .flatten()
-            .collect();
-
-            if parameters.is_empty() {
-                Ok(TokenSampling::Greedy)
-            } else {
-                Err(OpenAiApiError::SamplingParametersWithGreedyDecoding { parameters })
-            }
+            TokenSampling::Greedy
         } else {
-            top_p
-                .and_then(|top_p| {
-                    top_k.and_then(|top_k| {
-                        seed.map(|seed| TokenSampling::TopKTopP {
-                            parameters: TopKTopPParameters {
-                                temperature,
-                                top_k,
-                                top_p,
-                                seed,
-                            },
-                        })
-                    })
-                })
-                .ok_or_else(|| OpenAiApiError::SamplingParametersMissing {
-                    parameters: [
-                        top_p.is_none().then_some(SamplingParameter::TopP),
-                        top_k.is_none().then_some(SamplingParameter::TopK),
-                        seed.is_none().then_some(SamplingParameter::Seed),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect(),
-                })
+            TokenSampling::TopKTopP {
+                parameters: TopKTopPParameters {
+                    temperature,
+                    top_k: top_k.unwrap_or(NonZeroU32::MAX),
+                    top_p: top_p.unwrap_or(1.0),
+                    seed: seed.unwrap_or(0),
+                },
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::convert::Infallible;
+    use std::num::NonZeroU32;
 
-    use mist_backend_reference::reference_backend::ReferenceBackend;
+    use mist_generation_over_engine_client::token_sampling::TokenSampling;
+    use mist_token_sampler_top_k_top_p::top_k_top_p_parameters::TopKTopPParameters;
 
     use super::OpenAiSampling;
-    use crate::openai_api_error::OpenAiApiError;
-    use crate::sampling_parameter::SamplingParameter;
 
     #[test]
-    fn every_sampling_parameter_given_with_greedy_decoding_is_named() {
-        assert!(matches!(
+    fn omitted_or_zero_temperature_selects_greedy_decoding() {
+        assert_eq!(
             OpenAiSampling {
-                temperature: 0.0,
-                top_p: Some(0.5),
+                temperature: None,
+                top_p: None,
+                top_k: None,
+                seed: None,
+            }
+            .token_sampling(),
+            TokenSampling::Greedy
+        );
+        assert_eq!(
+            OpenAiSampling {
+                temperature: Some(0.0),
+                top_p: Some(1.0),
                 top_k: None,
                 seed: Some(7),
             }
-            .token_sampling::<ReferenceBackend, Infallible, Infallible, Infallible>(),
-            Err(OpenAiApiError::SamplingParametersWithGreedyDecoding { parameters })
-                if parameters == [SamplingParameter::TopP, SamplingParameter::Seed]
-        ));
+            .token_sampling(),
+            TokenSampling::Greedy
+        );
     }
 
     #[test]
-    fn every_sampling_parameter_missing_with_a_positive_temperature_is_named() {
-        assert!(matches!(
+    fn positive_temperature_uses_deterministic_defaults_for_omitted_parameters() {
+        assert_eq!(
             OpenAiSampling {
-                temperature: 1.0,
+                temperature: Some(0.7),
                 top_p: Some(0.9),
                 top_k: None,
                 seed: None,
             }
-            .token_sampling::<ReferenceBackend, Infallible, Infallible, Infallible>(),
-            Err(OpenAiApiError::SamplingParametersMissing { parameters })
-                if parameters == [SamplingParameter::TopK, SamplingParameter::Seed]
-        ));
+            .token_sampling(),
+            TokenSampling::TopKTopP {
+                parameters: TopKTopPParameters {
+                    temperature: 0.7,
+                    top_k: NonZeroU32::MAX,
+                    top_p: 0.9,
+                    seed: 0,
+                },
+            }
+        );
     }
 }

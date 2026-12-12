@@ -8,17 +8,25 @@ use crate::openai_tool_call::OpenAiToolCall;
 pub enum OpenAiChatMessage {
     Assistant {
         content: Option<OpenAiMessageContent>,
+        name: Option<String>,
         reasoning_content: Option<String>,
         tool_calls: Option<Vec<OpenAiToolCall>>,
     },
+    Developer {
+        content: OpenAiMessageContent,
+        name: Option<String>,
+    },
     System {
         content: OpenAiMessageContent,
+        name: Option<String>,
     },
     Tool {
         content: OpenAiMessageContent,
+        name: Option<String>,
         tool_call_id: String,
     },
     User {
         content: OpenAiMessageContent,
+        name: Option<String>,
     },
 }

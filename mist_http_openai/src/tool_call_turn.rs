@@ -21,7 +21,9 @@ impl ToolCallTurn {
             OpenAiChatMessage::Tool { tool_call_id, .. } => Self::Tool {
                 tool_call_id: tool_call_id.clone(),
             },
-            OpenAiChatMessage::System { .. } | OpenAiChatMessage::User { .. } => Self::Other,
+            OpenAiChatMessage::Developer { .. }
+            | OpenAiChatMessage::System { .. }
+            | OpenAiChatMessage::User { .. } => Self::Other,
         }
     }
 }

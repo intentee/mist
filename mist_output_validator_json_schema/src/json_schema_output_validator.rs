@@ -1,6 +1,4 @@
-use jsonschema::Draft;
 use jsonschema::Validator;
-use jsonschema::draft202012;
 use serde_json::Value;
 
 use crate::json_schema_output_validator_error::JsonSchemaOutputValidatorError;
@@ -13,17 +11,12 @@ pub struct JsonSchemaOutputValidator {
 impl JsonSchemaOutputValidator {
     /// # Errors
     ///
-    /// Returns [`JsonSchemaOutputValidatorError::SchemaDraftNotSupported`] when the schema declares a draft other than 2020-12, or [`JsonSchemaOutputValidatorError::SchemaNotCompilable`] when it is not a valid draft 2020-12 schema.
+    /// Returns [`JsonSchemaOutputValidatorError::SchemaNotCompilable`] when the schema cannot be compiled.
     pub fn new(schema: &Value) -> Result<Self, JsonSchemaOutputValidatorError> {
-        match Draft::Draft202012.detect(schema) {
-            Draft::Draft202012 => draft202012::new(schema)
-                .map(|validator| Self { validator })
-                .map_err(Box::new)
-                .map_err(JsonSchemaOutputValidatorError::SchemaNotCompilable),
-            declared_draft => {
-                Err(JsonSchemaOutputValidatorError::SchemaDraftNotSupported { declared_draft })
-            }
-        }
+        jsonschema::validator_for(schema)
+            .map(|validator| Self { validator })
+            .map_err(Box::new)
+            .map_err(JsonSchemaOutputValidatorError::SchemaNotCompilable)
     }
 
     /// # Errors
@@ -47,7 +40,6 @@ impl JsonSchemaOutputValidator {
 
 #[cfg(test)]
 mod tests {
-    use jsonschema::Draft;
     use serde_json::json;
 
     use super::JsonSchemaOutputValidator;
@@ -87,16 +79,14 @@ mod tests {
     }
 
     #[test]
-    fn schema_declaring_a_draft_other_than_2020_12_is_rejected() {
-        assert!(matches!(
-            JsonSchemaOutputValidator::new(&json!({
-                "$schema": "http://json-schema.org/draft-07/schema#",
-                "type": "object"
-            })),
-            Err(JsonSchemaOutputValidatorError::SchemaDraftNotSupported {
-                declared_draft: Draft::Draft7
-            })
-        ));
+    fn schema_declaring_draft_07_is_accepted() {
+        let validator = JsonSchemaOutputValidator::new(&json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object"
+        }))
+        .unwrap();
+
+        assert!(matches!(validator.validate("{}"), Ok(())));
     }
 
     #[test]

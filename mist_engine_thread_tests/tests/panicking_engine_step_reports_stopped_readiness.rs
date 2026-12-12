@@ -42,6 +42,7 @@ async fn panicking_engine_step_reports_stopped_readiness() {
             command_sender,
             readiness_receiver,
             Arc::new(AtomicBool::new(false)),
+            64,
         );
     assert_eq!(closed_client.readiness(), EngineReadiness::Ready);
     drop(command_receiver);

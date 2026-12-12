@@ -6,6 +6,10 @@ pub enum OpenAiObject {
     ChatCompletion,
     #[serde(rename = "chat.completion.chunk")]
     ChatCompletionChunk,
+    #[serde(rename = "list")]
+    List,
+    #[serde(rename = "model")]
+    Model,
     #[serde(rename = "text_completion")]
     TextCompletion,
 }

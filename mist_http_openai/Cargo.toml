@@ -18,6 +18,7 @@ mist_continuous_batching_engine = { workspace = true }
 mist_error_chain_message = { workspace = true }
 mist_generation_over_engine_client = { workspace = true }
 mist_incremental_text_decoder = { workspace = true }
+mist_output_validator_json_schema = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_constraint = { workspace = true }
 mist_token_sampler = { workspace = true }
