@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::routing::post;
 
 use mist_backend::backend::Backend;
-use mist_continuous_batching_engine::constants::MAX_TOP_LOG_PROBABILITY_COUNT;
+use mist_continuous_batching_engine::constants::MAX_NATIVE_TOP_LOG_PROBABILITY_COUNT;
 use mist_continuous_batching_engine::generation_ending::GenerationEnding;
 use mist_generation_over_engine_client::completed_generation::CompletedGeneration;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
@@ -62,12 +62,12 @@ where
 
         if let NativeLogProbabilities::Included { top_count } =
             native_generation_request.log_probabilities
-            && top_count > MAX_TOP_LOG_PROBABILITY_COUNT
+            && top_count > MAX_NATIVE_TOP_LOG_PROBABILITY_COUNT
         {
             return Err(
                 NativeGenerationApiError::TopLogProbabilityCountExceedsMaximum {
                     requested: top_count,
-                    maximum: MAX_TOP_LOG_PROBABILITY_COUNT,
+                    maximum: MAX_NATIVE_TOP_LOG_PROBABILITY_COUNT,
                 },
             );
         }

@@ -1,1 +1,2 @@
+pub const MAX_NATIVE_TOP_LOG_PROBABILITY_COUNT: usize = 64;
 pub const MAX_TOP_LOG_PROBABILITY_COUNT: usize = 20;

@@ -4,7 +4,7 @@ use mist_http_native_tests::tiny_native_api_router::tiny_native_api_router;
 use mist_http_test_client::json_response::JsonResponse;
 
 #[tokio::test]
-async fn log_probability_top_count_above_twenty_is_rejected() {
+async fn log_probability_top_count_above_sixty_four_is_rejected() {
     let response = JsonResponse::post(
         tiny_native_api_router().await.unwrap().router,
         "/v1/generate",
@@ -14,7 +14,7 @@ async fn log_probability_top_count_above_twenty_is_rejected() {
             "stop_token_ids": [27, 31],
             "sampling": "greedy",
             "output_constraint": "unconstrained",
-            "log_probabilities": {"included": {"top_count": 21}}
+            "log_probabilities": {"included": {"top_count": 65}}
         }),
     )
     .await
