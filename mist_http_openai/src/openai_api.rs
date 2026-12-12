@@ -65,6 +65,8 @@ use mist_tool_call::validated_tool::ValidatedTool;
 use mist_tool_call::validated_tool_declarations::ValidatedToolDeclarations;
 use mist_tool_call_format_qwen_xml::qwen_xml_tool_call_format::QwenXmlToolCallFormat;
 
+use crate::chat_control_token_mask::ChatControlTokenMask;
+use crate::chat_token_restrictions::ChatTokenRestrictions;
 use crate::declared_tools::DeclaredTools;
 use crate::openai_api_error::OpenAiApiError;
 use crate::openai_assistant_message::OpenAiAssistantMessage;
@@ -134,6 +136,7 @@ pub struct OpenAiApi<
     pub chat_marker_token_ids: ChatMarkerTokenIds,
     pub fixed_text_token_ids: FixedTextTokenIds,
     pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
+    pub chat_control_token_mask: ChatControlTokenMask,
 }
 
 impl<TBackend, TCompiler, TRenderer> OpenAiApi<TBackend, TCompiler, TRenderer>
@@ -667,6 +670,8 @@ where
             prompt_token_ids: prompt,
             max_generated_token_count: max_tokens,
             stop_token_ids: openai_api.end_of_generation_token_ids.clone(),
+            disallowed_token_ids: Arc::default(),
+            single_use_token_ids: BTreeSet::new(),
             token_sampling: OpenAiSampling {
                 temperature,
                 top_p,
@@ -985,11 +990,23 @@ where
             )
             .map_err(OpenAiApiError::ChatPromptNotEncodable)?;
 
+        let ChatTokenRestrictions {
+            disallowed_token_ids,
+            single_use_token_ids,
+        } = if matches!(output_format, OutputFormat::Unconstrained) {
+            self.chat_control_token_mask
+                .for_unconstrained_chat(thinking_mode)
+        } else {
+            ChatTokenRestrictions::default()
+        };
+
         Ok(PreparedChat {
             specification: GenerationSpecification {
                 prompt_token_ids,
                 max_generated_token_count: max_completion_tokens,
                 stop_token_ids: self.end_of_generation_token_ids.clone(),
+                disallowed_token_ids,
+                single_use_token_ids,
                 token_sampling,
                 output_format,
                 log_probability_request,
@@ -1541,6 +1558,8 @@ mod tests {
 
     use super::OpenAiApi;
     use crate::openai_api_error::OpenAiApiError;
+    use crate::tool_call_stream::ToolCallStream;
+    use crate::tool_calling::ToolCalling;
 
     #[test]
     fn control_token_has_no_completion_text() {
@@ -1551,6 +1570,28 @@ mod tests {
                 QwenChatPromptRenderer,
             >::completion_text_piece(DecodedToken::Control { token_id: 31 }),
             Err(OpenAiApiError::ControlTokenInCompletion { token_id: 31 })
+        ));
+    }
+
+    #[test]
+    fn tool_call_without_declared_tools_is_rejected_on_whole_and_streamed_paths() {
+        let mut tool_call_stream = ToolCallStream::Disabled;
+
+        assert!(matches!(
+            OpenAiApi::<
+                ReferenceBackend,
+                LlguidanceTokenConstraintFactory,
+                QwenChatPromptRenderer,
+            >::whole_tool_calls(&ToolCalling::Disabled, 1, &[]),
+            Err(OpenAiApiError::GeneratedToolCallWithoutDeclaredTools)
+        ));
+        assert!(matches!(
+            OpenAiApi::<
+                ReferenceBackend,
+                LlguidanceTokenConstraintFactory,
+                QwenChatPromptRenderer,
+            >::streamed_tool_call_deltas(&mut tool_call_stream, "1"),
+            Err(OpenAiApiError::GeneratedToolCallWithoutDeclaredTools)
         ));
     }
 

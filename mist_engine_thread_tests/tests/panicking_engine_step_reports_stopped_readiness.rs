@@ -57,6 +57,8 @@ async fn panicking_engine_step_reports_stopped_readiness() {
             prompt_token_ids: vec![1],
             max_generated_token_count: NonZeroUsize::new(1).unwrap(),
             stop_token_ids: BTreeSet::new(),
+            disallowed_token_ids: Arc::default(),
+            single_use_token_ids: BTreeSet::new(),
             sampler: Box::new(PanickingSampler),
             output_constraint: OutputConstraint::Unconstrained,
             log_probability_request: LogProbabilityRequest::Omitted,

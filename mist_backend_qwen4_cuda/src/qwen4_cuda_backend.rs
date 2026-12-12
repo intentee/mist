@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -601,6 +602,51 @@ impl Qwen4CudaBackend {
             })
     }
 
+    fn read_filtered_highest_logit_row(
+        &mut self,
+        row_index: usize,
+        disallowed_token_ids: &BTreeSet<u32>,
+    ) -> Result<HighestLogit, Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let readout_offset = self.pools.pinned_readout_offset_bytes;
+        let row_bytes =
+            (self.dimensions.vocabulary_size.get() as usize).saturating_mul(size_of::<f32>());
+        let device_offset = row_index.saturating_mul(row_bytes);
+
+        self.compute_stream
+            .copy_device_to_pinned_host_async(
+                device,
+                &self.pools.workspace.logits_f32,
+                device_offset,
+                &mut self.pools.pinned_host_staging,
+                readout_offset,
+                row_bytes,
+            )
+            .and_then(|()| self.compute_stream.synchronize(device))
+            .map_err(Qwen4CudaBackendError::CudaDriver)
+            .and_then(|()| {
+                self.pools
+                    .pinned_host_staging
+                    .as_slice()
+                    .get(readout_offset..readout_offset.saturating_add(row_bytes))
+                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                    .and_then(|row_slice| {
+                        let logits: Vec<f64> = row_slice
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|&word| f64::from(f32::from_le_bytes(word)))
+                            .collect();
+
+                        HighestLogit::of_logits(logits, |token_id| {
+                            self.vocabulary_token_ids.contains(token_id)
+                                && !disallowed_token_ids.contains(&token_id)
+                        })
+                        .map_err(Qwen4CudaBackendError::InvalidLogits)
+                    })
+            })
+    }
+
     fn read_full_logit_outputs(
         &mut self,
         PreparedRound {
@@ -642,9 +688,10 @@ impl Qwen4CudaBackend {
                             .try_for_each(
                                 |(
                                     row_slice,
-                                    &ReadoutDestination {
+                                    ReadoutDestination {
                                         step_sequence_index,
                                         return_full_logits,
+                                        disallowed_token_ids,
                                     },
                                 )| {
                                     let logits: Vec<f64> = row_slice
@@ -654,19 +701,24 @@ impl Qwen4CudaBackend {
                                         .map(|&word| f64::from(f32::from_le_bytes(word)))
                                         .collect();
                                     outputs
-                                        .get_mut(step_sequence_index)
+                                        .get_mut(*step_sequence_index)
                                         .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
                                         .and_then(
                                             |SequenceReadoutOutput {
                                                  vectors,
                                                  highest_vocabulary_logits,
                                              }| {
-                                                if return_full_logits {
+                                                if *return_full_logits {
                                                     vectors.push(logits);
                                                     Ok(())
                                                 } else {
                                                     HighestLogit::of_logits(logits, |token_id| {
                                                         self.vocabulary_token_ids.contains(token_id)
+                                                            && !disallowed_token_ids
+                                                                .as_ref()
+                                                                .is_some_and(|disallowed| {
+                                                                    disallowed.contains(&token_id)
+                                                                })
                                                     })
                                                     .map_err(Qwen4CudaBackendError::InvalidLogits)
                                                     .map(|highest| {
@@ -717,45 +769,64 @@ impl Qwen4CudaBackend {
                             .map_err(Qwen4CudaBackendError::HighestLogitDecoding)
                     })
                     .and_then(|rows| {
-                        rows.into_iter().zip(readout_destinations).try_for_each(
-                            |(
-                                row,
-                                &ReadoutDestination {
-                                    step_sequence_index,
-                                    ..
+                        rows.into_iter()
+                            .zip(readout_destinations)
+                            .enumerate()
+                            .try_for_each(
+                                |(
+                                    row_index,
+                                    (
+                                        row,
+                                        ReadoutDestination {
+                                            step_sequence_index,
+                                            disallowed_token_ids,
+                                            ..
+                                        },
+                                    ),
+                                )| {
+                                    let highest = match row {
+                                        HighestVocabularyLogitRow::Finite { token_id, logit } => {
+                                            disallowed_token_ids
+                                                .as_deref()
+                                                .filter(|disallowed| disallowed.contains(&token_id))
+                                                .map_or_else(
+                                                    || {
+                                                        Ok(HighestLogit::Finite(TokenLogit {
+                                                            token_id,
+                                                            logit: f64::from(logit),
+                                                        }))
+                                                    },
+                                                    |disallowed| {
+                                                        self.read_filtered_highest_logit_row(
+                                                            row_index, disallowed,
+                                                        )
+                                                    },
+                                                )
+                                        }
+                                        HighestVocabularyLogitRow::NonFinite {
+                                            lowest_non_finite_token_id,
+                                        } => Ok(HighestLogit::NonFinite {
+                                            lowest_non_finite_token_id,
+                                        }),
+                                        HighestVocabularyLogitRow::NoVocabularyLogit => {
+                                            Err(Qwen4CudaBackendError::InvalidStep {
+                                                reason: "vocabulary token set contains no allowed token IDs",
+                                            })
+                                        }
+                                    };
+                                    highest.and_then(|value| {
+                                        outputs
+                                            .get_mut(*step_sequence_index)
+                                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                            .map(|SequenceReadoutOutput {
+                                                 highest_vocabulary_logits,
+                                                 ..
+                                             }| {
+                                                highest_vocabulary_logits.push(value);
+                                            })
+                                    })
                                 },
-                            )| {
-                                let highest = match row {
-                                    HighestVocabularyLogitRow::Finite { token_id, logit } => {
-                                        Ok(HighestLogit::Finite(TokenLogit {
-                                            token_id,
-                                            logit: f64::from(logit),
-                                        }))
-                                    }
-                                    HighestVocabularyLogitRow::NonFinite {
-                                        lowest_non_finite_token_id,
-                                    } => Ok(HighestLogit::NonFinite {
-                                        lowest_non_finite_token_id,
-                                    }),
-                                    HighestVocabularyLogitRow::NoVocabularyLogit => {
-                                        Err(Qwen4CudaBackendError::InvalidStep {
-                                            reason: "vocabulary token set contains no allowed token IDs",
-                                        })
-                                    }
-                                };
-                                highest.and_then(|value| {
-                                    outputs
-                                        .get_mut(step_sequence_index)
-                                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                        .map(|SequenceReadoutOutput {
-                                             highest_vocabulary_logits,
-                                             ..
-                                         }| {
-                                            highest_vocabulary_logits.push(value);
-                                        })
-                                })
-                            },
-                        )
+                            )
                     })
             })
     }

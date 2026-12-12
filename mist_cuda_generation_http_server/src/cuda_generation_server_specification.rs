@@ -27,6 +27,7 @@ use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
 use mist_http_native_generation::native_generation_api::NativeGenerationApi;
 use mist_http_node_lifecycle::mist_server::MistServer;
+use mist_http_openai::chat_control_token_mask::ChatControlTokenMask;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_json_object_constraint::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
@@ -87,6 +88,8 @@ impl CudaGenerationServerSpecification<'_> {
                             prompt_token_ids: vec![warmup_token_id],
                             max_generated_token_count: NonZeroUsize::MIN,
                             stop_token_ids: BTreeSet::new(),
+                            disallowed_token_ids: Arc::default(),
+                            single_use_token_ids: BTreeSet::new(),
                             sampler: Box::new(GreedySampler),
                             output_constraint: OutputConstraint::Unconstrained,
                             log_probability_request: LogProbabilityRequest::Omitted,
@@ -106,6 +109,14 @@ impl CudaGenerationServerSpecification<'_> {
                                 Arc::new(token_byte_table),
                             ));
 
+                            let end_of_generation_token_ids =
+                                end_of_generation_token_ids.all_token_ids().clone();
+                            let chat_control_token_mask = ChatControlTokenMask::new(
+                                &generation_gateway.token_byte_table,
+                                &end_of_generation_token_ids,
+                                chat_output_marker_token_ids.think_end,
+                            );
+
                             MistServer {
                                 capacity_plan,
                                 model_api_router: NativeGenerationApi {
@@ -116,14 +127,13 @@ impl CudaGenerationServerSpecification<'_> {
                                     OpenAiApi {
                                         generation_gateway,
                                         served_model_id: served_model_id.to_owned(),
-                                        end_of_generation_token_ids: end_of_generation_token_ids
-                                            .all_token_ids()
-                                            .clone(),
+                                        end_of_generation_token_ids,
                                         chat_prompt_renderer: QwenChatPromptRenderer,
                                         model_tokenizer,
                                         chat_marker_token_ids,
                                         fixed_text_token_ids,
                                         chat_output_marker_token_ids,
+                                        chat_control_token_mask,
                                     }
                                     .into_router(),
                                 ),

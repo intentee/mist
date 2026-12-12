@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use mist_continuous_batching_engine::generation_request::GenerationRequest;
 use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
@@ -16,6 +17,8 @@ pub fn greedy_generation_request(
         prompt_token_ids,
         max_generated_token_count,
         stop_token_ids: BTreeSet::new(),
+        disallowed_token_ids: Arc::default(),
+        single_use_token_ids: BTreeSet::new(),
         sampler: Box::new(GreedySampler),
         output_constraint: OutputConstraint::Unconstrained,
         log_probability_request: LogProbabilityRequest::Omitted,

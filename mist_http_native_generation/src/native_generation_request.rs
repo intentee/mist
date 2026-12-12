@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use serde::Deserialize;
 
@@ -35,6 +36,8 @@ impl From<NativeGenerationRequest> for GenerationSpecification {
             prompt_token_ids,
             max_generated_token_count,
             stop_token_ids,
+            disallowed_token_ids: Arc::default(),
+            single_use_token_ids: BTreeSet::new(),
             token_sampling: sampling.into(),
             output_format: output_constraint.into(),
             log_probability_request: log_probabilities.into(),

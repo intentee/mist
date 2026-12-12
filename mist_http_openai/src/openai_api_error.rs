@@ -263,6 +263,7 @@ mod tests {
     use serde_json::json;
 
     use mist_backend_reference::reference_backend::ReferenceBackend;
+    use mist_chat_output_splitter::chat_output_error::ChatOutputError;
     use mist_chat_prompt::chat_prompt_error::ChatPromptError;
     use mist_chat_prompt::chat_text_location::ChatTextLocation;
     use mist_token_byte_table::token_byte_table::TokenByteTable;
@@ -390,6 +391,35 @@ mod tests {
                 "log_probability_token_id_unassigned",
                 StatusCode::INTERNAL_SERVER_ERROR
             )
+        );
+    }
+
+    #[test]
+    fn chat_output_and_undeclared_tool_call_errors_are_unprocessable() {
+        let splittable_error =
+            TinyOpenAiApiError::ChatOutputNotSplittable(ChatOutputError::ControlTokenInContent {
+                token_id: 256,
+            });
+        let undeclared_tool_error = TinyOpenAiApiError::GeneratedToolCallWithoutDeclaredTools;
+
+        assert_eq!(
+            [
+                (splittable_error.kind(), splittable_error.status_code()),
+                (
+                    undeclared_tool_error.kind(),
+                    undeclared_tool_error.status_code()
+                ),
+            ],
+            [
+                (
+                    "chat_output_not_splittable",
+                    StatusCode::UNPROCESSABLE_ENTITY
+                ),
+                (
+                    "generated_tool_call_without_declared_tools",
+                    StatusCode::UNPROCESSABLE_ENTITY
+                ),
+            ]
         );
     }
 }

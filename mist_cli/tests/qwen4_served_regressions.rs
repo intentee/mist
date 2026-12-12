@@ -933,3 +933,54 @@ async fn served_qwen4_streams_decode_smoothly_alongside_long_prefill(
         );
     }
 }
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_masks_stray_think_end_on_issue_14_prompt(
+    ServedModel {
+        model_id: served_model_id,
+        address,
+        ..
+    }: &ServedModel,
+) {
+    let whole_body = json!({
+        "model": served_model_id,
+        "messages": [
+            {"role": "user", "content": "Queue overflow #57: write 40 words about oceans."}
+        ],
+        "max_completion_tokens": 64,
+        "temperature": 0.0,
+        "thinking": "disabled"
+    });
+    let whole = SocketJsonResponse::post(*address, "/v1/chat/completions", &whole_body).await;
+    assert!(
+        matches!(&whole, Ok(resp) if resp.status.is_success()),
+        "Issue #14 non-streamed prompt failed: {whole:?}"
+    );
+    if let Ok(resp) = whole {
+        let content = resp
+            .field("/choices/0/message/content")
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        assert!(
+            !content.trim().is_empty() && !content.contains("</think>"),
+            "Issue #14 non-streamed output invalid: {content:?}"
+        );
+    }
+
+    let streamed_body = json!({
+        "model": served_model_id,
+        "messages": [
+            {"role": "user", "content": "Queue overflow #57: write 40 words about oceans."}
+        ],
+        "max_completion_tokens": 64,
+        "temperature": 0.0,
+        "thinking": "disabled",
+        "stream": true
+    });
+    let streamed =
+        SocketEventStreamResponse::post(*address, "/v1/chat/completions", &streamed_body).await;
+    assert!(
+        matches!(&streamed, Ok(resp) if resp.status.is_success() && resp.data.last() == Some(&ServerSentData::Done)),
+        "Issue #14 streamed prompt failed: {streamed:?}"
+    );
+}

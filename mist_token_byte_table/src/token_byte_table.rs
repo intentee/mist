@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::btree_map::Entry;
 use std::iter;
 
@@ -90,6 +91,18 @@ impl TokenByteTable {
             .map(|entries| Self { entries })
     }
 
+    #[must_use]
+    pub fn control_token_ids(&self) -> BTreeSet<u32> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(token_id, token_bytes)| match token_bytes {
+                TokenBytes::Control { .. } => u32::try_from(token_id).ok(),
+                TokenBytes::Text { .. } | TokenBytes::Unassigned => None,
+            })
+            .collect()
+    }
+
     /// # Errors
     ///
     /// Returns [`TokenByteTableError::TokenIdOutsideTable`] or [`TokenByteTableError::TokenIdExceedsUsize`] for a token id without an entry.
@@ -171,6 +184,7 @@ impl TokenByteTable {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::Path;
 
     use mist_tokenizer_json_file::tokenizer_json::TokenizerJson;
@@ -315,5 +329,21 @@ mod tests {
             [0, 1, 2, 3].map(|token_id| vocabulary_token_ids.contains(token_id)),
             [true, false, true, false]
         );
+    }
+
+    #[test]
+    fn control_token_ids_include_only_control_entries() {
+        let control_token_ids = TokenByteTable {
+            entries: vec![
+                TokenBytes::text(vec![97]),
+                TokenBytes::Unassigned,
+                TokenBytes::Control {
+                    content: "<c>".to_owned(),
+                },
+            ],
+        }
+        .control_token_ids();
+
+        assert_eq!(control_token_ids, BTreeSet::from([2]));
     }
 }

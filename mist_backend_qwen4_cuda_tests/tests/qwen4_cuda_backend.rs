@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt::Debug;
 use std::num::NonZeroU32;
@@ -46,6 +47,7 @@ use mist_qwen4_fidelity_metrics::full_logit_comparison::FullLogitComparison;
 use mist_qwen4_fidelity_metrics::token_fidelity_observation::TokenFidelityObservation;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_token_sampler::highest_logit::HighestLogit;
+use mist_token_sampler::token_logit::TokenLogit;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
@@ -75,6 +77,25 @@ fn build_ascii_synthetic_checkpoint(
             bytes: Bf16Dtype.encode_from_f32(&lm_head_f32),
         }),
     )?)
+}
+
+fn scheduled_filtered_sequence(
+    sequence_slot: u32,
+    kv_page: u32,
+    readout: SequenceReadout,
+) -> ScheduledSequence {
+    ScheduledSequence {
+        sequence_slot,
+        pages_source: SequencePagesSource::Assigned {
+            kv_pages: vec![kv_page],
+            recurrent_state_pages: Vec::new(),
+        },
+        first_new_token_position: 0,
+        new_token_ids: vec![1, 2],
+        readout,
+        recurrent_state_source: RecurrentStateSource::Zeroed,
+        recurrent_state_snapshot_saves: Vec::new(),
+    }
 }
 
 fn ensure(condition: bool, message: &str) -> TestResult {
@@ -1261,6 +1282,108 @@ fn backend_load_frees_weights_cleanly_when_pool_allocation_fails() -> TestResult
         ),
         "overflowing KV pool capacity must fail cleanly after loading weights",
     )?;
+    drop(synthetic);
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 0xF117_E4ED)?;
+
+    let full_step = backend.run_step(&BackendStep {
+        sequences: vec![scheduled_filtered_sequence(
+            0,
+            0,
+            SequenceReadout::LastNewTokenLogits,
+        )],
+    })?;
+    let full_logits = full_step
+        .sequences
+        .first()
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing full logits row")?;
+    let expected_top = HighestLogit::of_logits(full_logits.clone(), |_| true)?;
+    let HighestLogit::Finite(TokenLogit {
+        token_id: top_token_id,
+        ..
+    }) = expected_top
+    else {
+        return Err("expected finite top logit".into());
+    };
+    let disallowed = Arc::new(BTreeSet::from([top_token_id]));
+    let expected_second = HighestLogit::of_logits(full_logits.clone(), |token_id| {
+        !disallowed.contains(&token_id)
+    })?;
+
+    let filtered_fallback = backend.run_step(&BackendStep {
+        sequences: vec![scheduled_filtered_sequence(
+            0,
+            0,
+            SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                disallowed_token_ids: Arc::clone(&disallowed),
+            },
+        )],
+    })?;
+    ensure_eq(
+        &filtered_fallback.sequences.first().and_then(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.first().copied(),
+        ),
+        &Some(expected_second),
+        "disallowed top token must fall back to exact second-highest logit",
+    )?;
+
+    let filtered_fast_path = backend.run_step(&BackendStep {
+        sequences: vec![scheduled_filtered_sequence(
+            0,
+            0,
+            SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                disallowed_token_ids: Arc::new(BTreeSet::from([top_token_id.wrapping_add(1)])),
+            },
+        )],
+    })?;
+    ensure_eq(
+        &filtered_fast_path.sequences.first().and_then(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.first().copied(),
+        ),
+        &Some(expected_top),
+        "non-disallowed top token must match unfiltered highest logit on fast path",
+    )?;
+
+    let mixed_round = backend.run_step(&BackendStep {
+        sequences: vec![
+            scheduled_filtered_sequence(0, 0, SequenceReadout::LastNewTokenLogits),
+            scheduled_filtered_sequence(
+                1,
+                1,
+                SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                    disallowed_token_ids: disallowed,
+                },
+            ),
+        ],
+    })?;
+    ensure_eq(
+        &mixed_round.sequences.get(1).and_then(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.first().copied(),
+        ),
+        &Some(expected_second),
+        "mixed full-logit round must apply disallowed filter",
+    )?;
+
+    backend.unload()?;
     drop(synthetic);
     CudaDevice::verify_only_visible_released()?;
     Ok(())

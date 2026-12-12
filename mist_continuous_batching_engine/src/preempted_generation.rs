@@ -16,6 +16,8 @@ pub struct PreemptedGeneration<TTokenConstraint> {
     pub prompt_token_count: usize,
     pub max_generated_token_count: NonZeroUsize,
     pub stop_token_ids: BTreeSet<u32>,
+    pub disallowed_token_ids: Arc<BTreeSet<u32>>,
+    pub single_use_token_ids: BTreeSet<u32>,
     pub sampler: Box<dyn TokenSampler + Send>,
     pub output_constraint: OutputConstraint<TTokenConstraint>,
     pub log_probability_request: LogProbabilityRequest,

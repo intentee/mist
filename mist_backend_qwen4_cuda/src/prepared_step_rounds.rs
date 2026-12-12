@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
+use std::sync::Arc;
+
 use mist_backend::backend_step::BackendStep;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
@@ -262,9 +264,16 @@ fn split_sequence(
                                 reason: "segment slice out of bounds",
                             })
                             .map(|token_slice| {
-                                let readout = match sequence.readout {
+                                let readout = match &sequence.readout {
                                     SequenceReadout::EveryNewTokenLogits => {
                                         SequenceReadout::EveryNewTokenLogits
+                                    }
+                                    SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                                        disallowed_token_ids,
+                                    } if is_last => {
+                                        SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                                            disallowed_token_ids: Arc::clone(disallowed_token_ids),
+                                        }
                                     }
                                     SequenceReadout::LastNewTokenHighestVocabularyLogit
                                         if is_last =>
@@ -275,6 +284,9 @@ fn split_sequence(
                                         SequenceReadout::LastNewTokenLogits
                                     }
                                     SequenceReadout::Nothing
+                                    | SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                                        ..
+                                    }
                                     | SequenceReadout::LastNewTokenHighestVocabularyLogit
                                     | SequenceReadout::LastNewTokenLogits => {
                                         SequenceReadout::Nothing
@@ -583,6 +595,20 @@ impl RoundAccumulators {
         let step_sequence_index = *step_sequence_index;
         match readout {
             SequenceReadout::Nothing => {}
+            SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                disallowed_token_ids,
+            } => {
+                if self.readout_kind == RoundReadoutKind::None {
+                    self.readout_kind = RoundReadoutKind::HighestLogit;
+                }
+                let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
+                self.readout_row_indices.push(last_row);
+                self.readout_destinations.push(ReadoutDestination {
+                    step_sequence_index,
+                    return_full_logits: false,
+                    disallowed_token_ids: Some(Arc::clone(disallowed_token_ids)),
+                });
+            }
             SequenceReadout::LastNewTokenHighestVocabularyLogit => {
                 if self.readout_kind == RoundReadoutKind::None {
                     self.readout_kind = RoundReadoutKind::HighestLogit;
@@ -592,6 +618,7 @@ impl RoundAccumulators {
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
                     return_full_logits: false,
+                    disallowed_token_ids: None,
                 });
             }
             SequenceReadout::LastNewTokenLogits => {
@@ -601,6 +628,7 @@ impl RoundAccumulators {
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
                     return_full_logits: true,
+                    disallowed_token_ids: None,
                 });
             }
             SequenceReadout::EveryNewTokenLogits => {
@@ -611,6 +639,7 @@ impl RoundAccumulators {
                     self.readout_destinations.push(ReadoutDestination {
                         step_sequence_index,
                         return_full_logits: true,
+                        disallowed_token_ids: None,
                     });
                 }
             }

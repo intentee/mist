@@ -243,6 +243,21 @@ impl ReferenceBackend {
         };
 
         match readout {
+            SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                disallowed_token_ids,
+            } => last_new_token_logits()
+                .map(|logits| {
+                    HighestLogit::of_logits(logits, |token_id| {
+                        vocabulary_token_ids.contains(token_id)
+                            && !disallowed_token_ids.contains(&token_id)
+                    })
+                    .map_err(ReferenceBackendError::HighestVocabularyLogitNotFound)
+                })
+                .collect::<Result<Vec<HighestLogit>, ReferenceBackendError>>()
+                .map(|highest_vocabulary_logits| SequenceReadoutOutput {
+                    vectors: Vec::new(),
+                    highest_vocabulary_logits,
+                }),
             SequenceReadout::LastNewTokenHighestVocabularyLogit => last_new_token_logits()
                 .map(|logits| {
                     HighestLogit::of_logits(logits, |token_id| {
@@ -483,6 +498,8 @@ impl Backend for ReferenceBackend {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::num::NonZeroU32;
     use std::num::NonZeroU64;
     use std::sync::Arc;
 
@@ -497,11 +514,14 @@ mod tests {
     use mist_backend::scheduled_sequence::ScheduledSequence;
     use mist_backend::sequence_pages_source::SequencePagesSource;
     use mist_backend::sequence_readout::SequenceReadout;
+    use mist_backend::sequence_readout_output::SequenceReadoutOutput;
     use mist_decoder_layout_fixtures::synthetic_decoder_spec::SyntheticDecoderSpec;
     use mist_decoder_layout_fixtures::tiny_full_attention_decoder::tiny_full_attention_decoder;
     use mist_decoder_layout_fixtures::tiny_hybrid_decoder::tiny_hybrid_decoder;
     use mist_f64_transformer::reference_tensor_values::ReferenceTensorValues;
     use mist_f64_transformer::reference_transformer::ReferenceTransformer;
+    use mist_token_sampler::highest_logit::HighestLogit;
+    use mist_token_sampler::token_logit::TokenLogit;
     use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 
     use super::ReferenceBackend;
@@ -1182,5 +1202,73 @@ mod tests {
                 }
             )
         ));
+    }
+
+    #[test]
+    fn filtered_highest_vocabulary_logit_skips_disallowed_token_ids() {
+        let vocabulary_token_ids = Arc::new(AllowedTokenIdSet::every_token_id_below(
+            NonZeroU32::new(32).unwrap(),
+        ));
+        let mut unfiltered_backend = ReferenceBackend::new(
+            tiny_hybrid_transformer(),
+            backend_profile(1),
+            Arc::clone(&vocabulary_token_ids),
+        )
+        .unwrap();
+        let unfiltered_output = unfiltered_backend
+            .run_step(&BackendStep {
+                sequences: vec![ScheduledSequence {
+                    readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+                    ..sequence(0, vec![0, 1], 0, vec![3], RecurrentStateSource::Zeroed)
+                }],
+            })
+            .unwrap();
+        let top_token_id = unfiltered_output
+            .sequences
+            .first()
+            .and_then(
+                |SequenceReadoutOutput {
+                     highest_vocabulary_logits,
+                     ..
+                 }| highest_vocabulary_logits.first().copied(),
+            )
+            .and_then(|highest| match highest {
+                HighestLogit::Finite(TokenLogit { token_id, .. }) => Some(token_id),
+                HighestLogit::NonFinite { .. } => None,
+            })
+            .unwrap();
+
+        let mut filtered_backend = ReferenceBackend::new(
+            tiny_hybrid_transformer(),
+            backend_profile(1),
+            vocabulary_token_ids,
+        )
+        .unwrap();
+        let filtered_output = filtered_backend
+            .run_step(&BackendStep {
+                sequences: vec![ScheduledSequence {
+                    readout: SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                        disallowed_token_ids: Arc::new(BTreeSet::from([top_token_id])),
+                    },
+                    ..sequence(0, vec![0, 1], 0, vec![3], RecurrentStateSource::Zeroed)
+                }],
+            })
+            .unwrap();
+        let filtered_token_id = filtered_output
+            .sequences
+            .first()
+            .and_then(
+                |SequenceReadoutOutput {
+                     highest_vocabulary_logits,
+                     ..
+                 }| highest_vocabulary_logits.first().copied(),
+            )
+            .and_then(|highest| match highest {
+                HighestLogit::Finite(TokenLogit { token_id, .. }) => Some(token_id),
+                HighestLogit::NonFinite { .. } => None,
+            })
+            .unwrap();
+
+        assert_ne!(filtered_token_id, top_token_id);
     }
 }

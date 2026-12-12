@@ -50,13 +50,16 @@ impl Backend for ConstantTokenBackend {
                         vectors: Vec::new(),
                         highest_vocabulary_logits: Vec::new(),
                     },
-                    SequenceReadout::LastNewTokenHighestVocabularyLogit => SequenceReadoutOutput {
-                        vectors: Vec::new(),
-                        highest_vocabulary_logits: vec![HighestLogit::Finite(TokenLogit {
-                            token_id: 1,
-                            logit: 1.0,
-                        })],
-                    },
+                    SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit { .. }
+                    | SequenceReadout::LastNewTokenHighestVocabularyLogit => {
+                        SequenceReadoutOutput {
+                            vectors: Vec::new(),
+                            highest_vocabulary_logits: vec![HighestLogit::Finite(TokenLogit {
+                                token_id: 1,
+                                logit: 1.0,
+                            })],
+                        }
+                    }
                     SequenceReadout::LastNewTokenLogits | SequenceReadout::EveryNewTokenLogits => {
                         SequenceReadoutOutput {
                             vectors: vec![vec![0.0, 1.0]],

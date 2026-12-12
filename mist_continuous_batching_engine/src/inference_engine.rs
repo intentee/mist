@@ -712,6 +712,8 @@ mod tests {
             prompt_token_ids,
             max_generated_token_count: NonZeroUsize::new(max_generated_token_count).unwrap(),
             stop_token_ids,
+            disallowed_token_ids: Arc::default(),
+            single_use_token_ids: BTreeSet::new(),
             sampler: Box::new(GreedySampler),
             output_constraint: OutputConstraint::Unconstrained,
             log_probability_request: LogProbabilityRequest::Omitted,

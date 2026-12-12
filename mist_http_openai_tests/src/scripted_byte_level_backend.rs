@@ -87,6 +87,29 @@ impl Backend for ScriptedByteLevelBackend {
                             vectors: Vec::new(),
                             highest_vocabulary_logits: Vec::new(),
                         },
+                        SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                            disallowed_token_ids,
+                        } => {
+                            let scripted_token_id = self.next_scripted_token_id(*sequence_slot);
+                            let token_id = if disallowed_token_ids.contains(&scripted_token_id) {
+                                (0..EMBEDDING_ROW_COUNT)
+                                    .find(|candidate| {
+                                        self.vocabulary_token_ids.contains(*candidate)
+                                            && !disallowed_token_ids.contains(candidate)
+                                    })
+                                    .unwrap_or(END_OF_TURN_TOKEN_ID)
+                            } else {
+                                scripted_token_id
+                            };
+
+                            SequenceReadoutOutput {
+                                vectors: Vec::new(),
+                                highest_vocabulary_logits: vec![HighestLogit::Finite(TokenLogit {
+                                    token_id,
+                                    logit: 10.0,
+                                })],
+                            }
+                        }
                         SequenceReadout::LastNewTokenHighestVocabularyLogit => {
                             let token_id = self.next_scripted_token_id(*sequence_slot);
 

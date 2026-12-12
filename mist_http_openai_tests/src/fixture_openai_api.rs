@@ -9,6 +9,7 @@ use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
+use mist_http_openai::chat_control_token_mask::ChatControlTokenMask;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
@@ -49,15 +50,24 @@ where
 
             ChatOutputMarkerTokenIds::new(&chat_marker_token_ids)
                 .map_err(TinyOpenAiApiRouterError::ChatOutputMarkersNotInVocabulary)
-                .map(|chat_output_marker_token_ids| OpenAiApi {
-                    generation_gateway,
-                    served_model_id: tiny_served_model_id().to_owned(),
-                    end_of_generation_token_ids,
-                    chat_prompt_renderer,
-                    model_tokenizer,
-                    chat_marker_token_ids,
-                    fixed_text_token_ids,
-                    chat_output_marker_token_ids,
+                .map(|chat_output_marker_token_ids| {
+                    let chat_control_token_mask = ChatControlTokenMask::new(
+                        &generation_gateway.token_byte_table,
+                        &end_of_generation_token_ids,
+                        chat_output_marker_token_ids.think_end,
+                    );
+
+                    OpenAiApi {
+                        generation_gateway,
+                        served_model_id: tiny_served_model_id().to_owned(),
+                        end_of_generation_token_ids,
+                        chat_prompt_renderer,
+                        model_tokenizer,
+                        chat_marker_token_ids,
+                        fixed_text_token_ids,
+                        chat_output_marker_token_ids,
+                        chat_control_token_mask,
+                    }
                 })
         })
 }
