@@ -7,6 +7,8 @@ mod arena_slice_plan;
 #[cfg(feature = "cuda")]
 mod attention_layer_weights;
 #[cfg(feature = "cuda")]
+mod capture_executable_graph;
+#[cfg(feature = "cuda")]
 mod decode_graph_cache;
 #[cfg(feature = "cuda")]
 mod decode_graph_key;
@@ -32,6 +34,8 @@ mod pending_final_round_readout;
 pub mod pending_qwen4_step;
 #[cfg(feature = "cuda")]
 mod pending_readout_kind;
+#[cfg(feature = "cuda")]
+mod piecewise_mixed_graph_cache;
 #[cfg(feature = "cuda")]
 mod ple_layer_weights;
 #[cfg(feature = "cuda")]

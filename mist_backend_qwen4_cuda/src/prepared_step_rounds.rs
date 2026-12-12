@@ -330,9 +330,44 @@ fn split_sequence(
     )
 }
 
+fn append_segment_chunks(
+    RoundAccumulators {
+        prefill_sequence_token_starts,
+        conv_token_chunks,
+        delta_rule_chunks,
+        ..
+    }: &mut RoundAccumulators,
+    RoundSegmentPosition {
+        local_seq_index,
+        decode_sequence_count,
+        has_prefill,
+    }: RoundSegmentPosition,
+    &SequenceSubSegment { first_position, .. }: &SequenceSubSegment,
+    token_start: u32,
+    seg_tokens: u32,
+    chunk_seq_u32: u32,
+) {
+    if !has_prefill || local_seq_index >= decode_sequence_count {
+        if has_prefill {
+            let decode_seq_u32 = u32::try_from(decode_sequence_count).unwrap_or(0);
+            prefill_sequence_token_starts.push(token_start.saturating_sub(decode_seq_u32));
+        }
+        for chunk in CausalConvolveChannels::token_chunks_of_segment(chunk_seq_u32, seg_tokens) {
+            conv_token_chunks.extend_from_slice(&chunk.to_device_words());
+        }
+        for chunk in NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients::chunks_of_segment(
+            chunk_seq_u32,
+            first_position,
+            seg_tokens,
+        ) {
+            delta_rule_chunks.extend_from_slice(&chunk.to_device_words());
+        }
+    }
+}
+
 fn append_segment_to_round(
     acc: &mut RoundAccumulators,
-    local_seq_index: usize,
+    position: RoundSegmentPosition,
     segment: &SequenceSubSegment,
     ngram_hash: &Qwen4NgramHashParameters,
     slot_states: &mut [SlotResidentState],
@@ -342,13 +377,21 @@ fn append_segment_to_round(
         acc.preparations.push(prep);
     }
 
-    u32::try_from(local_seq_index)
+    let chunk_seq_index = if position.has_prefill {
+        position
+            .local_seq_index
+            .saturating_sub(position.decode_sequence_count)
+    } else {
+        position.local_seq_index
+    };
+
+    u32::try_from(chunk_seq_index)
         .ok()
         .zip(u32::try_from(acc.token_ids.len()).ok())
         .zip(u32::try_from(segment.token_ids.len()).ok())
         .zip(u32::try_from(acc.page_tables.len()).ok())
         .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-        .and_then(|(((local_seq_u32, token_start), seg_tokens), pt_offset)| {
+        .and_then(|(((chunk_seq_u32, token_start), seg_tokens), pt_offset)| {
             slot_states
                 .get_mut(segment.slot as usize)
                 .ok_or(Qwen4CudaBackendError::InvalidStep {
@@ -412,26 +455,14 @@ fn append_segment_to_round(
                                             acc.token_page_table_offsets.push(pt_offset);
                                         }
 
-                                        for chunk in
-                                            CausalConvolveChannels::token_chunks_of_segment(
-                                                local_seq_u32,
-                                                seg_tokens,
-                                            )
-                                        {
-                                            acc.conv_token_chunks
-                                                .extend_from_slice(&chunk.to_device_words());
-                                        }
-                                        for chunk in
-                                            NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients::chunks_of_segment(
-                                                local_seq_u32,
-                                                segment.first_position,
-                                                seg_tokens,
-                                            )
-                                        {
-                                            acc.delta_rule_chunks
-                                                .extend_from_slice(&chunk.to_device_words());
-                                        }
-
+                                        append_segment_chunks(
+                                            acc,
+                                            position,
+                                            segment,
+                                            token_start,
+                                            seg_tokens,
+                                            chunk_seq_u32,
+                                        );
                                         acc.append_readout(segment, token_start, seg_tokens);
                                     })
                             })
@@ -452,6 +483,12 @@ fn build_prepared_round(
     snapshot_prev_two: &mut [[u32; 2]],
 ) -> Result<PreparedRound, Qwen4CudaBackendError> {
     let mut acc = RoundAccumulators::with_sequence_capacity(segments.len());
+    let decode_sequence_count = segments
+        .iter()
+        .take_while(|SequenceSubSegment { token_ids, .. }| token_ids.len() == 1)
+        .count();
+    let has_prefill = decode_sequence_count < segments.len();
+    let decode_sequence_count_u32 = u32::try_from(decode_sequence_count).unwrap_or(0);
 
     segments
         .iter()
@@ -459,7 +496,11 @@ fn build_prepared_round(
         .try_for_each(|(local_seq_index, &segment)| {
             append_segment_to_round(
                 &mut acc,
-                local_seq_index,
+                RoundSegmentPosition {
+                    local_seq_index,
+                    decode_sequence_count,
+                    has_prefill,
+                },
                 segment,
                 ngram_hash,
                 slot_states,
@@ -501,6 +542,7 @@ fn build_prepared_round(
                             snapshot_saves: acc.snapshot_saves,
                             token_count,
                             sequence_count,
+                            decode_sequence_count: decode_sequence_count_u32,
                             conv_chunk_count,
                             delta_rule_chunk_count,
                             token_ids: acc.token_ids,
@@ -509,6 +551,7 @@ fn build_prepared_round(
                             page_tables: acc.page_tables,
                             sequence_slots: acc.sequence_slots,
                             sequence_token_starts: acc.sequence_token_starts,
+                            prefill_sequence_token_starts: acc.prefill_sequence_token_starts,
                             sequence_token_counts: acc.sequence_token_counts,
                             sequence_past_lengths: acc.sequence_past_lengths,
                             sequence_page_table_offsets: acc.sequence_page_table_offsets,
@@ -522,6 +565,13 @@ fn build_prepared_round(
                     },
                 )
         })
+}
+
+#[derive(Clone, Copy)]
+struct RoundSegmentPosition {
+    local_seq_index: usize,
+    decode_sequence_count: usize,
+    has_prefill: bool,
 }
 
 struct ValidatedSequenceSlot {
@@ -556,6 +606,7 @@ struct RoundAccumulators {
     page_tables: Vec<u32>,
     sequence_slots: Vec<u32>,
     sequence_token_starts: Vec<u32>,
+    prefill_sequence_token_starts: Vec<u32>,
     sequence_token_counts: Vec<u32>,
     sequence_past_lengths: Vec<u32>,
     sequence_page_table_offsets: Vec<u32>,
@@ -578,6 +629,7 @@ impl RoundAccumulators {
             page_tables: Vec::new(),
             sequence_slots: Vec::with_capacity(sequence_count),
             sequence_token_starts: Vec::with_capacity(sequence_count),
+            prefill_sequence_token_starts: Vec::with_capacity(sequence_count),
             sequence_token_counts: Vec::with_capacity(sequence_count),
             sequence_past_lengths: Vec::with_capacity(sequence_count),
             sequence_page_table_offsets: Vec::with_capacity(sequence_count),
@@ -722,10 +774,13 @@ impl PreparedStepRounds {
                     .unwrap_or(0);
                 (0..max_sub_rounds)
                     .map(|round_index| {
-                        let active_segments: Vec<&SequenceSubSegment> = per_sequence_segments
+                        let mut active_segments: Vec<&SequenceSubSegment> = per_sequence_segments
                             .iter()
                             .filter_map(|segments| segments.get(round_index))
                             .collect();
+                        active_segments.sort_by_key(|SequenceSubSegment { token_ids, .. }| {
+                            token_ids.len() > 1
+                        });
                         build_prepared_round(
                             &active_segments,
                             capacity,

@@ -40,6 +40,7 @@ use crate::forward_context::ForwardContext;
 use crate::pending_final_round_readout::PendingFinalRoundReadout;
 use crate::pending_qwen4_step::PendingQwen4Step;
 use crate::pending_readout_kind::PendingReadoutKind;
+use crate::piecewise_mixed_graph_cache::PiecewiseMixedGraphCache;
 use crate::prepared_round::PreparedRound;
 use crate::prepared_step_rounds::PreparedStepRounds;
 use crate::qwen4_backend_capacity::Qwen4BackendCapacity;
@@ -243,6 +244,12 @@ fn build_backend_profile(
     }
 }
 
+#[derive(Clone, Copy)]
+enum RoundGraphPlan {
+    Decode(DecodeGraphKey),
+    PiecewiseMixed(NonZeroU32),
+}
+
 struct StreamBundle {
     compute: CudaStream,
     transfer: CudaStream,
@@ -276,6 +283,7 @@ pub struct Qwen4CudaBackend {
     transfer_stream: CudaStream,
     ple_ready_event: CudaEvent,
     decode_graphs: DecodeGraphCache,
+    piecewise_mixed_graphs: PiecewiseMixedGraphCache,
     pools: Qwen4DevicePools,
     host_ple_table: Qwen4HostPleTable,
     weights: Qwen4DeviceWeights,
@@ -364,6 +372,9 @@ impl Qwen4CudaBackend {
                 .min(capacity.logit_readout_row_capacity.get());
             Self {
                 decode_graphs: DecodeGraphCache::with_max_batch_size(max_graph_batch_size),
+                piecewise_mixed_graphs: PiecewiseMixedGraphCache::with_max_token_count(
+                    capacity.max_tokens_per_step,
+                ),
                 kernels,
                 compute_stream: streams.compute,
                 transfer_stream: streams.transfer,
@@ -429,6 +440,7 @@ impl Qwen4CudaBackend {
                 .synchronize(device)
                 .map_err(Qwen4CudaBackendError::CudaDriver),
             self.decode_graphs.destroy(device),
+            self.piecewise_mixed_graphs.destroy(device),
             self.pools.free(device),
             self.host_ple_table.free(device),
             self.weights.free(device),
@@ -714,17 +726,24 @@ impl Qwen4CudaBackend {
                     bucket_size,
                 })
         });
-        if let Some(DecodeGraphKey { bucket_size, .. }) = graph_key
-            && round.pad_for_decode_bucket(
-                bucket_size,
+        let graph_plan = if let Some(key) = graph_key {
+            if round.pad_for_decode_bucket(
+                key.bucket_size,
                 self.pools.dummy_active_slot,
                 self.pools.dummy_kv_page,
-            )
-        {
-            round.preparations.push(SlotPreparation::Zero {
-                slot: self.pools.dummy_active_slot,
-            });
-        }
+            ) {
+                round.preparations.push(SlotPreparation::Zero {
+                    slot: self.pools.dummy_active_slot,
+                });
+            }
+            RoundGraphPlan::Decode(key)
+        } else {
+            let bucket_tokens = self
+                .piecewise_mixed_graphs
+                .bucket_for_token_count(round.token_count);
+            round.pad_token_ids_for_piecewise_bucket(bucket_tokens);
+            RoundGraphPlan::PiecewiseMixed(bucket_tokens)
+        };
 
         let device = self.kernels.device();
         self.host_ple_table
@@ -741,38 +760,7 @@ impl Qwen4CudaBackend {
                     .upload_round_metadata_async(device, &self.compute_stream, round)
             })
             .and_then(|()| self.enqueue_slot_preparations(&round.preparations))
-            .and_then(|()| {
-                let forward_ctx = ForwardContext {
-                    kernels: &self.kernels,
-                    stream: &self.compute_stream,
-                    ple_fp8_weight_scale: self.host_ple_table.fp8_weight_scale(),
-                    dimensions: &self.dimensions,
-                    capacity: &self.capacity,
-                    weights: &self.weights,
-                    pools: &self.pools,
-                    vocabulary_token_bits: self.pools.vocabulary_token_bits,
-                    round,
-                };
-                let wait_ple = || {
-                    self.compute_stream
-                        .wait_event(device, &self.ple_ready_event)
-                        .map_err(Qwen4CudaBackendError::CudaDriver)
-                };
-                match graph_key {
-                    Some(key) => self.decode_graphs.launch_pre_post_ple_or_capture(
-                        device,
-                        &self.compute_stream,
-                        key,
-                        || forward_ctx.enqueue_pre_ple(),
-                        wait_ple,
-                        || forward_ctx.enqueue_post_ple(),
-                    ),
-                    None => forward_ctx
-                        .enqueue_pre_ple()
-                        .and_then(|()| wait_ple())
-                        .and_then(|()| forward_ctx.enqueue_post_ple()),
-                }
-            })
+            .and_then(|()| self.enqueue_round_forward_graph(round, graph_plan))
             .and_then(|()| self.enqueue_snapshot_saves(&round.snapshot_saves))
             .and_then(|()| self.enqueue_round_readout_copy(round))
             .inspect_err(|_| {
@@ -780,6 +768,55 @@ impl Qwen4CudaBackend {
                 let _: Result<(), CudaDriverError> = self.compute_stream.synchronize(device);
                 let _: Result<(), CudaDriverError> = self.transfer_stream.synchronize(device);
             })
+    }
+
+    fn enqueue_round_forward_graph(
+        &mut self,
+        round: &PreparedRound,
+        graph_plan: RoundGraphPlan,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let wait_ple = || {
+            self.compute_stream
+                .wait_event(device, &self.ple_ready_event)
+                .map_err(Qwen4CudaBackendError::CudaDriver)
+        };
+        let compute_token_count = match graph_plan {
+            RoundGraphPlan::Decode(_) => round.token_count,
+            RoundGraphPlan::PiecewiseMixed(bucket_tokens) => bucket_tokens,
+        };
+        let forward_ctx = ForwardContext {
+            kernels: &self.kernels,
+            stream: &self.compute_stream,
+            ple_fp8_weight_scale: self.host_ple_table.fp8_weight_scale(),
+            dimensions: &self.dimensions,
+            capacity: &self.capacity,
+            weights: &self.weights,
+            pools: &self.pools,
+            vocabulary_token_bits: self.pools.vocabulary_token_bits,
+            round,
+            compute_token_count,
+        };
+        match graph_plan {
+            RoundGraphPlan::Decode(key) => self.decode_graphs.launch_pre_post_ple_or_capture(
+                device,
+                &self.compute_stream,
+                key,
+                || forward_ctx.enqueue_pre_ple(),
+                wait_ple,
+                || forward_ctx.enqueue_post_ple(),
+            ),
+            RoundGraphPlan::PiecewiseMixed(bucket_tokens) => {
+                let segment_count = self.weights.layers.len().saturating_add(2);
+                self.piecewise_mixed_graphs.execute_or_capture(
+                    device,
+                    &self.compute_stream,
+                    bucket_tokens,
+                    segment_count,
+                    |piece| forward_ctx.enqueue_piecewise_forward(piece, &wait_ple),
+                )
+            }
+        }
     }
 
     fn enqueue_round_readout_copy(

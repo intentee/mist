@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
@@ -36,14 +38,25 @@ impl RoutedExpertsLaunch {
     pub const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
+        multiprocessor_count: NonZeroU32,
     ) -> PlannedKernelLaunch<RoutedExpertsKernel> {
         match self {
             Self::CombineExpertOutputs(CombineExpertOutputs { token_count, .. }) => fixed_shape
                 .planned_launch(RoutedExpertsKernel::CombineExpertOutputs, token_count.get()),
-            Self::GroupExpertAssignments(_) => {
-                fixed_shape.planned_launch(RoutedExpertsKernel::GroupExpertAssignments, 1)
+            Self::GroupExpertAssignments(arguments) => {
+                let block_count = arguments.block_count();
+                if block_count == 1 {
+                    fixed_shape.planned_launch(RoutedExpertsKernel::GroupExpertAssignments, 1)
+                } else {
+                    fixed_shape.planned_launch(
+                        RoutedExpertsKernel::GroupExpertAssignmentsScatterBlocks,
+                        block_count,
+                    )
+                }
             }
-            Self::Nvfp4ExpertLinearRows(arguments) => arguments.planned_launch(fixed_shape),
+            Self::Nvfp4ExpertLinearRows(arguments) => {
+                arguments.planned_launch(fixed_shape, multiprocessor_count)
+            }
             Self::RouteTokens(RouteTokens { token_count, .. }) => {
                 fixed_shape.planned_launch(RoutedExpertsKernel::RouteTokens, token_count.get())
             }

@@ -15,6 +15,8 @@ pub mod nvfp4_expert_input_rows;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_expert_linear_rows;
 #[cfg(feature = "cuda")]
+mod nvfp4_expert_operand_tensor_maps;
+#[cfg(feature = "cuda")]
 mod nvfp4_expert_tile;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_expert_weights;

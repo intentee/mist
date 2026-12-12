@@ -36,4 +36,29 @@ fn nvfp4_expert_tiles_gathering_token_rows_project_each_row_with_its_expert() {
     .unwrap();
 
     assert_eq!(kernel_output_bytes, emulated_output_bytes);
+
+    let persistent = Nvfp4ExpertProjectionCase {
+        assignments: ExpertAssignmentsCase::cycling(
+            NonZeroU32::new(64).unwrap(),
+            ExpertRouting {
+                expert_count: NonZeroU32::new(64).unwrap(),
+                experts_per_token: NonZeroU32::new(1).unwrap(),
+            },
+        ),
+        input_row_bytes: Nvfp4RowBytes::of_input_columns(NonZeroU32::new(512).unwrap()).unwrap(),
+        output_column_count: NonZeroU32::new(1024).unwrap(),
+        output_columns_per_accumulator_scale: NonZeroU32::new(512).unwrap(),
+    }
+    .kernel_and_emulated_outputs_of_gathered_token_rows(
+        KernelCaseDeviceMemory {
+            device: kernels.device(),
+        },
+        &kernels,
+    )
+    .unwrap();
+
+    assert_eq!(
+        persistent.kernel_output_bytes,
+        persistent.emulated_output_bytes
+    );
 }

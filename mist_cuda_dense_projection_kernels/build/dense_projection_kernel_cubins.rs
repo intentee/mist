@@ -13,7 +13,7 @@ use crate::dense_projection_kernel_build_script_error::DenseProjectionKernelBuil
 /// Output segments of a split-output projection: the four pieces of a fused input projection, a delta-net layer's q|k|v, z, beta and decay or a gated attention layer's queries, gates, keys and values.
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 
-const KERNEL_NAMES: [&str; 24] = [
+const KERNEL_NAMES: [&str; 31] = [
     "fp8_e4m3_linear_mma_short_tiles",
     "fp8_e4m3_linear_mma_row_grid_tiles_staged_by_tma",
     "fp8_e4m3_linear_mma_tall_tiles",
@@ -25,6 +25,10 @@ const KERNEL_NAMES: [&str; 24] = [
     "linear_mma_large_row_grid_tiles_staged_by_tma",
     "split_output_linear_mma_large_row_grid_tiles_staged_by_tma",
     "linear_mma_tall_tiles",
+    "linear_scale_silu_mma_short_tiles",
+    "linear_scale_silu_mma_row_grid_tiles",
+    "linear_scale_silu_mma_tall_tiles",
+    "linear_stream_mix_mma_tiles",
     "logit_mma_short_tiles",
     "logit_mma_row_grid_tiles",
     "logit_mma_tall_tiles",
@@ -34,6 +38,9 @@ const KERNEL_NAMES: [&str; 24] = [
     "paired_fp8_e4m3_and_bf16_projections_mma_short_tiles",
     "paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles_staged_by_tma",
     "paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles",
+    "router_and_split_output_linear_mma_short_tiles",
+    "router_and_split_output_linear_mma_row_grid_tiles",
+    "router_and_split_output_linear_mma_tall_tiles",
     "split_output_linear_mma_short_tiles",
     "split_output_linear_mma_row_grid_tiles",
     "split_output_linear_mma_tall_tiles",

@@ -127,9 +127,9 @@ fn plan_moe(
     let routed_inter = routed_expert_intermediate_size.get();
     let shared_inter = shared_expert_intermediate_size.get();
 
-    let router_gate = builder.reserve_elements(&[experts, hidden], size_of::<u16>());
-    let shared_expert_gate_up_proj =
-        builder.reserve_elements(&[shared_inter.saturating_mul(2), hidden], size_of::<u16>());
+    let router_and_shared_rows = experts.saturating_add(shared_inter.saturating_mul(2));
+    let router_and_shared_gate_up_proj =
+        builder.reserve_elements(&[router_and_shared_rows, hidden], size_of::<u16>());
     let shared_expert_down_proj =
         builder.reserve_elements(&[hidden, shared_inter], size_of::<u16>());
     let shared_expert_gate = builder.reserve_elements(&[1, hidden], size_of::<u16>());
@@ -186,8 +186,7 @@ fn plan_moe(
     };
 
     routed_res.map(|routed| PlannedMoe {
-        router_gate,
-        shared_expert_gate_up_proj,
+        router_and_shared_gate_up_proj,
         shared_expert_down_proj,
         shared_expert_gate,
         routed,
@@ -762,8 +761,7 @@ fn upload_moe(
         ..
     }: &Qwen4ModelDimensions,
     &PlannedMoe {
-        router_gate,
-        shared_expert_gate_up_proj,
+        router_and_shared_gate_up_proj,
         shared_expert_down_proj,
         shared_expert_gate,
         routed,
@@ -771,12 +769,12 @@ fn upload_moe(
     layer_prefix: &str,
 ) -> MoeLayerWeights {
     let mlp_prefix = format!("{layer_prefix}.mlp");
-    let router_gate = uploader.upload_raw(router_gate, &format!("{mlp_prefix}.gate.weight"));
+    let router_gate_name = format!("{mlp_prefix}.gate.weight");
     let shared_gate_name = format!("{mlp_prefix}.shared_expert.gate_proj.weight");
     let shared_up_name = format!("{mlp_prefix}.shared_expert.up_proj.weight");
-    let shared_expert_gate_up_proj = uploader.upload_concatenated_raw(
-        shared_expert_gate_up_proj,
-        &[&shared_gate_name, &shared_up_name],
+    let router_and_shared_gate_up_proj = uploader.upload_concatenated_raw(
+        router_and_shared_gate_up_proj,
+        &[&router_gate_name, &shared_gate_name, &shared_up_name],
     );
     let shared_expert_down_proj = uploader.upload_raw(
         shared_expert_down_proj,
@@ -816,8 +814,7 @@ fn upload_moe(
     };
 
     MoeLayerWeights {
-        router_gate,
-        shared_expert_gate_up_proj,
+        router_and_shared_gate_up_proj,
         shared_expert_down_proj,
         shared_expert_gate,
         routed,
@@ -1107,8 +1104,7 @@ enum PlannedRouted {
 }
 
 struct PlannedMoe {
-    router_gate: ArenaSlicePlan,
-    shared_expert_gate_up_proj: ArenaSlicePlan,
+    router_and_shared_gate_up_proj: ArenaSlicePlan,
     shared_expert_down_proj: ArenaSlicePlan,
     shared_expert_gate: ArenaSlicePlan,
     routed: PlannedRouted,

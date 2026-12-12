@@ -14,24 +14,33 @@ use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::NVFP4_EXPERT_TILE;
+use crate::constants::NVFP4_EXPERT_TMA_ALIGNMENT_BYTES;
+use crate::constants::NVFP4_EXPERT_TMA_CHUNK_PACKED_BYTES;
+use crate::constants::NVFP4_EXPERT_TMA_CHUNK_SCALE_BYTES;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
+use crate::nvfp4_expert_operand_tensor_maps::Nvfp4ExpertOperandTensorMaps;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
 use crate::routed_experts_kernel::RoutedExpertsKernel;
 use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
-const fn nvfp4_expert_tile_fixed_launch_shape(output_column_count: NonZeroU32) -> FixedLaunchShape {
+const fn nvfp4_expert_tile_columns() -> u32 {
+    PROJECTION_TILE
+        .mma_output_columns_per_warp
+        .saturating_mul(NVFP4_EXPERT_TILE.mma_warps)
+}
+
+const fn nvfp4_expert_tile_fixed_launch_shape(
+    output_column_count: NonZeroU32,
+    threads_per_block: u32,
+) -> FixedLaunchShape {
     FixedLaunchShape {
-        block_count_y: output_column_count.get().div_ceil(
-            PROJECTION_TILE
-                .mma_output_columns_per_warp
-                .saturating_mul(NVFP4_EXPERT_TILE.mma_warps),
-        ),
-        threads_per_block: NVFP4_EXPERT_TILE
-            .warps_with_staging
-            .saturating_mul(THREADS_PER_WARP),
+        block_count_y: output_column_count
+            .get()
+            .div_ceil(nvfp4_expert_tile_columns()),
+        threads_per_block,
         row_tiling: RowTiling::Unavailable,
     }
 }
@@ -50,17 +59,64 @@ pub struct Nvfp4ExpertLinearRows {
 
 impl Nvfp4ExpertLinearRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        nvfp4_expert_tile_fixed_launch_shape(self.output_column_count)
+        let threads = match self.kernel() {
+            RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesStagedByTma => NVFP4_EXPERT_TILE
+                .mma_warps
+                .saturating_add(1)
+                .saturating_mul(THREADS_PER_WARP),
+            _ => NVFP4_EXPERT_TILE
+                .warps_with_staging
+                .saturating_mul(THREADS_PER_WARP),
+        };
+        nvfp4_expert_tile_fixed_launch_shape(self.output_column_count, threads)
+    }
+
+    pub(crate) fn input_tensor_maps(
+        &self,
+    ) -> Result<Nvfp4ExpertOperandTensorMaps, RoutedExpertsKernelsError> {
+        let Nvfp4ActivationRowsAndBlockScales {
+            packed_code_rows,
+            block_scale_rows,
+        } = self.input_token_rows();
+        Nvfp4ExpertOperandTensorMaps::encode(
+            packed_code_rows,
+            block_scale_rows,
+            self.input_row_bytes,
+            NVFP4_EXPERT_TILE.rows,
+            NVFP4_EXPERT_TMA_CHUNK_PACKED_BYTES,
+            NVFP4_EXPERT_TMA_CHUNK_SCALE_BYTES,
+        )
     }
 
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
+        multiprocessor_count: NonZeroU32,
     ) -> PlannedKernelLaunch<RoutedExpertsKernel> {
-        fixed_shape.planned_launch(
-            self.kernel(),
-            self.routing.max_tile_count(self.assignment_count),
-        )
+        let max_work = self
+            .routing
+            .max_tile_count(self.assignment_count)
+            .saturating_mul(fixed_shape.block_count_y);
+        let max_persistent_blocks = multiprocessor_count.get().saturating_mul(2);
+        let grid_x = if max_work < max_persistent_blocks {
+            max_work
+        } else {
+            max_persistent_blocks
+        };
+        FixedLaunchShape {
+            block_count_y: 1,
+            ..fixed_shape
+        }
+        .planned_launch(self.kernel(), grid_x)
+    }
+
+    pub(crate) const fn supports_tma(&self) -> bool {
+        let packed_row_bytes = self.input_row_bytes.packed_byte_count().get();
+        let scale_row_bytes = self.input_row_bytes.block_scale_byte_count().get();
+        packed_row_bytes >= NVFP4_EXPERT_TMA_CHUNK_PACKED_BYTES
+            && packed_row_bytes.is_multiple_of(NVFP4_EXPERT_TMA_ALIGNMENT_BYTES)
+            && scale_row_bytes >= NVFP4_EXPERT_TMA_CHUNK_SCALE_BYTES
+            && scale_row_bytes.is_multiple_of(NVFP4_EXPERT_TMA_ALIGNMENT_BYTES)
     }
 
     pub(crate) fn validate(
@@ -108,6 +164,19 @@ impl Nvfp4ExpertLinearRows {
                     .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
                     .map_err(RoutedExpertsKernelsError::BufferArgumentRejected)
             })
+    }
+
+    pub(crate) fn weight_tensor_maps(
+        &self,
+    ) -> Result<Nvfp4ExpertOperandTensorMaps, RoutedExpertsKernelsError> {
+        Nvfp4ExpertOperandTensorMaps::encode(
+            self.weights.packed_rows,
+            self.weights.block_scale_rows,
+            self.input_row_bytes,
+            nvfp4_expert_tile_columns(),
+            NVFP4_EXPERT_TMA_CHUNK_PACKED_BYTES,
+            NVFP4_EXPERT_TMA_CHUNK_SCALE_BYTES,
+        )
     }
 
     fn buffer_requirements(&self) -> Vec<BufferArgumentRequiredBytes<RoutedExpertsBufferArgument>> {
@@ -250,9 +319,17 @@ impl Nvfp4ExpertLinearRows {
     }
 
     const fn kernel(&self) -> RoutedExpertsKernel {
-        match self.input_rows {
-            Nvfp4ExpertInputRows::GroupedRows(_) => RoutedExpertsKernel::Nvfp4ExpertLinearMmaTiles,
-            Nvfp4ExpertInputRows::TokenRows { .. } => {
+        match (self.input_rows, self.supports_tma()) {
+            (Nvfp4ExpertInputRows::GroupedRows(_), true) => {
+                RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesStagedByTma
+            }
+            (Nvfp4ExpertInputRows::GroupedRows(_), false) => {
+                RoutedExpertsKernel::Nvfp4ExpertLinearMmaTiles
+            }
+            (Nvfp4ExpertInputRows::TokenRows { .. }, true) => {
+                RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesGatheringTokenRowsStagedByTma
+            }
+            (Nvfp4ExpertInputRows::TokenRows { .. }, false) => {
                 RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
             }
         }

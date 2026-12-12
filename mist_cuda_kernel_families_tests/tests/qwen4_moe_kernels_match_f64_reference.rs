@@ -183,6 +183,7 @@ fn run_bf16_experts_and_combine(
         count: tile_count.region,
     };
 
+    let block_histograms = device.allocate_memory(64)?;
     kernels.routed_experts().group_expert_assignments(
         device,
         GroupExpertAssignments {
@@ -191,9 +192,11 @@ fn run_bf16_experts_and_combine(
             token_count: two,
             grouped_row_token_indices: grouped_token_idx.region,
             assignment_grouped_row_indices: assign_grouped_idx.region,
+            block_histograms: block_histograms.region,
             expert_tiles: tiles,
         },
     )?;
+    device.free_memory(block_histograms)?;
 
     for launch in [
         Qwen4MoeLaunch::Bf16ExpertLinearGatheringRows(Bf16ExpertLinearGatheringRows {

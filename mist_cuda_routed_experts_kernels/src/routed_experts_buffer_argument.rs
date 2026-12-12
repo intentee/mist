@@ -5,6 +5,7 @@ pub enum RoutedExpertsBufferArgument {
     CombineExpertOutputsOutputRows,
     CombineExpertOutputsTokenExpertRoutingWeights,
     GroupExpertAssignmentsAssignmentGroupedRowIndices,
+    GroupExpertAssignmentsBlockHistograms,
     GroupExpertAssignmentsGroupedRowTokenIndices,
     GroupExpertAssignmentsTileCount,
     GroupExpertAssignmentsTileExperts,

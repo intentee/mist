@@ -8,6 +8,7 @@ pub struct StepMetadataDeviceRegions {
     pub page_tables: CudaDeviceRegion,
     pub sequence_slots: CudaDeviceRegion,
     pub sequence_token_starts: CudaDeviceRegion,
+    pub prefill_sequence_token_starts: CudaDeviceRegion,
     pub sequence_token_counts: CudaDeviceRegion,
     pub sequence_past_lengths: CudaDeviceRegion,
     pub sequence_page_table_offsets: CudaDeviceRegion,

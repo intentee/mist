@@ -9,6 +9,7 @@ use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSn
 use mist_cuda_qwen4_sparse_attention_kernels::constants::{
     QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K, QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS,
 };
+use mist_cuda_routed_experts_kernels::constants::MULTI_BLOCK_EXPERT_GROUPING_MAX_BLOCKS;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -441,6 +442,7 @@ struct PlannedWorkspace {
     ws_moe_shared_gate_scales: PackedSlice,
     ws_moe_grouped_row_token_indices: PackedSlice,
     ws_moe_assignment_grouped_row_indices: PackedSlice,
+    ws_moe_block_histograms: PackedSlice,
     ws_moe_tile_experts: PackedSlice,
     ws_moe_tile_first_rows: PackedSlice,
     ws_moe_tile_row_counts: PackedSlice,
@@ -545,6 +547,8 @@ impl PlannedWorkspace {
             ws_moe_shared_gate_scales: packer.reserve(&[tokens], 4),
             ws_moe_grouped_row_token_indices: packer.reserve(&[assignments], 4),
             ws_moe_assignment_grouped_row_indices: packer.reserve(&[assignments], 4),
+            ws_moe_block_histograms: packer
+                .reserve(&[MULTI_BLOCK_EXPERT_GROUPING_MAX_BLOCKS, experts], 4),
             ws_moe_tile_experts: packer.reserve(&[max_tiles], 4),
             ws_moe_tile_first_rows: packer.reserve(&[max_tiles], 4),
             ws_moe_tile_row_counts: packer.reserve(&[max_tiles], 4),
@@ -621,6 +625,7 @@ impl PlannedWorkspace {
                 arena,
                 self.ws_moe_assignment_grouped_row_indices,
             )?,
+            ws_moe_block_histograms: ArenaPacker::carve(arena, self.ws_moe_block_histograms)?,
             ws_moe_tile_experts: ArenaPacker::carve(arena, self.ws_moe_tile_experts)?,
             ws_moe_tile_first_rows: ArenaPacker::carve(arena, self.ws_moe_tile_first_rows)?,
             ws_moe_tile_row_counts: ArenaPacker::carve(arena, self.ws_moe_tile_row_counts)?,
@@ -754,6 +759,7 @@ pub struct WorkspaceRegions {
     pub ws_moe_shared_gate_scales: CudaDeviceRegion,
     pub ws_moe_grouped_row_token_indices: CudaDeviceRegion,
     pub ws_moe_assignment_grouped_row_indices: CudaDeviceRegion,
+    pub ws_moe_block_histograms: CudaDeviceRegion,
     pub ws_moe_tile_experts: CudaDeviceRegion,
     pub ws_moe_tile_first_rows: CudaDeviceRegion,
     pub ws_moe_tile_row_counts: CudaDeviceRegion,

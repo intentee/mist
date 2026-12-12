@@ -4,8 +4,7 @@ use crate::routed_expert_weights::RoutedExpertWeights;
 
 #[derive(Clone, Copy, Debug)]
 pub struct MoeLayerWeights {
-    pub router_gate: CudaDeviceRegion,
-    pub shared_expert_gate_up_proj: CudaDeviceRegion,
+    pub router_and_shared_gate_up_proj: CudaDeviceRegion,
     pub shared_expert_down_proj: CudaDeviceRegion,
     pub shared_expert_gate: CudaDeviceRegion,
     pub routed: RoutedExpertWeights,

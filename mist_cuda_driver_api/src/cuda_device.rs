@@ -286,6 +286,25 @@ impl CudaDevice {
 
     /// # Errors
     ///
+    /// Returns the [`CudaDriverError`] of a multiprocessor count the driver does not report or that is not a positive u32.
+    pub fn multiprocessor_count(&self) -> Result<NonZeroU32, CudaDriverError> {
+        self.attribute(
+            MULTIPROCESSOR_COUNT_ATTRIBUTE,
+            CudaDriverError::MultiprocessorCountNotQueried,
+        )
+        .and_then(|multiprocessor_count| {
+            u32::try_from(multiprocessor_count)
+                .ok()
+                .and_then(NonZeroU32::new)
+                .ok_or(CudaDriverError::ResidentThreadCapacityNotPositiveU32 {
+                    multiprocessor_count,
+                    max_threads_per_multiprocessor: 0,
+                })
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaDriverError`] of a device name, compute capability, total memory or driver version the driver does not report.
     pub fn properties(&self) -> Result<CudaDeviceProperties, CudaDriverError> {
         self.name().and_then(|name| {

@@ -1,14 +1,18 @@
 use std::ffi::c_void;
+use std::num::NonZeroU32;
 use std::ptr;
 
+use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
 use crate::combine_expert_outputs::CombineExpertOutputs;
+use crate::constants::MULTI_BLOCK_EXPERT_GROUPING_THREADS;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::group_expert_assignments::GroupExpertAssignments;
@@ -24,16 +28,25 @@ use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4Grouped
 #[derive(Debug)]
 pub struct RoutedExpertsKernels {
     kernels: LoadedCudaKernelFamily<RoutedExpertsKernel>,
+    multiprocessor_count: NonZeroU32,
 }
 
 impl RoutedExpertsKernels {
     /// # Errors
     ///
-    /// Returns the [`RoutedExpertsKernelsError`] of kernels that cannot be loaded.
+    /// Returns the [`RoutedExpertsKernelsError`] of kernels that cannot be loaded or a device whose multiprocessor count cannot be queried.
     pub fn load(device: &CudaDevice) -> Result<Self, RoutedExpertsKernelsError> {
-        LoadedCudaKernelFamily::load(device)
-            .map(|kernels| Self { kernels })
-            .map_err(RoutedExpertsKernelsError::KernelsNotLoaded)
+        device
+            .multiprocessor_count()
+            .map_err(RoutedExpertsKernelsError::MultiprocessorCountNotQueried)
+            .and_then(|multiprocessor_count| {
+                LoadedCudaKernelFamily::load(device)
+                    .map(|kernels| Self {
+                        kernels,
+                        multiprocessor_count,
+                    })
+                    .map_err(RoutedExpertsKernelsError::KernelsNotLoaded)
+            })
     }
     /// # Errors
     ///
@@ -61,7 +74,7 @@ impl RoutedExpertsKernels {
         launch: &RoutedExpertsLaunch,
     ) -> Result<(), RoutedExpertsKernelsError> {
         let fixed_shape = launch.fixed_launch_shape();
-        let planned = launch.planned_launch(fixed_shape);
+        let planned = launch.planned_launch(fixed_shape, self.multiprocessor_count);
 
         launch
             .validate(fixed_shape)
@@ -190,7 +203,20 @@ impl RoutedExpertsKernels {
         &self,
         device: &CudaDevice,
         stream: Option<&CudaStream>,
-        GroupExpertAssignments {
+        arguments: GroupExpertAssignments,
+        planned: PlannedKernelLaunch<RoutedExpertsKernel>,
+    ) -> Result<(), RoutedExpertsKernelsError> {
+        let block_count = arguments.block_count();
+        if block_count > 1 {
+            return self.launch_group_expert_assignments_multi_block(
+                device,
+                stream,
+                arguments,
+                block_count,
+            );
+        }
+
+        let GroupExpertAssignments {
             token_experts,
             routing:
                 ExpertRouting {
@@ -207,9 +233,8 @@ impl RoutedExpertsKernels {
                     row_counts: tile_row_counts,
                     count: tile_count,
                 },
-        }: GroupExpertAssignments,
-        planned: PlannedKernelLaunch<RoutedExpertsKernel>,
-    ) -> Result<(), RoutedExpertsKernelsError> {
+            ..
+        } = arguments;
         let mut token_experts_pointer = token_experts.device_pointer;
         let mut token_count_argument = token_count.get();
         let mut experts_per_token_argument = experts_per_token.get();
@@ -241,6 +266,106 @@ impl RoutedExpertsKernels {
         )
     }
 
+    fn launch_group_expert_assignments_multi_block(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        GroupExpertAssignments {
+            token_experts,
+            routing:
+                ExpertRouting {
+                    expert_count,
+                    experts_per_token,
+                },
+            token_count,
+            grouped_row_token_indices,
+            assignment_grouped_row_indices,
+            block_histograms,
+            expert_tiles:
+                ExpertTiles {
+                    experts: tile_experts,
+                    first_rows: tile_first_rows,
+                    row_counts: tile_row_counts,
+                    count: tile_count,
+                },
+        }: GroupExpertAssignments,
+        mut block_count_argument: u32,
+    ) -> Result<(), RoutedExpertsKernelsError> {
+        let mut token_experts_pointer = token_experts.device_pointer;
+        let mut token_count_argument = token_count.get();
+        let mut experts_per_token_argument = experts_per_token.get();
+        let mut expert_count_argument = expert_count.get();
+        let mut grouped_row_token_indices_pointer = grouped_row_token_indices.device_pointer;
+        let mut assignment_grouped_row_indices_pointer =
+            assignment_grouped_row_indices.device_pointer;
+        let mut block_histograms_pointer = block_histograms.device_pointer;
+        let mut tile_experts_pointer = tile_experts.device_pointer;
+        let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
+        let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
+        let mut tile_count_pointer = tile_count.device_pointer;
+
+        let multi_block_shape = FixedLaunchShape {
+            block_count_y: 1,
+            threads_per_block: MULTI_BLOCK_EXPERT_GROUPING_THREADS,
+            row_tiling: RowTiling::Unavailable,
+        };
+        let count_launch = multi_block_shape.planned_launch(
+            RoutedExpertsKernel::GroupExpertAssignmentsCountBlocks,
+            block_count_argument,
+        );
+        let scan_launch = FixedLaunchShape::elementwise()
+            .planned_launch(RoutedExpertsKernel::GroupExpertAssignmentsScanBlocks, 1);
+        let scatter_launch = multi_block_shape.planned_launch(
+            RoutedExpertsKernel::GroupExpertAssignmentsScatterBlocks,
+            block_count_argument,
+        );
+
+        self.launch_kernel(
+            device,
+            stream,
+            count_launch,
+            &mut [
+                (&raw mut token_experts_pointer).cast(),
+                (&raw mut token_count_argument).cast(),
+                (&raw mut experts_per_token_argument).cast(),
+                (&raw mut expert_count_argument).cast(),
+                (&raw mut block_histograms_pointer).cast(),
+            ],
+        )
+        .and_then(|()| {
+            self.launch_kernel(
+                device,
+                stream,
+                scan_launch,
+                &mut [
+                    (&raw mut block_histograms_pointer).cast(),
+                    (&raw mut block_count_argument).cast(),
+                    (&raw mut expert_count_argument).cast(),
+                    (&raw mut tile_experts_pointer).cast(),
+                    (&raw mut tile_first_rows_pointer).cast(),
+                    (&raw mut tile_row_counts_pointer).cast(),
+                    (&raw mut tile_count_pointer).cast(),
+                ],
+            )
+        })
+        .and_then(|()| {
+            self.launch_kernel(
+                device,
+                stream,
+                scatter_launch,
+                &mut [
+                    (&raw mut token_experts_pointer).cast(),
+                    (&raw mut token_count_argument).cast(),
+                    (&raw mut experts_per_token_argument).cast(),
+                    (&raw mut expert_count_argument).cast(),
+                    (&raw mut block_histograms_pointer).cast(),
+                    (&raw mut grouped_row_token_indices_pointer).cast(),
+                    (&raw mut assignment_grouped_row_indices_pointer).cast(),
+                ],
+            )
+        })
+    }
+
     fn launch_kernel(
         &self,
         device: &CudaDevice,
@@ -257,7 +382,14 @@ impl RoutedExpertsKernels {
         &self,
         device: &CudaDevice,
         stream: Option<&CudaStream>,
-        Nvfp4ExpertLinearRows {
+        arguments: Nvfp4ExpertLinearRows,
+        planned: PlannedKernelLaunch<RoutedExpertsKernel>,
+    ) -> Result<(), RoutedExpertsKernelsError> {
+        if arguments.supports_tma() {
+            return self.launch_nvfp4_expert_linear_rows_tma(device, stream, arguments, planned);
+        }
+
+        let Nvfp4ExpertLinearRows {
             input_rows,
             weights:
                 Nvfp4ExpertWeights {
@@ -277,11 +409,8 @@ impl RoutedExpertsKernels {
             output_column_count,
             output_rows,
             ..
-        }: Nvfp4ExpertLinearRows,
-        planned: PlannedKernelLaunch<RoutedExpertsKernel>,
-    ) -> Result<(), RoutedExpertsKernelsError> {
+        } = arguments;
         let input_column_count = input_row_bytes.columns();
-
         let Nvfp4ActivationRowsAndBlockScales {
             packed_code_rows,
             block_scale_rows: input_block_scale_rows,
@@ -331,7 +460,6 @@ impl RoutedExpertsKernels {
             } => {
                 let mut grouped_row_token_indices_pointer =
                     grouped_row_token_indices.device_pointer;
-
                 self.launch_kernel(
                     device,
                     stream,
@@ -353,6 +481,108 @@ impl RoutedExpertsKernels {
                         (&raw mut output_rows_pointer).cast(),
                     ],
                 )
+            }
+        }
+    }
+
+    fn launch_nvfp4_expert_linear_rows_tma(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        arguments: Nvfp4ExpertLinearRows,
+        planned: PlannedKernelLaunch<RoutedExpertsKernel>,
+    ) -> Result<(), RoutedExpertsKernelsError> {
+        let Nvfp4ExpertLinearRows {
+            input_rows,
+            weights:
+                Nvfp4ExpertWeights {
+                    accumulator_scales,
+                    output_columns_per_accumulator_scale,
+                    ..
+                },
+            expert_tiles:
+                ExpertTiles {
+                    experts: tile_experts,
+                    first_rows: tile_first_rows,
+                    row_counts: tile_row_counts,
+                    count: tile_count,
+                },
+            input_row_bytes,
+            output_column_count,
+            output_rows,
+            ..
+        } = arguments;
+        let mut accumulator_scales_pointer = accumulator_scales.device_pointer;
+        let mut output_columns_per_accumulator_scale_argument =
+            output_columns_per_accumulator_scale.get();
+        let mut tile_experts_pointer = tile_experts.device_pointer;
+        let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
+        let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
+        let mut tile_count_pointer = tile_count.device_pointer;
+        let mut input_column_count_argument = input_row_bytes.columns().get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        match input_rows {
+            Nvfp4ExpertInputRows::GroupedRows(_) => {
+                arguments.input_tensor_maps().and_then(|mut input_maps| {
+                    arguments.weight_tensor_maps().and_then(|mut weight_maps| {
+                        self.launch_kernel(
+                            device,
+                            stream,
+                            planned,
+                            &mut [
+                                (&raw mut input_maps).cast(),
+                                (&raw mut weight_maps).cast(),
+                                (&raw mut accumulator_scales_pointer).cast(),
+                                (&raw mut output_columns_per_accumulator_scale_argument).cast(),
+                                (&raw mut tile_experts_pointer).cast(),
+                                (&raw mut tile_first_rows_pointer).cast(),
+                                (&raw mut tile_row_counts_pointer).cast(),
+                                (&raw mut tile_count_pointer).cast(),
+                                (&raw mut input_column_count_argument).cast(),
+                                (&raw mut output_column_count_argument).cast(),
+                                (&raw mut output_rows_pointer).cast(),
+                            ],
+                        )
+                    })
+                })
+            }
+            Nvfp4ExpertInputRows::TokenRows {
+                token_rows:
+                    Nvfp4ActivationRowsAndBlockScales {
+                        packed_code_rows,
+                        block_scale_rows: input_block_scale_rows,
+                    },
+                grouped_row_token_indices,
+                ..
+            } => {
+                let mut packed_input_rows_pointer = packed_code_rows.device_pointer;
+                let mut input_block_scale_rows_pointer = input_block_scale_rows.device_pointer;
+                let mut grouped_row_token_indices_pointer =
+                    grouped_row_token_indices.device_pointer;
+                arguments.weight_tensor_maps().and_then(|mut weight_maps| {
+                    self.launch_kernel(
+                        device,
+                        stream,
+                        planned,
+                        &mut [
+                            (&raw mut packed_input_rows_pointer).cast(),
+                            (&raw mut input_block_scale_rows_pointer).cast(),
+                            (&raw mut grouped_row_token_indices_pointer).cast(),
+                            (&raw mut weight_maps).cast(),
+                            (&raw mut accumulator_scales_pointer).cast(),
+                            (&raw mut output_columns_per_accumulator_scale_argument).cast(),
+                            (&raw mut tile_experts_pointer).cast(),
+                            (&raw mut tile_first_rows_pointer).cast(),
+                            (&raw mut tile_row_counts_pointer).cast(),
+                            (&raw mut tile_count_pointer).cast(),
+                            (&raw mut input_column_count_argument).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut output_rows_pointer).cast(),
+                        ],
+                    )
+                })
             }
         }
     }
@@ -528,7 +758,7 @@ impl RoutedExpertsKernels {
         launch: &RoutedExpertsLaunch,
     ) -> Result<(), RoutedExpertsKernelsError> {
         let fixed_shape = launch.fixed_launch_shape();
-        let planned = launch.planned_launch(fixed_shape);
+        let planned = launch.planned_launch(fixed_shape, self.multiprocessor_count);
 
         launch
             .validate(fixed_shape)

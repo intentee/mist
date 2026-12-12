@@ -16,6 +16,7 @@ use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT
 use mist_cuda_logit_sampling_kernels::row_sampling_config::RowSamplingConfig;
 use mist_cuda_qwen4_sparse_attention_kernels::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K;
 use mist_cuda_qwen4_sparse_attention_kernels::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS;
+use mist_cuda_routed_experts_kernels::constants::MULTI_BLOCK_EXPERT_GROUPING_MAX_BLOCKS;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
@@ -37,6 +38,8 @@ use crate::readout_target::ReadoutTarget;
 use crate::round_readout_kind::RoundReadoutKind;
 use crate::step_metadata_device_regions::StepMetadataDeviceRegions;
 use crate::step_workspace_regions::StepWorkspaceRegions;
+
+const METADATA_UPLOAD_SLICE_COUNT: usize = 13;
 
 fn initialize_or_free_device_allocation<TValue>(
     device: &CudaDevice,
@@ -319,6 +322,7 @@ fn plan_workspace_metadata(
     let page_tables = builder.reserve_elements(&[page_table_words], size_of::<u32>());
     let sequence_slots = builder.reserve_elements(&[sequences], size_of::<u32>());
     let sequence_token_starts = builder.reserve_elements(&[sequences], size_of::<u32>());
+    let prefill_sequence_token_starts = builder.reserve_elements(&[sequences], size_of::<u32>());
     let sequence_token_counts = builder.reserve_elements(&[sequences], size_of::<u32>());
     let sequence_past_lengths = builder.reserve_elements(&[sequences], size_of::<u32>());
     let sequence_page_table_offsets = builder.reserve_elements(&[sequences], size_of::<u32>());
@@ -345,6 +349,7 @@ fn plan_workspace_metadata(
         page_tables,
         sequence_slots,
         sequence_token_starts,
+        prefill_sequence_token_starts,
         sequence_token_counts,
         sequence_past_lengths,
         sequence_page_table_offsets,
@@ -394,7 +399,6 @@ fn plan_workspace_attention(
         hyper_states: builder.reserve_elements(&[tokens, hc_width], size_of::<u16>()),
         hyper_normed: builder.reserve_elements(&[tokens, hc_width], size_of::<u16>()),
         hc_silu: builder.reserve_elements(&[tokens, hc_low], size_of::<u16>()),
-        hc_up: builder.reserve_elements(&[tokens, hc_width], size_of::<u16>()),
         block_input: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
         block_output: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
         ple_fp8_staging: builder
@@ -501,6 +505,13 @@ fn plan_workspace_moe_and_readout(
                     .reserve_elements(&[max_assignments.get()], size_of::<u32>()),
                 moe_assignment_grouped_row_indices: builder
                     .reserve_elements(&[max_assignments.get()], size_of::<u32>()),
+                moe_block_histograms: builder.reserve_elements(
+                    &[
+                        MULTI_BLOCK_EXPERT_GROUPING_MAX_BLOCKS,
+                        routed_expert_count.get(),
+                    ],
+                    size_of::<u32>(),
+                ),
                 moe_tile_experts: builder.reserve_elements(&[max_tiles], size_of::<u32>()),
                 moe_tile_first_rows: builder.reserve_elements(&[max_tiles], size_of::<u32>()),
                 moe_tile_row_counts: builder.reserve_elements(&[max_tiles], size_of::<u32>()),
@@ -831,6 +842,8 @@ fn initialize_pools(
                         .and_then(|()| {
                             device.zero_memory(&ws.empty_mid_segment_saves.fragment_addresses)
                         })
+                        .and_then(|()| device.zero_memory(&ws.gdn_heads_out))
+                        .and_then(|()| device.zero_memory(&ws.qsa_attn_out))
                         .map_err(Qwen4CudaBackendError::CudaDriver)
                         .map(|()| InitializedPools {
                             kv_layers,
@@ -863,6 +876,7 @@ fn carve_workspace(
         page_tables: c.carve(meta.page_tables),
         sequence_slots: c.carve(meta.sequence_slots),
         sequence_token_starts: c.carve(meta.sequence_token_starts),
+        prefill_sequence_token_starts: c.carve(meta.prefill_sequence_token_starts),
         sequence_token_counts: c.carve(meta.sequence_token_counts),
         sequence_past_lengths: c.carve(meta.sequence_past_lengths),
         sequence_page_table_offsets: c.carve(meta.sequence_page_table_offsets),
@@ -885,7 +899,6 @@ fn carve_workspace(
         hyper_states: c.carve(attn.hyper_states),
         hyper_normed: c.carve(attn.hyper_normed),
         hc_silu: c.carve(attn.hc_silu),
-        hc_up: c.carve(attn.hc_up),
         block_input: c.carve(attn.block_input),
         block_output: c.carve(attn.block_output),
         ple_fp8_staging: c.carve(attn.ple_fp8_staging),
@@ -927,6 +940,7 @@ fn carve_workspace(
         moe_shared_gate_scales: c.carve(moe.moe_shared_gate_scales),
         moe_grouped_row_token_indices: c.carve(moe.moe_grouped_row_token_indices),
         moe_assignment_grouped_row_indices: c.carve(moe.moe_assignment_grouped_row_indices),
+        moe_block_histograms: c.carve(moe.moe_block_histograms),
         moe_tile_experts: c.carve(moe.moe_tile_experts),
         moe_tile_first_rows: c.carve(moe.moe_tile_first_rows),
         moe_tile_row_counts: c.carve(moe.moe_tile_row_counts),
@@ -1020,6 +1034,7 @@ struct WorkspaceMetadataPlan {
     page_tables: ArenaSlicePlan,
     sequence_slots: ArenaSlicePlan,
     sequence_token_starts: ArenaSlicePlan,
+    prefill_sequence_token_starts: ArenaSlicePlan,
     sequence_token_counts: ArenaSlicePlan,
     sequence_past_lengths: ArenaSlicePlan,
     sequence_page_table_offsets: ArenaSlicePlan,
@@ -1037,7 +1052,6 @@ struct WorkspaceAttentionPlan {
     hyper_states: ArenaSlicePlan,
     hyper_normed: ArenaSlicePlan,
     hc_silu: ArenaSlicePlan,
-    hc_up: ArenaSlicePlan,
     block_input: ArenaSlicePlan,
     block_output: ArenaSlicePlan,
     ple_fp8_staging: ArenaSlicePlan,
@@ -1082,6 +1096,7 @@ struct WorkspaceMoeAndReadoutPlan {
     moe_shared_gate_scales: ArenaSlicePlan,
     moe_grouped_row_token_indices: ArenaSlicePlan,
     moe_assignment_grouped_row_indices: ArenaSlicePlan,
+    moe_block_histograms: ArenaSlicePlan,
     moe_tile_experts: ArenaSlicePlan,
     moe_tile_first_rows: ArenaSlicePlan,
     moe_tile_row_counts: ArenaSlicePlan,
@@ -1329,8 +1344,8 @@ impl Qwen4DevicePools {
         let slot_end = slot_base.saturating_add(self.pinned_upload_slot_bytes);
 
         let uploads = Self::metadata_upload_slices(self.workspace.metadata, round);
-        let mut host_offsets = [0_usize; 12];
-        let mut host_lengths = [0_usize; 12];
+        let mut host_offsets = [0_usize; METADATA_UPLOAD_SLICE_COUNT];
+        let mut host_lengths = [0_usize; METADATA_UPLOAD_SLICE_COUNT];
         let mut cursor = 0_usize;
 
         self.pinned_host_staging
@@ -1502,6 +1517,7 @@ impl Qwen4DevicePools {
             page_tables: page_tables_region,
             sequence_slots: sequence_slots_region,
             sequence_token_starts: sequence_token_starts_region,
+            prefill_sequence_token_starts: prefill_sequence_token_starts_region,
             sequence_token_counts: sequence_token_counts_region,
             sequence_past_lengths: sequence_past_lengths_region,
             sequence_page_table_offsets: sequence_pt_offsets_region,
@@ -1516,6 +1532,7 @@ impl Qwen4DevicePools {
             page_tables,
             sequence_slots,
             sequence_token_starts,
+            prefill_sequence_token_starts,
             sequence_token_counts,
             sequence_past_lengths,
             sequence_page_table_offsets,
@@ -1524,7 +1541,7 @@ impl Qwen4DevicePools {
             readout_row_indices,
             ..
         }: &PreparedRound,
-    ) -> [MetadataUploadSlice<'_>; 12] {
+    ) -> [MetadataUploadSlice<'_>; METADATA_UPLOAD_SLICE_COUNT] {
         [
             MetadataUploadSlice {
                 words: token_ids,
@@ -1549,6 +1566,10 @@ impl Qwen4DevicePools {
             MetadataUploadSlice {
                 words: sequence_token_starts,
                 region: sequence_token_starts_region,
+            },
+            MetadataUploadSlice {
+                words: prefill_sequence_token_starts,
+                region: prefill_sequence_token_starts_region,
             },
             MetadataUploadSlice {
                 words: sequence_token_counts,

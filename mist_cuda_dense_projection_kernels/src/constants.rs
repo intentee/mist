@@ -39,6 +39,9 @@ pub(crate) const SPLIT_OUTPUT_SEGMENT_COUNT: usize =
     include!(concat!(env!("OUT_DIR"), "/split_output_segment_count.rs"));
 /// The most rows a linear or FP8 projection call runs on tall tiles: row-grid tiles from 33 rows lost 17% at 64 concurrent requests on the 0.8B.
 pub(crate) const MMA_TALL_TILES_MAX_CALL_ROWS: c_uint = 64;
+pub(crate) const LINEAR_STREAM_MIX_TILE_ROWS: u32 = 16;
+pub(crate) const LINEAR_STREAM_MIX_TILE_COLUMNS: u32 = 64;
+pub(crate) const LINEAR_STREAM_MIX_THREADS: u32 = 128;
 pub(crate) const PAIRED_FP8_E4M3_AND_BF16_KERNEL_SELECTOR: DenseProjectionKernelSelector =
     DenseProjectionKernelSelector::MmaTiles {
         short_tiles_kernel: DenseProjectionKernel::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
@@ -124,6 +127,31 @@ pub(crate) const LINEAR_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
     weight_argument: DenseProjectionBufferArgument::LinearRowsWeight,
     output_rows_argument: DenseProjectionBufferArgument::LinearRowsOutputRows,
 };
+pub(crate) const LINEAR_SCALE_SILU_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
+    kernels: DenseProjectionKernelSelector::MmaTiles {
+        short_tiles_kernel: DenseProjectionKernel::LinearScaleSiluMmaShortTiles,
+        tall_tiles_kernel: DenseProjectionKernel::LinearScaleSiluMmaTallTiles,
+        row_grid_tiles_kernel: DenseProjectionKernel::LinearScaleSiluMmaRowGridTiles,
+        row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
+        large_call_row_grid_tiles: None,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+    },
+    input_element_bytes: size_of::<u16>(),
+    weight_element_bytes: size_of::<u16>(),
+    output_element_bytes: size_of::<u16>(),
+    input_rows_argument: DenseProjectionBufferArgument::LinearScaleSiluRowsInputRows,
+    weight_argument: DenseProjectionBufferArgument::LinearScaleSiluRowsWeight,
+    output_rows_argument: DenseProjectionBufferArgument::LinearScaleSiluRowsOutputRows,
+};
+pub(crate) const ROUTER_AND_SPLIT_OUTPUT_LINEAR_KERNEL_SELECTOR: DenseProjectionKernelSelector =
+    DenseProjectionKernelSelector::MmaTiles {
+        short_tiles_kernel: DenseProjectionKernel::RouterAndSplitOutputLinearMmaShortTiles,
+        tall_tiles_kernel: DenseProjectionKernel::RouterAndSplitOutputLinearMmaTallTiles,
+        row_grid_tiles_kernel: DenseProjectionKernel::RouterAndSplitOutputLinearMmaRowGridTiles,
+        row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
+        large_call_row_grid_tiles: None,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+    };
 pub(crate) const SPLIT_OUTPUT_LINEAR_KERNEL_SELECTOR: DenseProjectionKernelSelector =
     DenseProjectionKernelSelector::MmaTiles {
         short_tiles_kernel: DenseProjectionKernel::SplitOutputLinearMmaShortTiles,

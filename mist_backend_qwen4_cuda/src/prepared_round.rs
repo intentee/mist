@@ -16,6 +16,7 @@ pub struct PreparedRound {
     pub snapshot_saves: Vec<SnapshotSaveOp>,
     pub token_count: NonZeroU32,
     pub sequence_count: NonZeroU32,
+    pub decode_sequence_count: u32,
     pub conv_chunk_count: NonZeroU32,
     pub delta_rule_chunk_count: NonZeroU32,
     pub token_ids: Vec<u32>,
@@ -24,6 +25,7 @@ pub struct PreparedRound {
     pub page_tables: Vec<u32>,
     pub sequence_slots: Vec<u32>,
     pub sequence_token_starts: Vec<u32>,
+    pub prefill_sequence_token_starts: Vec<u32>,
     pub sequence_token_counts: Vec<u32>,
     pub sequence_past_lengths: Vec<u32>,
     pub sequence_page_table_offsets: Vec<u32>,
@@ -82,8 +84,18 @@ impl PreparedRound {
 
         self.token_count = bucket_size;
         self.sequence_count = bucket_size;
+        self.decode_sequence_count = bucket_size.get();
         self.conv_chunk_count = bucket_size;
         self.delta_rule_chunk_count = bucket_size;
         true
+    }
+
+    /// Extends `token_ids` with zero padding up to `bucket_tokens` for piecewise mixed graph replay
+    /// without altering `token_count` used by stateful attention and final readout kernels.
+    pub fn pad_token_ids_for_piecewise_bucket(&mut self, bucket_tokens: NonZeroU32) {
+        let target = bucket_tokens.get() as usize;
+        if self.token_ids.len() < target {
+            self.token_ids.resize(target, 0);
+        }
     }
 }

@@ -1,6 +1,8 @@
 use thiserror::Error;
 
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family_error::LoadedCudaKernelFamilyError;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
 use mist_cuda_kernel_buffer_argument_checks::kernel_buffer_argument_check_error::KernelBufferArgumentCheckError;
 use mist_cuda_projection_tile_shapes::projection_tile_shapes_error::ProjectionTileShapesError;
 use mist_cuda_quantized_activation_row_formats::quantized_activation_row_formats_error::QuantizedActivationRowFormatsError;
@@ -41,6 +43,13 @@ pub enum RoutedExpertsKernelsError {
     ),
     #[error("an NVFP4 expert projection does not fit its tile shapes")]
     ExpertProjectionOutsideTileShapes(#[source] ProjectionTileShapesError<RoutedExpertsKernel>),
+    #[error("a routed-experts tensor map of {byte_rows:?} cannot be encoded")]
+    TensorMapNotEncoded {
+        byte_rows: CudaTensorMapByteRows,
+        source: CudaDriverError,
+    },
+    #[error("the CUDA device multiprocessor count cannot be queried")]
+    MultiprocessorCountNotQueried(#[source] CudaDriverError),
     #[error("a routed-experts kernel cannot be run")]
     KernelNotRun(#[source] LoadedCudaKernelFamilyError<RoutedExpertsKernel>),
     #[error("the routed-experts kernels cannot be loaded")]

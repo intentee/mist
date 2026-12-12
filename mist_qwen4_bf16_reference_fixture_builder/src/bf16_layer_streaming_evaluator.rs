@@ -715,6 +715,7 @@ impl StreamingPass<'_> {
                     token_count: self.meta.token_count,
                     grouped_row_token_indices: arenas.ws.ws_moe_grouped_row_token_indices,
                     assignment_grouped_row_indices: arenas.ws.ws_moe_assignment_grouped_row_indices,
+                    block_histograms: arenas.ws.ws_moe_block_histograms,
                     expert_tiles,
                 }),
             )

@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
+use mist_cuda_routed_experts_kernels::constants::MULTI_BLOCK_EXPERT_GROUPING_MAX_BLOCKS;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_cuda_routed_experts_kernels::group_expert_assignments::GroupExpertAssignments;
 
@@ -69,6 +70,13 @@ impl ExpertAssignmentsCase {
             tile_count: case_device_memory.allocated(size_of::<u32>())?,
         };
 
+        let block_histogram_bytes = usize::try_from(
+            MULTI_BLOCK_EXPERT_GROUPING_MAX_BLOCKS.saturating_mul(self.routing.expert_count.get()),
+        )
+        .map_err(KernelFamiliesTestsError::DimensionExceedsUsize)?
+        .saturating_mul(size_of::<u32>());
+        let block_histograms = case_device_memory.allocated(block_histogram_bytes)?;
+
         kernels
             .routed_experts()
             .group_expert_assignments(
@@ -79,6 +87,7 @@ impl ExpertAssignmentsCase {
                     token_count: self.token_count,
                     grouped_row_token_indices: *grouped.grouped_row_token_indices,
                     assignment_grouped_row_indices: *grouped.assignment_grouped_row_indices,
+                    block_histograms: *block_histograms,
                     expert_tiles: grouped.expert_tiles(),
                 },
             )

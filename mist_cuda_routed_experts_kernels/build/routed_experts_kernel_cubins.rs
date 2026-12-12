@@ -22,11 +22,16 @@ const NVFP4_EXPERT_TILE_CHUNK_BUFFERS: u32 = 2;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 /// The most experts routed per token: one per lane of a 32-thread warp, as `kernels/mixture_of_experts.cuh` asserts.
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
-const KERNEL_NAMES: [&str; 6] = [
+const KERNEL_NAMES: [&str; 11] = [
     "combine_expert_outputs",
     "group_expert_assignments",
+    "group_expert_assignments_count_blocks",
+    "group_expert_assignments_scan_blocks",
+    "group_expert_assignments_scatter_blocks",
     "nvfp4_expert_linear_mma_tiles",
     "nvfp4_expert_linear_mma_tiles_gathering_token_rows",
+    "nvfp4_expert_linear_mma_tiles_gathering_token_rows_staged_by_tma",
+    "nvfp4_expert_linear_mma_tiles_staged_by_tma",
     "route_tokens",
     "swiglu_and_quantize_nvfp4_grouped_rows",
 ];

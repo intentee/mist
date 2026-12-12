@@ -14,12 +14,15 @@ use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::linear_rows::LinearRows;
+use crate::linear_scale_silu_rows::LinearScaleSiluRows;
+use crate::linear_stream_mix_rows::LinearStreamMixRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
+use crate::router_and_split_output_linear_rows::RouterAndSplitOutputLinearRows;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::tensor_map_layout::TensorMapLayout;
 use crate::vocabulary_logit_projection::VocabularyLogitProjection;
@@ -132,6 +135,34 @@ impl DenseProjectionKernels {
 
     /// # Errors
     ///
+    /// Returns the [`DenseProjectionKernelsError`] of invalid arguments or a kernel launch failure.
+    pub fn linear_scale_silu_rows(
+        &self,
+        device: &CudaDevice,
+        linear_scale_silu_rows: LinearScaleSiluRows,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        self.validate_then_launch_and_await(
+            device,
+            &DenseProjectionLaunch::LinearScaleSiluRows(linear_scale_silu_rows),
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`DenseProjectionKernelsError`] of invalid arguments or a kernel launch failure.
+    pub fn linear_stream_mix_rows(
+        &self,
+        device: &CudaDevice,
+        linear_stream_mix_rows: LinearStreamMixRows,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        self.validate_then_launch_and_await(
+            device,
+            &DenseProjectionLaunch::LinearStreamMixRows(linear_stream_mix_rows),
+        )
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`DenseProjectionKernelsError`] of input columns that are not whole NVFP4 blocks, of output columns past the grid limit, of a buffer too small for its rows, packed weight rows, block scales or global scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn nvfp4_linear_rows(
         &self,
@@ -156,6 +187,22 @@ impl DenseProjectionKernels {
             device,
             &DenseProjectionLaunch::PairedFp8E4m3AndBf16Projections(
                 paired_fp8_e4m3_and_bf16_projections,
+            ),
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`DenseProjectionKernelsError`] of invalid arguments or a kernel launch failure.
+    pub fn router_and_split_output_linear_rows(
+        &self,
+        device: &CudaDevice,
+        router_and_split_output_linear_rows: RouterAndSplitOutputLinearRows,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        self.validate_then_launch_and_await(
+            device,
+            &DenseProjectionLaunch::RouterAndSplitOutputLinearRows(
+                router_and_split_output_linear_rows,
             ),
         )
     }
@@ -391,6 +438,89 @@ impl DenseProjectionKernels {
         }
     }
 
+    fn launch_linear_scale_silu_rows(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        LinearScaleSiluRows {
+            rows:
+                LinearRows {
+                    input_rows,
+                    weight,
+                    row_count,
+                    input_column_count,
+                    output_column_count,
+                    output_rows,
+                },
+            mut pre_silu_scale,
+        }: LinearScaleSiluRows,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut weight_pointer = weight.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut row_count_argument = row_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch_kernel(
+            device,
+            stream,
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut pre_silu_scale).cast(),
+                (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    fn launch_linear_stream_mix_rows(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        LinearStreamMixRows {
+            input_rows,
+            weight,
+            normed_streams,
+            stream_count,
+            hidden_size,
+            low_rank,
+            row_count,
+            output_rows,
+        }: LinearStreamMixRows,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut weight_pointer = weight.device_pointer;
+        let mut normed_streams_pointer = normed_streams.device_pointer;
+        let mut stream_count_argument = stream_count.get();
+        let mut hidden_size_argument = hidden_size.get();
+        let mut low_rank_argument = low_rank.get();
+        let mut row_count_argument = row_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch_kernel(
+            device,
+            stream,
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut normed_streams_pointer).cast(),
+                (&raw mut stream_count_argument).cast(),
+                (&raw mut hidden_size_argument).cast(),
+                (&raw mut low_rank_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
     fn launch_nvfp4_linear_rows(
         &self,
         device: &CudaDevice,
@@ -493,6 +623,15 @@ impl DenseProjectionKernels {
             }
             DenseProjectionLaunch::LinearRows(arguments) => {
                 self.launch_linear_rows(device, stream, arguments, planned)
+            }
+            DenseProjectionLaunch::LinearScaleSiluRows(arguments) => {
+                self.launch_linear_scale_silu_rows(device, stream, arguments, planned)
+            }
+            DenseProjectionLaunch::LinearStreamMixRows(arguments) => {
+                self.launch_linear_stream_mix_rows(device, stream, arguments, planned)
+            }
+            DenseProjectionLaunch::RouterAndSplitOutputLinearRows(arguments) => {
+                self.launch_router_and_split_output_linear_rows(device, stream, arguments, planned)
             }
             DenseProjectionLaunch::RouterLogitRows(arguments) => {
                 self.launch_projection(device, stream, arguments, planned)
@@ -633,6 +772,35 @@ impl DenseProjectionKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    fn launch_router_and_split_output_linear_rows(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        arguments: RouterAndSplitOutputLinearRows,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let mut input_rows_pointer = arguments.input_rows.device_pointer;
+        let mut weight_pointer = arguments.weight.device_pointer;
+        let mut input_column_count_argument = arguments.input_column_count.get();
+        let mut output_column_count_argument = arguments.total_output_column_count().get();
+        let mut row_count_argument = arguments.row_count.get();
+        let mut destination_argument = arguments.destination_parameter();
+
+        self.launch_kernel(
+            device,
+            stream,
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut destination_argument).cast(),
             ],
         )
     }

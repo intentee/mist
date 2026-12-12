@@ -25,6 +25,10 @@ pub mod fp8_e4m3_weight;
 #[cfg(feature = "cuda")]
 pub mod linear_rows;
 #[cfg(feature = "cuda")]
+pub mod linear_scale_silu_rows;
+#[cfg(feature = "cuda")]
+pub mod linear_stream_mix_rows;
+#[cfg(feature = "cuda")]
 pub mod mma_large_call_row_grid_tiles;
 #[cfg(feature = "cuda")]
 mod mma_tall_tiles_call_rows;
@@ -52,6 +56,10 @@ pub mod projection_output_segment;
 pub mod projection_output_segments;
 #[cfg(feature = "cuda")]
 mod projection_output_segments_parameter;
+#[cfg(feature = "cuda")]
+mod router_and_split_output_destination_parameter;
+#[cfg(feature = "cuda")]
+pub mod router_and_split_output_linear_rows;
 #[cfg(feature = "cuda")]
 mod row_grid_operand_tensor_maps;
 #[cfg(feature = "cuda")]

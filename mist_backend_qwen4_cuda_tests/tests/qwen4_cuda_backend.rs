@@ -1624,3 +1624,112 @@ fn qwen4_mixed_full_logit_and_sampled_round_uses_cpu_fallback() -> TestResult {
     CudaDevice::verify_only_visible_released()?;
     Ok(())
 }
+
+#[test]
+fn qwen4_mixed_prefill_and_decode_split_gdn_and_piecewise_graph_match_separate_steps() -> TestResult
+{
+    let LoadedTinyQwen4Backend {
+        synthetic,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Nvfp4Mixed, 0x5A39_1E07)?;
+
+    let new_prefill = |slot: u32, tokens: Vec<u32>, readout| ScheduledSequence {
+        sequence_slot: slot,
+        pages_source: SequencePagesSource::Assigned {
+            kv_pages: vec![slot],
+            recurrent_state_pages: Vec::new(),
+        },
+        first_new_token_position: 0,
+        new_token_ids: tokens,
+        readout,
+        recurrent_state_source: RecurrentStateSource::Zeroed,
+        recurrent_state_snapshot_saves: Vec::new(),
+    };
+    let resident_decode = |slot: u32, pos: u32, token: u32, readout| ScheduledSequence {
+        sequence_slot: slot,
+        pages_source: SequencePagesSource::Resident,
+        first_new_token_position: pos,
+        new_token_ids: vec![token],
+        readout,
+        recurrent_state_source: RecurrentStateSource::Resident,
+        recurrent_state_snapshot_saves: Vec::new(),
+    };
+
+    let ref_a = backend.run_step(&BackendStep {
+        sequences: vec![new_prefill(
+            0,
+            vec![1, 2, 3],
+            SequenceReadout::LastNewTokenLogits,
+        )],
+    })?;
+    backend.run_step(&BackendStep {
+        sequences: vec![new_prefill(1, vec![4, 5], SequenceReadout::Nothing)],
+    })?;
+    let ref_b = backend.run_step(&BackendStep {
+        sequences: vec![resident_decode(
+            1,
+            2,
+            6,
+            SequenceReadout::LastNewTokenLogits,
+        )],
+    })?;
+    let ref_c = backend.run_step(&BackendStep {
+        sequences: vec![new_prefill(
+            2,
+            vec![7, 8, 9, 10],
+            SequenceReadout::LastNewTokenLogits,
+        )],
+    })?;
+
+    for _ in 0..2 {
+        backend.run_step(&BackendStep {
+            sequences: vec![new_prefill(1, vec![4, 5], SequenceReadout::Nothing)],
+        })?;
+        let mixed = backend.run_step(&BackendStep {
+            sequences: vec![
+                new_prefill(0, vec![1, 2, 3], SequenceReadout::LastNewTokenLogits),
+                resident_decode(1, 2, 6, SequenceReadout::LastNewTokenLogits),
+                new_prefill(2, vec![7, 8, 9, 10], SequenceReadout::LastNewTokenLogits),
+            ],
+        })?;
+        ensure_eq(
+            &mixed
+                .sequences
+                .first()
+                .map(|SequenceReadoutOutput { vectors, .. }| vectors),
+            &ref_a
+                .sequences
+                .first()
+                .map(|SequenceReadoutOutput { vectors, .. }| vectors),
+            "mixed prefill A must match isolated prefill A bit-for-bit",
+        )?;
+        ensure_eq(
+            &mixed
+                .sequences
+                .get(1)
+                .map(|SequenceReadoutOutput { vectors, .. }| vectors),
+            &ref_b
+                .sequences
+                .first()
+                .map(|SequenceReadoutOutput { vectors, .. }| vectors),
+            "mixed decode B must match isolated decode B bit-for-bit",
+        )?;
+        ensure_eq(
+            &mixed
+                .sequences
+                .get(2)
+                .map(|SequenceReadoutOutput { vectors, .. }| vectors),
+            &ref_c
+                .sequences
+                .first()
+                .map(|SequenceReadoutOutput { vectors, .. }| vectors),
+            "mixed prefill C must match isolated prefill C bit-for-bit",
+        )?;
+    }
+
+    backend.unload()?;
+    drop(synthetic);
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}

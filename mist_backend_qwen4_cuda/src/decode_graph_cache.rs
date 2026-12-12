@@ -6,38 +6,12 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_executable_graph::CudaExecutableGraph;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
+use crate::capture_executable_graph::capture_executable_graph;
 use crate::decode_graph_key::DecodeGraphKey;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
 const DECODE_GRAPH_BUCKETS: [u32; 16] =
     [1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128];
-
-fn capture_executable_graph(
-    device: &CudaDevice,
-    stream: &CudaStream,
-    enqueue_work: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
-) -> Result<CudaExecutableGraph, Qwen4CudaBackendError> {
-    stream
-        .begin_capture(device)
-        .map_err(Qwen4CudaBackendError::CudaDriver)
-        .and_then(|()| match enqueue_work() {
-            Ok(()) => stream
-                .end_capture(device)
-                .map_err(Qwen4CudaBackendError::CudaDriver),
-            Err(error) => {
-                let _: Result<(), CudaDriverError> = stream
-                    .end_capture(device)
-                    .and_then(|aborted| aborted.destroy(device));
-                Err(error)
-            }
-        })
-        .and_then(|captured| {
-            captured
-                .instantiate(device)
-                .and_then(|executable| captured.destroy(device).map(|()| executable))
-                .map_err(Qwen4CudaBackendError::CudaDriver)
-        })
-}
 
 #[derive(Debug)]
 struct PrePostPleGraph {
