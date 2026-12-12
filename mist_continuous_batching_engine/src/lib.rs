@@ -3,6 +3,7 @@ mod admitted_generation;
 mod admitted_sequence;
 mod admitted_sequence_memory;
 mod admitted_sequence_memory_step;
+pub mod constants;
 pub mod engine_occupancy;
 pub mod engine_step_events;
 pub mod finish_reason;

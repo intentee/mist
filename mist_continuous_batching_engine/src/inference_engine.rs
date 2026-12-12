@@ -647,6 +647,7 @@ mod tests {
     use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
     use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
     use mist_token_sampler::finite_logits_error::FiniteLogitsError;
+    use mist_token_sampler::token_log_probability::TokenLogProbability;
     use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
     use mist_tokenizer_fixtures::tiny_token_byte_table::tiny_token_byte_table;
 
@@ -1455,5 +1456,66 @@ mod tests {
     #[test]
     fn engine_without_generations_has_no_work() {
         assert!(!tiny_engine().has_work());
+    }
+
+    #[test]
+    fn log_probabilities_exclude_unassigned_padding_tokens_from_normalizer_and_top_k() {
+        let allowed_vocabulary = AllowedTokenIdSet {
+            bit_words: vec![0b0000_0111],
+        };
+        let mut engine = engine_restricted_to(
+            SyntheticReferenceTransformer::load_tiny_hybrid().unwrap(),
+            allowed_vocabulary,
+        );
+        let generation_id = engine
+            .submit_generation(GenerationRequest {
+                log_probability_request: LogProbabilityRequest::Included { top_count: 10 },
+                ..greedy_request(vec![1], 1, BTreeSet::new())
+            })
+            .unwrap()
+            .unwrap();
+        let events = events_until_generations_end(&mut engine, 1);
+
+        let log_probs = events
+            .into_iter()
+            .find_map(|event| match event {
+                GenerationEvent::TokenGenerated {
+                    generation_id: event_generation_id,
+                    output_token:
+                        OutputToken {
+                            generated_token:
+                                GeneratedToken {
+                                    log_probabilities:
+                                        GeneratedTokenLogProbabilities::Included { sampled, top },
+                                    ..
+                                },
+                            ..
+                        },
+                } if event_generation_id == generation_id => Some((sampled, top)),
+                _ => None,
+            })
+            .unwrap();
+
+        let (sampled, top) = log_probs;
+        let top_ids: BTreeSet<u32> = top
+            .iter()
+            .map(|&TokenLogProbability { token_id, .. }| token_id)
+            .collect();
+        let probability_sum: f64 = top
+            .iter()
+            .map(
+                |&TokenLogProbability {
+                     log_probability, ..
+                 }| log_probability.exp(),
+            )
+            .sum();
+
+        assert_eq!(top.len(), 3);
+        assert_eq!(top_ids, BTreeSet::from([0, 1, 2]));
+        assert!(top_ids.contains(&sampled.token_id));
+        assert!(
+            (probability_sum - 1.0).abs() < 1e-12,
+            "vocabulary probabilities must sum to 1.0 without unassigned padding rows, got {probability_sum}"
+        );
     }
 }

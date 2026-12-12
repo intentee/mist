@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::convert;
 use std::iter;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::error::TryRecvError;
 
 use mist_backend::backend::Backend;
@@ -21,8 +25,9 @@ use crate::readiness_channel::ReadinessChannel;
 
 pub struct EngineLoop<TBackend: Backend, TTokenConstraint: TokenConstraint> {
     pub engine: InferenceEngine<TBackend, TTokenConstraint>,
-    pub commands: UnboundedReceiver<EngineCommand<TBackend, TTokenConstraint>>,
+    pub commands: Receiver<EngineCommand<TBackend, TTokenConstraint>>,
     pub readiness: ReadinessChannel,
+    pub shutdown_requested: Arc<AtomicBool>,
     pub generation_senders: BTreeMap<GenerationId, GenerationSender<TTokenConstraint::Error>>,
 }
 
@@ -97,24 +102,29 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         &mut self,
         EngineStepEvents { generation_events }: EngineStepEvents<TTokenConstraint::Error>,
     ) -> Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>> {
+        let mut stalled_generation_ids = BTreeSet::new();
+
         generation_events
             .into_iter()
             .try_for_each(|event| match event {
                 GenerationEvent::Ended {
                     generation_id,
                     outcome,
-                } => self
-                    .generation_senders
-                    .remove(&generation_id)
-                    .ok_or(EngineThreadError::EventOfUnsubmittedGeneration { generation_id })
-                    .map(
-                        |GenerationSender {
-                             outcome: outcome_sender,
-                             ..
-                         }| {
-                            let _: Result<(), _> = outcome_sender.send(outcome);
-                        },
-                    ),
+                } => {
+                    stalled_generation_ids.remove(&generation_id);
+
+                    self.generation_senders
+                        .remove(&generation_id)
+                        .ok_or(EngineThreadError::EventOfUnsubmittedGeneration { generation_id })
+                        .map(
+                            |GenerationSender {
+                                 outcome: outcome_sender,
+                                 ..
+                             }| {
+                                let _: Result<(), _> = outcome_sender.send(outcome);
+                            },
+                        )
+                }
                 GenerationEvent::TokenGenerated {
                     generation_id,
                     output_token,
@@ -123,14 +133,30 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .get(&generation_id)
                     .ok_or(EngineThreadError::EventOfUnsubmittedGeneration { generation_id })
                     .map(|GenerationSender { output_tokens, .. }| {
-                        let _: Result<(), _> = output_tokens.send(output_token);
+                        if output_tokens.try_send(output_token).is_err() {
+                            stalled_generation_ids.insert(generation_id);
+                        }
                     }),
+            })
+            .and_then(|()| {
+                stalled_generation_ids
+                    .into_iter()
+                    .try_for_each(|generation_id| {
+                        self.generation_senders.remove(&generation_id);
+                        self.engine
+                            .cancel_generation(generation_id)
+                            .map_err(EngineThreadError::InferenceEngineFailed)
+                    })
             })
     }
 
     fn run_next_iteration(
         &mut self,
     ) -> Option<Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>>> {
+        if self.shutdown_requested.load(Ordering::Acquire) {
+            self.commands.close();
+        }
+
         self.cancel_abandoned_generations()
             .map(|()| match self.commands.try_recv() {
                 Ok(command) => Some(self.handle_command(command)),

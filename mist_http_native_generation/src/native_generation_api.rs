@@ -9,6 +9,7 @@ use axum::extract::State;
 use axum::routing::post;
 
 use mist_backend::backend::Backend;
+use mist_continuous_batching_engine::constants::MAX_TOP_LOG_PROBABILITY_COUNT;
 use mist_continuous_batching_engine::generation_ending::GenerationEnding;
 use mist_generation_over_engine_client::completed_generation::CompletedGeneration;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
@@ -18,6 +19,7 @@ use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
 use crate::native_generation_api_error::NativeGenerationApiError;
 use crate::native_generation_request::NativeGenerationRequest;
 use crate::native_generation_response::NativeGenerationResponse;
+use crate::native_log_probabilities::NativeLogProbabilities;
 
 type GenerationApiError<TBackend, TCompiler> = NativeGenerationApiError<
     TBackend,
@@ -57,6 +59,18 @@ where
             Json::<NativeGenerationRequest>::from_request(request, &())
                 .await
                 .map_err(NativeGenerationApiError::RequestBodyRejected)?;
+
+        if let NativeLogProbabilities::Included { top_count } =
+            native_generation_request.log_probabilities
+            && top_count > MAX_TOP_LOG_PROBABILITY_COUNT
+        {
+            return Err(
+                NativeGenerationApiError::TopLogProbabilityCountExceedsMaximum {
+                    requested: top_count,
+                    maximum: MAX_TOP_LOG_PROBABILITY_COUNT,
+                },
+            );
+        }
 
         native_generation_api
             .generation_gateway

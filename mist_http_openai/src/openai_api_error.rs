@@ -56,6 +56,8 @@ pub enum OpenAiApiError<
     JsonSchemaStrictFlagFalse,
     #[error("a token id with a log probability is outside the token byte table")]
     LogProbabilityTokenIdOutsideTokenByteTable(#[source] TokenByteTableError),
+    #[error("a token id {token_id} with a log probability is unassigned")]
+    LogProbabilityTokenIdUnassigned { token_id: u32 },
     #[error("the model {requested_model} is not served; this server serves {served_model_id}")]
     ModelNotServed {
         requested_model: String,
@@ -98,6 +100,12 @@ pub enum OpenAiApiError<
     },
     #[error("the tool message for {tool_call_id} follows no unanswered tool call")]
     ToolMessageWithoutAwaitedToolCall { tool_call_id: String },
+    #[error("{field_name} {requested} exceeds the maximum of {maximum}")]
+    TopLogprobsExceedsMaximum {
+        field_name: &'static str,
+        requested: usize,
+        maximum: usize,
+    },
     #[error("top_logprobs {top_count} needs logprobs set to true")]
     TopLogprobsWithoutLogprobs { top_count: usize },
     #[error("tools cannot be combined with a response format, because both constrain the output")]
@@ -150,6 +158,7 @@ where
             Self::LogProbabilityTokenIdOutsideTokenByteTable(_) => {
                 "log_probability_token_id_outside_token_byte_table"
             }
+            Self::LogProbabilityTokenIdUnassigned { .. } => "log_probability_token_id_unassigned",
             Self::ModelNotServed { .. } => "model_not_served",
             Self::RequestBodyRejected(_) => "request_body_rejected",
             Self::ReasoningEffortWithThinkingDisabled => "reasoning_effort_with_thinking_disabled",
@@ -170,6 +179,7 @@ where
             Self::ToolMessageWithoutAwaitedToolCall { .. } => {
                 "tool_message_without_awaited_tool_call"
             }
+            Self::TopLogprobsExceedsMaximum { .. } => "top_logprobs_exceeds_maximum",
             Self::TopLogprobsWithoutLogprobs { .. } => "top_logprobs_without_logprobs",
             Self::ToolsWithResponseFormat => "tools_with_response_format",
         }
@@ -187,6 +197,7 @@ where
                 Some(format!("messages[{message_index}].content"))
             }
             Self::StreamOptionsWithoutStream => Some("stream_options".to_owned()),
+            Self::TopLogprobsExceedsMaximum { field_name, .. } => Some((*field_name).to_owned()),
             _ => None,
         }
     }
@@ -199,9 +210,8 @@ where
             | Self::GeneratedToolCallWithoutDeclaredTools => StatusCode::UNPROCESSABLE_ENTITY,
             Self::CreationTimeBeforeUnixEpoch(_)
             | Self::GeneratedToolCallNotParsable(_)
-            | Self::LogProbabilityTokenIdOutsideTokenByteTable(_) => {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
+            | Self::LogProbabilityTokenIdOutsideTokenByteTable(_)
+            | Self::LogProbabilityTokenIdUnassigned { .. } => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Generation(generation_gateway_error) => generation_gateway_error.status_code(),
             Self::ModelNotServed { .. } => StatusCode::NOT_FOUND,
             Self::RequestBodyRejected(json_rejection) => match json_rejection.status() {
@@ -225,6 +235,7 @@ where
             | Self::ToolDeclarationsRejected(_)
             | Self::ToolMessageAnswersAnotherToolCall { .. }
             | Self::ToolMessageWithoutAwaitedToolCall { .. }
+            | Self::TopLogprobsExceedsMaximum { .. }
             | Self::TopLogprobsWithoutLogprobs { .. }
             | Self::ToolsWithResponseFormat => StatusCode::BAD_REQUEST,
         }
@@ -364,6 +375,19 @@ mod tests {
             (error.kind(), error.status_code()),
             (
                 "log_probability_token_id_outside_token_byte_table",
+                StatusCode::INTERNAL_SERVER_ERROR
+            )
+        );
+    }
+
+    #[test]
+    fn unassigned_log_probability_token_id_is_a_server_error() {
+        let error = TinyOpenAiApiError::LogProbabilityTokenIdUnassigned { token_id: 248_077 };
+
+        assert_eq!(
+            (error.kind(), error.status_code()),
+            (
+                "log_probability_token_id_unassigned",
                 StatusCode::INTERNAL_SERVER_ERROR
             )
         );

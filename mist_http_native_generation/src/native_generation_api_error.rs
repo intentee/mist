@@ -22,6 +22,8 @@ pub enum NativeGenerationApiError<
     GenerationFailed(#[source] GenerationGatewayError<TBackend, TCompilerError, TConstraintError>),
     #[error("the request body is not a generation request")]
     RequestBodyRejected(#[source] JsonRejection),
+    #[error("log_probabilities.included.top_count {requested} exceeds the maximum of {maximum}")]
+    TopLogProbabilityCountExceedsMaximum { requested: usize, maximum: usize },
 }
 
 impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
@@ -31,6 +33,9 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
         match self {
             Self::GenerationFailed(generation_gateway_error) => generation_gateway_error.kind(),
             Self::RequestBodyRejected(_) => "request_body_rejected",
+            Self::TopLogProbabilityCountExceedsMaximum { .. } => {
+                "top_log_probability_count_exceeds_maximum"
+            }
         }
     }
 
@@ -44,6 +49,7 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
                 StatusCode::UNSUPPORTED_MEDIA_TYPE => StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 _ => StatusCode::BAD_REQUEST,
             },
+            Self::TopLogProbabilityCountExceedsMaximum { .. } => StatusCode::BAD_REQUEST,
         }
     }
 }

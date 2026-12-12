@@ -353,40 +353,47 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     ) -> TokenSamplingOutcome<TTokenConstraint::Error> {
         let vocabulary_token_ids = Arc::clone(&self.vocabulary_token_ids);
 
-        let allowed_logits = match model_logits {
-            ModelLogits::HighestVocabularyLogit(logits) => Ok(Cow::Borrowed(logits)),
-            ModelLogits::FullLogitRow(logits) => match &mut self.output_constraint {
-                OutputConstraint::Unconstrained => logits
-                    .retaining(|token_id| vocabulary_token_ids.contains(token_id))
-                    .map(Cow::Owned)
-                    .map_err(GenerationFailure::Sampling),
-                OutputConstraint::Constrained { token_constraint } => token_constraint
-                    .compute_allowed_token_ids()
-                    .map_err(GenerationFailure::TokenConstraint)
-                    .and_then(|allowed| {
-                        logits
-                            .retaining(|token_id| {
-                                vocabulary_token_ids.contains(token_id)
-                                    && allowed.contains(token_id)
-                            })
-                            .map(Cow::Owned)
-                            .map_err(GenerationFailure::Sampling)
-                    }),
-            },
+        let generated_token = match model_logits {
+            ModelLogits::HighestVocabularyLogit(logits) => {
+                let sampled_token_logit = self.sampler.sample(logits, sampled_token_position);
+
+                Ok(GeneratedToken {
+                    token_id: sampled_token_logit.token_id,
+                    log_probabilities: self.log_probabilities_of(logits, sampled_token_logit),
+                })
+            }
+            ModelLogits::FullLogitRow(logits) => logits
+                .retaining(|token_id| vocabulary_token_ids.contains(token_id))
+                .map_err(GenerationFailure::Sampling)
+                .and_then(|vocabulary_logits| {
+                    let sampling_logits = match &mut self.output_constraint {
+                        OutputConstraint::Unconstrained => Ok(Cow::Borrowed(&vocabulary_logits)),
+                        OutputConstraint::Constrained { token_constraint } => token_constraint
+                            .compute_allowed_token_ids()
+                            .map_err(GenerationFailure::TokenConstraint)
+                            .and_then(|allowed| {
+                                vocabulary_logits
+                                    .retaining(|token_id| allowed.contains(token_id))
+                                    .map(Cow::Owned)
+                                    .map_err(GenerationFailure::Sampling)
+                            }),
+                    };
+
+                    sampling_logits.map(|sampling_logits| {
+                        let sampled_token_logit = self
+                            .sampler
+                            .sample(&sampling_logits, sampled_token_position);
+
+                        GeneratedToken {
+                            token_id: sampled_token_logit.token_id,
+                            log_probabilities: self
+                                .log_probabilities_of(&vocabulary_logits, sampled_token_logit),
+                        }
+                    })
+                }),
         };
 
-        allowed_logits
-            .map(|sampling_logits| {
-                let sampled_token_logit = self
-                    .sampler
-                    .sample(&sampling_logits, sampled_token_position);
-
-                GeneratedToken {
-                    token_id: sampled_token_logit.token_id,
-                    log_probabilities: self
-                        .log_probabilities_of(model_logits.logits(), sampled_token_logit),
-                }
-            })
+        generated_token
             .and_then(|generated_token| {
                 if self.stop_token_ids.contains(&generated_token.token_id) {
                     return Ok(TokenGeneration::Stop {

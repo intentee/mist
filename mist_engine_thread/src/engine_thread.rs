@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::thread;
 
 use tokio::sync::mpsc;
@@ -15,6 +17,8 @@ use crate::engine_thread_error::EngineThreadError;
 use crate::engine_warmup::EngineWarmup;
 use crate::readiness_channel::ReadinessChannel;
 use crate::unjoined_engine_thread::UnjoinedEngineThread;
+
+const ENGINE_COMMAND_CHANNEL_CAPACITY: usize = 1024;
 
 pub struct EngineThread<
     TBackend: Backend<Error: Send + 'static> + Send + 'static,
@@ -36,8 +40,10 @@ where
         engine: InferenceEngine<TBackend, TTokenConstraint>,
         engine_warmup: EngineWarmup<TTokenConstraint>,
     ) -> Result<Self, EngineThreadError<TBackend, TTokenConstraint::Error>> {
-        let (command_sender, commands) = mpsc::unbounded_channel();
+        let (command_sender, commands) = mpsc::channel(ENGINE_COMMAND_CHANNEL_CAPACITY);
         let (readiness_sender, readiness) = watch::channel(EngineReadiness::WarmingUp);
+        let shutdown_requested = Arc::new(AtomicBool::new(false));
+        let loop_shutdown_requested = Arc::clone(&shutdown_requested);
 
         thread::Builder::new()
             .name("mist-engine".to_owned())
@@ -46,12 +52,13 @@ where
                     engine,
                     commands,
                     readiness: ReadinessChannel::new(readiness_sender),
+                    shutdown_requested: loop_shutdown_requested,
                     generation_senders: BTreeMap::new(),
                 }
                 .run(engine_warmup)
             })
             .map(|engine_thread| Self {
-                engine_client: EngineClient::new(command_sender, readiness),
+                engine_client: EngineClient::new(command_sender, readiness, shutdown_requested),
                 unjoined_engine_thread: Some(UnjoinedEngineThread {
                     join_handle: engine_thread,
                 }),

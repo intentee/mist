@@ -18,12 +18,15 @@ async fn chat_completion_without_thinking_returns_its_content_with_log_probabili
             "max_completion_tokens": 8,
             "temperature": 0.0,
             "logprobs": true,
-            "top_logprobs": 272,
+            "top_logprobs": 20,
             "thinking": "disabled"
         }),
     )
     .await
     .unwrap();
+    let top_logprobs_count = response
+        .field("/choices/0/logprobs/content/0/top_logprobs")
+        .and_then(|top_logprobs| top_logprobs.as_array().map(|entries| json!(entries.len())));
     let top_logprobs_without_bytes = response
         .field("/choices/0/logprobs/content/0/top_logprobs")
         .and_then(|top_logprobs| {
@@ -46,6 +49,7 @@ async fn chat_completion_without_thinking_returns_its_content_with_log_probabili
             response.field("/choices/0/logprobs/content/0/bytes"),
             response.field("/choices/0/logprobs/content/1/token"),
             response.field("/choices/0/logprobs/content/2"),
+            top_logprobs_count,
             top_logprobs_without_bytes,
         ],
         [
@@ -56,7 +60,8 @@ async fn chat_completion_without_thinking_returns_its_content_with_log_probabili
             Some(json!([125])),
             Some(json!("d")),
             None,
-            Some(json!(7)),
+            Some(json!(20)),
+            Some(json!(0)),
         ]
     );
 }

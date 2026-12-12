@@ -4,5 +4,5 @@ use serde::Serialize;
 pub struct OpenAiTokenLogProbability {
     pub token: String,
     pub logprob: f64,
-    pub bytes: Option<Vec<u8>>,
+    pub bytes: Vec<u8>,
 }

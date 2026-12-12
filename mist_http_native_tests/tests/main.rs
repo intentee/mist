@@ -9,6 +9,7 @@ mod invalid_grammar_is_rejected;
 mod invalid_json_schema_is_rejected;
 mod json_schema_generation_returns_valid_output;
 mod json_schema_output_cut_by_the_token_limit_is_rejected;
+mod log_probability_top_count_is_bounded;
 mod metrics_expose_the_occupancy_as_gauges;
 mod occupancy_reports_the_idle_engine;
 mod output_cut_inside_a_character_is_not_decodable;

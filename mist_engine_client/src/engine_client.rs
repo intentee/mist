@@ -1,5 +1,9 @@
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+
 use tokio::sync::mpsc;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 use tokio::sync::oneshot;
 use tokio::sync::watch;
 
@@ -14,9 +18,12 @@ use crate::engine_readiness::EngineReadiness;
 use crate::generation_receiver::GenerationReceiver;
 use crate::generation_sender::GenerationSender;
 
+const OUTPUT_TOKEN_CHANNEL_CAPACITY: usize = 256;
+
 pub struct EngineClient<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> {
-    commands: UnboundedSender<EngineCommand<TBackend, TTokenConstraint>>,
+    commands: Sender<EngineCommand<TBackend, TTokenConstraint>>,
     readiness: watch::Receiver<EngineReadiness>,
+    shutdown_requested: Arc<AtomicBool>,
 }
 
 impl<TBackend, TTokenConstraint> EngineClient<TBackend, TTokenConstraint>
@@ -26,12 +33,14 @@ where
 {
     #[must_use]
     pub const fn new(
-        commands: UnboundedSender<EngineCommand<TBackend, TTokenConstraint>>,
+        commands: Sender<EngineCommand<TBackend, TTokenConstraint>>,
         readiness: watch::Receiver<EngineReadiness>,
+        shutdown_requested: Arc<AtomicBool>,
     ) -> Self {
         Self {
             commands,
             readiness,
+            shutdown_requested,
         }
     }
 
@@ -41,7 +50,8 @@ where
     pub async fn occupancy(&self) -> Result<EngineOccupancy, EngineClientError<TBackend>> {
         let (reply, occupancy) = oneshot::channel();
 
-        self.send_command(EngineCommand::ReportOccupancy { reply });
+        self.send_command(EngineCommand::ReportOccupancy { reply })
+            .await;
 
         occupancy.await.map_err(EngineClientError::EngineStopped)
     }
@@ -56,7 +66,8 @@ where
     }
 
     pub fn request_shutdown(&self) {
-        self.send_command(EngineCommand::Shutdown);
+        self.shutdown_requested.store(true, Ordering::Release);
+        let _: Result<(), _> = self.commands.try_send(EngineCommand::Shutdown);
     }
 
     /// # Errors
@@ -66,7 +77,7 @@ where
         &self,
         request: GenerationRequest<TTokenConstraint>,
     ) -> Result<GenerationReceiver<TTokenConstraint::Error>, EngineClientError<TBackend>> {
-        let (output_token_sender, output_tokens) = mpsc::unbounded_channel();
+        let (output_token_sender, output_tokens) = mpsc::channel(OUTPUT_TOKEN_CHANNEL_CAPACITY);
         let (outcome_sender, outcome) = oneshot::channel();
         let (reply, generation_id) = oneshot::channel();
 
@@ -77,7 +88,8 @@ where
                 outcome: outcome_sender,
             },
             reply,
-        });
+        })
+        .await;
 
         generation_id
             .await
@@ -99,8 +111,8 @@ where
         *self.readiness.borrow()
     }
 
-    fn send_command(&self, command: EngineCommand<TBackend, TTokenConstraint>) {
-        if let Err(undelivered_command) = self.commands.send(command) {
+    async fn send_command(&self, command: EngineCommand<TBackend, TTokenConstraint>) {
+        if let Err(undelivered_command) = self.commands.send(command).await {
             drop(undelivered_command);
         }
     }
@@ -113,6 +125,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> Clone
         Self {
             commands: self.commands.clone(),
             readiness: self.readiness.clone(),
+            shutdown_requested: Arc::clone(&self.shutdown_requested),
         }
     }
 }

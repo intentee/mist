@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::panic::resume_unwind;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use tokio::sync::mpsc;
 use tokio::sync::watch;
@@ -33,10 +35,14 @@ impl TokenSampler for PanickingSampler {
 
 #[tokio::test(flavor = "current_thread")]
 async fn panicking_engine_step_reports_stopped_readiness() {
-    let (command_sender, command_receiver) = mpsc::unbounded_channel();
+    let (command_sender, command_receiver) = mpsc::channel(1);
     let (_readiness_sender, readiness_receiver) = watch::channel(EngineReadiness::Ready);
     let closed_client: EngineClient<ReferenceBackend, LlguidanceTokenConstraint> =
-        EngineClient::new(command_sender, readiness_receiver);
+        EngineClient::new(
+            command_sender,
+            readiness_receiver,
+            Arc::new(AtomicBool::new(false)),
+        );
     assert_eq!(closed_client.readiness(), EngineReadiness::Ready);
     drop(command_receiver);
     assert_eq!(closed_client.readiness(), EngineReadiness::Stopped);

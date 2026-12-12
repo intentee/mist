@@ -1,0 +1,1 @@
+pub const MAX_TOP_LOG_PROBABILITY_COUNT: usize = 20;
