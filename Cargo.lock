@@ -1952,6 +1952,8 @@ dependencies = [
  "mist_dtype_u8",
  "mist_http_test_client",
  "mist_qwen4_checkpoint_schema",
+ "mist_qwen4_f64_reference",
+ "mist_qwen4_fidelity_metrics",
  "mist_safetensors_checkpoint",
  "mist_safetensors_shard_writer",
  "mist_split_mix64",
@@ -3069,6 +3071,31 @@ dependencies = [
  "mist_dtype_u8",
  "mist_huggingface_pinned_repository",
  "mist_tensor_schema",
+]
+
+[[package]]
+name = "mist_qwen4_f64_reference"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype_bf16",
+ "mist_dtype_f4_e2m1",
+ "mist_dtype_f8_e4m3",
+ "mist_f64_transformer",
+ "mist_f64_vector_math",
+ "mist_qwen4_checkpoint_schema",
+ "mist_qwen4_ngram_hash",
+ "mist_rotary_inverse_frequencies",
+ "mist_safetensors_checkpoint",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_qwen4_fidelity_metrics"
+version = "0.1.0"
+dependencies = [
+ "mist_philox",
+ "serde",
+ "thiserror",
 ]
 
 [[package]]

@@ -98,7 +98,7 @@ fn plan_gdn_slot_layout(
                 .saturating_sub(1),
             dimensions.gdn_qkv_width(),
         ],
-        size_of::<u16>(),
+        size_of::<f32>(),
     )
     .and_then(|conv_state_bytes| {
         ArenaBuilder::checked_product_bytes(&[key_dim, value_dim], size_of::<f32>()).and_then(

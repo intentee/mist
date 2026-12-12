@@ -1,0 +1,26 @@
+[package]
+name = "mist_qwen4_f64_reference"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_dtype_bf16 = { workspace = true }
+mist_dtype_f4_e2m1 = { workspace = true }
+mist_dtype_f8_e4m3 = { workspace = true }
+mist_f64_transformer = { workspace = true }
+mist_f64_vector_math = { workspace = true }
+mist_qwen4_checkpoint_schema = { workspace = true }
+mist_qwen4_ngram_hash = { workspace = true }
+mist_rotary_inverse_frequencies = { workspace = true }
+mist_safetensors_checkpoint = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

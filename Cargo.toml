@@ -95,6 +95,8 @@ members = [
   "mist_philox",
   "mist_prefix_cache",
   "mist_qwen4_checkpoint_schema",
+  "mist_qwen4_f64_reference",
+  "mist_qwen4_fidelity_metrics",
   "mist_qwen4_host_ngram_table",
   "mist_qwen4_ngram_hash",
   "mist_resolved_checkpoint_files",
@@ -229,6 +231,8 @@ mist_output_validator_json_schema = { path = "mist_output_validator_json_schema"
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }
 mist_qwen4_checkpoint_schema = { path = "mist_qwen4_checkpoint_schema" }
+mist_qwen4_f64_reference = { path = "mist_qwen4_f64_reference" }
+mist_qwen4_fidelity_metrics = { path = "mist_qwen4_fidelity_metrics" }
 mist_qwen4_host_ngram_table = { path = "mist_qwen4_host_ngram_table" }
 mist_qwen4_ngram_hash = { path = "mist_qwen4_ngram_hash" }
 mist_resolved_checkpoint_files = { path = "mist_resolved_checkpoint_files" }
@@ -326,6 +330,8 @@ test_crates = [
   "mist_http_test_client",
   "mist_mma_reference",
   "mist_nvfp4_seeded_operand_fixtures",
+  "mist_qwen4_f64_reference",
+  "mist_qwen4_fidelity_metrics",
   "mist_safetensors_checkpoint_tests",
   "mist_serving_capacity_plan_tests",
   "mist_synthetic_safetensors_shard",

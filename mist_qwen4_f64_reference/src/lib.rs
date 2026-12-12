@@ -1,0 +1,18 @@
+mod mixed_hyper_streams;
+mod prepared_qsa_inputs;
+mod prepared_query_and_gate;
+pub mod qwen4_f64_reference_error;
+pub mod qwen4_reference_dimensions;
+pub mod qwen4_reference_math;
+pub mod qwen4_reference_model;
+pub mod qwen4_reference_precision;
+mod reference_attention_layer;
+mod reference_decoder_layer;
+mod reference_expert_weights;
+mod reference_gdn_layer;
+mod reference_hyper_connection;
+mod reference_hyper_mix;
+mod reference_matrix;
+mod reference_moe_layer;
+mod reference_ple_layer;
+mod reference_qsa_layer;

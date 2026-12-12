@@ -37,6 +37,12 @@ use mist_http_test_client::json_response::JsonResponse;
 use mist_http_test_client::server_sent_data::ServerSentData;
 use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
+use mist_qwen4_f64_reference::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
+use mist_qwen4_f64_reference::qwen4_reference_model::Qwen4ReferenceModel;
+use mist_qwen4_f64_reference::qwen4_reference_precision::Qwen4ReferencePrecision;
+use mist_qwen4_fidelity_metrics::fidelity_summary::FidelitySummary;
+use mist_qwen4_fidelity_metrics::full_logit_comparison::FullLogitComparison;
+use mist_qwen4_fidelity_metrics::token_fidelity_observation::TokenFidelityObservation;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
@@ -107,6 +113,182 @@ fn make_invalid_step(
             recurrent_state_snapshot_saves: Vec::new(),
         }],
     }
+}
+
+fn reference_dimensions_of(
+    &Qwen4ModelDimensions {
+        vocabulary_size,
+        hidden_size,
+        layer_count,
+        hyper_connection_stream_count,
+        hyper_connection_low_rank,
+        linear_attention_key_head_count,
+        linear_attention_value_head_count,
+        linear_attention_key_head_dim,
+        linear_attention_value_head_dim,
+        linear_attention_conv_kernel_size,
+        full_attention_query_head_count,
+        full_attention_kv_head_count,
+        full_attention_head_dim,
+        full_attention_rotary_dim,
+        indexer_query_head_count,
+        indexer_head_dim,
+        indexer_compress_ratio,
+        indexer_key_block_budget,
+        rope_theta,
+        routed_expert_count,
+        active_expert_count,
+        routed_expert_intermediate_size,
+        shared_expert_intermediate_size,
+        ple_layer_index,
+        ple_embedding_dim,
+        ple_conv_kernel_size,
+        ple_conv_dilation,
+        ple_shard_count,
+        eos_token_id,
+        rms_norm_epsilon,
+    }: &Qwen4ModelDimensions,
+) -> Qwen4ReferenceDimensions {
+    Qwen4ReferenceDimensions {
+        vocabulary_size,
+        hidden_size,
+        layer_count,
+        full_attention_interval: NonZeroU32::MIN.saturating_add(3),
+        hyper_connection_stream_count,
+        hyper_connection_lowrank: hyper_connection_low_rank,
+        linear_attention_key_head_count,
+        linear_attention_value_head_count,
+        linear_attention_key_head_dim,
+        linear_attention_value_head_dim,
+        linear_attention_conv_kernel_size,
+        qsa_query_head_count: full_attention_query_head_count,
+        qsa_kv_head_count: full_attention_kv_head_count,
+        qsa_head_dim: full_attention_head_dim,
+        qsa_rotary_dim: full_attention_rotary_dim,
+        qsa_indexer_head_count: indexer_query_head_count,
+        qsa_indexer_head_dim: indexer_head_dim,
+        qsa_indexer_compress_ratio: indexer_compress_ratio,
+        qsa_indexer_budget_tokens: indexer_key_block_budget.saturating_mul(indexer_compress_ratio),
+        rope_theta: f64::from(rope_theta),
+        routed_expert_count,
+        experts_per_token: active_expert_count,
+        moe_intermediate_size: routed_expert_intermediate_size,
+        shared_expert_intermediate_size,
+        ple_layer_index,
+        ple_embed_dim: ple_embedding_dim,
+        ple_conv_kernel_size,
+        ple_conv_dilation,
+        ple_shard_count,
+        eos_token_id,
+        rms_norm_epsilon: f64::from(rms_norm_epsilon),
+    }
+}
+
+fn run_tier1_reference_parity_check(
+    precision: Qwen4CheckpointPrecision,
+    seed: u64,
+    min_top_one_agreement: f64,
+    max_mean_kld: f64,
+    max_abs_logit_error: f64,
+) -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let synthetic = SyntheticQwen4Checkpoint::build(&dims, precision, seed)?;
+    let reference_precision = match precision {
+        Qwen4CheckpointPrecision::Bf16Reference => Qwen4ReferencePrecision::Bf16,
+        Qwen4CheckpointPrecision::Nvfp4Mixed => Qwen4ReferencePrecision::Nvfp4RoutedExperts,
+    };
+    let reference_model = Qwen4ReferenceModel::load(
+        &synthetic.checkpoint,
+        reference_dimensions_of(&dims),
+        reference_precision,
+    )?;
+
+    let tokens: [u32; 10] = [1, 7, 13, 2, 19, 5, 11, 3, 23, 8];
+    let reference_logits = reference_model.forward_sequence(&tokens)?;
+    let mut loaded = LoadedTinyQwen4Backend::load(precision, seed)?;
+    let mut observations: Vec<TokenFidelityObservation> = Vec::with_capacity(tokens.len());
+
+    let prefill_out = loaded.backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0, 1],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: tokens.iter().copied().take(6).collect(),
+            readout: SequenceReadout::EveryNewTokenLogits,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let prefill_seq = prefill_out
+        .sequences
+        .first()
+        .ok_or("missing prefill readout")?;
+    for (ref_row, served_row) in reference_logits.iter().take(6).zip(&prefill_seq.vectors) {
+        observations.push(FullLogitComparison::compute(ref_row, served_row)?);
+    }
+
+    for (offset, &token_id) in tokens.iter().skip(6).enumerate() {
+        let pos = 6_usize.saturating_add(offset);
+        let decode_out = loaded.backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: u32::try_from(pos)?,
+                new_token_ids: vec![token_id],
+                readout: SequenceReadout::LastNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: Vec::new(),
+            }],
+        })?;
+        let served_row = decode_out
+            .sequences
+            .first()
+            .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+            .ok_or("missing decode readout vector")?;
+        let ref_row = reference_logits
+            .get(pos)
+            .ok_or("missing reference logit row")?;
+        observations.push(FullLogitComparison::compute(ref_row, served_row)?);
+    }
+
+    let summary = FidelitySummary::from_observations(&observations)?;
+    let worst_abs_error = observations
+        .iter()
+        .filter_map(
+            |&TokenFidelityObservation {
+                 max_absolute_logit_error,
+                 ..
+             }| max_absolute_logit_error,
+        )
+        .fold(0.0_f64, f64::max);
+
+    LoadedTinyQwen4Backend::close_kernels(loaded.backend.unload()?)?;
+
+    ensure(
+        summary.top_one_agreement_rate >= min_top_one_agreement,
+        &format!(
+            "precision={precision:?}: top-1 agreement was {}, expected >= {min_top_one_agreement} (mean_kld={}, worst_abs_err={worst_abs_error})",
+            summary.top_one_agreement_rate, summary.mean_kl_divergence
+        ),
+    )?;
+    ensure(
+        summary.mean_kl_divergence <= max_mean_kld,
+        &format!(
+            "precision={precision:?}: mean KLD {} exceeded {max_mean_kld} (worst_abs_err={worst_abs_error})",
+            summary.mean_kl_divergence
+        ),
+    )?;
+    ensure(
+        worst_abs_error <= max_abs_logit_error,
+        &format!(
+            "precision={precision:?}: max abs logit error {worst_abs_error} exceeded {max_abs_logit_error} (mean_kld={})",
+            summary.mean_kl_divergence
+        ),
+    )?;
+    Ok(())
 }
 
 fn verify_bf16_continuation_and_readouts(backend: &mut Qwen4CudaBackend) -> TestResult {
@@ -961,6 +1143,28 @@ async fn dropping_qwen4_cuda_server_without_explicit_shutdown_releases_gpu_clean
     drop(mist_server);
     CudaDevice::verify_only_visible_released()?;
     Ok(())
+}
+
+#[test]
+fn qwen4_bf16_cuda_logits_match_f64_reference_across_prefill_and_decode() -> TestResult {
+    run_tier1_reference_parity_check(
+        Qwen4CheckpointPrecision::Bf16Reference,
+        0x71E1_BF16,
+        1.0,
+        5e-4,
+        0.10,
+    )
+}
+
+#[test]
+fn qwen4_nvfp4_cuda_logits_match_f64_reference_across_prefill_and_decode() -> TestResult {
+    run_tier1_reference_parity_check(
+        Qwen4CheckpointPrecision::Nvfp4Mixed,
+        0x71E1_F404,
+        0.7,
+        5e-3,
+        0.15,
+    )
 }
 
 #[test]
