@@ -10,6 +10,7 @@ mod generation_submitted_to_an_idle_engine_thread_is_served;
 mod idle_engine_thread_shuts_down_cleanly;
 mod occupancy_is_reported_while_serving;
 mod occupancy_of_a_stopped_engine_is_unavailable;
+mod panicking_engine_step_reports_stopped_readiness;
 mod rejected_warmup_stops_the_engine;
 mod request_without_prompt_tokens_is_rejected;
 mod shutdown_finishes_generations_in_flight;

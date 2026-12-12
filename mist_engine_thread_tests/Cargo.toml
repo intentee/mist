@@ -28,6 +28,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 mist_engine_client = { workspace = true }
+mist_token_sampler = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [[test]]

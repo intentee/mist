@@ -48,7 +48,11 @@ where
 
     #[must_use]
     pub fn readiness(&self) -> EngineReadiness {
-        *self.readiness.borrow()
+        if self.commands.is_closed() {
+            EngineReadiness::Stopped
+        } else {
+            *self.readiness.borrow()
+        }
     }
 
     pub fn request_shutdown(&self) {

@@ -4,7 +4,6 @@ use std::iter;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::mpsc::error::TryRecvError;
-use tokio::sync::watch;
 
 use mist_backend::backend::Backend;
 use mist_continuous_batching_engine::engine_step_events::EngineStepEvents;
@@ -13,17 +12,17 @@ use mist_continuous_batching_engine::generation_id::GenerationId;
 use mist_continuous_batching_engine::generation_outcome::GenerationOutcome;
 use mist_continuous_batching_engine::inference_engine::InferenceEngine;
 use mist_engine_client::engine_command::EngineCommand;
-use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_engine_client::generation_sender::GenerationSender;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::engine_thread_error::EngineThreadError;
 use crate::engine_warmup::EngineWarmup;
+use crate::readiness_channel::ReadinessChannel;
 
 pub struct EngineLoop<TBackend: Backend, TTokenConstraint: TokenConstraint> {
     pub engine: InferenceEngine<TBackend, TTokenConstraint>,
     pub commands: UnboundedReceiver<EngineCommand<TBackend, TTokenConstraint>>,
-    pub readiness: watch::Sender<EngineReadiness>,
+    pub readiness: ReadinessChannel,
     pub generation_senders: BTreeMap<GenerationId, GenerationSender<TTokenConstraint::Error>>,
 }
 
@@ -37,8 +36,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         let outcome = self
             .warm_up(engine_warmup)
             .and_then(|()| self.serve_commands());
-
-        self.readiness.send_replace(EngineReadiness::Stopped);
 
         outcome.map(|()| self.engine.into_backend())
     }
@@ -197,7 +194,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 })?;
         }
 
-        self.readiness.send_replace(EngineReadiness::Ready);
+        self.readiness.mark_ready();
 
         Ok(())
     }

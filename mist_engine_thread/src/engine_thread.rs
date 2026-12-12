@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::panic;
 use std::thread;
 
 use tokio::sync::mpsc;
@@ -14,6 +13,7 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 use crate::engine_loop::EngineLoop;
 use crate::engine_thread_error::EngineThreadError;
 use crate::engine_warmup::EngineWarmup;
+use crate::readiness_channel::ReadinessChannel;
 use crate::unjoined_engine_thread::UnjoinedEngineThread;
 
 pub struct EngineThread<
@@ -45,7 +45,7 @@ where
                 EngineLoop {
                     engine,
                     commands,
-                    readiness: readiness_sender,
+                    readiness: ReadinessChannel::new(readiness_sender),
                     generation_senders: BTreeMap::new(),
                 }
                 .run(engine_warmup)
@@ -107,7 +107,7 @@ where
         if let Some(UnjoinedEngineThread { join_handle }) = self.unjoined_engine_thread.take() {
             self.engine_client.request_shutdown();
 
-            let Ok(_unobserved_engine_outcome) = join_handle.join().map_err(panic::resume_unwind);
+            let _: Result<_, _> = join_handle.join();
         }
     }
 }
