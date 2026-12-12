@@ -34,12 +34,16 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
         }
     }
 
-    const fn status_code(&self) -> StatusCode {
+    fn status_code(&self) -> StatusCode {
         match self {
             Self::GenerationFailed(generation_gateway_error) => {
                 generation_gateway_error.status_code()
             }
-            Self::RequestBodyRejected(_) => StatusCode::BAD_REQUEST,
+            Self::RequestBodyRejected(json_rejection) => match json_rejection.status() {
+                StatusCode::PAYLOAD_TOO_LARGE => StatusCode::PAYLOAD_TOO_LARGE,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                _ => StatusCode::BAD_REQUEST,
+            },
         }
     }
 }

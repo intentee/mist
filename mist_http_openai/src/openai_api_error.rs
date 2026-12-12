@@ -191,7 +191,7 @@ where
         }
     }
 
-    const fn status_code(&self) -> StatusCode {
+    fn status_code(&self) -> StatusCode {
         match self {
             Self::ChatOutputNotSplittable(_)
             | Self::ControlTokenInCompletion { .. }
@@ -204,6 +204,11 @@ where
             }
             Self::Generation(generation_gateway_error) => generation_gateway_error.status_code(),
             Self::ModelNotServed { .. } => StatusCode::NOT_FOUND,
+            Self::RequestBodyRejected(json_rejection) => match json_rejection.status() {
+                StatusCode::PAYLOAD_TOO_LARGE => StatusCode::PAYLOAD_TOO_LARGE,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                _ => StatusCode::BAD_REQUEST,
+            },
             Self::AssistantMessageWithoutContentOrToolCalls { .. }
             | Self::AssistantToolCallArgumentsNotAnObject
             | Self::AssistantToolCallArgumentsNotJson(_)
@@ -212,7 +217,6 @@ where
             | Self::EmptyMessageContentParts { .. }
             | Self::JsonSchemaStrictFlagFalse
             | Self::ReasoningEffortWithThinkingDisabled
-            | Self::RequestBodyRejected(_)
             | Self::ResponseFormatWithThinking
             | Self::SamplingParametersMissing { .. }
             | Self::SamplingParametersWithGreedyDecoding { .. }

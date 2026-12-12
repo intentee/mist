@@ -67,10 +67,23 @@ impl ResponseBytes {
         path: &str,
         body: Body,
     ) -> Result<Self, HttpTestClientError> {
-        let request = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(CONTENT_TYPE, "application/json")
+        Self::fetch_with_content_type(router, method, path, Some("application/json"), body).await
+    }
+
+    pub async fn fetch_with_content_type(
+        router: Router,
+        method: Method,
+        path: &str,
+        content_type: Option<&str>,
+        body: Body,
+    ) -> Result<Self, HttpTestClientError> {
+        let mut request_builder = Request::builder().method(method).uri(path);
+
+        if let Some(content_type) = content_type {
+            request_builder = request_builder.header(CONTENT_TYPE, content_type);
+        }
+
+        let request = request_builder
             .body(body)
             .map_err(HttpTestClientError::RequestNotBuildable)?;
         let response = router

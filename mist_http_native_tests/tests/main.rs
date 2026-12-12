@@ -14,6 +14,7 @@ mod occupancy_reports_the_idle_engine;
 mod output_cut_inside_a_character_is_not_decodable;
 mod prompt_token_id_outside_the_token_byte_table_is_rejected;
 mod prompt_token_id_without_a_token_is_rejected;
+mod request_body_status_codes_follow_rfc9110;
 mod request_without_prompt_tokens_is_rejected;
 mod requests_to_a_stopped_engine_are_unavailable;
 mod sampling_without_a_distribution_is_rejected;

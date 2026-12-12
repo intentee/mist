@@ -32,6 +32,30 @@ impl JsonResponse {
         Self::send(router, Method::POST, path, Body::from(body.to_string())).await
     }
 
+    /// # Errors
+    ///
+    /// Returns the [`HttpTestClientError`] of a request that cannot be answered with JSON.
+    pub async fn post_raw(
+        router: Router,
+        path: &str,
+        content_type: Option<&str>,
+        body: Vec<u8>,
+    ) -> Result<Self, HttpTestClientError> {
+        ResponseBytes::fetch_with_content_type(
+            router,
+            Method::POST,
+            path,
+            content_type,
+            Body::from(body),
+        )
+        .await
+        .and_then(|ResponseBytes { status, bytes }| {
+            serde_json::from_slice(&bytes)
+                .map(|body| Self { status, body })
+                .map_err(HttpTestClientError::ResponseBodyNotJson)
+        })
+    }
+
     async fn send(
         router: Router,
         method: Method,
