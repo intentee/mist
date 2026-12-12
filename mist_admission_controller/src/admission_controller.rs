@@ -17,11 +17,14 @@ use crate::prompt_token_ids::PromptTokenIds;
 use crate::queued_request_admission::QueuedRequestAdmission;
 use crate::submission_outcome::SubmissionOutcome;
 
+const MAX_HEAD_BACKFILL_BYPASSES: usize = 16;
+
 #[derive(Debug)]
 struct QueuedRequest<TRequest> {
     request: TRequest,
     demand: KvPageDemand,
     queue_reservation: Option<SequenceReservation>,
+    bypass_count: usize,
 }
 
 #[derive(Debug)]
@@ -49,7 +52,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         }
     }
 
-    /// Admits as many queued requests at the front of the queue as currently fit in KV memory.
+    /// Admits queued requests that currently fit in KV memory, allowing aging-bounded backfilling behind a blocked head.
     ///
     /// # Errors
     ///
@@ -58,15 +61,29 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         &mut self,
     ) -> Result<Vec<AdmittedRequest<TRequest>>, AdmissionControllerError> {
         let mut admitted = Vec::new();
+        let mut remaining = VecDeque::with_capacity(self.queued_requests.len());
 
-        iter::from_fn(|| {
+        let outcome = iter::from_fn(|| {
+            if remaining
+                .front()
+                .is_some_and(|&QueuedRequest { bypass_count, .. }| {
+                    bypass_count >= MAX_HEAD_BACKFILL_BYPASSES
+                })
+            {
+                return None;
+            }
+
             self.queued_requests.pop_front().map(|queued_request| {
-                self.admit_or_requeue_queued_request(queued_request, &mut admitted)
+                self.try_admit_queued_request(queued_request, &mut remaining, &mut admitted)
             })
         })
-        .find(|admission| !matches!(admission, Ok(QueuedRequestAdmission::Admitted)))
-        .map_or(Ok(()), |admission| admission.map(drop))
-        .map(|()| admitted)
+        .find(|admission| !matches!(admission, Ok(QueuedRequestAdmission::Continue)))
+        .map_or(Ok(()), |admission| admission.map(drop));
+
+        remaining.append(&mut self.queued_requests);
+        self.queued_requests = remaining;
+
+        outcome.map(|()| admitted)
     }
 
     /// # Errors
@@ -142,6 +159,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                             request,
                             demand,
                             queue_reservation: None,
+                            bypass_count: MAX_HEAD_BACKFILL_BYPASSES,
                         });
                     })
             })
@@ -179,41 +197,6 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         }
     }
 
-    fn admit_or_requeue_queued_request(
-        &mut self,
-        QueuedRequest {
-            request,
-            demand,
-            queue_reservation,
-        }: QueuedRequest<TRequest>,
-        admitted: &mut Vec<AdmittedRequest<TRequest>>,
-    ) -> Result<QueuedRequestAdmission, AdmissionControllerError> {
-        self.kv_memory
-            .reserve_sequence(request.prompt_token_ids(), demand)
-            .map_err(AdmissionControllerError::QueuedRequestKvMemoryFailed)
-            .map(|outcome| {
-                if let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = outcome {
-                    if let Some(reservation) = queue_reservation {
-                        self.queue_reservations.release_sequence(reservation);
-                    }
-                    admitted.push(AdmittedRequest {
-                        request,
-                        sequence_memory,
-                    });
-
-                    QueuedRequestAdmission::Admitted
-                } else {
-                    self.queued_requests.push_front(QueuedRequest {
-                        request,
-                        demand,
-                        queue_reservation,
-                    });
-
-                    QueuedRequestAdmission::RequeuedAtFront
-                }
-            })
-    }
-
     fn enqueue(
         &mut self,
         request: TRequest,
@@ -225,6 +208,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                     request,
                     demand,
                     queue_reservation: Some(queue_reservation),
+                    bypass_count: 0,
                 });
 
                 Ok(SubmissionOutcome::Queued)
@@ -250,7 +234,13 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         Result<SubmissionOutcome<TRequest>, AdmissionControllerError>,
         AdmissionControllerError,
     > {
-        let immediate_reservation = if self.queued_requests.is_empty() {
+        let can_try_immediate =
+            self.queued_requests
+                .front()
+                .is_none_or(|&QueuedRequest { bypass_count, .. }| {
+                    bypass_count < MAX_HEAD_BACKFILL_BYPASSES
+                });
+        let immediate_reservation = if can_try_immediate {
             self.kv_memory
                 .reserve_sequence(request.prompt_token_ids(), demand)
                 .map_err(AdmissionControllerError::SubmittedRequestKvMemoryFailed)
@@ -261,6 +251,10 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
         immediate_reservation.map(|immediate_reservation| match immediate_reservation {
             Some(SequenceMemoryReservationOutcome::Reserved(sequence_memory)) => {
+                if let Some(head) = self.queued_requests.front_mut() {
+                    head.bypass_count = head.bypass_count.saturating_add(1);
+                }
+
                 Ok(SubmissionOutcome::Admitted(AdmittedRequest {
                     request,
                     sequence_memory,
@@ -272,6 +266,58 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             )
             | None => self.enqueue(request, demand),
         })
+    }
+
+    fn try_admit_queued_request(
+        &mut self,
+        QueuedRequest {
+            request,
+            demand,
+            queue_reservation,
+            bypass_count,
+        }: QueuedRequest<TRequest>,
+        remaining: &mut VecDeque<QueuedRequest<TRequest>>,
+        admitted: &mut Vec<AdmittedRequest<TRequest>>,
+    ) -> Result<QueuedRequestAdmission, AdmissionControllerError> {
+        self.kv_memory
+            .reserve_sequence(request.prompt_token_ids(), demand)
+            .map_err(AdmissionControllerError::QueuedRequestKvMemoryFailed)
+            .map(|outcome| match outcome {
+                SequenceMemoryReservationOutcome::Reserved(sequence_memory) => {
+                    if let Some(reservation) = queue_reservation {
+                        self.queue_reservations.release_sequence(reservation);
+                    }
+                    if let Some(head) = remaining.front_mut() {
+                        head.bypass_count = head.bypass_count.saturating_add(1);
+                    }
+                    admitted.push(AdmittedRequest {
+                        request,
+                        sequence_memory,
+                    });
+
+                    QueuedRequestAdmission::Continue
+                }
+                SequenceMemoryReservationOutcome::NotEnoughKvPages { .. } => {
+                    remaining.push_back(QueuedRequest {
+                        request,
+                        demand,
+                        queue_reservation,
+                        bypass_count,
+                    });
+
+                    QueuedRequestAdmission::Continue
+                }
+                SequenceMemoryReservationOutcome::NoUnreservedSequenceSlot => {
+                    remaining.push_back(QueuedRequest {
+                        request,
+                        demand,
+                        queue_reservation,
+                        bypass_count,
+                    });
+
+                    QueuedRequestAdmission::Stop
+                }
+            })
     }
 }
 
@@ -287,6 +333,7 @@ mod tests {
     use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
 
     use super::AdmissionController;
+    use super::MAX_HEAD_BACKFILL_BYPASSES;
     use crate::admission_controller_error::AdmissionControllerError;
     use crate::admitted_request::AdmittedRequest;
     use crate::prompt_token_ids::PromptTokenIds;
@@ -359,12 +406,24 @@ mod tests {
     fn finishing_a_sequence_admits_queued_requests_in_arrival_order() {
         let mut controller = controller();
         let first = admitted_reservation(controller.submit("first", 6, 6, 0).unwrap().unwrap());
-        let _second = controller.submit("second", 6, 6, 0).unwrap().unwrap();
-        let _third = controller.submit("third", 1, 1, 0).unwrap().unwrap();
+        let second = admitted_reservation(controller.submit("second", 1, 1, 0).unwrap().unwrap());
+
+        assert_eq!(
+            controller.submit("third", 6, 6, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        assert_eq!(
+            controller.submit("fourth", 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
 
         assert_eq!(
             admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
-            ["second", "third"]
+            ["third"]
+        );
+        assert_eq!(
+            admitted_requests(controller.finish_sequence(second, &[], None).unwrap()),
+            ["fourth"]
         );
     }
 
@@ -411,8 +470,19 @@ mod tests {
     fn cancelling_a_queued_request_releases_its_reservation_and_admits_unblocked_requests() {
         let mut controller = controller();
         let first = admitted_reservation(controller.submit("first", 6, 6, 0).unwrap().unwrap());
-        let _second = controller.submit("second", 6, 6, 0).unwrap().unwrap();
-        let _third = controller.submit("third", 1, 1, 0).unwrap().unwrap();
+        assert_eq!(
+            controller.submit("second", 6, 6, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        for _ in 0..MAX_HEAD_BACKFILL_BYPASSES {
+            let bypass =
+                admitted_reservation(controller.submit("bypass", 1, 1, 0).unwrap().unwrap());
+            drop(controller.finish_sequence(bypass, &[], None).unwrap());
+        }
+        assert_eq!(
+            controller.submit("third", 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
 
         assert_eq!(
             admitted_requests(
@@ -475,5 +545,130 @@ mod tests {
             admitted_requests(controller.finish_sequence(second, &[], None).unwrap());
 
         assert_eq!([after_first, after_second].concat(), ["third", "fourth"]);
+    }
+
+    #[test]
+    fn short_request_backfills_immediately_ahead_of_blocked_large_head() {
+        let mut controller = controller();
+        let first = admitted_reservation(controller.submit("first", 6, 6, 0).unwrap().unwrap());
+
+        assert_eq!(
+            controller.submit("large", 6, 6, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        assert!(matches!(
+            controller.submit("short", 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Admitted(AdmittedRequest {
+                request: "short",
+                ..
+            })
+        ));
+        assert_eq!(controller.queued_request_count(), 1);
+        drop(first);
+    }
+
+    #[test]
+    fn queued_short_request_backfills_when_pages_free_up_while_head_is_still_blocked() {
+        let mut controller = controller();
+        let first = admitted_reservation(controller.submit("first", 6, 6, 0).unwrap().unwrap());
+        let second = admitted_reservation(controller.submit("second", 1, 1, 0).unwrap().unwrap());
+
+        assert_eq!(
+            controller.submit("large", 6, 6, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        assert_eq!(
+            controller.submit("short", 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+
+        let backfilled = controller.finish_sequence(second, &[], None).unwrap();
+        assert_eq!(
+            backfilled
+                .iter()
+                .map(|AdmittedRequest { request, .. }| *request)
+                .collect::<Vec<_>>(),
+            ["short"]
+        );
+        let short_reservation = backfilled
+            .into_iter()
+            .next()
+            .unwrap()
+            .sequence_memory
+            .reservation;
+
+        assert_eq!(
+            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
+            ["large"]
+        );
+        assert_eq!(
+            admitted_requests(
+                controller
+                    .finish_sequence(short_reservation, &[], None)
+                    .unwrap()
+            ),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
+    fn backfill_stops_once_head_bypass_limit_is_reached_preventing_starvation() {
+        let mut controller = controller();
+        let first = admitted_reservation(controller.submit("first", 6, 6, 0).unwrap().unwrap());
+
+        assert_eq!(
+            controller.submit("large", 6, 6, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+
+        for _ in 0..MAX_HEAD_BACKFILL_BYPASSES {
+            let short = admitted_reservation(controller.submit("short", 1, 1, 0).unwrap().unwrap());
+            assert_eq!(
+                admitted_requests(controller.finish_sequence(short, &[], None).unwrap()),
+                Vec::<&str>::new()
+            );
+        }
+
+        assert_eq!(
+            controller
+                .submit("blocked_short", 1, 1, 0)
+                .unwrap()
+                .unwrap(),
+            SubmissionOutcome::Queued
+        );
+        assert_eq!(
+            admitted_requests(controller.admit_queued_requests().unwrap()),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
+            ["large", "blocked_short"]
+        );
+    }
+
+    #[test]
+    fn admit_queued_requests_stops_scanning_when_sequence_slots_are_full() {
+        let mut controller = controller();
+        let first = admitted_reservation(controller.submit("first", 1, 1, 0).unwrap().unwrap());
+        let second = admitted_reservation(controller.submit("second", 1, 1, 0).unwrap().unwrap());
+
+        assert_eq!(
+            controller.submit("third", 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        assert_eq!(
+            controller.submit("fourth", 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+
+        assert_eq!(
+            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
+            ["third"]
+        );
+        assert_eq!(controller.queued_request_count(), 1);
+        assert_eq!(
+            admitted_requests(controller.finish_sequence(second, &[], None).unwrap()),
+            ["fourth"]
+        );
     }
 }
