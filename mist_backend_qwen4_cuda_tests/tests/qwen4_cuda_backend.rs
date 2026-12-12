@@ -1,0 +1,775 @@
+use std::error::Error;
+use std::fmt::Debug;
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+use mist_backend::backend::Backend;
+use mist_backend::backend_step::BackendStep;
+use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
+use mist_backend::recurrent_state_source::RecurrentStateSource;
+use mist_backend::scheduled_sequence::ScheduledSequence;
+use mist_backend::sequence_pages_source::SequencePagesSource;
+use mist_backend::sequence_readout::SequenceReadout;
+use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
+use mist_backend_qwen4_cuda::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+use mist_backend_qwen4_cuda::qwen4_model_dimensions::Qwen4ModelDimensions;
+use mist_backend_qwen4_cuda_tests::loaded_tiny_qwen4_backend::LoadedTinyQwen4Backend;
+use mist_backend_qwen4_cuda_tests::synthetic_qwen4_checkpoint::SyntheticQwen4Checkpoint;
+use mist_backend_qwen4_cuda_tests::synthetic_tensor_mutation::SyntheticTensorMutation;
+use mist_backend_qwen4_cuda_tests::tiny_qwen4_dimensions::tiny_qwen4_dimensions;
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_dtype_u8::u8_dtype::U8Dtype;
+use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
+use mist_token_sampler::highest_logit::HighestLogit;
+
+fn ensure(condition: bool, message: &str) -> TestResult {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
+
+fn ensure_eq<TValue: PartialEq + Debug>(
+    actual: &TValue,
+    expected: &TValue,
+    label: &str,
+) -> TestResult {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("{label}: actual={actual:?} expected={expected:?}").into())
+    }
+}
+
+fn make_invalid_step(
+    slot: u32,
+    pages_source: SequencePagesSource,
+    tokens: Vec<u32>,
+    recurrent_state_source: RecurrentStateSource,
+) -> BackendStep {
+    BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: slot,
+            pages_source,
+            first_new_token_position: 0,
+            new_token_ids: tokens,
+            readout: SequenceReadout::Nothing,
+            recurrent_state_source,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    }
+}
+
+fn verify_bf16_continuation_and_readouts(backend: &mut Qwen4CudaBackend) -> TestResult {
+    let continued = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Resident,
+            first_new_token_position: 10,
+            new_token_ids: vec![4, 8, 12, 16, 20, 24, 28, 32, 36, 40],
+            readout: SequenceReadout::EveryNewTokenLogits,
+            recurrent_state_source: RecurrentStateSource::Resident,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let continued_seq = continued
+        .sequences
+        .first()
+        .ok_or("missing continued sequence")?;
+    ensure_eq(&continued_seq.vectors.len(), &10, "continued vectors")?;
+
+    let mixed_decode = backend.run_step(&BackendStep {
+        sequences: vec![
+            ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: 20,
+                new_token_ids: vec![5],
+                readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: Vec::new(),
+            },
+            ScheduledSequence {
+                sequence_slot: 2,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![0, 3],
+                    recurrent_state_pages: Vec::new(),
+                },
+                first_new_token_position: 10,
+                new_token_ids: vec![6],
+                readout: SequenceReadout::LastNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Snapshot {
+                    snapshot_kv_pages: vec![1],
+                },
+                recurrent_state_snapshot_saves: Vec::new(),
+            },
+        ],
+    })?;
+    let mixed_first = mixed_decode
+        .sequences
+        .first()
+        .ok_or("missing mixed first")?;
+    let mixed_second = mixed_decode
+        .sequences
+        .get(1)
+        .ok_or("missing mixed second")?;
+    ensure_eq(
+        &mixed_first.highest_vocabulary_logits.len(),
+        &1,
+        "mixed first highest",
+    )?;
+    ensure_eq(&mixed_second.vectors.len(), &1, "mixed second vectors")?;
+    verify_bf16_argmax_and_nothing_steps(backend)
+}
+
+fn verify_bf16_argmax_and_nothing_steps(backend: &mut Qwen4CudaBackend) -> TestResult {
+    let argmax_only = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Resident,
+            first_new_token_position: 21,
+            new_token_ids: vec![9],
+            readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+            recurrent_state_source: RecurrentStateSource::Resident,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let argmax_hit = argmax_only
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.first(),
+        )
+        .ok_or("missing argmax readout")?;
+    ensure(
+        matches!(argmax_hit, HighestLogit::Finite(_)),
+        "argmax readout must be finite",
+    )?;
+
+    let nothing_step = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Resident,
+            first_new_token_position: 22,
+            new_token_ids: vec![10],
+            readout: SequenceReadout::Nothing,
+            recurrent_state_source: RecurrentStateSource::Resident,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let nothing_seq = nothing_step
+        .sequences
+        .first()
+        .ok_or("missing nothing sequence")?;
+    ensure_eq(&nothing_seq.vectors.len(), &0, "nothing vectors")?;
+    ensure_eq(
+        &nothing_seq.highest_vocabulary_logits.len(),
+        &0,
+        "nothing highest",
+    )?;
+    Ok(())
+}
+
+fn assert_load_fails_without_leak(
+    precision: Qwen4CheckpointPrecision,
+    mutation: &SyntheticTensorMutation,
+    label: &str,
+) -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let capacity = LoadedTinyQwen4Backend::tiny_capacity();
+    let vocab = Arc::new(AllowedTokenIdSet::every_token_id_below(
+        dims.vocabulary_size,
+    ));
+    let synth =
+        SyntheticQwen4Checkpoint::build_with_mutation(&dims, precision, 41, Some(mutation))?;
+    let outcome = Qwen4CudaBackend::load(
+        LoadedTinyQwen4Backend::open_kernels()?,
+        &synth.checkpoint,
+        dims,
+        precision,
+        capacity,
+        vocab,
+    );
+    ensure(outcome.is_err(), label)?;
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+#[test]
+fn canonical_qwen4_35b_a3b_dimensions_are_valid() {
+    let dims = Qwen4ModelDimensions::qwen4_35b_a3b();
+    assert_eq!(dims.layer_count.get(), 40);
+    assert_eq!(dims.hidden_size.get(), 2_048);
+    assert_eq!(dims.vocabulary_size.get(), 248_320);
+}
+
+#[test]
+fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let LoadedTinyQwen4Backend {
+        synthetic: _synth,
+        vocabulary_token_ids: vocab,
+        mut backend,
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 11)?;
+
+    ensure_eq(
+        &backend.embedding_row_count(),
+        &dims.vocabulary_size.get(),
+        "embedding_row_count",
+    )?;
+    ensure_eq(backend.vocabulary_token_ids(), &vocab, "vocab")?;
+    ensure(
+        backend.profile().memory_footprint.host_pinned_memory_bytes > 0,
+        "host_pinned_memory_bytes must be positive",
+    )?;
+    ensure(
+        backend
+            .profile()
+            .memory_footprint
+            .bytes_per_recurrent_state_slot
+            > 0,
+        "bytes_per_recurrent_state_slot must be positive",
+    )?;
+
+    let empty = backend.run_step(&BackendStep {
+        sequences: Vec::new(),
+    })?;
+    ensure_eq(&empty.sequences.len(), &0, "empty step sequences")?;
+
+    let prompt: Vec<u32> = vec![3, 7, 11, 15, 19, 23, 27, 31, 35, 39];
+    let prefill = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0, 1],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: prompt.clone(),
+            readout: SequenceReadout::LastNewTokenLogits,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: vec![
+                RecurrentStateSnapshotSave {
+                    token_count: 4,
+                    snapshot_kv_pages: vec![0],
+                },
+                RecurrentStateSnapshotSave {
+                    token_count: 10,
+                    snapshot_kv_pages: vec![1],
+                },
+            ],
+        }],
+    })?;
+    let prefill_logits = prefill
+        .sequences
+        .first()
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing prefill logits")?;
+    ensure(
+        prefill_logits.iter().all(|logit| logit.is_finite()),
+        "prefill logits must be finite",
+    )?;
+
+    let tail_tokens = prompt.get(4..).ok_or("missing prompt tail")?.to_vec();
+    let restored = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 1,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0, 2],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 4,
+            new_token_ids: tail_tokens,
+            readout: SequenceReadout::LastNewTokenLogits,
+            recurrent_state_source: RecurrentStateSource::Snapshot {
+                snapshot_kv_pages: vec![0],
+            },
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let restored_logits = restored
+        .sequences
+        .first()
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing restored logits")?;
+    ensure_eq(
+        prefill_logits,
+        restored_logits,
+        "snapshot restore at token 4 must match uninterrupted prefill",
+    )?;
+
+    verify_bf16_continuation_and_readouts(&mut backend)?;
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
+#[test]
+fn nvfp4_mixed_qwen4_backend_runs_with_fp8_host_ple_and_matches_argmax() -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic: _synth,
+        vocabulary_token_ids: vocab,
+        mut backend,
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Nvfp4Mixed, 29)?;
+
+    let prefill_logits = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: vec![1, 2, 3, 4, 5, 6, 7, 8],
+            readout: SequenceReadout::LastNewTokenLogits,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let logit_vec = prefill_logits
+        .sequences
+        .first()
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing nvfp4 prefill logits")?;
+    let expected_highest =
+        HighestLogit::of_logits(logit_vec.clone(), |token_id| vocab.contains(token_id))?;
+
+    let prefill_argmax = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 1,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![1],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: vec![1, 2, 3, 4, 5, 6, 7, 8],
+            readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let actual_highest = prefill_argmax
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.first(),
+        )
+        .ok_or("missing nvfp4 prefill argmax")?;
+    ensure_eq(actual_highest, &expected_highest, "nvfp4 argmax")?;
+
+    for step_idx in 0_u32..2 {
+        let decode = backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: 8_u32.saturating_add(step_idx),
+                new_token_ids: vec![12_u32.saturating_add(step_idx)],
+                readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: Vec::new(),
+            }],
+        })?;
+        let decode_hit = decode
+            .sequences
+            .first()
+            .and_then(
+                |SequenceReadoutOutput {
+                     highest_vocabulary_logits,
+                     ..
+                 }| highest_vocabulary_logits.first(),
+            )
+            .ok_or("missing nvfp4 decode argmax")?;
+        ensure(
+            matches!(decode_hit, HighestLogit::Finite(_)),
+            "decode argmax must be finite",
+        )?;
+    }
+
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
+#[test]
+fn invalid_configuration_and_steps_fail_cleanly_without_leaking() -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let capacity = LoadedTinyQwen4Backend::tiny_capacity();
+    let synth = SyntheticQwen4Checkpoint::build(&dims, Qwen4CheckpointPrecision::Bf16Reference, 7)?;
+    let vocab = Arc::new(AllowedTokenIdSet::every_token_id_below(
+        dims.vocabulary_size,
+    ));
+
+    let mut bad_dims = dims;
+    bad_dims.rms_norm_epsilon = 0.0;
+    ensure(
+        matches!(
+            Qwen4CudaBackend::load(
+                LoadedTinyQwen4Backend::open_kernels()?,
+                &synth.checkpoint,
+                bad_dims,
+                Qwen4CheckpointPrecision::Bf16Reference,
+                capacity,
+                Arc::clone(&vocab),
+            ),
+            Err(Qwen4CudaBackendError::InvalidConfiguration { .. })
+        ),
+        "bad dims must return InvalidConfiguration",
+    )?;
+    CudaDevice::verify_only_visible_released()?;
+
+    let mut bad_cap = capacity;
+    bad_cap.tokens_per_kv_page = NonZeroU32::MIN.saturating_add(4);
+    ensure(
+        matches!(
+            Qwen4CudaBackend::load(
+                LoadedTinyQwen4Backend::open_kernels()?,
+                &synth.checkpoint,
+                dims,
+                Qwen4CheckpointPrecision::Bf16Reference,
+                bad_cap,
+                Arc::clone(&vocab),
+            ),
+            Err(Qwen4CudaBackendError::InvalidConfiguration { .. })
+        ),
+        "bad capacity must return InvalidConfiguration",
+    )?;
+    CudaDevice::verify_only_visible_released()?;
+
+    let mut backend = Qwen4CudaBackend::load(
+        LoadedTinyQwen4Backend::open_kernels()?,
+        &synth.checkpoint,
+        dims,
+        Qwen4CheckpointPrecision::Bf16Reference,
+        capacity,
+        vocab,
+    )?;
+
+    let assigned_zero = || SequencePagesSource::Assigned {
+        kv_pages: vec![0],
+        recurrent_state_pages: Vec::new(),
+    };
+    let invalid_steps = [
+        make_invalid_step(99, assigned_zero(), vec![1], RecurrentStateSource::Zeroed),
+        make_invalid_step(0, assigned_zero(), Vec::new(), RecurrentStateSource::Zeroed),
+        make_invalid_step(0, assigned_zero(), vec![999], RecurrentStateSource::Zeroed),
+        make_invalid_step(
+            0,
+            SequencePagesSource::Resident,
+            vec![1],
+            RecurrentStateSource::Zeroed,
+        ),
+        make_invalid_step(
+            0,
+            SequencePagesSource::Assigned {
+                kv_pages: vec![99],
+                recurrent_state_pages: Vec::new(),
+            },
+            vec![1],
+            RecurrentStateSource::Zeroed,
+        ),
+        make_invalid_step(
+            0,
+            assigned_zero(),
+            vec![1],
+            RecurrentStateSource::Snapshot {
+                snapshot_kv_pages: vec![99],
+            },
+        ),
+    ];
+
+    for step in invalid_steps {
+        ensure(
+            matches!(
+                backend.run_step(&step),
+                Err(Qwen4CudaBackendError::InvalidStep { .. })
+            ),
+            "invalid step must return InvalidStep",
+        )?;
+    }
+
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
+#[test]
+fn empty_vocab_step_fails_cleanly() -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let capacity = LoadedTinyQwen4Backend::tiny_capacity();
+    let synth =
+        SyntheticQwen4Checkpoint::build(&dims, Qwen4CheckpointPrecision::Bf16Reference, 17)?;
+    let empty_vocab = Arc::new(AllowedTokenIdSet {
+        bit_words: Vec::new(),
+    });
+    let mut backend = Qwen4CudaBackend::load(
+        LoadedTinyQwen4Backend::open_kernels()?,
+        &synth.checkpoint,
+        dims,
+        Qwen4CheckpointPrecision::Bf16Reference,
+        capacity,
+        empty_vocab,
+    )?;
+
+    let highest_only = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: vec![1, 2],
+            readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    });
+    ensure(
+        matches!(highest_only, Err(Qwen4CudaBackendError::InvalidStep { .. })),
+        "empty vocab highest-only step must return InvalidStep",
+    )?;
+
+    let mixed_full_first = backend.run_step(&BackendStep {
+        sequences: vec![
+            ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![0],
+                    recurrent_state_pages: Vec::new(),
+                },
+                first_new_token_position: 0,
+                new_token_ids: vec![1],
+                readout: SequenceReadout::LastNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: Vec::new(),
+            },
+            ScheduledSequence {
+                sequence_slot: 1,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![1],
+                    recurrent_state_pages: Vec::new(),
+                },
+                first_new_token_position: 0,
+                new_token_ids: vec![2],
+                readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: Vec::new(),
+            },
+        ],
+    });
+    ensure(
+        matches!(
+            mixed_full_first,
+            Err(Qwen4CudaBackendError::InvalidStep { .. })
+        ),
+        "empty vocab mixed step must return InvalidStep",
+    )?;
+
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
+#[test]
+fn non_finite_logits_report_lowest_non_finite_token() -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let capacity = LoadedTinyQwen4Backend::tiny_capacity();
+    let nan_synth = SyntheticQwen4Checkpoint::build_with_mutation(
+        &dims,
+        Qwen4CheckpointPrecision::Bf16Reference,
+        19,
+        Some(&SyntheticTensorMutation::FillBf16Nan {
+            name: "lm_head.weight",
+        }),
+    )?;
+    let full_vocab = Arc::new(AllowedTokenIdSet::every_token_id_below(
+        dims.vocabulary_size,
+    ));
+    let mut nan_backend = Qwen4CudaBackend::load(
+        LoadedTinyQwen4Backend::open_kernels()?,
+        &nan_synth.checkpoint,
+        dims,
+        Qwen4CheckpointPrecision::Bf16Reference,
+        capacity,
+        full_vocab,
+    )?;
+    let nan_step = nan_backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: vec![3],
+            readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let nan_hit = nan_step
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.first(),
+        )
+        .ok_or("missing nan argmax output")?;
+    ensure_eq(
+        nan_hit,
+        &HighestLogit::NonFinite {
+            lowest_non_finite_token_id: 0,
+        },
+        "NaN lm_head must produce NonFinite at token 0",
+    )?;
+    LoadedTinyQwen4Backend::close_kernels(nan_backend.unload()?)?;
+    Ok(())
+}
+
+#[test]
+fn corrupt_ple_checkpoints_fail_cleanly_and_release_all_gpu_memory() -> TestResult {
+    let bf16 = Qwen4CheckpointPrecision::Bf16Reference;
+    let nvfp4 = Qwen4CheckpointPrecision::Nvfp4Mixed;
+    let cases: [(Qwen4CheckpointPrecision, SyntheticTensorMutation, &str); 8] = [
+        (
+            bf16,
+            SyntheticTensorMutation::Replace {
+                name: "model.language_model.layers.1.ple.ple_embedding.layer_multipliers",
+                shape: vec![3],
+                dtype: &U8Dtype,
+                bytes: vec![0, 1, 2],
+            },
+            "odd-length layer_multipliers",
+        ),
+        (
+            bf16,
+            SyntheticTensorMutation::Remove {
+                name: "model.language_model.layers.1.ple.ple_embedding.layer_multipliers",
+            },
+            "missing layer_multipliers",
+        ),
+        (
+            bf16,
+            SyntheticTensorMutation::Remove {
+                name: "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_0.weight",
+            },
+            "missing shard_0",
+        ),
+        (
+            bf16,
+            SyntheticTensorMutation::Replace {
+                name: "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_0.weight",
+                shape: Vec::new(),
+                dtype: &U8Dtype,
+                bytes: vec![0],
+            },
+            "scalar shard_0",
+        ),
+        (
+            bf16,
+            SyntheticTensorMutation::Remove {
+                name: "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_1.weight",
+            },
+            "missing BF16 shard_1",
+        ),
+        (
+            bf16,
+            SyntheticTensorMutation::Replace {
+                name: "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_1.weight",
+                shape: vec![3],
+                dtype: &U8Dtype,
+                bytes: vec![0, 1, 2],
+            },
+            "invalid BF16 shard_1 byte length",
+        ),
+        (
+            bf16,
+            SyntheticTensorMutation::TruncateTensorAfterValidation {
+                name: "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_1.weight",
+            },
+            "truncated BF16 shard_1",
+        ),
+        (
+            nvfp4,
+            SyntheticTensorMutation::Remove {
+                name: "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.weight_scale",
+            },
+            "missing nvfp4 PLE weight_scale",
+        ),
+    ];
+
+    for (precision, mutation, label) in &cases {
+        assert_load_fails_without_leak(*precision, mutation, label)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn corrupt_weight_checkpoints_fail_cleanly_and_release_all_gpu_memory() -> TestResult {
+    let bf16 = Qwen4CheckpointPrecision::Bf16Reference;
+    let nvfp4 = Qwen4CheckpointPrecision::Nvfp4Mixed;
+    let cases: [(Qwen4CheckpointPrecision, SyntheticTensorMutation, &str); 5] = [
+        (
+            bf16,
+            SyntheticTensorMutation::Replace {
+                name: "lm_head.weight",
+                shape: vec![2],
+                dtype: &U8Dtype,
+                bytes: vec![0, 1],
+            },
+            "mismatched lm_head byte length triggers rollback",
+        ),
+        (
+            bf16,
+            SyntheticTensorMutation::Remove {
+                name: "lm_head.weight",
+            },
+            "missing lm_head triggers rollback",
+        ),
+        (
+            bf16,
+            SyntheticTensorMutation::Replace {
+                name: "model.language_model.layers.0.linear_attn.conv1d.weight",
+                shape: vec![1],
+                dtype: &U8Dtype,
+                bytes: vec![0],
+            },
+            "odd-length bf16 conv1d triggers rollback",
+        ),
+        (
+            nvfp4,
+            SyntheticTensorMutation::Replace {
+                name: "model.language_model.layers.0.mlp.experts.0.gate_proj.input_scale",
+                shape: Vec::new(),
+                dtype: &F32Dtype,
+                bytes: 0.0_f32.to_le_bytes().to_vec(),
+            },
+            "non-positive nvfp4 input_scale triggers rollback",
+        ),
+        (
+            nvfp4,
+            SyntheticTensorMutation::Replace {
+                name: "model.language_model.layers.0.mlp.experts.0.gate_proj.weight",
+                shape: vec![2],
+                dtype: &U8Dtype,
+                bytes: vec![0, 1],
+            },
+            "mismatched nvfp4 expert weight triggers rollback",
+        ),
+    ];
+
+    for (precision, mutation, label) in &cases {
+        assert_load_fails_without_leak(*precision, mutation, label)?;
+    }
+    Ok(())
+}

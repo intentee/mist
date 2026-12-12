@@ -4,6 +4,7 @@ use std::ptr;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
@@ -58,6 +59,7 @@ impl GatedDeltaRuleKernels {
             .and_then(|()| {
                 self.launch_convolve_channels_and_derive_token_gates(
                     device,
+                    None,
                     convolve_channels_and_derive_token_gates,
                     planned,
                 )
@@ -83,13 +85,94 @@ impl GatedDeltaRuleKernels {
             .validate(fixed_shape)
             .and_then(|()| {
                 self.launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
-                    device, arguments, planned,
+                    device, None, arguments, planned,
                 )
             })
             .and_then(|()| {
                 LoadedCudaKernelFamily::await_kernel(device, planned.kernel)
                     .map_err(GatedDeltaRuleKernelsError::KernelNotRun)
             })
+    }
+
+    /// Validates and queues the round's delta-rule inputs on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`GatedDeltaRuleKernelsError`] of invalid arguments or of a kernel that cannot be launched.
+    pub fn enqueue_delta_rule_inputs_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: &DeriveDeltaRuleInputs,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
+        if arguments.each_sequence_has_one_new_token() {
+            let fixed_shape = arguments.fixed_launch_shape();
+            let planned = arguments.planned_launch(fixed_shape);
+
+            arguments.validate(fixed_shape).and_then(|()| {
+                self.launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
+                    device,
+                    Some(stream),
+                    arguments,
+                    planned,
+                )
+            })
+        } else {
+            let conv_shape = arguments.convolution_and_token_gates.fixed_launch_shape();
+            let conv_planned = arguments
+                .convolution_and_token_gates
+                .planned_launch(conv_shape);
+            let coeff_planned = arguments
+                .head_normalization_and_chunk_coefficients
+                .planned_launch(
+                    arguments
+                        .head_normalization_and_chunk_coefficients
+                        .fixed_launch_shape(),
+                );
+
+            arguments
+                .convolution_and_token_gates
+                .validate(conv_shape)
+                .and_then(|()| {
+                    arguments
+                        .head_normalization_and_chunk_coefficients
+                        .validate()
+                })
+                .and_then(|()| {
+                    self.launch_convolve_channels_and_derive_token_gates(
+                        device,
+                        Some(stream),
+                        &arguments.convolution_and_token_gates,
+                        conv_planned,
+                    )
+                })
+                .and_then(|()| {
+                    self.launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
+                        device,
+                        Some(stream),
+                        &arguments.head_normalization_and_chunk_coefficients,
+                        coeff_planned,
+                    )
+                })
+        }
+    }
+
+    /// Validates and queues a gated-delta-rule launch on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`GatedDeltaRuleKernelsError`] of invalid arguments or of a kernel that cannot be launched.
+    pub fn enqueue_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        launch: &GatedDeltaRuleLaunch,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
+        let planned = launch.planned_launch(launch.fixed_launch_shape());
+
+        launch
+            .validate()
+            .and_then(|()| self.launch_on_optional_stream(device, Some(stream), launch, planned))
     }
 
     /// # Errors
@@ -117,11 +200,7 @@ impl GatedDeltaRuleKernels {
         launch: &GatedDeltaRuleLaunch,
         planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
     ) -> Result<(), GatedDeltaRuleKernelsError> {
-        match *launch {
-            GatedDeltaRuleLaunch::GatedDeltaRuleHeads(arguments) => {
-                self.launch_gated_delta_rule_heads(device, &arguments, planned)
-            }
-        }
+        self.launch_on_optional_stream(device, None, launch, planned)
     }
 
     /// Queues the round's delta-rule inputs: the convolution with its gate derivation and then the chunk coefficients, or the one launch that derives all of them for one new token per sequence.
@@ -142,19 +221,21 @@ impl GatedDeltaRuleKernels {
             } => self
                 .launch_convolve_channels_and_derive_token_gates(
                     device,
+                    None,
                     &arguments.convolution_and_token_gates,
                     convolution_and_token_gates,
                 )
                 .and_then(|()| {
                     self.launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
                         device,
+                        None,
                         &arguments.head_normalization_and_chunk_coefficients,
                         head_normalization_and_chunk_coefficients,
                     )
                 }),
             DeltaRuleInputPlannedLaunches::OneNewTokenPerSequence(planned) => self
                 .launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
-                    device, arguments, planned,
+                    device, None, arguments, planned,
                 ),
         }
     }
@@ -176,6 +257,7 @@ impl GatedDeltaRuleKernels {
             .and_then(|()| {
                 self.launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
                     device,
+                    None,
                     normalize_delta_rule_heads_and_derive_chunk_coefficients,
                     planned,
                 )
@@ -198,6 +280,7 @@ impl GatedDeltaRuleKernels {
     fn launch_convolve_channels_and_derive_token_gates(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         &ConvolveChannelsAndDeriveTokenGates {
             convolution:
                 CausalConvolveChannels {
@@ -281,6 +364,7 @@ impl GatedDeltaRuleKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut inputs_pointer).cast(),
@@ -318,6 +402,7 @@ impl GatedDeltaRuleKernels {
     fn launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         &DeriveDeltaRuleInputs {
             convolution_and_token_gates:
                 ConvolveChannelsAndDeriveTokenGates {
@@ -398,6 +483,7 @@ impl GatedDeltaRuleKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut pointers
                 .iter_mut()
@@ -415,6 +501,7 @@ impl GatedDeltaRuleKernels {
     fn launch_gated_delta_rule_heads(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         &GatedDeltaRuleHeads {
             token_inputs:
                 DeltaRuleTokenInputs {
@@ -564,23 +651,25 @@ impl GatedDeltaRuleKernels {
 
         kernel_parameters.push((&raw mut outputs_pointer).cast());
 
-        self.launch_kernel(device, planned, &mut kernel_parameters)
+        self.launch_kernel(device, stream, planned, &mut kernel_parameters)
     }
 
     fn launch_kernel(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), GatedDeltaRuleKernelsError> {
         self.kernels
-            .launch(device, planned, kernel_parameters)
+            .launch_on_optional_stream(device, stream, planned, kernel_parameters)
             .map_err(GatedDeltaRuleKernelsError::KernelNotRun)
     }
 
     fn launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             query_columns:
                 TokenRowColumns {
@@ -699,6 +788,7 @@ impl GatedDeltaRuleKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
@@ -732,6 +822,20 @@ impl GatedDeltaRuleKernels {
                 ptr::from_mut(decays_since_chunk_start_pointer).cast(),
             ],
         )
+    }
+
+    fn launch_on_optional_stream(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        launch: &GatedDeltaRuleLaunch,
+        planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
+        match *launch {
+            GatedDeltaRuleLaunch::GatedDeltaRuleHeads(arguments) => {
+                self.launch_gated_delta_rule_heads(device, stream, &arguments, planned)
+            }
+        }
     }
 
     fn validate_then_launch_and_await(

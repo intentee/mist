@@ -8,9 +8,9 @@ use crate::qwen4_ple_buffer_argument::Qwen4PleBufferArgument;
 use crate::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PleSignedSqrtGate {
-    pub key_normed: CudaDeviceRegion,
-    pub query_normed: CudaDeviceRegion,
+pub struct SignedSqrtGate {
+    pub normed_keys: CudaDeviceRegion,
+    pub normed_queries: CudaDeviceRegion,
     pub value_rows: CudaDeviceRegion,
     pub stream_count: NonZeroU32,
     pub hidden_size: NonZeroU32,
@@ -18,11 +18,11 @@ pub struct PleSignedSqrtGate {
     pub gated_value_output: CudaDeviceRegion,
 }
 
-impl PleSignedSqrtGate {
+impl SignedSqrtGate {
     pub(crate) fn validate(&self) -> Result<u32, Qwen4PleKernelsError> {
         let &Self {
-            key_normed,
-            query_normed,
+            normed_keys,
+            normed_queries,
             value_rows,
             stream_count,
             hidden_size,
@@ -43,13 +43,13 @@ impl PleSignedSqrtGate {
 
         [
             BufferArgumentRequiredBytes {
-                argument: Qwen4PleBufferArgument::SignedSqrtGateKeyNormed,
-                allocation: key_normed,
+                argument: Qwen4PleBufferArgument::SignedSqrtGateNormedKeys,
+                allocation: normed_keys,
                 required_byte_count: stream_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: Qwen4PleBufferArgument::SignedSqrtGateQueryNormed,
-                allocation: query_normed,
+                argument: Qwen4PleBufferArgument::SignedSqrtGateNormedQueries,
+                allocation: normed_queries,
                 required_byte_count: stream_bytes,
             },
             BufferArgumentRequiredBytes {

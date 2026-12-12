@@ -45,6 +45,13 @@ unsafe extern "C" {
         byte_count: usize,
         stream: *mut c_void,
     ) -> c_uint;
+    #[link_name = "cuMemsetD8Async"]
+    fn cu_memset_d8_async(
+        device_pointer: u64,
+        value: u8,
+        byte_count: usize,
+        stream: *mut c_void,
+    ) -> c_uint;
     #[link_name = "cuStreamBeginCapture_v2"]
     fn cu_stream_begin_capture(stream: *mut c_void, mode: c_uint) -> c_uint;
     #[link_name = "cuStreamCreate"]
@@ -331,6 +338,27 @@ impl CudaStream {
             CudaStatus::result_of(
                 unsafe { cu_stream_wait_event(self.handle, event.raw_handle(), 0) },
                 CudaDriverError::StreamEventWaitNotEnqueued,
+            )
+        })
+    }
+
+    /// Queues an asynchronous zero-fill of `region` on this stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CudaDriverError`] when `device` cannot be made current or enqueuing the memset fails.
+    pub fn zero_memory_async(
+        &self,
+        device: &CudaDevice,
+        &CudaDeviceRegion {
+            device_pointer,
+            byte_count,
+        }: &CudaDeviceRegion,
+    ) -> Result<(), CudaDriverError> {
+        device.make_current().and_then(|()| {
+            CudaStatus::result_of(
+                unsafe { cu_memset_d8_async(device_pointer, 0, byte_count, self.handle) },
+                CudaDriverError::DeviceMemoryNotZeroed,
             )
         })
     }

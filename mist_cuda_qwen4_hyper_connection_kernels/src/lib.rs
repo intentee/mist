@@ -3,7 +3,7 @@ pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod expand_hyper_streams;
 #[cfg(feature = "cuda")]
-pub mod grouped_rms_norm_rows;
+pub mod grouped_zero_centered_rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod hyper_stream_inject;
 #[cfg(feature = "cuda")]
@@ -19,4 +19,4 @@ pub mod qwen4_hyper_connection_kernels_error;
 #[cfg(feature = "cuda")]
 pub mod qwen4_hyper_connection_launch;
 #[cfg(feature = "cuda")]
-pub mod scale_silu_rows;
+pub mod scale_then_silu_rows;

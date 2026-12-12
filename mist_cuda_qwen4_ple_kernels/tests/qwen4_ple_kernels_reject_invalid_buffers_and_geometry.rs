@@ -4,12 +4,12 @@ use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_qwen4_ple_kernels::dequantize_fp8_ngram_rows::DequantizeFp8NgramRows;
-use mist_cuda_qwen4_ple_kernels::ple_dilated_conv1d_silu_add::PleDilatedConv1dSiluAdd;
-use mist_cuda_qwen4_ple_kernels::ple_signed_sqrt_gate::PleSignedSqrtGate;
+use mist_cuda_qwen4_ple_kernels::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_buffer_argument::Qwen4PleBufferArgument;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels::Qwen4PleKernels;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_launch::Qwen4PleLaunch;
+use mist_cuda_qwen4_ple_kernels::signed_sqrt_gate::SignedSqrtGate;
 
 #[test]
 fn qwen4_ple_kernels_reject_undersized_buffers_overflow_and_bad_conv_geometry() {
@@ -25,8 +25,8 @@ fn qwen4_ple_kernels_reject_undersized_buffers_overflow_and_bad_conv_geometry() 
     for argument in [
         Qwen4PleBufferArgument::DequantizeFp8Bytes,
         Qwen4PleBufferArgument::DequantizeOutputRows,
-        Qwen4PleBufferArgument::SignedSqrtGateKeyNormed,
-        Qwen4PleBufferArgument::SignedSqrtGateQueryNormed,
+        Qwen4PleBufferArgument::SignedSqrtGateNormedKeys,
+        Qwen4PleBufferArgument::SignedSqrtGateNormedQueries,
         Qwen4PleBufferArgument::SignedSqrtGateValueRows,
         Qwen4PleBufferArgument::SignedSqrtGateOutputRows,
         Qwen4PleBufferArgument::DilatedConvInput,
@@ -36,7 +36,7 @@ fn qwen4_ple_kernels_reject_undersized_buffers_overflow_and_bad_conv_geometry() 
         Qwen4PleBufferArgument::DilatedConvSequenceSlots,
         Qwen4PleBufferArgument::DilatedConvSequenceTokenStarts,
         Qwen4PleBufferArgument::DilatedConvSequenceTokenCounts,
-        Qwen4PleBufferArgument::DilatedConvHiddenStatesIo,
+        Qwen4PleBufferArgument::DilatedConvResidualHiddenStates,
     ] {
         assert_ne!(argument.to_string(), "");
     }
@@ -45,20 +45,20 @@ fn qwen4_ple_kernels_reject_undersized_buffers_overflow_and_bad_conv_geometry() 
         Qwen4PleLaunch::DequantizeFp8NgramRows(DequantizeFp8NgramRows {
             fp8_bytes: *tiny,
             weight_scale: 1.0_f32,
-            ple_embed_dim: eight,
+            embedding_dim: eight,
             token_count: four,
             output_rows: *big,
         }),
-        Qwen4PleLaunch::PleSignedSqrtGate(PleSignedSqrtGate {
-            key_normed: *tiny,
-            query_normed: *big,
+        Qwen4PleLaunch::SignedSqrtGate(SignedSqrtGate {
+            normed_keys: *tiny,
+            normed_queries: *big,
             value_rows: *big,
             stream_count: four,
             hidden_size: eight,
             token_count: four,
             gated_value_output: *big,
         }),
-        Qwen4PleLaunch::PleDilatedConv1dSiluAdd(PleDilatedConv1dSiluAdd {
+        Qwen4PleLaunch::DilatedConv1dSiluAdd(DilatedConv1dSiluAdd {
             conv_input: *tiny,
             gated_value: *big,
             conv_weight: *big,
@@ -72,7 +72,7 @@ fn qwen4_ple_kernels_reject_undersized_buffers_overflow_and_bad_conv_geometry() 
             slot_count: one,
             sequence_count: one,
             total_token_count: four,
-            hidden_states_io: *big,
+            residual_hidden_states: *big,
         }),
     ] {
         assert!(matches!(
@@ -108,9 +108,9 @@ fn qwen4_ple_kernels_reject_overflow_and_bad_conv_geometry() {
         kernels.launch_on_stream(
             &device,
             &stream,
-            &Qwen4PleLaunch::PleSignedSqrtGate(PleSignedSqrtGate {
-                key_normed: *big,
-                query_normed: *big,
+            &Qwen4PleLaunch::SignedSqrtGate(SignedSqrtGate {
+                normed_keys: *big,
+                normed_queries: *big,
                 value_rows: *big,
                 stream_count: NonZeroU32::MAX,
                 hidden_size: eight,
@@ -125,7 +125,7 @@ fn qwen4_ple_kernels_reject_overflow_and_bad_conv_geometry() {
         kernels.launch_on_stream(
             &device,
             &stream,
-            &Qwen4PleLaunch::PleDilatedConv1dSiluAdd(PleDilatedConv1dSiluAdd {
+            &Qwen4PleLaunch::DilatedConv1dSiluAdd(DilatedConv1dSiluAdd {
                 conv_input: *big,
                 gated_value: *big,
                 conv_weight: *big,
@@ -139,7 +139,7 @@ fn qwen4_ple_kernels_reject_overflow_and_bad_conv_geometry() {
                 slot_count: one,
                 sequence_count: one,
                 total_token_count: four,
-                hidden_states_io: *big,
+                residual_hidden_states: *big,
             }),
             DependentLaunch::AtCompletion,
         ),

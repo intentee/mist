@@ -4,6 +4,7 @@ use std::ptr;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
@@ -48,6 +49,25 @@ impl RoutedExpertsKernels {
         )
     }
 
+    /// Validates and queues a routed-experts launch on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`RoutedExpertsKernelsError`] of invalid arguments or of a kernel that cannot be launched.
+    pub fn enqueue_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        launch: &RoutedExpertsLaunch,
+    ) -> Result<(), RoutedExpertsKernelsError> {
+        let fixed_shape = launch.fixed_launch_shape();
+        let planned = launch.planned_launch(fixed_shape);
+
+        launch
+            .validate(fixed_shape)
+            .and_then(|()| self.launch_on_optional_stream(device, Some(stream), launch, planned))
+    }
+
     /// # Errors
     ///
     /// Returns the [`RoutedExpertsKernelsError`] of routing past the kernels' limits, of a buffer too small for its assignments or expert tiles, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
@@ -73,23 +93,7 @@ impl RoutedExpertsKernels {
         launch: &RoutedExpertsLaunch,
         planned: PlannedKernelLaunch<RoutedExpertsKernel>,
     ) -> Result<(), RoutedExpertsKernelsError> {
-        match *launch {
-            RoutedExpertsLaunch::CombineExpertOutputs(arguments) => {
-                self.launch_combine_expert_outputs(device, arguments, planned)
-            }
-            RoutedExpertsLaunch::GroupExpertAssignments(arguments) => {
-                self.launch_group_expert_assignments(device, arguments, planned)
-            }
-            RoutedExpertsLaunch::Nvfp4ExpertLinearRows(arguments) => {
-                self.launch_nvfp4_expert_linear_rows(device, arguments, planned)
-            }
-            RoutedExpertsLaunch::RouteTokens(arguments) => {
-                self.launch_route_tokens(device, arguments, planned)
-            }
-            RoutedExpertsLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
-                self.launch_swiglu_and_quantize_nvfp4_grouped_rows(device, arguments, planned)
-            }
-        }
+        self.launch_on_optional_stream(device, None, launch, planned)
     }
 
     /// # Errors
@@ -145,6 +149,7 @@ impl RoutedExpertsKernels {
     fn launch_combine_expert_outputs(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         CombineExpertOutputs {
             token_expert_routing_weights,
             assignment_grouped_row_indices,
@@ -167,6 +172,7 @@ impl RoutedExpertsKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut token_expert_routing_weights_pointer).cast(),
@@ -183,6 +189,7 @@ impl RoutedExpertsKernels {
     fn launch_group_expert_assignments(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         GroupExpertAssignments {
             token_experts,
             routing:
@@ -217,6 +224,7 @@ impl RoutedExpertsKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut token_experts_pointer).cast(),
@@ -236,17 +244,19 @@ impl RoutedExpertsKernels {
     fn launch_kernel(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         planned: PlannedKernelLaunch<RoutedExpertsKernel>,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), RoutedExpertsKernelsError> {
         self.kernels
-            .launch(device, planned, kernel_parameters)
+            .launch_on_optional_stream(device, stream, planned, kernel_parameters)
             .map_err(RoutedExpertsKernelsError::KernelNotRun)
     }
 
     fn launch_nvfp4_expert_linear_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         Nvfp4ExpertLinearRows {
             input_rows,
             weights:
@@ -297,6 +307,7 @@ impl RoutedExpertsKernels {
         match input_rows {
             Nvfp4ExpertInputRows::GroupedRows(_) => self.launch_kernel(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut packed_input_rows_pointer).cast(),
@@ -323,6 +334,7 @@ impl RoutedExpertsKernels {
 
                 self.launch_kernel(
                     device,
+                    stream,
                     planned,
                     &mut [
                         (&raw mut packed_input_rows_pointer).cast(),
@@ -345,9 +357,35 @@ impl RoutedExpertsKernels {
         }
     }
 
+    fn launch_on_optional_stream(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        launch: &RoutedExpertsLaunch,
+        planned: PlannedKernelLaunch<RoutedExpertsKernel>,
+    ) -> Result<(), RoutedExpertsKernelsError> {
+        match *launch {
+            RoutedExpertsLaunch::CombineExpertOutputs(arguments) => {
+                self.launch_combine_expert_outputs(device, stream, arguments, planned)
+            }
+            RoutedExpertsLaunch::GroupExpertAssignments(arguments) => {
+                self.launch_group_expert_assignments(device, stream, arguments, planned)
+            }
+            RoutedExpertsLaunch::Nvfp4ExpertLinearRows(arguments) => {
+                self.launch_nvfp4_expert_linear_rows(device, stream, arguments, planned)
+            }
+            RoutedExpertsLaunch::RouteTokens(arguments) => {
+                self.launch_route_tokens(device, stream, arguments, planned)
+            }
+            RoutedExpertsLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments) => self
+                .launch_swiglu_and_quantize_nvfp4_grouped_rows(device, stream, arguments, planned),
+        }
+    }
+
     fn launch_route_tokens(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         RouteTokens {
             router_logits:
                 TokenRowColumns {
@@ -392,6 +430,7 @@ impl RoutedExpertsKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut router_logits_pointer).cast(),
@@ -412,6 +451,7 @@ impl RoutedExpertsKernels {
     fn launch_swiglu_and_quantize_nvfp4_grouped_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         SwigluAndQuantizeNvfp4GroupedRows {
             gate,
             up,
@@ -461,6 +501,7 @@ impl RoutedExpertsKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut gate_rows_pointer).cast(),

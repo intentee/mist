@@ -62,7 +62,7 @@ pub const LINEAR_ATTENTION_VALUE_HEAD_COUNT: u32 = 32;
 pub const LINEAR_ATTENTION_VALUE_HEAD_DIM: u32 = 128;
 
 /// Gated delta-net causal depthwise convolution kernel width.
-pub const LINEAR_ATTENTION_CONV_KERNEL_DIM: u32 = 4;
+pub const LINEAR_ATTENTION_CONV_KERNEL_SIZE: u32 = 4;
 
 /// Sparse full-attention query head count.
 pub const FULL_ATTENTION_QUERY_HEAD_COUNT: u32 = 16;
@@ -74,16 +74,16 @@ pub const FULL_ATTENTION_KEY_VALUE_HEAD_COUNT: u32 = 2;
 pub const FULL_ATTENTION_HEAD_DIM: u32 = 256;
 
 /// Rotated dimensions per full-attention head (`partial_rotary_factor = 0.25`).
-pub const FULL_ATTENTION_ROTATED_DIMENSIONS: u32 = 64;
+pub const FULL_ATTENTION_ROTARY_DIM: u32 = 64;
 
 /// Rotary position embedding base frequency (`rope_theta`).
 pub const ROPE_THETA: f64 = 10_000_000.0;
 
 /// Qwen Sparse Attention indexer query head count.
-pub const INDEXER_HEAD_COUNT: u32 = 4;
+pub const INDEXER_QUERY_HEAD_COUNT: u32 = 4;
 
-/// Qwen Sparse Attention indexer key/value head count.
-pub const INDEXER_KEY_VALUE_HEAD_COUNT: u32 = 1;
+/// Qwen Sparse Attention indexer key head count.
+pub const INDEXER_KEY_HEAD_COUNT: u32 = 1;
 
 /// Qwen Sparse Attention indexer head dimension.
 pub const INDEXER_HEAD_DIM: u32 = 128;
@@ -110,10 +110,10 @@ pub const SHARED_EXPERT_INTERMEDIATE_SIZE: u32 = 512;
 pub const PLE_LAYER_INDEX: u32 = 1;
 
 /// Maximum n-gram order for PLE (bigrams and trigrams).
-pub const PLE_NGRAM_SIZE: u32 = 3;
+pub const PLE_MAX_NGRAM_ORDER: u32 = 3;
 
 /// Hash heads per n-gram order (8 bigram + 8 trigram = 16 lookups per token).
-pub const PLE_HEADS_PER_NGRAM: u32 = 8;
+pub const PLE_NGRAM_HEADS_PER_ORDER: u32 = 8;
 
 /// Base prime table size for PLE n-gram hashing.
 pub const PLE_NGRAM_VOCAB_BASE: u64 = 10_000_000;
@@ -145,8 +145,8 @@ pub const PLE_NGRAM_ROWS_PER_SHARD: u64 = 1_250_028;
 /// Total rows across all 128 PLE n-gram table shards (padded to a multiple of 512).
 pub const PLE_NGRAM_TOTAL_ROWS: u64 = 160_003_584;
 
-/// Canonical SplitMix64-derived n-gram hash multipliers stored in the Qwen4-35B-A3B checkpoint.
-pub const PLE_LAYER_MULTIPLIERS: [i64; 3] =
+/// Canonical SplitMix64-derived n-gram token hash multipliers stored in the Qwen4-35B-A3B checkpoint.
+pub const PLE_NGRAM_TOKEN_MULTIPLIERS: [i64; 3] =
     [23_703_573_157_769, 20_109_073_645_365, 8_052_911_324_071];
 
 /// Canonical per-head base row offsets in the Qwen4-35B-A3B PLE n-gram table.

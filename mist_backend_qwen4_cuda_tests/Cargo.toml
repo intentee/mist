@@ -1,0 +1,66 @@
+[package]
+name = "mist_backend_qwen4_cuda_tests"
+autotests = false
+edition.workspace = true
+publish = false
+version.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[features]
+cuda = [
+  "dep:mist_allowed_token_id_set",
+  "dep:mist_backend_qwen4_cuda",
+  "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_kernel_families",
+  "dep:mist_dtype",
+  "dep:mist_dtype_bf16",
+  "dep:mist_dtype_f32",
+  "dep:mist_dtype_f8_e4m3",
+  "dep:mist_dtype_i64",
+  "dep:mist_dtype_u8",
+  "dep:mist_qwen4_checkpoint_schema",
+  "dep:mist_safetensors_checkpoint",
+  "dep:mist_safetensors_shard_writer",
+  "dep:mist_split_mix64",
+  "dep:mist_tensor_schema",
+  "dep:tempfile",
+  "dep:thiserror",
+  "mist_backend_qwen4_cuda/cuda",
+  "mist_cuda_driver_api/cuda",
+  "mist_cuda_kernel_families/cuda",
+]
+
+[dependencies]
+mist_allowed_token_id_set = { workspace = true, optional = true }
+mist_backend_qwen4_cuda = { workspace = true, optional = true }
+mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
+mist_dtype = { workspace = true, optional = true }
+mist_dtype_bf16 = { workspace = true, optional = true }
+mist_dtype_f32 = { workspace = true, optional = true }
+mist_dtype_f8_e4m3 = { workspace = true, optional = true }
+mist_dtype_i64 = { workspace = true, optional = true }
+mist_dtype_u8 = { workspace = true, optional = true }
+mist_qwen4_checkpoint_schema = { workspace = true, optional = true }
+mist_safetensors_checkpoint = { workspace = true, optional = true }
+mist_safetensors_shard_writer = { workspace = true, optional = true }
+mist_split_mix64 = { workspace = true, optional = true }
+mist_tensor_schema = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[dev-dependencies]
+mist_backend = { workspace = true }
+mist_token_sampler = { workspace = true }
+
+[[test]]
+name = "qwen4_cuda_backend"
+path = "tests/qwen4_cuda_backend.rs"
+required-features = ["cuda"]

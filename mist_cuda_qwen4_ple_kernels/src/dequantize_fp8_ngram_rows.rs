@@ -11,7 +11,7 @@ use crate::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 pub struct DequantizeFp8NgramRows {
     pub fp8_bytes: CudaDeviceRegion,
     pub weight_scale: f32,
-    pub ple_embed_dim: NonZeroU32,
+    pub embedding_dim: NonZeroU32,
     pub token_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
 }
@@ -20,7 +20,7 @@ impl DequantizeFp8NgramRows {
     pub(crate) fn validate(&self) -> Result<(), Qwen4PleKernelsError> {
         let &Self {
             fp8_bytes,
-            ple_embed_dim,
+            embedding_dim,
             token_count,
             output_rows,
             ..
@@ -31,7 +31,7 @@ impl DequantizeFp8NgramRows {
                 argument: Qwen4PleBufferArgument::DequantizeFp8Bytes,
                 allocation: fp8_bytes,
                 required_byte_count: checked_region_byte_count(
-                    &[token_count.get(), ple_embed_dim.get()],
+                    &[token_count.get(), embedding_dim.get()],
                     size_of::<u8>(),
                 ),
             },
@@ -39,7 +39,7 @@ impl DequantizeFp8NgramRows {
                 argument: Qwen4PleBufferArgument::DequantizeOutputRows,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
-                    &[token_count.get(), ple_embed_dim.get()],
+                    &[token_count.get(), embedding_dim.get()],
                     size_of::<u16>(),
                 ),
             },

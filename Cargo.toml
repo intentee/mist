@@ -8,6 +8,8 @@ members = [
   "mist_backend",
   "mist_backend_cuda",
   "mist_backend_cuda_tests",
+  "mist_backend_qwen4_cuda",
+  "mist_backend_qwen4_cuda_tests",
   "mist_backend_reference",
   "mist_batch_dimension_expressions",
   "mist_chat_output_splitter",
@@ -46,6 +48,7 @@ members = [
   "mist_cuda_projection_tile_shapes",
   "mist_cuda_quantized_activation_row_formats",
   "mist_cuda_qwen4_hyper_connection_kernels",
+  "mist_cuda_qwen4_moe_kernels",
   "mist_cuda_qwen4_ple_kernels",
   "mist_cuda_qwen4_sparse_attention_kernels",
   "mist_cuda_routed_experts_kernels",
@@ -159,6 +162,7 @@ mist_argmax_slice_reduction = { path = "mist_argmax_slice_reduction" }
 mist_attention_query_tile = { path = "mist_attention_query_tile" }
 mist_backend = { path = "mist_backend" }
 mist_backend_cuda = { path = "mist_backend_cuda" }
+mist_backend_qwen4_cuda = { path = "mist_backend_qwen4_cuda" }
 mist_backend_reference = { path = "mist_backend_reference" }
 mist_batch_dimension_expressions = { path = "mist_batch_dimension_expressions" }
 mist_chat_output_splitter = { path = "mist_chat_output_splitter" }
@@ -191,6 +195,7 @@ mist_cuda_projection_tile_headers = { path = "mist_cuda_projection_tile_headers"
 mist_cuda_projection_tile_shapes = { path = "mist_cuda_projection_tile_shapes" }
 mist_cuda_quantized_activation_row_formats = { path = "mist_cuda_quantized_activation_row_formats" }
 mist_cuda_qwen4_hyper_connection_kernels = { path = "mist_cuda_qwen4_hyper_connection_kernels" }
+mist_cuda_qwen4_moe_kernels = { path = "mist_cuda_qwen4_moe_kernels" }
 mist_cuda_qwen4_ple_kernels = { path = "mist_cuda_qwen4_ple_kernels" }
 mist_cuda_qwen4_sparse_attention_kernels = { path = "mist_cuda_qwen4_sparse_attention_kernels" }
 mist_cuda_routed_experts_kernels = { path = "mist_cuda_routed_experts_kernels" }
@@ -244,6 +249,7 @@ mist_output_validator_json_schema = { path = "mist_output_validator_json_schema"
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }
 mist_qwen4_checkpoint_schema = { path = "mist_qwen4_checkpoint_schema" }
+mist_qwen4_host_ngram_table = { path = "mist_qwen4_host_ngram_table" }
 mist_qwen4_ngram_hash = { path = "mist_qwen4_ngram_hash" }
 mist_resolved_checkpoint_files = { path = "mist_resolved_checkpoint_files" }
 mist_rotary_inverse_frequencies = { path = "mist_rotary_inverse_frequencies" }
@@ -323,6 +329,7 @@ unwrap_used = "deny"
 [workspace.metadata.heisenberg]
 test_crates = [
   "mist_backend_cuda_tests",
+  "mist_backend_qwen4_cuda_tests",
   "mist_backend_reference",
   "mist_cuda_arena_layout_tests",
   "mist_cuda_compilation_database_printer",

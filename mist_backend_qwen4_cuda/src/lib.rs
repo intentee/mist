@@ -1,0 +1,62 @@
+#[cfg(feature = "cuda")]
+mod arena_builder;
+#[cfg(feature = "cuda")]
+mod arena_carver;
+#[cfg(feature = "cuda")]
+mod arena_slice_plan;
+#[cfg(feature = "cuda")]
+mod attention_layer_weights;
+#[cfg(feature = "cuda")]
+mod decoder_layer_weights;
+#[cfg(feature = "cuda")]
+mod forward_context;
+#[cfg(feature = "cuda")]
+mod gdn_layer_fragment_offsets;
+#[cfg(feature = "cuda")]
+mod gdn_layer_weights;
+#[cfg(feature = "cuda")]
+mod hyper_connection_mix_weights;
+#[cfg(feature = "cuda")]
+mod hyper_connection_weights;
+#[cfg(feature = "cuda")]
+mod moe_layer_weights;
+#[cfg(feature = "cuda")]
+mod ple_layer_weights;
+#[cfg(feature = "cuda")]
+mod prepared_round;
+#[cfg(feature = "cuda")]
+mod prepared_step_rounds;
+#[cfg(feature = "cuda")]
+mod qsa_layer_kv_pages;
+#[cfg(feature = "cuda")]
+mod qsa_layer_weights;
+#[cfg(feature = "cuda")]
+pub mod qwen4_backend_capacity;
+#[cfg(feature = "cuda")]
+pub mod qwen4_cuda_backend;
+#[cfg(feature = "cuda")]
+pub mod qwen4_cuda_backend_error;
+#[cfg(feature = "cuda")]
+mod qwen4_device_pools;
+#[cfg(feature = "cuda")]
+mod qwen4_device_weights;
+#[cfg(feature = "cuda")]
+mod qwen4_host_ple_table;
+#[cfg(feature = "cuda")]
+pub mod qwen4_model_dimensions;
+#[cfg(feature = "cuda")]
+mod readout_destination;
+#[cfg(feature = "cuda")]
+mod round_readout_kind;
+#[cfg(feature = "cuda")]
+mod routed_expert_weights;
+#[cfg(feature = "cuda")]
+mod slot_preparation;
+#[cfg(feature = "cuda")]
+mod slot_resident_state;
+#[cfg(feature = "cuda")]
+mod snapshot_save_op;
+#[cfg(feature = "cuda")]
+mod step_metadata_device_regions;
+#[cfg(feature = "cuda")]
+mod step_workspace_regions;

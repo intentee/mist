@@ -1,9 +1,9 @@
 use mist_qwen4_checkpoint_schema::constants::END_OF_TEXT_TOKEN_ID;
-use mist_qwen4_checkpoint_schema::constants::PLE_HEADS_PER_NGRAM;
-use mist_qwen4_checkpoint_schema::constants::PLE_LAYER_MULTIPLIERS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_OFFSETS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_VOCAB_SIZES;
+use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEADS_PER_ORDER;
+use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_TOKEN_MULTIPLIERS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_TOTAL_ROWS;
 
 use crate::qwen4_ngram_hash_error::Qwen4NgramHashError;
@@ -11,7 +11,7 @@ use crate::qwen4_ngram_hash_error::Qwen4NgramHashError;
 /// Validated multiplicative-XOR bigram/trigram suffix hashing parameters for Qwen4 PLE.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qwen4NgramHashParameters {
-    pub layer_multipliers: [i64; 3],
+    pub ngram_token_multipliers: [i64; 3],
     pub head_offsets: [i64; PLE_NGRAM_HEAD_COUNT],
     pub head_vocab_sizes: [i64; PLE_NGRAM_HEAD_COUNT],
     pub eos_token_id: u32,
@@ -25,17 +25,17 @@ impl Qwen4NgramHashParameters {
     ///
     /// Returns [`Qwen4NgramHashError`] when lengths, signs, cumulative head offsets, or total row capacity are invalid.
     pub fn from_checkpoint_buffers(
-        layer_multipliers: &[i64],
+        ngram_token_multipliers: &[i64],
         head_offsets: &[i64],
         head_vocab_sizes: &[i64],
         eos_token_id: u32,
         total_row_count: u64,
     ) -> Result<Self, Qwen4NgramHashError> {
-        let multipliers: [i64; 3] = layer_multipliers.try_into().map_err(|_| {
+        let multipliers: [i64; 3] = ngram_token_multipliers.try_into().map_err(|_| {
             Qwen4NgramHashError::BufferLengthMismatch {
                 name: "layer_multipliers",
                 expected: 3,
-                actual: layer_multipliers.len(),
+                actual: ngram_token_multipliers.len(),
             }
         })?;
         let offsets: [i64; PLE_NGRAM_HEAD_COUNT] =
@@ -92,7 +92,7 @@ impl Qwen4NgramHashParameters {
         }
 
         Ok(Self {
-            layer_multipliers: multipliers,
+            ngram_token_multipliers: multipliers,
             head_offsets: offsets,
             head_vocab_sizes: vocab_sizes,
             eos_token_id,
@@ -104,7 +104,7 @@ impl Qwen4NgramHashParameters {
     #[must_use]
     pub const fn qwen4_35b_a3b() -> Self {
         Self {
-            layer_multipliers: PLE_LAYER_MULTIPLIERS,
+            ngram_token_multipliers: PLE_NGRAM_TOKEN_MULTIPLIERS,
             head_offsets: PLE_NGRAM_HEAD_OFFSETS,
             head_vocab_sizes: PLE_NGRAM_HEAD_VOCAB_SIZES,
             eos_token_id: END_OF_TEXT_TOKEN_ID,
@@ -113,8 +113,8 @@ impl Qwen4NgramHashParameters {
     }
 
     /// Computes the 16 PLE n-gram row indices per token in `new_tokens` given the sequence's
-    /// preceding two tokens `[previous_two_tokens[0], previous_two_tokens[1]]`, writing directly
-    /// into `output_row_ids` and returning the updated trailing two-token context.
+    /// preceding two tokens `[token_t_minus_2, token_t_minus_1]`, writing directly into
+    /// `output_row_ids` and returning the updated trailing two-token context.
     ///
     /// At sequence start, callers pass `[self.eos_token_id, self.eos_token_id]`.
     ///
@@ -123,7 +123,7 @@ impl Qwen4NgramHashParameters {
     /// Returns [`Qwen4NgramHashError::OutputLengthMismatch`] when `output_row_ids.len() != new_tokens.len()`.
     pub fn hash_sequence_tokens(
         &self,
-        [mut previous_two, mut previous_one]: [u32; 2],
+        preceding_two_tokens: [u32; 2],
         new_tokens: &[u32],
         output_row_ids: &mut [[u64; PLE_NGRAM_HEAD_COUNT]],
     ) -> Result<[u32; 2], Qwen4NgramHashError> {
@@ -134,18 +134,19 @@ impl Qwen4NgramHashParameters {
             });
         }
 
-        let [multiplier_zero, multiplier_one, multiplier_two] = self.layer_multipliers;
-        let bigram_head_count = usize::try_from(PLE_HEADS_PER_NGRAM).unwrap_or(0);
+        let [mut token_minus_two, mut token_minus_one] = preceding_two_tokens;
+        let [multiplier_zero, multiplier_one, multiplier_two] = self.ngram_token_multipliers;
+        let bigram_head_count = usize::try_from(PLE_NGRAM_HEADS_PER_ORDER).unwrap_or(0);
 
         for (&current_token, destination_row_ids) in
             new_tokens.iter().zip(output_row_ids.iter_mut())
         {
             let shift_zero = i64::from(current_token);
-            let shift_one = i64::from(previous_one);
-            let shift_two = i64::from(if previous_one == self.eos_token_id {
+            let shift_one = i64::from(token_minus_one);
+            let shift_two = i64::from(if token_minus_one == self.eos_token_id {
                 self.eos_token_id
             } else {
-                previous_two
+                token_minus_two
             });
             let mixed_bigram =
                 shift_zero.wrapping_mul(multiplier_zero) ^ shift_one.wrapping_mul(multiplier_one);
@@ -169,11 +170,11 @@ impl Qwen4NgramHashParameters {
                 *destination_row = u64::try_from(global_row_index).unwrap_or(0);
             }
 
-            previous_two = previous_one;
-            previous_one = current_token;
+            token_minus_two = token_minus_one;
+            token_minus_one = current_token;
         }
 
-        Ok([previous_two, previous_one])
+        Ok([token_minus_two, token_minus_one])
     }
 
     /// Verifies that these parameters match the canonical Qwen4-35B-A3B checkpoint buffers.

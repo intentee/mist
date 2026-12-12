@@ -9,12 +9,12 @@ use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernel_families_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernel_families_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_qwen4_hyper_connection_kernels::expand_hyper_streams::ExpandHyperStreams;
-use mist_cuda_qwen4_hyper_connection_kernels::grouped_rms_norm_rows::GroupedRmsNormRows;
+use mist_cuda_qwen4_hyper_connection_kernels::grouped_zero_centered_rms_norm_rows::GroupedZeroCenteredRmsNormRows;
 use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_inject::HyperStreamInject;
 use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_mix::HyperStreamMix;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels::Qwen4HyperConnectionKernels;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_launch::Qwen4HyperConnectionLaunch;
-use mist_cuda_qwen4_hyper_connection_kernels::scale_silu_rows::ScaleSiluRows;
+use mist_cuda_qwen4_hyper_connection_kernels::scale_then_silu_rows::ScaleThenSiluRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_f64_vector_math::sigmoid::sigmoid;
@@ -141,15 +141,17 @@ fn run_expand_and_norm(
     kernels.launch_on_stream(
         device,
         stream,
-        &Qwen4HyperConnectionLaunch::GroupedRmsNormRows(GroupedRmsNormRows {
-            input_rows: *expanded_dev,
-            weight: *weight,
-            epsilon: 1e-6_f64,
-            group_count: streams,
-            group_size: hidden,
-            token_count: tokens,
-            output_rows: *normed_dev,
-        }),
+        &Qwen4HyperConnectionLaunch::GroupedZeroCenteredRmsNormRows(
+            GroupedZeroCenteredRmsNormRows {
+                input_rows: *expanded_dev,
+                unit_offset_weight: *weight,
+                epsilon: 1e-6_f64,
+                group_count: streams,
+                group_size: hidden,
+                token_count: tokens,
+                output_rows: *normed_dev,
+            },
+        ),
         DependentLaunch::AtCompletion,
     )?;
     stream.synchronize(device)?;
@@ -274,7 +276,7 @@ fn scale_silu_stream_mix_and_stream_inject_match_f64_reference() {
     let hyper_out_dev = mem.allocated(64 * 2).unwrap();
 
     for launch in [
-        Qwen4HyperConnectionLaunch::ScaleSiluRows(ScaleSiluRows {
+        Qwen4HyperConnectionLaunch::ScaleThenSiluRows(ScaleThenSiluRows {
             input_rows: *down_dev,
             scale_factor: 0.25_f32,
             column_count: hidden,
@@ -290,13 +292,13 @@ fn scale_silu_stream_mix_and_stream_inject_match_f64_reference() {
             mixed_output: *mixed_dev,
         }),
         Qwen4HyperConnectionLaunch::HyperStreamInject(HyperStreamInject {
-            hyper_input: *normed_dev,
+            input_streams: *normed_dev,
             block_output: *mixed_dev,
             inject_logits: *inject_logits_dev,
             stream_count: streams,
             hidden_size: hidden,
             token_count: tokens,
-            hyper_output: *hyper_out_dev,
+            output_streams: *hyper_out_dev,
         }),
     ] {
         kernels

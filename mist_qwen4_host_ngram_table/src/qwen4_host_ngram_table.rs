@@ -57,7 +57,7 @@ impl Qwen4HostNgramTable {
         max_tokens_per_step: NonZeroUsize,
     ) -> Result<Self, Qwen4HostNgramTableError> {
         if shard_tensor_names.is_empty() {
-            return Err(Qwen4HostNgramTableError::NoShardsDeclared);
+            return Err(Qwen4HostNgramTableError::EmptyShardList);
         }
 
         let weight_scale = Self::read_weight_scale(checkpoint, weight_scale_tensor_name)?;
@@ -106,18 +106,18 @@ impl Qwen4HostNgramTable {
     }
 
     /// Gathers all `token_row_ids.len() * 16` FP8 rows in parallel across CPU cores into the
-    /// active double-buffered pinned staging slot, queues an asynchronous H2D copy on
-    /// `transfer_stream`, and records `ple_ready_event`.
+    /// active double-buffered pinned staging slot, queues an asynchronous host-to-device copy on
+    /// `transfer_stream`, and records `transfer_complete_event`.
     ///
     /// # Errors
     ///
     /// Returns [`Qwen4HostNgramTableError`] when `token_row_ids.len()` exceeds staging capacity,
     /// any row index is out of bounds, or the CUDA async copy / event record fails.
-    pub fn gather_and_enqueue_h2d(
+    pub fn gather_and_enqueue_host_to_device(
         &mut self,
         device: &CudaDevice,
         transfer_stream: &CudaStream,
-        ple_ready_event: &CudaEvent,
+        transfer_complete_event: &CudaEvent,
         destination_device_region: &CudaDeviceRegion,
         token_row_ids: &[[u64; PLE_NGRAM_HEAD_COUNT]],
     ) -> Result<(), Qwen4HostNgramTableError> {
@@ -175,7 +175,7 @@ impl Qwen4HostNgramTable {
                 0,
                 transfer_bytes,
             )
-            .and_then(|()| transfer_stream.record_event(device, ple_ready_event))
+            .and_then(|()| transfer_stream.record_event(device, transfer_complete_event))
             .map_err(Qwen4HostNgramTableError::CudaDriver)
     }
 
@@ -259,7 +259,7 @@ impl Qwen4HostNgramTable {
             .iter()
             .map(|name| {
                 checkpoint.tensor(name).map_err(|source| {
-                    Qwen4HostNgramTableError::CheckpointTensorNotReadable {
+                    Qwen4HostNgramTableError::CheckpointTensorUnreadable {
                         name: name.clone(),
                         source,
                     }
@@ -333,13 +333,13 @@ impl Qwen4HostNgramTable {
         let tensor = checkpoint
             .tensor(weight_scale_tensor_name)
             .map_err(
-                |source| Qwen4HostNgramTableError::CheckpointTensorNotReadable {
+                |source| Qwen4HostNgramTableError::CheckpointTensorUnreadable {
                     name: weight_scale_tensor_name.to_owned(),
                     source,
                 },
             )?;
         let raw_bytes = tensor.read_bytes().map_err(|source| {
-            Qwen4HostNgramTableError::CheckpointTensorNotReadable {
+            Qwen4HostNgramTableError::CheckpointTensorUnreadable {
                 name: weight_scale_tensor_name.to_owned(),
                 source,
             }
@@ -370,7 +370,7 @@ impl Qwen4HostNgramTable {
             remaining_destination = rest;
 
             tensor.read_exact_into(shard_slice).map_err(|source| {
-                Qwen4HostNgramTableError::CheckpointTensorNotReadable {
+                Qwen4HostNgramTableError::CheckpointTensorUnreadable {
                     name: tensor.schema_entry.name.clone(),
                     source,
                 }

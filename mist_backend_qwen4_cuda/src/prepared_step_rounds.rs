@@ -1,0 +1,706 @@
+use std::collections::BTreeSet;
+use std::num::NonZeroU32;
+
+use mist_backend::backend_step::BackendStep;
+use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
+use mist_backend::recurrent_state_source::RecurrentStateSource;
+use mist_backend::scheduled_sequence::ScheduledSequence;
+use mist_backend::sequence_pages_source::SequencePagesSource;
+use mist_backend::sequence_readout::SequenceReadout;
+use mist_cuda_gated_delta_rule_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
+use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
+use mist_qwen4_ngram_hash::qwen4_ngram_hash_parameters::Qwen4NgramHashParameters;
+
+use crate::prepared_round::PreparedRound;
+use crate::qwen4_backend_capacity::Qwen4BackendCapacity;
+use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
+use crate::readout_destination::ReadoutDestination;
+use crate::round_readout_kind::RoundReadoutKind;
+use crate::slot_preparation::SlotPreparation;
+use crate::slot_resident_state::SlotResidentState;
+use crate::snapshot_save_op::SnapshotSaveOp;
+
+fn resolve_snapshot_slot(
+    snapshot_kv_pages: &[u32],
+    &Qwen4BackendCapacity {
+        recurrent_state_snapshot_slot_count,
+        recurrent_state_slot_count,
+        ..
+    }: &Qwen4BackendCapacity,
+) -> Result<ResolvedSnapshotSlot, Qwen4CudaBackendError> {
+    snapshot_kv_pages
+        .first()
+        .copied()
+        .ok_or(Qwen4CudaBackendError::InvalidStep {
+            reason: "snapshot reference must identify a snapshot slot",
+        })
+        .and_then(|snapshot_id| {
+            (snapshot_id < recurrent_state_snapshot_slot_count)
+                .then_some(snapshot_id)
+                .ok_or(Qwen4CudaBackendError::InvalidStep {
+                    reason: "snapshot slot index exceeds recurrent_state_snapshot_slot_count",
+                })
+        })
+        .and_then(|snapshot_id| {
+            recurrent_state_slot_count
+                .get()
+                .checked_add(snapshot_id)
+                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                .map(|physical_slot| ResolvedSnapshotSlot {
+                    snapshot_index: snapshot_id as usize,
+                    physical_slot,
+                })
+        })
+}
+
+fn validate_and_prepare_slot(
+    ScheduledSequence {
+        sequence_slot,
+        pages_source,
+        first_new_token_position,
+        new_token_ids,
+        recurrent_state_source,
+        ..
+    }: &ScheduledSequence,
+    &Qwen4ModelDimensions {
+        vocabulary_size,
+        eos_token_id,
+        ..
+    }: &Qwen4ModelDimensions,
+    capacity: &Qwen4BackendCapacity,
+    slot_states: &mut [SlotResidentState],
+    snapshot_prev_two: &[[u32; 2]],
+) -> Result<ValidatedSequenceSlot, Qwen4CudaBackendError> {
+    let slot_idx = usize::try_from(*sequence_slot).unwrap_or(usize::MAX);
+    let slot_ok = slot_idx < capacity.recurrent_state_slot_count.get() as usize;
+    let tokens_ok = !new_token_ids.is_empty()
+        && new_token_ids
+            .iter()
+            .all(|&token_id| token_id < vocabulary_size.get());
+
+    (slot_ok && tokens_ok)
+        .then_some(())
+        .ok_or(Qwen4CudaBackendError::InvalidStep {
+            reason: "sequence_slot out of range or new_token_ids empty/out of vocabulary",
+        })
+        .and_then(|()| {
+            slot_states
+                .get_mut(slot_idx)
+                .ok_or(Qwen4CudaBackendError::InvalidStep {
+                    reason: "sequence_slot out of range",
+                })
+        })
+        .and_then(|slot_state| {
+            let pages_valid = match pages_source {
+                SequencePagesSource::Assigned { kv_pages, .. } => {
+                    let valid = kv_pages.len() <= capacity.max_kv_pages_per_sequence.get() as usize
+                        && kv_pages
+                            .iter()
+                            .all(|&page| page < capacity.kv_page_count.get());
+                    if valid {
+                        slot_state.kv_pages.clone_from(kv_pages);
+                    }
+                    valid
+                }
+                SequencePagesSource::Resident => !slot_state.kv_pages.is_empty(),
+            };
+            pages_valid
+                .then_some(slot_state)
+                .ok_or(Qwen4CudaBackendError::InvalidStep {
+                    reason: "assigned or resident KV pages violate capacity bounds",
+                })
+        })
+        .and_then(
+            |SlotResidentState {
+                 kv_pages: slot_kv_pages,
+                 prev_two_tokens,
+             }| {
+                u32::try_from(new_token_ids.len())
+                    .ok()
+                    .and_then(|total_tokens| {
+                        first_new_token_position
+                            .checked_add(total_tokens)
+                            .map(|last_pos| (total_tokens, last_pos))
+                    })
+                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                    .and_then(|(total_tokens, last_pos)| {
+                        let required_pages = last_pos.div_ceil(capacity.tokens_per_kv_page.get());
+                        ((required_pages as usize) <= slot_kv_pages.len())
+                            .then_some(total_tokens)
+                            .ok_or(Qwen4CudaBackendError::InvalidStep {
+                                reason: "assigned KV pages do not cover all token positions",
+                            })
+                    })
+                    .and_then(|total_tokens| {
+                        let prep_res = match recurrent_state_source {
+                            RecurrentStateSource::Zeroed => {
+                                *prev_two_tokens = [eos_token_id, eos_token_id];
+                                Ok(Some(SlotPreparation::Zero {
+                                    slot: *sequence_slot,
+                                }))
+                            }
+                            RecurrentStateSource::Resident => Ok(None),
+                            RecurrentStateSource::Snapshot { snapshot_kv_pages } => {
+                                resolve_snapshot_slot(snapshot_kv_pages, capacity).and_then(
+                                    |ResolvedSnapshotSlot {
+                                         snapshot_index,
+                                         physical_slot,
+                                     }| {
+                                        snapshot_prev_two
+                                            .get(snapshot_index)
+                                            .copied()
+                                            .ok_or(Qwen4CudaBackendError::InvalidStep {
+                                                reason: "snapshot slot out of bounds",
+                                            })
+                                            .map(|prev_two| {
+                                                *prev_two_tokens = prev_two;
+                                                Some(SlotPreparation::CopyFromSnapshot {
+                                                    destination_slot: *sequence_slot,
+                                                    snapshot_slot: physical_slot,
+                                                })
+                                            })
+                                    },
+                                )
+                            }
+                        };
+                        prep_res.map(|preparation| ValidatedSequenceSlot {
+                            total_tokens,
+                            preparation,
+                        })
+                    })
+            },
+        )
+}
+
+fn collect_snapshot_cuts(
+    saves: &[RecurrentStateSnapshotSave],
+    total_tokens: u32,
+    capacity: &Qwen4BackendCapacity,
+    cut_points: &mut BTreeSet<u32>,
+) -> Result<Vec<CutSnapshotSave>, Qwen4CudaBackendError> {
+    saves
+        .iter()
+        .map(
+            |RecurrentStateSnapshotSave {
+                 token_count,
+                 snapshot_kv_pages,
+             }| {
+                (*token_count > 0 && *token_count <= total_tokens)
+                    .then_some(*token_count)
+                    .ok_or(Qwen4CudaBackendError::InvalidStep {
+                        reason: "snapshot save token_count out of sequence bounds",
+                    })
+                    .and_then(|cut| {
+                        resolve_snapshot_slot(snapshot_kv_pages, capacity).map(
+                            |ResolvedSnapshotSlot { physical_slot, .. }| {
+                                cut_points.insert(cut);
+                                CutSnapshotSave {
+                                    token_count: cut,
+                                    snapshot_slot: physical_slot,
+                                }
+                            },
+                        )
+                    })
+            },
+        )
+        .collect()
+}
+
+fn insert_gdn_chunk_cuts(first_new_token_position: u32, cut_points: &mut BTreeSet<u32>) {
+    let chunk_size = DeltaRuleChunkCoefficients::tokens_per_chunk().get();
+    let initial_cuts: Vec<u32> = cut_points.iter().copied().collect();
+    let mut previous_cut = 0_u32;
+    for cut in initial_cuts {
+        let start_pos = first_new_token_position.saturating_add(previous_cut);
+        let end_pos = first_new_token_position.saturating_add(cut);
+        let end_rem = end_pos.checked_rem(chunk_size).unwrap_or(0);
+        let last_chunk_start = end_pos.saturating_sub(end_rem);
+        if !start_pos.is_multiple_of(chunk_size)
+            && !end_pos.is_multiple_of(chunk_size)
+            && last_chunk_start > start_pos
+        {
+            cut_points.insert(last_chunk_start.saturating_sub(first_new_token_position));
+        }
+        previous_cut = cut;
+    }
+}
+
+fn split_sequence(
+    step_sequence_index: usize,
+    sequence: &ScheduledSequence,
+    dimensions: &Qwen4ModelDimensions,
+    capacity: &Qwen4BackendCapacity,
+    slot_states: &mut [SlotResidentState],
+    snapshot_prev_two: &[[u32; 2]],
+) -> Result<Vec<SequenceSubSegment>, Qwen4CudaBackendError> {
+    validate_and_prepare_slot(
+        sequence,
+        dimensions,
+        capacity,
+        slot_states,
+        snapshot_prev_two,
+    )
+    .and_then(
+        |ValidatedSequenceSlot {
+             total_tokens,
+             preparation,
+         }| {
+            let mut cut_points = BTreeSet::from([total_tokens]);
+            collect_snapshot_cuts(
+                &sequence.recurrent_state_snapshot_saves,
+                total_tokens,
+                capacity,
+                &mut cut_points,
+            )
+            .and_then(|saves_by_cut| {
+                insert_gdn_chunk_cuts(sequence.first_new_token_position, &mut cut_points);
+
+                let cuts: Vec<u32> = cut_points.into_iter().collect();
+                let cut_count = cuts.len();
+                let mut seg_start = 0_u32;
+                cuts.iter()
+                    .enumerate()
+                    .map(|(seg_idx, &seg_end)| {
+                        let start_now = seg_start;
+                        seg_start = seg_end;
+                        let is_last = seg_idx.saturating_add(1) == cut_count;
+                        sequence
+                            .new_token_ids
+                            .get((start_now as usize)..(seg_end as usize))
+                            .ok_or(Qwen4CudaBackendError::InvalidStep {
+                                reason: "segment slice out of bounds",
+                            })
+                            .map(|token_slice| {
+                                let readout = match sequence.readout {
+                                    SequenceReadout::EveryNewTokenLogits => {
+                                        SequenceReadout::EveryNewTokenLogits
+                                    }
+                                    SequenceReadout::LastNewTokenHighestVocabularyLogit
+                                        if is_last =>
+                                    {
+                                        SequenceReadout::LastNewTokenHighestVocabularyLogit
+                                    }
+                                    SequenceReadout::LastNewTokenLogits if is_last => {
+                                        SequenceReadout::LastNewTokenLogits
+                                    }
+                                    SequenceReadout::Nothing
+                                    | SequenceReadout::LastNewTokenHighestVocabularyLogit
+                                    | SequenceReadout::LastNewTokenLogits => {
+                                        SequenceReadout::Nothing
+                                    }
+                                };
+                                let segment_saves: Vec<u32> = saves_by_cut
+                                    .iter()
+                                    .filter_map(
+                                        |&CutSnapshotSave {
+                                             token_count,
+                                             snapshot_slot,
+                                         }| {
+                                            (token_count == seg_end).then_some(snapshot_slot)
+                                        },
+                                    )
+                                    .collect();
+                                SequenceSubSegment {
+                                    step_sequence_index,
+                                    slot: sequence.sequence_slot,
+                                    first_position: sequence
+                                        .first_new_token_position
+                                        .saturating_add(start_now),
+                                    token_ids: token_slice.to_vec(),
+                                    readout,
+                                    preparation: (seg_idx == 0).then_some(preparation).flatten(),
+                                    snapshot_saves: segment_saves,
+                                }
+                            })
+                    })
+                    .collect()
+            })
+        },
+    )
+}
+
+fn append_segment_to_round(
+    acc: &mut RoundAccumulators,
+    local_seq_index: usize,
+    segment: &SequenceSubSegment,
+    &Qwen4BackendCapacity {
+        recurrent_state_slot_count,
+        ..
+    }: &Qwen4BackendCapacity,
+    ngram_hash: &Qwen4NgramHashParameters,
+    slot_states: &mut [SlotResidentState],
+    snapshot_prev_two: &mut [[u32; 2]],
+) -> Result<(), Qwen4CudaBackendError> {
+    if let Some(prep) = segment.preparation {
+        acc.preparations.push(prep);
+    }
+
+    u32::try_from(local_seq_index)
+        .ok()
+        .zip(u32::try_from(acc.token_ids.len()).ok())
+        .zip(u32::try_from(segment.token_ids.len()).ok())
+        .zip(u32::try_from(acc.page_tables.len()).ok())
+        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+        .and_then(|(((local_seq_u32, token_start), seg_tokens), pt_offset)| {
+            slot_states
+                .get_mut(segment.slot as usize)
+                .ok_or(Qwen4CudaBackendError::InvalidStep {
+                    reason: "sequence_slot out of range",
+                })
+                .and_then(
+                    |SlotResidentState {
+                         kv_pages,
+                         prev_two_tokens,
+                     }| {
+                        acc.page_tables.extend_from_slice(kv_pages);
+                        acc.sequence_slots.push(segment.slot);
+                        acc.sequence_token_starts.push(token_start);
+                        acc.sequence_token_counts.push(seg_tokens);
+                        acc.sequence_past_lengths.push(segment.first_position);
+                        acc.sequence_page_table_offsets.push(pt_offset);
+
+                        let ple_start = acc.ple_row_ids.len();
+                        acc.ple_row_ids.resize(
+                            ple_start.saturating_add(segment.token_ids.len()),
+                            [0; PLE_NGRAM_HEAD_COUNT],
+                        );
+                        acc.ple_row_ids
+                            .get_mut(ple_start..)
+                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                            .and_then(|ple_out| {
+                                ngram_hash
+                                    .hash_sequence_tokens(
+                                        *prev_two_tokens,
+                                        &segment.token_ids,
+                                        ple_out,
+                                    )
+                                    .map_err(Qwen4CudaBackendError::NgramHash)
+                            })
+                            .and_then(|next_prev_two| {
+                                *prev_two_tokens = next_prev_two;
+                                segment
+                                    .snapshot_saves
+                                    .iter()
+                                    .try_for_each(|&snapshot_slot| {
+                                        let snap_idx = snapshot_slot
+                                            .saturating_sub(recurrent_state_slot_count.get())
+                                            as usize;
+                                        snapshot_prev_two
+                                            .get_mut(snap_idx)
+                                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                            .map(|entry| {
+                                                *entry = *prev_two_tokens;
+                                                acc.snapshot_saves.push(SnapshotSaveOp {
+                                                    source_slot: segment.slot,
+                                                    snapshot_slot,
+                                                });
+                                            })
+                                    })
+                                    .map(|()| {
+                                        for (offset, &token_id) in
+                                            segment.token_ids.iter().enumerate()
+                                        {
+                                            let offset_u32 = u32::try_from(offset).unwrap_or(0);
+                                            acc.token_ids.push(token_id);
+                                            acc.token_positions.push(
+                                                segment.first_position.saturating_add(offset_u32),
+                                            );
+                                            acc.token_page_table_offsets.push(pt_offset);
+                                        }
+
+                                        for chunk in
+                                            CausalConvolveChannels::token_chunks_of_segment(
+                                                local_seq_u32,
+                                                seg_tokens,
+                                            )
+                                        {
+                                            acc.conv_token_chunks
+                                                .extend_from_slice(&chunk.to_device_words());
+                                        }
+                                        for chunk in
+                                            NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients::chunks_of_segment(
+                                                local_seq_u32,
+                                                segment.first_position,
+                                                seg_tokens,
+                                            )
+                                        {
+                                            acc.delta_rule_chunks
+                                                .extend_from_slice(&chunk.to_device_words());
+                                        }
+
+                                        acc.append_readout(segment, token_start, seg_tokens);
+                                    })
+                            })
+                    },
+                )
+        })
+}
+
+fn build_prepared_round(
+    segments: &[&SequenceSubSegment],
+    capacity: &Qwen4BackendCapacity,
+    ngram_hash: &Qwen4NgramHashParameters,
+    slot_states: &mut [SlotResidentState],
+    snapshot_prev_two: &mut [[u32; 2]],
+) -> Result<PreparedRound, Qwen4CudaBackendError> {
+    let mut acc = RoundAccumulators::with_sequence_capacity(segments.len());
+
+    segments
+        .iter()
+        .enumerate()
+        .try_for_each(|(local_seq_index, &segment)| {
+            append_segment_to_round(
+                &mut acc,
+                local_seq_index,
+                segment,
+                capacity,
+                ngram_hash,
+                slot_states,
+                snapshot_prev_two,
+            )
+        })
+        .and_then(|()| {
+            let within_budget = acc.token_ids.len() <= capacity.max_tokens_per_step.get() as usize
+                && acc.readout_row_indices.len()
+                    <= capacity.logit_readout_row_capacity.get() as usize;
+            within_budget
+                .then_some(())
+                .ok_or(Qwen4CudaBackendError::InvalidStep {
+                    reason: "step token or readout count exceeds backend capacity",
+                })
+        })
+        .and_then(|()| {
+            u32::try_from(acc.token_ids.len())
+                .ok()
+                .and_then(NonZeroU32::new)
+                .zip(u32::try_from(segments.len()).ok().and_then(NonZeroU32::new))
+                .zip(
+                    u32::try_from(acc.conv_token_chunks.len() / 2)
+                        .ok()
+                        .and_then(NonZeroU32::new),
+                )
+                .zip(
+                    u32::try_from(acc.delta_rule_chunks.len() / 2)
+                        .ok()
+                        .and_then(NonZeroU32::new),
+                )
+                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                .map(
+                    |(
+                        ((token_count, sequence_count), conv_chunk_count),
+                        delta_rule_chunk_count,
+                    )| {
+                        PreparedRound {
+                            preparations: acc.preparations,
+                            snapshot_saves: acc.snapshot_saves,
+                            token_count,
+                            sequence_count,
+                            conv_chunk_count,
+                            delta_rule_chunk_count,
+                            token_ids: acc.token_ids,
+                            token_positions: acc.token_positions,
+                            token_page_table_offsets: acc.token_page_table_offsets,
+                            page_tables: acc.page_tables,
+                            sequence_slots: acc.sequence_slots,
+                            sequence_token_starts: acc.sequence_token_starts,
+                            sequence_token_counts: acc.sequence_token_counts,
+                            sequence_past_lengths: acc.sequence_past_lengths,
+                            sequence_page_table_offsets: acc.sequence_page_table_offsets,
+                            conv_token_chunks: acc.conv_token_chunks,
+                            delta_rule_chunks: acc.delta_rule_chunks,
+                            ple_row_ids: acc.ple_row_ids,
+                            readout_row_indices: acc.readout_row_indices,
+                            readout_destinations: acc.readout_destinations,
+                            readout_kind: acc.readout_kind,
+                        }
+                    },
+                )
+        })
+}
+
+struct ResolvedSnapshotSlot {
+    snapshot_index: usize,
+    physical_slot: u32,
+}
+
+struct ValidatedSequenceSlot {
+    total_tokens: u32,
+    preparation: Option<SlotPreparation>,
+}
+
+#[derive(Clone, Copy)]
+struct CutSnapshotSave {
+    token_count: u32,
+    snapshot_slot: u32,
+}
+
+#[derive(Clone, Debug)]
+struct SequenceSubSegment {
+    step_sequence_index: usize,
+    slot: u32,
+    first_position: u32,
+    token_ids: Vec<u32>,
+    readout: SequenceReadout,
+    preparation: Option<SlotPreparation>,
+    snapshot_saves: Vec<u32>,
+}
+
+struct RoundAccumulators {
+    preparations: Vec<SlotPreparation>,
+    snapshot_saves: Vec<SnapshotSaveOp>,
+    token_ids: Vec<u32>,
+    token_positions: Vec<u32>,
+    token_page_table_offsets: Vec<u32>,
+    page_tables: Vec<u32>,
+    sequence_slots: Vec<u32>,
+    sequence_token_starts: Vec<u32>,
+    sequence_token_counts: Vec<u32>,
+    sequence_past_lengths: Vec<u32>,
+    sequence_page_table_offsets: Vec<u32>,
+    conv_token_chunks: Vec<u32>,
+    delta_rule_chunks: Vec<u32>,
+    ple_row_ids: Vec<[u64; PLE_NGRAM_HEAD_COUNT]>,
+    readout_row_indices: Vec<u32>,
+    readout_destinations: Vec<ReadoutDestination>,
+    readout_kind: RoundReadoutKind,
+}
+
+impl RoundAccumulators {
+    fn with_sequence_capacity(sequence_count: usize) -> Self {
+        Self {
+            preparations: Vec::new(),
+            snapshot_saves: Vec::new(),
+            token_ids: Vec::new(),
+            token_positions: Vec::new(),
+            token_page_table_offsets: Vec::new(),
+            page_tables: Vec::new(),
+            sequence_slots: Vec::with_capacity(sequence_count),
+            sequence_token_starts: Vec::with_capacity(sequence_count),
+            sequence_token_counts: Vec::with_capacity(sequence_count),
+            sequence_past_lengths: Vec::with_capacity(sequence_count),
+            sequence_page_table_offsets: Vec::with_capacity(sequence_count),
+            conv_token_chunks: Vec::new(),
+            delta_rule_chunks: Vec::new(),
+            ple_row_ids: Vec::new(),
+            readout_row_indices: Vec::new(),
+            readout_destinations: Vec::new(),
+            readout_kind: RoundReadoutKind::None,
+        }
+    }
+
+    fn append_readout(
+        &mut self,
+        SequenceSubSegment {
+            step_sequence_index,
+            readout,
+            ..
+        }: &SequenceSubSegment,
+        token_start: u32,
+        seg_tokens: u32,
+    ) {
+        let step_sequence_index = *step_sequence_index;
+        match readout {
+            SequenceReadout::Nothing => {}
+            SequenceReadout::LastNewTokenHighestVocabularyLogit => {
+                if self.readout_kind == RoundReadoutKind::None {
+                    self.readout_kind = RoundReadoutKind::HighestLogit;
+                }
+                let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
+                self.readout_row_indices.push(last_row);
+                self.readout_destinations.push(ReadoutDestination {
+                    step_sequence_index,
+                    return_full_logits: false,
+                });
+            }
+            SequenceReadout::LastNewTokenLogits => {
+                self.readout_kind = RoundReadoutKind::FullLogits;
+                let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
+                self.readout_row_indices.push(last_row);
+                self.readout_destinations.push(ReadoutDestination {
+                    step_sequence_index,
+                    return_full_logits: true,
+                });
+            }
+            SequenceReadout::EveryNewTokenLogits => {
+                self.readout_kind = RoundReadoutKind::FullLogits;
+                for offset in 0..seg_tokens {
+                    self.readout_row_indices
+                        .push(token_start.saturating_add(offset));
+                    self.readout_destinations.push(ReadoutDestination {
+                        step_sequence_index,
+                        return_full_logits: true,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Ordered sequence of executable sub-rounds planned from a [`BackendStep`].
+#[derive(Debug)]
+pub struct PreparedStepRounds {
+    pub rounds: Vec<PreparedRound>,
+}
+
+impl PreparedStepRounds {
+    /// Plans a [`BackendStep`] into zero or more sub-rounds, updating slot resident pages and PLE token histories.
+    pub fn plan(
+        BackendStep { sequences }: &BackendStep,
+        dimensions: &Qwen4ModelDimensions,
+        capacity: &Qwen4BackendCapacity,
+        ngram_hash: &Qwen4NgramHashParameters,
+        slot_states: &mut [SlotResidentState],
+        snapshot_prev_two: &mut [[u32; 2]],
+    ) -> Result<Self, Qwen4CudaBackendError> {
+        if sequences.is_empty() {
+            return Ok(Self { rounds: Vec::new() });
+        }
+        (sequences.len() <= capacity.max_sequences_per_step.get() as usize)
+            .then_some(())
+            .ok_or(Qwen4CudaBackendError::InvalidStep {
+                reason: "sequence count exceeds max_sequences_per_step",
+            })
+            .and_then(|()| {
+                sequences
+                    .iter()
+                    .enumerate()
+                    .map(|(step_sequence_index, sequence)| {
+                        split_sequence(
+                            step_sequence_index,
+                            sequence,
+                            dimensions,
+                            capacity,
+                            slot_states,
+                            snapshot_prev_two,
+                        )
+                    })
+                    .collect::<Result<Vec<Vec<SequenceSubSegment>>, Qwen4CudaBackendError>>()
+            })
+            .and_then(|per_sequence_segments| {
+                let max_sub_rounds = per_sequence_segments
+                    .iter()
+                    .map(Vec::len)
+                    .max()
+                    .unwrap_or(0);
+                (0..max_sub_rounds)
+                    .map(|round_index| {
+                        let active_segments: Vec<&SequenceSubSegment> = per_sequence_segments
+                            .iter()
+                            .filter_map(|segments| segments.get(round_index))
+                            .collect();
+                        build_prepared_round(
+                            &active_segments,
+                            capacity,
+                            ngram_hash,
+                            slot_states,
+                            snapshot_prev_two,
+                        )
+                    })
+                    .collect::<Result<Vec<PreparedRound>, Qwen4CudaBackendError>>()
+                    .map(|rounds| Self { rounds })
+            })
+    }
+}

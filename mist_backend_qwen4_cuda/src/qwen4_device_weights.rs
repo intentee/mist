@@ -1,0 +1,1226 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
+use mist_qwen4_checkpoint_schema::qwen4_layer_kind::Qwen4LayerKind;
+use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+
+use crate::arena_builder::ArenaBuilder;
+use crate::arena_carver::ArenaCarver;
+use crate::arena_slice_plan::ArenaSlicePlan;
+use crate::attention_layer_weights::AttentionLayerWeights;
+use crate::decoder_layer_weights::DecoderLayerWeights;
+use crate::gdn_layer_weights::GdnLayerWeights;
+use crate::hyper_connection_mix_weights::HyperConnectionMixWeights;
+use crate::hyper_connection_weights::HyperConnectionWeights;
+use crate::moe_layer_weights::MoeLayerWeights;
+use crate::ple_layer_weights::PleLayerWeights;
+use crate::qsa_layer_weights::QsaLayerWeights;
+use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
+use crate::routed_expert_weights::RoutedExpertWeights;
+
+fn plan_hyper_mix(
+    builder: &mut ArenaBuilder,
+    dimensions: &Qwen4ModelDimensions,
+) -> PlannedHyperMix {
+    let hc_width = dimensions.hyper_width();
+    let low_rank = dimensions.hyper_connection_low_rank.get();
+    PlannedHyperMix {
+        hc_norm: builder.reserve_elements(&[hc_width], size_of::<u16>()),
+        input_mix_down: builder.reserve_elements(&[low_rank, hc_width], size_of::<u16>()),
+        input_mix_up: builder.reserve_elements(&[hc_width, low_rank], size_of::<u16>()),
+    }
+}
+
+fn plan_hyper(builder: &mut ArenaBuilder, dimensions: &Qwen4ModelDimensions) -> PlannedHyper {
+    let mix = plan_hyper_mix(builder, dimensions);
+    let block_inject = builder.reserve_elements(
+        &[
+            dimensions.hyper_connection_stream_count.get(),
+            dimensions.hyper_width(),
+        ],
+        size_of::<u16>(),
+    );
+    PlannedHyper { mix, block_inject }
+}
+
+fn plan_gdn(builder: &mut ArenaBuilder, dimensions: &Qwen4ModelDimensions) -> PlannedGdn {
+    let hidden = dimensions.hidden_size.get();
+    let qkv = dimensions.gdn_qkv_width();
+    let value_width = dimensions.gdn_value_width();
+    let value_heads = dimensions.linear_attention_value_head_count.get();
+    let value_dim = dimensions.linear_attention_value_head_dim.get();
+    let conv_k = dimensions.linear_attention_conv_kernel_size.get();
+
+    PlannedGdn {
+        decay_rates_f64: builder.reserve_elements(&[value_heads], size_of::<f64>()),
+        dt_biases_f64: builder.reserve_elements(&[value_heads], size_of::<f64>()),
+        conv1d_f32: builder.reserve_elements(&[qkv, conv_k], size_of::<f32>()),
+        in_proj_qkv: builder.reserve_elements(&[qkv, hidden], size_of::<u16>()),
+        in_proj_z: builder.reserve_elements(&[value_width, hidden], size_of::<u16>()),
+        in_proj_a: builder.reserve_elements(&[value_heads, hidden], size_of::<u16>()),
+        in_proj_b: builder.reserve_elements(&[value_heads, hidden], size_of::<u16>()),
+        norm_f32: builder.reserve_elements(&[value_dim], size_of::<f32>()),
+        out_proj: builder.reserve_elements(&[hidden, value_width], size_of::<u16>()),
+    }
+}
+
+fn plan_qsa(builder: &mut ArenaBuilder, dimensions: &Qwen4ModelDimensions) -> PlannedQsa {
+    let hidden = dimensions.hidden_size.get();
+    let q_width = dimensions.qsa_query_width();
+    let kv_width = dimensions.qsa_kv_width();
+    let head_dim = dimensions.full_attention_head_dim.get();
+    let idx_qk_width = dimensions.qsa_indexer_qk_width();
+    let idx_dim = dimensions.indexer_head_dim.get();
+
+    PlannedQsa {
+        q_proj: builder.reserve_elements(&[q_width.saturating_mul(2), hidden], size_of::<u16>()),
+        k_proj: builder.reserve_elements(&[kv_width, hidden], size_of::<u16>()),
+        v_proj: builder.reserve_elements(&[kv_width, hidden], size_of::<u16>()),
+        o_proj: builder.reserve_elements(&[hidden, q_width], size_of::<u16>()),
+        q_norm: builder.reserve_elements(&[head_dim], size_of::<u16>()),
+        k_norm: builder.reserve_elements(&[head_dim], size_of::<u16>()),
+        indexer_qk_proj: builder.reserve_elements(&[idx_qk_width, hidden], size_of::<u16>()),
+        indexer_q_norm: builder.reserve_elements(&[idx_dim], size_of::<u16>()),
+        indexer_k_norm: builder.reserve_elements(&[idx_dim], size_of::<u16>()),
+    }
+}
+
+fn plan_ple(builder: &mut ArenaBuilder, dimensions: &Qwen4ModelDimensions) -> PlannedPle {
+    let hc_width = dimensions.hyper_width();
+    let ple_dim = dimensions.ple_embedding_dim.get();
+    let hidden = dimensions.hidden_size.get();
+    let conv_k = dimensions.ple_conv_kernel_size.get();
+
+    PlannedPle {
+        conv1d: builder.reserve_elements(&[hc_width, conv_k], size_of::<u16>()),
+        key_proj: builder.reserve_elements(&[hc_width, ple_dim], size_of::<u16>()),
+        value_proj: builder.reserve_elements(&[hidden, ple_dim], size_of::<u16>()),
+        norm_conv: builder.reserve_elements(&[hc_width], size_of::<u16>()),
+        norm_key: builder.reserve_elements(&[hc_width], size_of::<u16>()),
+        norm_query: builder.reserve_elements(&[hc_width], size_of::<u16>()),
+    }
+}
+
+fn plan_moe(
+    builder: &mut ArenaBuilder,
+    &Qwen4ModelDimensions {
+        hidden_size,
+        routed_expert_count,
+        routed_expert_intermediate_size,
+        shared_expert_intermediate_size,
+        ..
+    }: &Qwen4ModelDimensions,
+    precision: Qwen4CheckpointPrecision,
+) -> Result<PlannedMoe, Qwen4CudaBackendError> {
+    let hidden = hidden_size.get();
+    let experts = routed_expert_count.get();
+    let routed_inter = routed_expert_intermediate_size.get();
+    let shared_inter = shared_expert_intermediate_size.get();
+
+    let router_gate = builder.reserve_elements(&[experts, hidden], size_of::<u16>());
+    let shared_gate_proj = builder.reserve_elements(&[shared_inter, hidden], size_of::<u16>());
+    let shared_up_proj = builder.reserve_elements(&[shared_inter, hidden], size_of::<u16>());
+    let shared_down_proj = builder.reserve_elements(&[hidden, shared_inter], size_of::<u16>());
+    let shared_expert_gate = builder.reserve_elements(&[1, hidden], size_of::<u16>());
+
+    let routed_res = match precision {
+        Qwen4CheckpointPrecision::Nvfp4Mixed => Nvfp4RowBytes::of_input_columns(hidden_size)
+            .zip(Nvfp4RowBytes::of_input_columns(
+                routed_expert_intermediate_size,
+            ))
+            .zip(routed_inter.checked_mul(2))
+            .ok_or(Qwen4CudaBackendError::InvalidConfiguration {
+                reason: "MoE dimensions violate NVFP4 row alignment",
+            })
+            .map(|((hidden_row, inter_row), two_inter)| {
+                PlannedRouted::Nvfp4(PlannedNvfp4Routed {
+                    gate_up_packed: builder.reserve_elements(
+                        &[experts, two_inter, hidden_row.packed_byte_count().get()],
+                        size_of::<u8>(),
+                    ),
+                    gate_up_block_scales: builder.reserve_elements(
+                        &[
+                            experts,
+                            two_inter,
+                            hidden_row.block_scale_byte_count().get(),
+                        ],
+                        size_of::<u8>(),
+                    ),
+                    gate_up_shared_input_global_scale: builder
+                        .reserve(size_of::<Nvfp4InputGlobalScale>()),
+                    gate_up_accumulator_scales: builder
+                        .reserve_elements(&[experts, 2], size_of::<f32>()),
+                    down_packed: builder.reserve_elements(
+                        &[experts, hidden, inter_row.packed_byte_count().get()],
+                        size_of::<u8>(),
+                    ),
+                    down_block_scales: builder.reserve_elements(
+                        &[experts, hidden, inter_row.block_scale_byte_count().get()],
+                        size_of::<u8>(),
+                    ),
+                    down_input_global_scales: builder
+                        .reserve_elements(&[experts], size_of::<Nvfp4InputGlobalScale>()),
+                    down_accumulator_scales: builder.reserve_elements(&[experts], size_of::<f32>()),
+                })
+            }),
+        Qwen4CheckpointPrecision::Bf16Reference => routed_inter
+            .checked_mul(2)
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .map(|two_inter| PlannedRouted::Bf16 {
+                gate_up_proj: builder
+                    .reserve_elements(&[experts, two_inter, hidden], size_of::<u16>()),
+                down_proj: builder
+                    .reserve_elements(&[experts, hidden, routed_inter], size_of::<u16>()),
+            }),
+    };
+
+    routed_res.map(|routed| PlannedMoe {
+        router_gate,
+        shared_gate_proj,
+        shared_up_proj,
+        shared_down_proj,
+        shared_expert_gate,
+        routed,
+    })
+}
+
+fn plan_weights(
+    dimensions: &Qwen4ModelDimensions,
+    precision: Qwen4CheckpointPrecision,
+) -> Result<PlannedWeights, Qwen4CudaBackendError> {
+    let mut builder = ArenaBuilder::default();
+    let vocab = dimensions.vocabulary_size.get();
+    let hidden = dimensions.hidden_size.get();
+
+    let embed_tokens = builder.reserve_elements(&[vocab, hidden], size_of::<u16>());
+    let lm_head = builder.reserve_elements(&[vocab, hidden], size_of::<u16>());
+    let final_hc_mixer = plan_hyper_mix(&mut builder, dimensions);
+    let rotary_inv_freq_f32 = builder.reserve_elements(
+        &[dimensions.full_attention_rotary_dim.get() / 2],
+        size_of::<f32>(),
+    );
+
+    let mut gdn_layer_index = 0_usize;
+    let mut qsa_layer_index = 0_usize;
+
+    (0..dimensions.layer_count.get())
+        .map(|layer_index| {
+            let attn_hc = plan_hyper(&mut builder, dimensions);
+            let attention = match Qwen4LayerKind::at_layer_index(layer_index as usize) {
+                Qwen4LayerKind::LinearAttention => {
+                    let plan = plan_gdn(&mut builder, dimensions);
+                    let idx = gdn_layer_index;
+                    gdn_layer_index = gdn_layer_index.saturating_add(1);
+                    PlannedAttention::Gdn {
+                        gdn_layer_index: idx,
+                        plan,
+                    }
+                }
+                Qwen4LayerKind::SparseFullAttention => {
+                    let plan = plan_qsa(&mut builder, dimensions);
+                    let idx = qsa_layer_index;
+                    qsa_layer_index = qsa_layer_index.saturating_add(1);
+                    PlannedAttention::Qsa {
+                        qsa_layer_index: idx,
+                        plan,
+                    }
+                }
+            };
+            let mlp_hc = plan_hyper(&mut builder, dimensions);
+            plan_moe(&mut builder, dimensions, precision).map(|moe| {
+                let ple = (layer_index == dimensions.ple_layer_index)
+                    .then(|| plan_ple(&mut builder, dimensions));
+                PlannedLayer {
+                    attn_hc,
+                    attention,
+                    mlp_hc,
+                    moe,
+                    ple,
+                }
+            })
+        })
+        .collect::<Result<Vec<PlannedLayer>, Qwen4CudaBackendError>>()
+        .and_then(|layers| {
+            builder.total_bytes().map(|total_bytes| PlannedWeights {
+                total_bytes,
+                embed_tokens,
+                lm_head,
+                final_hc_mixer,
+                rotary_inv_freq_f32,
+                layers,
+            })
+        })
+}
+
+fn read_tensor_bytes(
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    name: &str,
+) -> Result<Vec<u8>, Qwen4CudaBackendError> {
+    checkpoint
+        .tensor(name)
+        .and_then(LocatedTensor::read_bytes)
+        .map_err(|source| Qwen4CudaBackendError::CheckpointTensorUnreadable {
+            name: name.to_owned(),
+            source,
+        })
+}
+
+fn decode_bf16_values(
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    name: &str,
+) -> Result<Vec<f32>, Qwen4CudaBackendError> {
+    read_tensor_bytes(checkpoint, name).and_then(|raw| {
+        let (chunks, remainder) = raw.as_chunks::<2>();
+        remainder
+            .is_empty()
+            .then(|| {
+                chunks
+                    .iter()
+                    .map(|&bits| Bf16Dtype::value_of_bits(u16::from_le_bytes(bits)))
+                    .collect()
+            })
+            .ok_or_else(|| Qwen4CudaBackendError::CheckpointTensorInvalid {
+                name: name.to_owned(),
+                reason: "BF16 tensor byte length is odd",
+            })
+    })
+}
+
+fn read_positive_f32_scalar(
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    name: &str,
+) -> Result<f32, Qwen4CudaBackendError> {
+    read_tensor_bytes(checkpoint, name).and_then(|bytes| {
+        <[u8; 4]>::try_from(bytes)
+            .ok()
+            .map(f32::from_le_bytes)
+            .filter(|&value| value.is_finite() && value > 0.0)
+            .ok_or_else(|| Qwen4CudaBackendError::CheckpointTensorInvalid {
+                name: name.to_owned(),
+                reason: "F32 scalar scale must be 4 bytes, finite, and positive",
+            })
+    })
+}
+
+fn encode_input_global_scale_bytes(input_scale: f32) -> [u8; 8] {
+    let scale = Nvfp4InputGlobalScale {
+        global_scale: 1.0 / input_scale,
+        reciprocal_global_scale: input_scale,
+    };
+    let global = scale.global_scale.to_le_bytes();
+    let reciprocal = scale.reciprocal_global_scale.to_le_bytes();
+    [
+        global[0],
+        global[1],
+        global[2],
+        global[3],
+        reciprocal[0],
+        reciprocal[1],
+        reciprocal[2],
+        reciprocal[3],
+    ]
+}
+
+fn upload_hyper_mix(
+    uploader: &mut WeightUploader<'_>,
+    &PlannedHyperMix {
+        hc_norm,
+        input_mix_down,
+        input_mix_up,
+    }: &PlannedHyperMix,
+    prefix: &str,
+) -> HyperConnectionMixWeights {
+    HyperConnectionMixWeights {
+        hc_norm: uploader.upload_raw(hc_norm, &format!("{prefix}.hc_norm.weight")),
+        input_mix_down: uploader.upload_raw(
+            input_mix_down,
+            &format!("{prefix}.input_mix_weight_down.weight"),
+        ),
+        input_mix_up: uploader.upload_raw(
+            input_mix_up,
+            &format!("{prefix}.input_mix_weight_up.weight"),
+        ),
+    }
+}
+
+fn upload_hyper(
+    uploader: &mut WeightUploader<'_>,
+    PlannedHyper { mix, block_inject }: &PlannedHyper,
+    prefix: &str,
+) -> HyperConnectionWeights {
+    HyperConnectionWeights {
+        mix: upload_hyper_mix(uploader, mix, prefix),
+        block_inject: uploader.upload_raw(
+            *block_inject,
+            &format!("{prefix}.block_inject_weight.weight"),
+        ),
+    }
+}
+
+fn upload_gdn(
+    uploader: &mut WeightUploader<'_>,
+    &PlannedGdn {
+        decay_rates_f64,
+        dt_biases_f64,
+        conv1d_f32,
+        in_proj_qkv,
+        in_proj_z,
+        in_proj_a,
+        in_proj_b,
+        norm_f32,
+        out_proj,
+    }: &PlannedGdn,
+    layer_prefix: &str,
+) -> GdnLayerWeights {
+    let prefix = format!("{layer_prefix}.linear_attn");
+    GdnLayerWeights {
+        decay_rates_f64: uploader.upload_bf16_to_f64(
+            decay_rates_f64,
+            &format!("{prefix}.A_log"),
+            f64::exp,
+        ),
+        dt_biases_f64: uploader.upload_bf16_to_f64(
+            dt_biases_f64,
+            &format!("{prefix}.dt_bias"),
+            |value| value,
+        ),
+        conv1d_f32: uploader.upload_bf16_to_f32(conv1d_f32, &format!("{prefix}.conv1d.weight")),
+        in_proj_qkv: uploader.upload_raw(in_proj_qkv, &format!("{prefix}.in_proj_qkv.weight")),
+        in_proj_z: uploader.upload_raw(in_proj_z, &format!("{prefix}.in_proj_z.weight")),
+        in_proj_a: uploader.upload_raw(in_proj_a, &format!("{prefix}.in_proj_a.weight")),
+        in_proj_b: uploader.upload_raw(in_proj_b, &format!("{prefix}.in_proj_b.weight")),
+        norm_f32: uploader.upload_bf16_to_f32(norm_f32, &format!("{prefix}.norm.weight")),
+        out_proj: uploader.upload_raw(out_proj, &format!("{prefix}.out_proj.weight")),
+    }
+}
+
+fn upload_qsa(
+    uploader: &mut WeightUploader<'_>,
+    &PlannedQsa {
+        q_proj,
+        k_proj,
+        v_proj,
+        o_proj,
+        q_norm,
+        k_norm,
+        indexer_qk_proj,
+        indexer_q_norm,
+        indexer_k_norm,
+    }: &PlannedQsa,
+    layer_prefix: &str,
+) -> QsaLayerWeights {
+    let prefix = format!("{layer_prefix}.self_attn");
+    QsaLayerWeights {
+        q_proj: uploader.upload_raw(q_proj, &format!("{prefix}.q_proj.weight")),
+        k_proj: uploader.upload_raw(k_proj, &format!("{prefix}.k_proj.weight")),
+        v_proj: uploader.upload_raw(v_proj, &format!("{prefix}.v_proj.weight")),
+        o_proj: uploader.upload_raw(o_proj, &format!("{prefix}.o_proj.weight")),
+        q_norm: uploader.upload_raw(q_norm, &format!("{prefix}.q_norm.weight")),
+        k_norm: uploader.upload_raw(k_norm, &format!("{prefix}.k_norm.weight")),
+        indexer_qk_proj: uploader.upload_raw(
+            indexer_qk_proj,
+            &format!("{prefix}.indexer.index_qk_proj.weight"),
+        ),
+        indexer_q_norm: uploader.upload_raw(
+            indexer_q_norm,
+            &format!("{prefix}.indexer.q_layernorm.weight"),
+        ),
+        indexer_k_norm: uploader.upload_raw(
+            indexer_k_norm,
+            &format!("{prefix}.indexer.k_layernorm.weight"),
+        ),
+    }
+}
+
+fn upload_ple(
+    uploader: &mut WeightUploader<'_>,
+    &PlannedPle {
+        conv1d,
+        key_proj,
+        value_proj,
+        norm_conv,
+        norm_key,
+        norm_query,
+    }: &PlannedPle,
+    layer_prefix: &str,
+) -> PleLayerWeights {
+    let prefix = format!("{layer_prefix}.ple");
+    PleLayerWeights {
+        conv1d: uploader.upload_raw(conv1d, &format!("{prefix}.conv1d.weight")),
+        key_proj: uploader.upload_raw(key_proj, &format!("{prefix}.key_proj.weight")),
+        value_proj: uploader.upload_raw(value_proj, &format!("{prefix}.value_proj.weight")),
+        norm_conv: uploader.upload_raw(norm_conv, &format!("{prefix}.norm_conv.weight")),
+        norm_key: uploader.upload_raw(norm_key, &format!("{prefix}.norm_key.weight")),
+        norm_query: uploader.upload_raw(norm_query, &format!("{prefix}.norm_query.weight")),
+    }
+}
+
+fn read_one_nvfp4_expert_scales(
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    expert_prefix: &str,
+) -> Result<Nvfp4ExpertScaleSummary, Qwen4CudaBackendError> {
+    read_positive_f32_scalar(
+        checkpoint,
+        &format!("{expert_prefix}.gate_proj.input_scale"),
+    )
+    .and_then(|gate_in| {
+        read_positive_f32_scalar(checkpoint, &format!("{expert_prefix}.up_proj.input_scale"))
+            .and_then(|up_in| {
+                read_positive_f32_scalar(
+                    checkpoint,
+                    &format!("{expert_prefix}.gate_proj.weight_scale_2"),
+                )
+                .and_then(|gate_w2_scale| {
+                    read_positive_f32_scalar(
+                        checkpoint,
+                        &format!("{expert_prefix}.up_proj.weight_scale_2"),
+                    )
+                    .and_then(|up_w2_scale| {
+                        read_positive_f32_scalar(
+                            checkpoint,
+                            &format!("{expert_prefix}.down_proj.input_scale"),
+                        )
+                        .and_then(|down_in| {
+                            read_positive_f32_scalar(
+                                checkpoint,
+                                &format!("{expert_prefix}.down_proj.weight_scale_2"),
+                            )
+                            .map(|down_w2| Nvfp4ExpertScaleSummary {
+                                shared_gate_up_input_scale: gate_in.max(up_in),
+                                gate_w2_scale,
+                                up_w2_scale,
+                                down_input_scale_bytes: encode_input_global_scale_bytes(down_in),
+                                down_acc_scale_bytes: (down_in * down_w2).to_le_bytes(),
+                            })
+                        })
+                    })
+                })
+            })
+    })
+}
+
+fn read_one_nvfp4_expert_tensors(
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    expert_prefix: &str,
+) -> Result<Nvfp4ExpertTensors, Qwen4CudaBackendError> {
+    read_tensor_bytes(checkpoint, &format!("{expert_prefix}.gate_proj.weight")).and_then(
+        |gate_packed| {
+            read_tensor_bytes(checkpoint, &format!("{expert_prefix}.up_proj.weight")).and_then(
+                |up_packed| {
+                    read_tensor_bytes(
+                        checkpoint,
+                        &format!("{expert_prefix}.gate_proj.weight_scale"),
+                    )
+                    .and_then(|gate_scale| {
+                        read_tensor_bytes(
+                            checkpoint,
+                            &format!("{expert_prefix}.up_proj.weight_scale"),
+                        )
+                        .and_then(|up_scale| {
+                            read_tensor_bytes(
+                                checkpoint,
+                                &format!("{expert_prefix}.down_proj.weight"),
+                            )
+                            .and_then(|down_packed| {
+                                read_tensor_bytes(
+                                    checkpoint,
+                                    &format!("{expert_prefix}.down_proj.weight_scale"),
+                                )
+                                .map(|down_scale| {
+                                    Nvfp4ExpertTensors {
+                                        gate_packed,
+                                        up_packed,
+                                        gate_scale,
+                                        up_scale,
+                                        down_packed,
+                                        down_scale,
+                                    }
+                                })
+                            })
+                        })
+                    })
+                },
+            )
+        },
+    )
+}
+
+fn upload_one_nvfp4_expert(
+    device: &CudaDevice,
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    &Nvfp4ExpertUploadBuffers {
+        gate_up_packed,
+        gate_up_block_scales,
+        down_packed: down_packed_region,
+        down_block_scales,
+    }: &Nvfp4ExpertUploadBuffers,
+    mlp_prefix: &str,
+    expert_index: usize,
+    experts: usize,
+) -> Result<Nvfp4ExpertScaleSummary, Qwen4CudaBackendError> {
+    let expert_prefix = format!("{mlp_prefix}.experts.{expert_index}");
+    read_one_nvfp4_expert_tensors(checkpoint, &expert_prefix).and_then(
+        |Nvfp4ExpertTensors {
+             gate_packed,
+             up_packed,
+             gate_scale,
+             up_scale,
+             down_packed,
+             down_scale,
+         }| {
+            let gu_packed_stride = gate_up_packed.byte_count.checked_div(experts).unwrap_or(0);
+            let gu_scale_stride = gate_up_block_scales
+                .byte_count
+                .checked_div(experts)
+                .unwrap_or(0);
+            let down_packed_stride = down_packed_region
+                .byte_count
+                .checked_div(experts)
+                .unwrap_or(0);
+            let down_scale_stride = down_block_scales
+                .byte_count
+                .checked_div(experts)
+                .unwrap_or(0);
+            let half_packed = gu_packed_stride / 2;
+            let half_scale = gu_scale_stride / 2;
+            let sizes_ok = gate_packed.len() == half_packed
+                && up_packed.len() == half_packed
+                && gate_scale.len() == half_scale
+                && up_scale.len() == half_scale
+                && down_packed.len() == down_packed_stride
+                && down_scale.len() == down_scale_stride;
+
+            sizes_ok
+                .then_some(())
+                .ok_or_else(|| Qwen4CudaBackendError::CheckpointTensorInvalid {
+                    name: expert_prefix.clone(),
+                    reason: "NVFP4 expert tensor byte length mismatch",
+                })
+                .and_then(|()| {
+                    let gu_packed_off = expert_index.saturating_mul(gu_packed_stride);
+                    let gu_scale_off = expert_index.saturating_mul(gu_scale_stride);
+                    device
+                        .copy_to_device(&gate_up_packed, gu_packed_off, &gate_packed)
+                        .and_then(|()| {
+                            device.copy_to_device(
+                                &gate_up_packed,
+                                gu_packed_off.saturating_add(half_packed),
+                                &up_packed,
+                            )
+                        })
+                        .and_then(|()| {
+                            device.copy_to_device(&gate_up_block_scales, gu_scale_off, &gate_scale)
+                        })
+                        .and_then(|()| {
+                            device.copy_to_device(
+                                &gate_up_block_scales,
+                                gu_scale_off.saturating_add(half_scale),
+                                &up_scale,
+                            )
+                        })
+                        .and_then(|()| {
+                            device.copy_to_device(
+                                &down_packed_region,
+                                expert_index.saturating_mul(down_packed_stride),
+                                &down_packed,
+                            )
+                        })
+                        .and_then(|()| {
+                            device.copy_to_device(
+                                &down_block_scales,
+                                expert_index.saturating_mul(down_scale_stride),
+                                &down_scale,
+                            )
+                        })
+                        .map_err(Qwen4CudaBackendError::CudaDriver)
+                })
+                .and_then(|()| read_one_nvfp4_expert_scales(checkpoint, &expert_prefix))
+        },
+    )
+}
+
+fn upload_nvfp4_routed_experts(
+    device: &CudaDevice,
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    arena: &CudaDeviceRegion,
+    expert_count: NonZeroU32,
+    mlp_prefix: &str,
+    PlannedNvfp4Routed {
+        gate_up_packed,
+        gate_up_block_scales,
+        gate_up_shared_input_global_scale,
+        gate_up_accumulator_scales,
+        down_packed,
+        down_block_scales,
+        down_input_global_scales,
+        down_accumulator_scales,
+    }: PlannedNvfp4Routed,
+) -> Result<RoutedExpertWeights, Qwen4CudaBackendError> {
+    let experts = expert_count.get() as usize;
+    let mut carver = ArenaCarver::new(arena);
+    let buffers = Nvfp4ExpertUploadBuffers {
+        gate_up_packed: carver.carve(gate_up_packed),
+        gate_up_block_scales: carver.carve(gate_up_block_scales),
+        down_packed: carver.carve(down_packed),
+        down_block_scales: carver.carve(down_block_scales),
+    };
+    let gate_up_shared_input_global_scale = carver.carve(gate_up_shared_input_global_scale);
+    let gate_up_accumulator_scales = carver.carve(gate_up_accumulator_scales);
+    let down_input_global_scales = carver.carve(down_input_global_scales);
+    let down_accumulator_scales = carver.carve(down_accumulator_scales);
+
+    carver.finish().and_then(|()| {
+        let mut shared_gate_up_input_scale = 0.0_f32;
+        let mut gate_w2_scales = Vec::with_capacity(experts);
+        let mut up_w2_scales = Vec::with_capacity(experts);
+        let mut down_input_scale_bytes = Vec::with_capacity(experts.saturating_mul(8));
+        let mut down_acc_scale_bytes = Vec::with_capacity(experts.saturating_mul(4));
+
+        (0..experts)
+            .try_for_each(|expert_index| {
+                upload_one_nvfp4_expert(
+                    device,
+                    checkpoint,
+                    &buffers,
+                    mlp_prefix,
+                    expert_index,
+                    experts,
+                )
+                .map(
+                    |Nvfp4ExpertScaleSummary {
+                         shared_gate_up_input_scale: expert_shared_scale,
+                         gate_w2_scale,
+                         up_w2_scale,
+                         down_input_scale_bytes: expert_down_in,
+                         down_acc_scale_bytes: expert_down_acc,
+                     }| {
+                        shared_gate_up_input_scale =
+                            shared_gate_up_input_scale.max(expert_shared_scale);
+                        gate_w2_scales.push(gate_w2_scale);
+                        up_w2_scales.push(up_w2_scale);
+                        down_input_scale_bytes.extend_from_slice(&expert_down_in);
+                        down_acc_scale_bytes.extend_from_slice(&expert_down_acc);
+                    },
+                )
+            })
+            .and_then(|()| {
+                let gate_up_acc_bytes: Vec<u8> = gate_w2_scales
+                    .iter()
+                    .zip(&up_w2_scales)
+                    .flat_map(|(&gate_w2, &up_w2)| {
+                        [
+                            (shared_gate_up_input_scale * gate_w2).to_le_bytes(),
+                            (shared_gate_up_input_scale * up_w2).to_le_bytes(),
+                        ]
+                        .into_iter()
+                        .flatten()
+                    })
+                    .collect();
+
+                device
+                    .copy_to_device(
+                        &gate_up_shared_input_global_scale,
+                        0,
+                        &encode_input_global_scale_bytes(shared_gate_up_input_scale),
+                    )
+                    .and_then(|()| {
+                        device.copy_to_device(&gate_up_accumulator_scales, 0, &gate_up_acc_bytes)
+                    })
+                    .and_then(|()| {
+                        device.copy_to_device(&down_input_global_scales, 0, &down_input_scale_bytes)
+                    })
+                    .and_then(|()| {
+                        device.copy_to_device(&down_accumulator_scales, 0, &down_acc_scale_bytes)
+                    })
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+                    .map(|()| RoutedExpertWeights::Nvfp4 {
+                        gate_up_packed: buffers.gate_up_packed,
+                        gate_up_block_scales: buffers.gate_up_block_scales,
+                        gate_up_shared_input_global_scale,
+                        gate_up_accumulator_scales,
+                        down_packed: buffers.down_packed,
+                        down_block_scales: buffers.down_block_scales,
+                        down_input_global_scales,
+                        down_accumulator_scales,
+                    })
+            })
+    })
+}
+
+fn upload_moe(
+    uploader: &mut WeightUploader<'_>,
+    &Qwen4ModelDimensions {
+        routed_expert_count,
+        ..
+    }: &Qwen4ModelDimensions,
+    &PlannedMoe {
+        router_gate,
+        shared_gate_proj,
+        shared_up_proj,
+        shared_down_proj,
+        shared_expert_gate,
+        routed,
+    }: &PlannedMoe,
+    layer_prefix: &str,
+) -> MoeLayerWeights {
+    let mlp_prefix = format!("{layer_prefix}.mlp");
+    let router_gate = uploader.upload_raw(router_gate, &format!("{mlp_prefix}.gate.weight"));
+    let shared_gate_proj = uploader.upload_raw(
+        shared_gate_proj,
+        &format!("{mlp_prefix}.shared_expert.gate_proj.weight"),
+    );
+    let shared_up_proj = uploader.upload_raw(
+        shared_up_proj,
+        &format!("{mlp_prefix}.shared_expert.up_proj.weight"),
+    );
+    let shared_down_proj = uploader.upload_raw(
+        shared_down_proj,
+        &format!("{mlp_prefix}.shared_expert.down_proj.weight"),
+    );
+    let shared_expert_gate = uploader.upload_raw(
+        shared_expert_gate,
+        &format!("{mlp_prefix}.shared_expert_gate.weight"),
+    );
+
+    let routed = match routed {
+        PlannedRouted::Nvfp4(nvfp4_plan) => match upload_nvfp4_routed_experts(
+            uploader.device,
+            uploader.checkpoint,
+            uploader.arena,
+            routed_expert_count,
+            &mlp_prefix,
+            nvfp4_plan,
+        ) {
+            Ok(weights) => weights,
+            Err(error) => {
+                let fallback = uploader.record_error(error);
+                RoutedExpertWeights::Bf16 {
+                    gate_up_proj: fallback,
+                    down_proj: fallback,
+                }
+            }
+        },
+        PlannedRouted::Bf16 {
+            gate_up_proj,
+            down_proj,
+        } => RoutedExpertWeights::Bf16 {
+            gate_up_proj: uploader
+                .upload_raw(gate_up_proj, &format!("{mlp_prefix}.experts.gate_up_proj")),
+            down_proj: uploader.upload_raw(down_proj, &format!("{mlp_prefix}.experts.down_proj")),
+        },
+    };
+
+    MoeLayerWeights {
+        router_gate,
+        shared_gate_proj,
+        shared_up_proj,
+        shared_down_proj,
+        shared_expert_gate,
+        routed,
+    }
+}
+
+fn upload_planned_weights(
+    device: &CudaDevice,
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    dimensions: &Qwen4ModelDimensions,
+    PlannedWeights {
+        embed_tokens,
+        lm_head,
+        final_hc_mixer,
+        rotary_inv_freq_f32,
+        layers: planned_layers,
+        ..
+    }: &PlannedWeights,
+    arena: &CudaDeviceRegion,
+) -> Result<UploadedWeights, Qwen4CudaBackendError> {
+    let mut uploader = WeightUploader::new(device, checkpoint, arena);
+    let embed_tokens =
+        uploader.upload_raw(*embed_tokens, "model.language_model.embed_tokens.weight");
+    let lm_head = uploader.upload_raw(*lm_head, "lm_head.weight");
+    let final_hc_mixer = upload_hyper_mix(
+        &mut uploader,
+        final_hc_mixer,
+        "model.language_model.hyper_connection_mixer",
+    );
+
+    let rotary_dim_u16 = u16::try_from(dimensions.full_attention_rotary_dim.get()).unwrap_or(0);
+    let rotary_width_float = f32::from(rotary_dim_u16);
+    let inv_freq_bytes: Vec<u8> = (0..rotary_dim_u16)
+        .step_by(2)
+        .flat_map(|even_dim| {
+            dimensions
+                .rope_theta
+                .powf(-f32::from(even_dim) / rotary_width_float)
+                .to_le_bytes()
+        })
+        .collect();
+    let rotary_result = rotary_inv_freq_f32.carve(arena).and_then(|region| {
+        device
+            .copy_to_device(&region, 0, &inv_freq_bytes)
+            .map_err(Qwen4CudaBackendError::CudaDriver)
+            .map(|()| region)
+    });
+
+    let mut layers = Vec::with_capacity(planned_layers.len());
+    for (layer_index, layer_plan) in planned_layers.iter().enumerate() {
+        let layer_prefix = format!("model.language_model.layers.{layer_index}");
+        let attn_hc = upload_hyper(
+            &mut uploader,
+            &layer_plan.attn_hc,
+            &format!("{layer_prefix}.attn_hyper_connection"),
+        );
+        let attention = match &layer_plan.attention {
+            PlannedAttention::Gdn {
+                gdn_layer_index,
+                plan,
+            } => AttentionLayerWeights::Gdn {
+                gdn_layer_index: *gdn_layer_index,
+                weights: upload_gdn(&mut uploader, plan, &layer_prefix),
+            },
+            PlannedAttention::Qsa {
+                qsa_layer_index,
+                plan,
+            } => AttentionLayerWeights::Qsa {
+                qsa_layer_index: *qsa_layer_index,
+                weights: upload_qsa(&mut uploader, plan, &layer_prefix),
+            },
+        };
+        let mlp_hc = upload_hyper(
+            &mut uploader,
+            &layer_plan.mlp_hc,
+            &format!("{layer_prefix}.mlp_hyper_connection"),
+        );
+        let moe = upload_moe(&mut uploader, dimensions, &layer_plan.moe, &layer_prefix);
+        let ple = layer_plan
+            .ple
+            .as_ref()
+            .map(|plan| upload_ple(&mut uploader, plan, &layer_prefix));
+
+        layers.push(DecoderLayerWeights {
+            attn_hc,
+            attention,
+            mlp_hc,
+            moe,
+            ple,
+        });
+    }
+
+    rotary_result.and_then(|rotary_inv_freq_f32| {
+        uploader.finish().map(|()| UploadedWeights {
+            embed_tokens,
+            lm_head,
+            final_hc_mixer,
+            rotary_inv_freq_f32,
+            layers,
+        })
+    })
+}
+
+struct WeightUploader<'upload> {
+    device: &'upload CudaDevice,
+    checkpoint: &'upload ValidatedSafetensorsCheckpoint,
+    arena: &'upload CudaDeviceRegion,
+    first_error: Option<Qwen4CudaBackendError>,
+}
+
+impl<'upload> WeightUploader<'upload> {
+    const fn new(
+        device: &'upload CudaDevice,
+        checkpoint: &'upload ValidatedSafetensorsCheckpoint,
+        arena: &'upload CudaDeviceRegion,
+    ) -> Self {
+        Self {
+            device,
+            checkpoint,
+            arena,
+            first_error: None,
+        }
+    }
+
+    fn finish(self) -> Result<(), Qwen4CudaBackendError> {
+        self.first_error.map_or(Ok(()), Err)
+    }
+
+    fn record_error(&mut self, error: Qwen4CudaBackendError) -> CudaDeviceRegion {
+        let _ = self.first_error.get_or_insert(error);
+        *self.arena
+    }
+
+    fn record_result(
+        &mut self,
+        result: Result<CudaDeviceRegion, Qwen4CudaBackendError>,
+    ) -> CudaDeviceRegion {
+        match result {
+            Ok(region) => region,
+            Err(error) => self.record_error(error),
+        }
+    }
+
+    fn upload_bf16_to_f32(&mut self, plan: ArenaSlicePlan, name: &str) -> CudaDeviceRegion {
+        let result = decode_bf16_values(self.checkpoint, name)
+            .map(|values| {
+                values
+                    .into_iter()
+                    .flat_map(f32::to_le_bytes)
+                    .collect::<Vec<u8>>()
+            })
+            .and_then(|bytes| self.upload_checked_bytes(plan, name, &bytes));
+        self.record_result(result)
+    }
+
+    fn upload_bf16_to_f64(
+        &mut self,
+        plan: ArenaSlicePlan,
+        name: &str,
+        transform: impl Fn(f64) -> f64,
+    ) -> CudaDeviceRegion {
+        let result = decode_bf16_values(self.checkpoint, name)
+            .map(|values| {
+                values
+                    .into_iter()
+                    .flat_map(|value| transform(f64::from(value)).to_le_bytes())
+                    .collect::<Vec<u8>>()
+            })
+            .and_then(|bytes| self.upload_checked_bytes(plan, name, &bytes));
+        self.record_result(result)
+    }
+
+    fn upload_checked_bytes(
+        &self,
+        plan: ArenaSlicePlan,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<CudaDeviceRegion, Qwen4CudaBackendError> {
+        plan.carve(self.arena).and_then(|region| {
+            (bytes.len() == region.byte_count)
+                .then_some(bytes)
+                .ok_or_else(|| Qwen4CudaBackendError::CheckpointTensorInvalid {
+                    name: name.to_owned(),
+                    reason: "tensor byte count does not match planned weight region",
+                })
+                .and_then(|checked| {
+                    self.device
+                        .copy_to_device(&region, 0, checked)
+                        .map_err(Qwen4CudaBackendError::CudaDriver)
+                        .map(|()| region)
+                })
+        })
+    }
+
+    fn upload_raw(&mut self, plan: ArenaSlicePlan, name: &str) -> CudaDeviceRegion {
+        let result = read_tensor_bytes(self.checkpoint, name)
+            .and_then(|bytes| self.upload_checked_bytes(plan, name, &bytes));
+        self.record_result(result)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PlannedHyperMix {
+    hc_norm: ArenaSlicePlan,
+    input_mix_down: ArenaSlicePlan,
+    input_mix_up: ArenaSlicePlan,
+}
+
+struct PlannedHyper {
+    mix: PlannedHyperMix,
+    block_inject: ArenaSlicePlan,
+}
+
+#[derive(Clone, Copy)]
+struct PlannedGdn {
+    decay_rates_f64: ArenaSlicePlan,
+    dt_biases_f64: ArenaSlicePlan,
+    conv1d_f32: ArenaSlicePlan,
+    in_proj_qkv: ArenaSlicePlan,
+    in_proj_z: ArenaSlicePlan,
+    in_proj_a: ArenaSlicePlan,
+    in_proj_b: ArenaSlicePlan,
+    norm_f32: ArenaSlicePlan,
+    out_proj: ArenaSlicePlan,
+}
+
+#[derive(Clone, Copy)]
+struct PlannedQsa {
+    q_proj: ArenaSlicePlan,
+    k_proj: ArenaSlicePlan,
+    v_proj: ArenaSlicePlan,
+    o_proj: ArenaSlicePlan,
+    q_norm: ArenaSlicePlan,
+    k_norm: ArenaSlicePlan,
+    indexer_qk_proj: ArenaSlicePlan,
+    indexer_q_norm: ArenaSlicePlan,
+    indexer_k_norm: ArenaSlicePlan,
+}
+
+#[derive(Clone, Copy)]
+struct PlannedPle {
+    conv1d: ArenaSlicePlan,
+    key_proj: ArenaSlicePlan,
+    value_proj: ArenaSlicePlan,
+    norm_conv: ArenaSlicePlan,
+    norm_key: ArenaSlicePlan,
+    norm_query: ArenaSlicePlan,
+}
+
+#[derive(Clone, Copy)]
+struct PlannedNvfp4Routed {
+    gate_up_packed: ArenaSlicePlan,
+    gate_up_block_scales: ArenaSlicePlan,
+    gate_up_shared_input_global_scale: ArenaSlicePlan,
+    gate_up_accumulator_scales: ArenaSlicePlan,
+    down_packed: ArenaSlicePlan,
+    down_block_scales: ArenaSlicePlan,
+    down_input_global_scales: ArenaSlicePlan,
+    down_accumulator_scales: ArenaSlicePlan,
+}
+
+#[derive(Clone, Copy)]
+enum PlannedRouted {
+    Nvfp4(PlannedNvfp4Routed),
+    Bf16 {
+        gate_up_proj: ArenaSlicePlan,
+        down_proj: ArenaSlicePlan,
+    },
+}
+
+struct PlannedMoe {
+    router_gate: ArenaSlicePlan,
+    shared_gate_proj: ArenaSlicePlan,
+    shared_up_proj: ArenaSlicePlan,
+    shared_down_proj: ArenaSlicePlan,
+    shared_expert_gate: ArenaSlicePlan,
+    routed: PlannedRouted,
+}
+
+enum PlannedAttention {
+    Gdn {
+        gdn_layer_index: usize,
+        plan: PlannedGdn,
+    },
+    Qsa {
+        qsa_layer_index: usize,
+        plan: PlannedQsa,
+    },
+}
+
+struct PlannedLayer {
+    attn_hc: PlannedHyper,
+    attention: PlannedAttention,
+    mlp_hc: PlannedHyper,
+    moe: PlannedMoe,
+    ple: Option<PlannedPle>,
+}
+
+struct PlannedWeights {
+    total_bytes: usize,
+    embed_tokens: ArenaSlicePlan,
+    lm_head: ArenaSlicePlan,
+    final_hc_mixer: PlannedHyperMix,
+    rotary_inv_freq_f32: ArenaSlicePlan,
+    layers: Vec<PlannedLayer>,
+}
+
+struct UploadedWeights {
+    embed_tokens: CudaDeviceRegion,
+    lm_head: CudaDeviceRegion,
+    final_hc_mixer: HyperConnectionMixWeights,
+    rotary_inv_freq_f32: CudaDeviceRegion,
+    layers: Vec<DecoderLayerWeights>,
+}
+
+struct Nvfp4ExpertTensors {
+    gate_packed: Vec<u8>,
+    up_packed: Vec<u8>,
+    gate_scale: Vec<u8>,
+    up_scale: Vec<u8>,
+    down_packed: Vec<u8>,
+    down_scale: Vec<u8>,
+}
+
+struct Nvfp4ExpertUploadBuffers {
+    gate_up_packed: CudaDeviceRegion,
+    gate_up_block_scales: CudaDeviceRegion,
+    down_packed: CudaDeviceRegion,
+    down_block_scales: CudaDeviceRegion,
+}
+
+struct Nvfp4ExpertScaleSummary {
+    shared_gate_up_input_scale: f32,
+    gate_w2_scale: f32,
+    up_w2_scale: f32,
+    down_input_scale_bytes: [u8; 8],
+    down_acc_scale_bytes: [u8; 4],
+}
+
+/// Static single-arena GPU weight container for all Qwen4 layers and precomputed constants.
+#[derive(Debug)]
+pub struct Qwen4DeviceWeights {
+    allocation: CudaDeviceAllocation,
+    pub embed_tokens: CudaDeviceRegion,
+    pub lm_head: CudaDeviceRegion,
+    pub final_hc_mixer: HyperConnectionMixWeights,
+    pub rotary_inv_freq_f32: CudaDeviceRegion,
+    pub layers: Vec<DecoderLayerWeights>,
+}
+
+impl Qwen4DeviceWeights {
+    pub fn load_from_checkpoint(
+        device: &CudaDevice,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
+        dimensions: &Qwen4ModelDimensions,
+        precision: Qwen4CheckpointPrecision,
+    ) -> Result<Self, Qwen4CudaBackendError> {
+        plan_weights(dimensions, precision).and_then(|planned| {
+            device
+                .allocate_memory(planned.total_bytes)
+                .map_err(Qwen4CudaBackendError::CudaDriver)
+                .and_then(|allocation| {
+                    match upload_planned_weights(
+                        device,
+                        checkpoint,
+                        dimensions,
+                        &planned,
+                        &allocation.region,
+                    ) {
+                        Ok(UploadedWeights {
+                            embed_tokens,
+                            lm_head,
+                            final_hc_mixer,
+                            rotary_inv_freq_f32,
+                            layers,
+                        }) => Ok(Self {
+                            allocation,
+                            embed_tokens,
+                            lm_head,
+                            final_hc_mixer,
+                            rotary_inv_freq_f32,
+                            layers,
+                        }),
+                        Err(error) => {
+                            let _ = device.free_memory(allocation);
+                            Err(error)
+                        }
+                    }
+                })
+        })
+    }
+
+    pub const fn byte_count(&self) -> u64 {
+        self.allocation.region.byte_count as u64
+    }
+
+    pub fn free(self, device: &CudaDevice) -> Result<(), Qwen4CudaBackendError> {
+        device
+            .free_memory(self.allocation)
+            .map_err(Qwen4CudaBackendError::CudaDriver)
+    }
+}

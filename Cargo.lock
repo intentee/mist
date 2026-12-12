@@ -1967,6 +1967,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_backend_qwen4_cuda"
+version = "0.1.0"
+dependencies = [
+ "mist_allowed_token_id_set",
+ "mist_argmax_slice_reduction",
+ "mist_backend",
+ "mist_batch_dimension_expressions",
+ "mist_cuda_activation_quantization_kernels",
+ "mist_cuda_dense_projection_kernels",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_embedding_lookup_kernels",
+ "mist_cuda_gated_delta_rule_kernels",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "mist_cuda_kernel_families",
+ "mist_cuda_logit_argmax_kernels",
+ "mist_cuda_normalization_kernels",
+ "mist_cuda_quantized_activation_row_formats",
+ "mist_cuda_qwen4_hyper_connection_kernels",
+ "mist_cuda_qwen4_moe_kernels",
+ "mist_cuda_qwen4_ple_kernels",
+ "mist_cuda_qwen4_sparse_attention_kernels",
+ "mist_cuda_routed_experts_kernels",
+ "mist_cuda_swiglu_kernels",
+ "mist_delta_rule_token_gate",
+ "mist_dtype_bf16",
+ "mist_nvfp4_activation_quantization",
+ "mist_nvfp4_row_bytes",
+ "mist_qwen4_checkpoint_schema",
+ "mist_qwen4_host_ngram_table",
+ "mist_qwen4_ngram_hash",
+ "mist_safetensors_checkpoint",
+ "mist_segment_chunk",
+ "mist_token_sampler",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_backend_qwen4_cuda_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_allowed_token_id_set",
+ "mist_backend",
+ "mist_backend_qwen4_cuda",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_families",
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f32",
+ "mist_dtype_f8_e4m3",
+ "mist_dtype_i64",
+ "mist_dtype_u8",
+ "mist_qwen4_checkpoint_schema",
+ "mist_safetensors_checkpoint",
+ "mist_safetensors_shard_writer",
+ "mist_split_mix64",
+ "mist_tensor_schema",
+ "mist_token_sampler",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_backend_reference"
 version = "0.1.0"
 dependencies = [
@@ -2163,6 +2226,7 @@ dependencies = [
  "mist_cuda_normalization_kernels",
  "mist_cuda_paged_attention_kernels",
  "mist_cuda_qwen4_hyper_connection_kernels",
+ "mist_cuda_qwen4_moe_kernels",
  "mist_cuda_qwen4_ple_kernels",
  "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
@@ -2326,6 +2390,7 @@ dependencies = [
  "mist_cuda_normalization_kernels",
  "mist_cuda_paged_attention_kernels",
  "mist_cuda_qwen4_hyper_connection_kernels",
+ "mist_cuda_qwen4_moe_kernels",
  "mist_cuda_qwen4_ple_kernels",
  "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
@@ -2356,6 +2421,7 @@ dependencies = [
  "mist_cuda_projection_tile_shapes",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_qwen4_hyper_connection_kernels",
+ "mist_cuda_qwen4_moe_kernels",
  "mist_cuda_qwen4_ple_kernels",
  "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
@@ -2531,6 +2597,20 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_qwen4_moe_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_batch_dimension_expressions",
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "mist_cuda_routed_experts_kernels",
  "thiserror",
 ]
 

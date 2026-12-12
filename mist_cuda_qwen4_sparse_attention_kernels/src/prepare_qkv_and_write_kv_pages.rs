@@ -4,17 +4,17 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::constants::QSA_MAX_HEAD_DIM;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM;
 use crate::qwen4_sparse_attention_buffer_argument::Qwen4SparseAttentionBufferArgument;
 use crate::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct QsaPrepQkvAndWriteKvPages {
-    pub q_gate_rows: CudaDeviceRegion,
+pub struct PrepareQkvAndWriteKvPages {
+    pub query_gate_rows: CudaDeviceRegion,
     pub raw_keys: CudaDeviceRegion,
     pub raw_values: CudaDeviceRegion,
-    pub q_norm_weight: CudaDeviceRegion,
-    pub k_norm_weight: CudaDeviceRegion,
+    pub query_norm_weight: CudaDeviceRegion,
+    pub key_norm_weight: CudaDeviceRegion,
     pub rotary_inv_freq: CudaDeviceRegion,
     pub page_tables: CudaDeviceRegion,
     pub token_page_table_offsets: CudaDeviceRegion,
@@ -28,12 +28,12 @@ pub struct QsaPrepQkvAndWriteKvPages {
     pub page_count: NonZeroU32,
     pub token_count: NonZeroU32,
     pub prepared_queries: CudaDeviceRegion,
-    pub gate_output: CudaDeviceRegion,
+    pub attention_gate_rows: CudaDeviceRegion,
     pub key_pages: CudaDeviceRegion,
     pub value_pages: CudaDeviceRegion,
 }
 
-impl QsaPrepQkvAndWriteKvPages {
+impl PrepareQkvAndWriteKvPages {
     pub(crate) fn validate(&self) -> Result<u32, Qwen4SparseAttentionKernelsError> {
         let total_blocks = self
             .query_head_count
@@ -41,7 +41,7 @@ impl QsaPrepQkvAndWriteKvPages {
             .checked_add(self.kv_head_count.get())
             .and_then(|heads| self.token_count.get().checked_mul(heads))
             .filter(|_| {
-                self.head_dim.get() <= QSA_MAX_HEAD_DIM
+                self.head_dim.get() <= QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM
                     && self.rotary_dim.get() <= self.head_dim.get()
                     && self.rotary_dim.get().is_multiple_of(2)
             })
@@ -87,7 +87,7 @@ impl QsaPrepQkvAndWriteKvPages {
         [
             check(
                 Qwen4SparseAttentionBufferArgument::QueryGateRows,
-                self.q_gate_rows,
+                self.query_gate_rows,
                 q_gate_bytes,
             ),
             check(
@@ -102,12 +102,12 @@ impl QsaPrepQkvAndWriteKvPages {
             ),
             check(
                 Qwen4SparseAttentionBufferArgument::QueryNormWeight,
-                self.q_norm_weight,
+                self.query_norm_weight,
                 norm_bytes,
             ),
             check(
                 Qwen4SparseAttentionBufferArgument::KeyNormWeight,
-                self.k_norm_weight,
+                self.key_norm_weight,
                 norm_bytes,
             ),
             check(
@@ -136,8 +136,8 @@ impl QsaPrepQkvAndWriteKvPages {
                 query_bytes,
             ),
             check(
-                Qwen4SparseAttentionBufferArgument::GateOutput,
-                self.gate_output,
+                Qwen4SparseAttentionBufferArgument::AttentionGateRows,
+                self.attention_gate_rows,
                 query_bytes,
             ),
             check(

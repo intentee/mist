@@ -1,15 +1,11 @@
 #[cfg(feature = "cuda")]
+pub mod compress_index_keys;
+#[cfg(feature = "cuda")]
 pub mod constants;
 #[cfg(feature = "cuda")]
-pub mod qsa_compress_index_keys;
+pub mod prepare_index_queries;
 #[cfg(feature = "cuda")]
-pub mod qsa_prep_qkv_and_write_kv_pages;
-#[cfg(feature = "cuda")]
-pub mod qsa_prepare_index_queries;
-#[cfg(feature = "cuda")]
-pub mod qsa_score_and_select_groups;
-#[cfg(feature = "cuda")]
-pub mod qsa_sparse_attend_and_gate;
+pub mod prepare_qkv_and_write_kv_pages;
 #[cfg(feature = "cuda")]
 pub mod qwen4_sparse_attention_buffer_argument;
 #[cfg(feature = "cuda")]
@@ -20,3 +16,7 @@ pub mod qwen4_sparse_attention_kernels;
 pub mod qwen4_sparse_attention_kernels_error;
 #[cfg(feature = "cuda")]
 pub mod qwen4_sparse_attention_launch;
+#[cfg(feature = "cuda")]
+pub mod score_and_select_key_blocks;
+#[cfg(feature = "cuda")]
+pub mod sparse_attend_and_gate;

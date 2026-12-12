@@ -14,11 +14,11 @@ use crate::constants::FULL_ATTENTION_QUERY_HEAD_COUNT;
 use crate::constants::HIDDEN_SIZE;
 use crate::constants::HYPER_CONNECTION_LOW_RANK;
 use crate::constants::HYPER_CONNECTION_STREAM_COUNT;
-use crate::constants::INDEXER_HEAD_COUNT;
 use crate::constants::INDEXER_HEAD_DIM;
-use crate::constants::INDEXER_KEY_VALUE_HEAD_COUNT;
+use crate::constants::INDEXER_KEY_HEAD_COUNT;
+use crate::constants::INDEXER_QUERY_HEAD_COUNT;
 use crate::constants::LAYER_COUNT;
-use crate::constants::LINEAR_ATTENTION_CONV_KERNEL_DIM;
+use crate::constants::LINEAR_ATTENTION_CONV_KERNEL_SIZE;
 use crate::constants::LINEAR_ATTENTION_KEY_HEAD_COUNT;
 use crate::constants::LINEAR_ATTENTION_KEY_HEAD_DIM;
 use crate::constants::LINEAR_ATTENTION_VALUE_HEAD_COUNT;
@@ -27,11 +27,11 @@ use crate::constants::NVFP4_GROUP_SIZE;
 use crate::constants::PLE_CONV_KERNEL_SIZE;
 use crate::constants::PLE_EMBEDDING_DIM;
 use crate::constants::PLE_LAYER_INDEX;
+use crate::constants::PLE_MAX_NGRAM_ORDER;
 use crate::constants::PLE_NGRAM_HEAD_COUNT;
 use crate::constants::PLE_NGRAM_HEAD_DIM;
 use crate::constants::PLE_NGRAM_ROWS_PER_SHARD;
 use crate::constants::PLE_NGRAM_SHARD_COUNT;
-use crate::constants::PLE_NGRAM_SIZE;
 use crate::constants::ROUTED_EXPERT_COUNT;
 use crate::constants::ROUTED_EXPERT_INTERMEDIATE_SIZE;
 use crate::constants::SHARED_EXPERT_INTERMEDIATE_SIZE;
@@ -140,7 +140,7 @@ impl Qwen4CheckpointPrecision {
             .saturating_mul(u64::from(LINEAR_ATTENTION_VALUE_HEAD_DIM));
         let qkv_dim = key_dim.saturating_mul(2).saturating_add(value_dim);
         let value_heads = u64::from(LINEAR_ATTENTION_VALUE_HEAD_COUNT);
-        let conv_kernel = u64::from(LINEAR_ATTENTION_CONV_KERNEL_DIM);
+        let conv_kernel = u64::from(LINEAR_ATTENTION_CONV_KERNEL_SIZE);
         let linear_prefix = format!("{layer_prefix}.linear_attn");
 
         Self::push(
@@ -591,7 +591,7 @@ impl Qwen4CheckpointPrecision {
         Self::push(
             entries,
             format!("{ple_prefix}.ple_embedding.layer_multipliers"),
-            vec![u64::from(PLE_NGRAM_SIZE)],
+            vec![u64::from(PLE_MAX_NGRAM_ORDER)],
             &I64Dtype,
         );
         Self::push(
@@ -638,8 +638,8 @@ impl Qwen4CheckpointPrecision {
         let query_width = u64::from(FULL_ATTENTION_QUERY_HEAD_COUNT).saturating_mul(head_dim);
         let kv_width = u64::from(FULL_ATTENTION_KEY_VALUE_HEAD_COUNT).saturating_mul(head_dim);
         let indexer_dim = u64::from(INDEXER_HEAD_DIM);
-        let indexer_qk_width = u64::from(INDEXER_HEAD_COUNT)
-            .saturating_add(u64::from(INDEXER_KEY_VALUE_HEAD_COUNT))
+        let indexer_qk_width = u64::from(INDEXER_QUERY_HEAD_COUNT)
+            .saturating_add(u64::from(INDEXER_KEY_HEAD_COUNT))
             .saturating_mul(indexer_dim);
         let attention_prefix = format!("{layer_prefix}.self_attn");
 

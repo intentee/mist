@@ -8,9 +8,9 @@ use crate::qwen4_hyper_connection_buffer_argument::Qwen4HyperConnectionBufferArg
 use crate::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GroupedRmsNormRows {
+pub struct GroupedZeroCenteredRmsNormRows {
     pub input_rows: CudaDeviceRegion,
-    pub weight: CudaDeviceRegion,
+    pub unit_offset_weight: CudaDeviceRegion,
     pub epsilon: f64,
     pub group_count: NonZeroU32,
     pub group_size: NonZeroU32,
@@ -18,11 +18,11 @@ pub struct GroupedRmsNormRows {
     pub output_rows: CudaDeviceRegion,
 }
 
-impl GroupedRmsNormRows {
+impl GroupedZeroCenteredRmsNormRows {
     pub(crate) fn validate(&self) -> Result<u32, Qwen4HyperConnectionKernelsError> {
         let &Self {
             input_rows,
-            weight,
+            unit_offset_weight,
             group_count,
             group_size,
             token_count,
@@ -43,17 +43,18 @@ impl GroupedRmsNormRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: Qwen4HyperConnectionBufferArgument::GroupedRmsNormInputRows,
+                argument: Qwen4HyperConnectionBufferArgument::GroupedZeroCenteredRmsNormInputRows,
                 allocation: input_rows,
                 required_byte_count: rows_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: Qwen4HyperConnectionBufferArgument::GroupedRmsNormWeight,
-                allocation: weight,
+                argument:
+                    Qwen4HyperConnectionBufferArgument::GroupedZeroCenteredRmsNormUnitOffsetWeight,
+                allocation: unit_offset_weight,
                 required_byte_count: weight_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: Qwen4HyperConnectionBufferArgument::GroupedRmsNormOutputRows,
+                argument: Qwen4HyperConnectionBufferArgument::GroupedZeroCenteredRmsNormOutputRows,
                 allocation: output_rows,
                 required_byte_count: rows_bytes,
             },

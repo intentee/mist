@@ -9,11 +9,11 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
 use crate::dequantize_fp8_ngram_rows::DequantizeFp8NgramRows;
-use crate::ple_dilated_conv1d_silu_add::PleDilatedConv1dSiluAdd;
-use crate::ple_signed_sqrt_gate::PleSignedSqrtGate;
+use crate::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use crate::qwen4_ple_kernel::Qwen4PleKernel;
 use crate::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 use crate::qwen4_ple_launch::Qwen4PleLaunch;
+use crate::signed_sqrt_gate::SignedSqrtGate;
 
 const BLOCK_THREADS: u32 = 256;
 
@@ -50,11 +50,11 @@ impl Qwen4PleKernels {
             Qwen4PleLaunch::DequantizeFp8NgramRows(arguments) => {
                 self.launch_dequantize_fp8_ngram_rows(device, stream, arguments, dependent_launch)
             }
-            Qwen4PleLaunch::PleDilatedConv1dSiluAdd(arguments) => {
-                self.launch_ple_dilated_conv1d_silu_add(device, stream, arguments, dependent_launch)
+            Qwen4PleLaunch::DilatedConv1dSiluAdd(arguments) => {
+                self.launch_dilated_conv1d_silu_add(device, stream, arguments, dependent_launch)
             }
-            Qwen4PleLaunch::PleSignedSqrtGate(arguments) => {
-                self.launch_ple_signed_sqrt_gate(device, stream, arguments, dependent_launch)
+            Qwen4PleLaunch::SignedSqrtGate(arguments) => {
+                self.launch_signed_sqrt_gate(device, stream, arguments, dependent_launch)
             }
         }
     }
@@ -81,13 +81,13 @@ impl Qwen4PleKernels {
         let DequantizeFp8NgramRows {
             fp8_bytes,
             mut weight_scale,
-            ple_embed_dim,
+            embedding_dim,
             token_count,
             output_rows,
         } = arguments;
         let mut fp8_pointer = fp8_bytes.device_pointer;
         let mut output_pointer = output_rows.device_pointer;
-        let mut counts = [ple_embed_dim.get(), token_count.get()];
+        let mut counts = [embedding_dim.get(), token_count.get()];
         let [embed_dim_arg, token_count_arg] = &mut counts;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
@@ -113,27 +113,15 @@ impl Qwen4PleKernels {
         )
     }
 
-    fn launch_kernel_on_stream(
+    fn launch_dilated_conv1d_silu_add(
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        planned: PlannedKernelLaunch<Qwen4PleKernel>,
-        kernel_parameters: &mut [*mut c_void],
-    ) -> Result<(), Qwen4PleKernelsError> {
-        self.kernels
-            .launch_on_stream(device, stream, planned, kernel_parameters)
-            .map_err(Qwen4PleKernelsError::KernelNotRun)
-    }
-
-    fn launch_ple_dilated_conv1d_silu_add(
-        &self,
-        device: &CudaDevice,
-        stream: &CudaStream,
-        arguments: PleDilatedConv1dSiluAdd,
+        arguments: DilatedConv1dSiluAdd,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4PleKernelsError> {
         arguments.validate()?;
-        let PleDilatedConv1dSiluAdd {
+        let DilatedConv1dSiluAdd {
             conv_input,
             gated_value,
             conv_weight,
@@ -145,7 +133,7 @@ impl Qwen4PleKernels {
             kernel_size,
             dilation,
             sequence_count,
-            hidden_states_io,
+            residual_hidden_states,
             ..
         } = arguments;
         let mut conv_input_pointer = conv_input.device_pointer;
@@ -155,7 +143,7 @@ impl Qwen4PleKernels {
         let mut sequence_slots_pointer = sequence_slots.device_pointer;
         let mut sequence_starts_pointer = sequence_token_starts.device_pointer;
         let mut sequence_counts_pointer = sequence_token_counts.device_pointer;
-        let mut hidden_states_pointer = hidden_states_io.device_pointer;
+        let mut hidden_states_pointer = residual_hidden_states.device_pointer;
         let mut counts = [
             channel_count.get(),
             kernel_size.get(),
@@ -175,7 +163,7 @@ impl Qwen4PleKernels {
             device,
             stream,
             PlannedKernelLaunch {
-                kernel: Qwen4PleKernel::PleDilatedConv1dSiluAdd,
+                kernel: Qwen4PleKernel::DilatedConv1dSiluAdd,
                 shape: GridAndBlockDimensions {
                     block_count_x: channel_blocks,
                     block_count_y: sequence_count.get(),
@@ -200,25 +188,37 @@ impl Qwen4PleKernels {
         )
     }
 
-    fn launch_ple_signed_sqrt_gate(
+    fn launch_kernel_on_stream(
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        arguments: PleSignedSqrtGate,
+        planned: PlannedKernelLaunch<Qwen4PleKernel>,
+        kernel_parameters: &mut [*mut c_void],
+    ) -> Result<(), Qwen4PleKernelsError> {
+        self.kernels
+            .launch_on_stream(device, stream, planned, kernel_parameters)
+            .map_err(Qwen4PleKernelsError::KernelNotRun)
+    }
+
+    fn launch_signed_sqrt_gate(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: SignedSqrtGate,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4PleKernelsError> {
         let total_pairs = arguments.validate()?;
-        let PleSignedSqrtGate {
-            key_normed,
-            query_normed,
+        let SignedSqrtGate {
+            normed_keys,
+            normed_queries,
             value_rows,
             stream_count,
             hidden_size,
             token_count,
             gated_value_output,
         } = arguments;
-        let mut key_pointer = key_normed.device_pointer;
-        let mut query_pointer = query_normed.device_pointer;
+        let mut key_pointer = normed_keys.device_pointer;
+        let mut query_pointer = normed_queries.device_pointer;
         let mut value_pointer = value_rows.device_pointer;
         let mut output_pointer = gated_value_output.device_pointer;
         let mut counts = [stream_count.get(), hidden_size.get(), token_count.get()];
@@ -229,7 +229,7 @@ impl Qwen4PleKernels {
             device,
             stream,
             PlannedKernelLaunch {
-                kernel: Qwen4PleKernel::PleSignedSqrtGate,
+                kernel: Qwen4PleKernel::SignedSqrtGate,
                 shape: GridAndBlockDimensions {
                     block_count_x: total_pairs,
                     block_count_y: 1,

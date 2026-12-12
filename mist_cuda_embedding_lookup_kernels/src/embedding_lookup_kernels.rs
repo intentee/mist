@@ -1,6 +1,7 @@
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
 
 use crate::embedding_lookup_kernel::EmbeddingLookupKernel;
 use crate::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
@@ -20,6 +21,24 @@ impl EmbeddingLookupKernels {
         LoadedCudaKernelFamily::load(device)
             .map(|kernels| Self { kernels })
             .map_err(EmbeddingLookupKernelsError::KernelsNotLoaded)
+    }
+
+    /// Validates and queues an embedding lookup launch on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`EmbeddingLookupKernelsError`] of invalid arguments or of a kernel that cannot be launched.
+    pub fn enqueue_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        launch: &EmbeddingLookupLaunch,
+    ) -> Result<(), EmbeddingLookupKernelsError> {
+        let planned = launch.planned_launch(launch.fixed_launch_shape());
+
+        launch
+            .validate()
+            .and_then(|()| self.launch_on_optional_stream(device, Some(stream), launch, planned))
     }
 
     /// # Errors
@@ -47,6 +66,25 @@ impl EmbeddingLookupKernels {
         launch: &EmbeddingLookupLaunch,
         planned: PlannedKernelLaunch<EmbeddingLookupKernel>,
     ) -> Result<(), EmbeddingLookupKernelsError> {
+        self.launch_on_optional_stream(device, None, launch, planned)
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`EmbeddingLookupKernelsError`] of a module the driver does not unload.
+    pub fn unload(self, device: &CudaDevice) -> Result<(), EmbeddingLookupKernelsError> {
+        self.kernels
+            .unload(device)
+            .map_err(EmbeddingLookupKernelsError::KernelsNotUnloaded)
+    }
+
+    fn launch_on_optional_stream(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        launch: &EmbeddingLookupLaunch,
+        planned: PlannedKernelLaunch<EmbeddingLookupKernel>,
+    ) -> Result<(), EmbeddingLookupKernelsError> {
         let GatherEmbeddingRows {
             embedding_rows,
             embedding_row_count,
@@ -62,8 +100,9 @@ impl EmbeddingLookupKernels {
         let mut gathered_rows_pointer = gathered_rows.device_pointer;
 
         self.kernels
-            .launch(
+            .launch_on_optional_stream(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut embedding_rows_pointer).cast(),
@@ -74,15 +113,6 @@ impl EmbeddingLookupKernels {
                 ],
             )
             .map_err(EmbeddingLookupKernelsError::KernelNotRun)
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`EmbeddingLookupKernelsError`] of a module the driver does not unload.
-    pub fn unload(self, device: &CudaDevice) -> Result<(), EmbeddingLookupKernelsError> {
-        self.kernels
-            .unload(device)
-            .map_err(EmbeddingLookupKernelsError::KernelsNotUnloaded)
     }
 
     fn validate_then_launch_and_await(

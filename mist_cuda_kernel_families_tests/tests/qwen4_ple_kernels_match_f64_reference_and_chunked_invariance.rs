@@ -9,10 +9,10 @@ use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernel_families_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernel_families_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_qwen4_ple_kernels::dequantize_fp8_ngram_rows::DequantizeFp8NgramRows;
-use mist_cuda_qwen4_ple_kernels::ple_dilated_conv1d_silu_add::PleDilatedConv1dSiluAdd;
-use mist_cuda_qwen4_ple_kernels::ple_signed_sqrt_gate::PleSignedSqrtGate;
+use mist_cuda_qwen4_ple_kernels::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels::Qwen4PleKernels;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_launch::Qwen4PleLaunch;
+use mist_cuda_qwen4_ple_kernels::signed_sqrt_gate::SignedSqrtGate;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
@@ -85,7 +85,7 @@ fn run_conv_chunk(
     kernels.launch_on_stream(
         device,
         stream,
-        &Qwen4PleLaunch::PleDilatedConv1dSiluAdd(PleDilatedConv1dSiluAdd {
+        &Qwen4PleLaunch::DilatedConv1dSiluAdd(DilatedConv1dSiluAdd {
             conv_input: *conv_in_dev,
             gated_value: *gated_dev,
             conv_weight: *weights_dev,
@@ -99,7 +99,7 @@ fn run_conv_chunk(
             slot_count: NonZeroU32::new(1).ok_or("zero slots")?,
             sequence_count: NonZeroU32::new(1).ok_or("zero seqs")?,
             total_token_count: NonZeroU32::new(chunk_tokens).ok_or("zero tokens")?,
-            hidden_states_io: *hidden_dev,
+            residual_hidden_states: *hidden_dev,
         }),
         DependentLaunch::AtCompletion,
     )?;
@@ -151,7 +151,7 @@ fn dequantize_fp8_ngram_rows_matches_f64_reference() {
             &Qwen4PleLaunch::DequantizeFp8NgramRows(DequantizeFp8NgramRows {
                 fp8_bytes: *fp8_dev,
                 weight_scale: scale,
-                ple_embed_dim: NonZeroU32::new(4).unwrap(),
+                embedding_dim: NonZeroU32::new(4).unwrap(),
                 token_count: NonZeroU32::new(2).unwrap(),
                 output_rows: *dequant_dev,
             }),
@@ -219,9 +219,9 @@ fn signed_sqrt_gate_matches_f64_reference() {
         .launch_on_stream(
             device,
             &stream,
-            &Qwen4PleLaunch::PleSignedSqrtGate(PleSignedSqrtGate {
-                key_normed: *key_dev,
-                query_normed: *query_dev,
+            &Qwen4PleLaunch::SignedSqrtGate(SignedSqrtGate {
+                normed_keys: *key_dev,
+                normed_queries: *query_dev,
                 value_rows: *value_dev,
                 stream_count: NonZeroU32::new(4).unwrap(),
                 hidden_size: NonZeroU32::new(8).unwrap(),

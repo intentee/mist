@@ -4,40 +4,40 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::constants::QSA_MAX_HEAD_DIM;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM;
 use crate::qwen4_sparse_attention_buffer_argument::Qwen4SparseAttentionBufferArgument;
 use crate::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct QsaSparseAttendAndGate {
+pub struct SparseAttendAndGate {
     pub prepared_queries: CudaDeviceRegion,
-    pub gate_rows: CudaDeviceRegion,
+    pub attention_gate_rows: CudaDeviceRegion,
     pub key_pages: CudaDeviceRegion,
     pub value_pages: CudaDeviceRegion,
     pub page_tables: CudaDeviceRegion,
     pub token_page_table_offsets: CudaDeviceRegion,
     pub token_positions: CudaDeviceRegion,
-    pub selected_group_counts: CudaDeviceRegion,
-    pub selected_group_indices: CudaDeviceRegion,
+    pub selected_key_block_counts: CudaDeviceRegion,
+    pub selected_key_block_indices: CudaDeviceRegion,
     pub query_head_count: NonZeroU32,
     pub kv_head_count: NonZeroU32,
     pub head_dim: NonZeroU32,
     pub compress_ratio: NonZeroU32,
-    pub group_budget: NonZeroU32,
+    pub key_block_budget: NonZeroU32,
     pub tokens_per_page: NonZeroU32,
     pub page_count: NonZeroU32,
     pub token_count: NonZeroU32,
     pub attention_output: CudaDeviceRegion,
 }
 
-impl QsaSparseAttendAndGate {
+impl SparseAttendAndGate {
     pub(crate) fn validate(&self) -> Result<u32, Qwen4SparseAttentionKernelsError> {
         let total_heads = self
             .token_count
             .get()
             .checked_mul(self.query_head_count.get())
             .filter(|_| {
-                self.head_dim.get() <= QSA_MAX_HEAD_DIM
+                self.head_dim.get() <= QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM
                     && self
                         .query_head_count
                         .get()
@@ -69,8 +69,8 @@ impl QsaSparseAttendAndGate {
                 query_bytes,
             ),
             (
-                Qwen4SparseAttentionBufferArgument::GateOutput,
-                self.gate_rows,
+                Qwen4SparseAttentionBufferArgument::AttentionGateRows,
+                self.attention_gate_rows,
                 query_bytes,
             ),
             (
@@ -99,14 +99,14 @@ impl QsaSparseAttendAndGate {
                 token_u32,
             ),
             (
-                Qwen4SparseAttentionBufferArgument::SelectedGroupCounts,
-                self.selected_group_counts,
+                Qwen4SparseAttentionBufferArgument::SelectedKeyBlockCounts,
+                self.selected_key_block_counts,
                 token_u32,
             ),
             (
-                Qwen4SparseAttentionBufferArgument::SelectedGroupIndices,
-                self.selected_group_indices,
-                checked_region_byte_count(&[tokens, self.group_budget.get()], size_of::<u32>()),
+                Qwen4SparseAttentionBufferArgument::SelectedKeyBlockIndices,
+                self.selected_key_block_indices,
+                checked_region_byte_count(&[tokens, self.key_block_budget.get()], size_of::<u32>()),
             ),
             (
                 Qwen4SparseAttentionBufferArgument::AttentionOutput,

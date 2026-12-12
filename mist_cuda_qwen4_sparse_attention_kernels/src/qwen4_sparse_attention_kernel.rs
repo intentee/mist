@@ -34,18 +34,18 @@ macro_rules! qwen4_sparse_attention_kernel_family {
 
 qwen4_sparse_attention_kernel_family!([
     CompressIndexKeys => "qwen4_qsa_compress_index_keys",
-    PrepQkvAndWriteKvPages => "qwen4_qsa_prep_qkv_and_write_kv_pages",
     PrepareIndexQueries => "qwen4_qsa_prepare_index_queries",
-    ScoreAndSelectGroups => "qwen4_qsa_score_and_select_groups",
+    PrepareQkvAndWriteKvPages => "qwen4_qsa_prep_qkv_and_write_kv_pages",
+    ScoreAndSelectKeyBlocks => "qwen4_qsa_score_and_select_groups",
     SparseAttendAndGate => "qwen4_qsa_sparse_attend_and_gate",
 ]);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4SparseAttentionKernel {
     CompressIndexKeys,
-    PrepQkvAndWriteKvPages,
     PrepareIndexQueries,
-    ScoreAndSelectGroups,
+    PrepareQkvAndWriteKvPages,
+    ScoreAndSelectKeyBlocks,
     SparseAttendAndGate,
 }
 

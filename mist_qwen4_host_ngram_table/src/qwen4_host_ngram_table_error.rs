@@ -8,13 +8,15 @@ pub enum Qwen4HostNgramTableError {
     #[error("PLE n-gram table byte size overflows usize")]
     ByteSizeOverflow,
     #[error("PLE n-gram checkpoint tensor `{name}` cannot be read")]
-    CheckpointTensorNotReadable {
+    CheckpointTensorUnreadable {
         name: String,
         #[source]
         source: SafetensorsCheckpointError,
     },
     #[error("CUDA driver operation for PLE host n-gram table failed")]
     CudaDriver(#[source] CudaDriverError),
+    #[error("PLE n-gram shard list must not be empty")]
+    EmptyShardList,
     #[error(
         "PLE n-gram shard `{name}` contains FP8 E4M3 NaN byte {byte:#04x} at offset {byte_offset}"
     )]
@@ -23,8 +25,6 @@ pub enum Qwen4HostNgramTableError {
         byte_offset: usize,
         byte: u8,
     },
-    #[error("PLE n-gram shard list must not be empty")]
-    NoShardsDeclared,
     #[error("PLE n-gram row index {row_index} exceeds table row count {row_count}")]
     RowIndexOutOfBounds { row_index: u64, row_count: u64 },
     #[error(

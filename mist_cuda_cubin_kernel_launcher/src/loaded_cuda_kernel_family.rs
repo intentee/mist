@@ -65,6 +65,29 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
         self.launch_on_optional_stream(device, None, planned, kernel_parameters)
     }
 
+    /// Queues one planned launch on `stream` when `Some`, or on the default stream when `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`LoadedCudaKernelFamilyError`] of a kernel missing from the loaded kernels, of a context that cannot be made current or of a launch the driver rejects.
+    pub fn launch_on_optional_stream(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        PlannedKernelLaunch { kernel, shape }: PlannedKernelLaunch<TKernel>,
+        kernel_parameters: &mut [*mut c_void],
+    ) -> Result<(), LoadedCudaKernelFamilyError<TKernel>> {
+        self.kernels
+            .get(kernel.ordinal())
+            .ok_or(LoadedCudaKernelFamilyError::KernelAbsentFromLoadedKernels { kernel })
+            .and_then(|loaded| {
+                device
+                    .make_current()
+                    .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)
+                    .and_then(|()| loaded.launch(device, stream, shape, kernel_parameters))
+            })
+    }
+
     /// Queues one planned launch on `stream`.
     ///
     /// # Errors
@@ -94,24 +117,6 @@ impl<TKernel: CudaKernelFamily> LoadedCudaKernelFamily<TKernel> {
                     .into_iter()
                     .map(LoadedCudaKernel::unload)
                     .fold(Ok(()), Result::and)
-            })
-    }
-
-    fn launch_on_optional_stream(
-        &self,
-        device: &CudaDevice,
-        stream: Option<&CudaStream>,
-        PlannedKernelLaunch { kernel, shape }: PlannedKernelLaunch<TKernel>,
-        kernel_parameters: &mut [*mut c_void],
-    ) -> Result<(), LoadedCudaKernelFamilyError<TKernel>> {
-        self.kernels
-            .get(kernel.ordinal())
-            .ok_or(LoadedCudaKernelFamilyError::KernelAbsentFromLoadedKernels { kernel })
-            .and_then(|loaded| {
-                device
-                    .make_current()
-                    .map_err(LoadedCudaKernelFamilyError::ContextNotMadeCurrent)
-                    .and_then(|()| loaded.launch(device, stream, shape, kernel_parameters))
             })
     }
 }

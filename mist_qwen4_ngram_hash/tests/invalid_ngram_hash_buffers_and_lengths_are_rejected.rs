@@ -1,8 +1,8 @@
 use mist_qwen4_checkpoint_schema::constants::END_OF_TEXT_TOKEN_ID;
-use mist_qwen4_checkpoint_schema::constants::PLE_LAYER_MULTIPLIERS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_OFFSETS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_VOCAB_SIZES;
+use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_TOKEN_MULTIPLIERS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_TOTAL_ROWS;
 use mist_qwen4_ngram_hash::qwen4_ngram_hash_error::Qwen4NgramHashError;
 use mist_qwen4_ngram_hash::qwen4_ngram_hash_parameters::Qwen4NgramHashParameters;
@@ -26,7 +26,7 @@ fn invalid_ngram_hash_buffers_and_lengths_are_rejected() {
 
     assert!(matches!(
         Qwen4NgramHashParameters::from_checkpoint_buffers(
-            &PLE_LAYER_MULTIPLIERS,
+            &PLE_NGRAM_TOKEN_MULTIPLIERS,
             &[0],
             &PLE_NGRAM_HEAD_VOCAB_SIZES,
             END_OF_TEXT_TOKEN_ID,
@@ -41,7 +41,7 @@ fn invalid_ngram_hash_buffers_and_lengths_are_rejected() {
 
     assert!(matches!(
         Qwen4NgramHashParameters::from_checkpoint_buffers(
-            &PLE_LAYER_MULTIPLIERS,
+            &PLE_NGRAM_TOKEN_MULTIPLIERS,
             &PLE_NGRAM_HEAD_OFFSETS,
             &[1],
             END_OF_TEXT_TOKEN_ID,
@@ -75,7 +75,7 @@ fn invalid_ngram_head_ranges_canonical_mismatch_and_output_length_are_rejected()
     bad_vocab[2] = 0;
     assert!(matches!(
         Qwen4NgramHashParameters::from_checkpoint_buffers(
-            &PLE_LAYER_MULTIPLIERS,
+            &PLE_NGRAM_TOKEN_MULTIPLIERS,
             &PLE_NGRAM_HEAD_OFFSETS,
             &bad_vocab,
             END_OF_TEXT_TOKEN_ID,
@@ -91,7 +91,7 @@ fn invalid_ngram_head_ranges_canonical_mismatch_and_output_length_are_rejected()
     bad_offsets[1] = 999;
     assert!(matches!(
         Qwen4NgramHashParameters::from_checkpoint_buffers(
-            &PLE_LAYER_MULTIPLIERS,
+            &PLE_NGRAM_TOKEN_MULTIPLIERS,
             &bad_offsets,
             &PLE_NGRAM_HEAD_VOCAB_SIZES,
             END_OF_TEXT_TOKEN_ID,
@@ -106,7 +106,7 @@ fn invalid_ngram_head_ranges_canonical_mismatch_and_output_length_are_rejected()
 
     assert!(matches!(
         Qwen4NgramHashParameters::from_checkpoint_buffers(
-            &PLE_LAYER_MULTIPLIERS,
+            &PLE_NGRAM_TOKEN_MULTIPLIERS,
             &PLE_NGRAM_HEAD_OFFSETS,
             &PLE_NGRAM_HEAD_VOCAB_SIZES,
             END_OF_TEXT_TOKEN_ID,

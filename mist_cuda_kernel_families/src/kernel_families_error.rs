@@ -9,6 +9,7 @@ use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKerne
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
+use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels_error::Qwen4MoeKernelsError;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
@@ -58,6 +59,10 @@ pub enum KernelFamiliesError {
     Qwen4HyperConnectionKernelsNotLoaded(#[source] Qwen4HyperConnectionKernelsError),
     #[error("the Qwen4 hyper-connection kernels cannot be unloaded")]
     Qwen4HyperConnectionKernelsNotUnloaded(#[source] Qwen4HyperConnectionKernelsError),
+    #[error("the Qwen4 MoE kernels cannot be loaded")]
+    Qwen4MoeKernelsNotLoaded(#[source] Qwen4MoeKernelsError),
+    #[error("the Qwen4 MoE kernels cannot be unloaded")]
+    Qwen4MoeKernelsNotUnloaded(#[source] Qwen4MoeKernelsError),
     #[error("the Qwen4 PLE kernels cannot be loaded")]
     Qwen4PleKernelsNotLoaded(#[source] Qwen4PleKernelsError),
     #[error("the Qwen4 PLE kernels cannot be unloaded")]

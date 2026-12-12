@@ -4,6 +4,7 @@ use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
@@ -39,6 +40,44 @@ impl DenseProjectionKernels {
         LoadedCudaKernelFamily::load(device)
             .map(|kernels| Self { kernels })
             .map_err(DenseProjectionKernelsError::KernelsNotLoaded)
+    }
+
+    /// Validates and queues a dense-projection launch on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`DenseProjectionKernelsError`] of invalid arguments, of a tensor map that cannot be encoded, or of a kernel that cannot be launched.
+    pub fn enqueue_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        launch: &DenseProjectionLaunch,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let fixed_shape = launch.fixed_launch_shape();
+        let planned = launch.planned_launch(fixed_shape);
+
+        launch
+            .validate(fixed_shape)
+            .and_then(|()| self.launch_on_optional_stream(device, Some(stream), launch, planned))
+    }
+
+    /// Validates and queues a vocabulary logit projection on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`DenseProjectionKernelsError`] of invalid arguments or of a kernel that cannot be launched.
+    pub fn enqueue_vocabulary_logit_projection_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        projection: &VocabularyLogitProjection,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let fixed_shape = projection.fixed_launch_shape();
+        let planned = projection.planned_launch(fixed_shape);
+
+        projection
+            .validate(fixed_shape)
+            .and_then(|()| self.launch_projection(device, Some(stream), projection.rows, planned))
     }
 
     /// # Errors
@@ -80,30 +119,7 @@ impl DenseProjectionKernels {
         launch: &DenseProjectionLaunch,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
-        match *launch {
-            DenseProjectionLaunch::PairedFp8E4m3AndBf16Projections(arguments) => self
-                .launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
-                    device, arguments, planned,
-                ),
-            DenseProjectionLaunch::Fp8E4m3LinearRows(arguments) => {
-                self.launch_fp8_e4m3_linear_rows_encoding_tensor_maps(device, arguments, planned)
-            }
-            DenseProjectionLaunch::Fp8E4m3SplitOutputLinearRows(arguments) => self
-                .launch_fp8_e4m3_split_output_linear_rows_encoding_tensor_maps(
-                    device, arguments, planned,
-                ),
-            DenseProjectionLaunch::LinearRows(arguments) => {
-                self.launch_linear_rows_encoding_tensor_maps(device, arguments, planned)
-            }
-            DenseProjectionLaunch::RouterLogitRows(arguments) => {
-                self.launch_projection(device, arguments, planned)
-            }
-            DenseProjectionLaunch::Nvfp4LinearRows(arguments) => {
-                self.launch_nvfp4_linear_rows_encoding_tensor_maps(device, arguments, planned)
-            }
-            DenseProjectionLaunch::SplitOutputLinearRows(arguments) => self
-                .launch_split_output_linear_rows_encoding_tensor_maps(device, arguments, planned),
-        }
+        self.launch_on_optional_stream(device, None, launch, planned)
     }
 
     /// Queues a recorded launch for a round on the device's default stream, its row counts resolved by `round_counts`.
@@ -124,6 +140,7 @@ impl DenseProjectionKernels {
                 tensor_maps,
             } => self.launch_fp8_e4m3_linear_rows(
                 device,
+                None,
                 arguments.resolve(round_counts),
                 tensor_maps,
                 planned,
@@ -133,6 +150,7 @@ impl DenseProjectionKernels {
                 tensor_maps,
             } => self.launch_fp8_e4m3_split_output_linear_rows(
                 device,
+                None,
                 arguments.resolve(round_counts),
                 tensor_maps,
                 planned,
@@ -142,6 +160,7 @@ impl DenseProjectionKernels {
                 tensor_maps,
             } => self.launch_linear_rows(
                 device,
+                None,
                 arguments.resolve(round_counts),
                 tensor_maps.as_deref(),
                 planned,
@@ -151,6 +170,7 @@ impl DenseProjectionKernels {
                 tensor_maps,
             } => self.launch_nvfp4_linear_rows(
                 device,
+                None,
                 arguments.resolve(round_counts),
                 tensor_maps.as_deref(),
                 planned,
@@ -160,6 +180,7 @@ impl DenseProjectionKernels {
                 tensor_maps,
             } => self.launch_paired_fp8_e4m3_and_bf16_projections(
                 device,
+                None,
                 arguments.resolve(round_counts),
                 tensor_maps,
                 planned,
@@ -172,6 +193,7 @@ impl DenseProjectionKernels {
                 tensor_maps,
             } => self.launch_split_output_linear_rows(
                 device,
+                None,
                 arguments.resolve(round_counts),
                 tensor_maps.as_deref(),
                 planned,
@@ -190,7 +212,7 @@ impl DenseProjectionKernels {
         &VocabularyLogitProjection { rows, .. }: &VocabularyLogitProjection,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
-        self.launch_projection(device, rows, planned)
+        self.launch_projection(device, None, rows, planned)
     }
 
     /// # Errors
@@ -274,6 +296,7 @@ impl DenseProjectionKernels {
     fn launch_fp8_e4m3_linear_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         Fp8E4m3LinearRows {
             input_rows:
                 Fp8E4m3ActivationRowsAndRowScales {
@@ -307,6 +330,7 @@ impl DenseProjectionKernels {
 
             self.launch_kernel(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut tensor_maps_argument).cast(),
@@ -321,6 +345,7 @@ impl DenseProjectionKernels {
         } else {
             self.launch_kernel(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut input_code_rows_pointer).cast(),
@@ -339,19 +364,21 @@ impl DenseProjectionKernels {
     fn launch_fp8_e4m3_linear_rows_encoding_tensor_maps(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         arguments: Fp8E4m3LinearRows,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
         arguments
             .tensor_maps(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
-                self.launch_fp8_e4m3_linear_rows(device, arguments, &tensor_maps, planned)
+                self.launch_fp8_e4m3_linear_rows(device, stream, arguments, &tensor_maps, planned)
             })
     }
 
     fn launch_fp8_e4m3_split_output_linear_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         Fp8E4m3SplitOutputLinearRows {
             input_rows:
                 Fp8E4m3ActivationRowsAndRowScales {
@@ -386,6 +413,7 @@ impl DenseProjectionKernels {
 
             self.launch_kernel(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut tensor_maps_argument).cast(),
@@ -400,6 +428,7 @@ impl DenseProjectionKernels {
         } else {
             self.launch_kernel(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut input_code_rows_pointer).cast(),
@@ -418,6 +447,7 @@ impl DenseProjectionKernels {
     fn launch_fp8_e4m3_split_output_linear_rows_encoding_tensor_maps(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         arguments: Fp8E4m3SplitOutputLinearRows,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
@@ -426,6 +456,7 @@ impl DenseProjectionKernels {
             .and_then(|tensor_maps| {
                 self.launch_fp8_e4m3_split_output_linear_rows(
                     device,
+                    stream,
                     arguments,
                     &tensor_maps,
                     planned,
@@ -436,17 +467,19 @@ impl DenseProjectionKernels {
     fn launch_kernel(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), DenseProjectionKernelsError> {
         self.kernels
-            .launch(device, planned, kernel_parameters)
+            .launch_on_optional_stream(device, stream, planned, kernel_parameters)
             .map_err(DenseProjectionKernelsError::KernelNotRun)
     }
 
     fn launch_linear_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         arguments: LinearRows,
         tensor_maps: Option<&RowGridOperandTensorMaps>,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
@@ -470,6 +503,7 @@ impl DenseProjectionKernels {
                 .and_then(|mut tensor_maps_argument| {
                     self.launch_kernel(
                         device,
+                        stream,
                         planned,
                         &mut [
                             (&raw mut tensor_maps_argument).cast(),
@@ -481,26 +515,28 @@ impl DenseProjectionKernels {
                     )
                 })
         } else {
-            self.launch_projection(device, arguments, planned)
+            self.launch_projection(device, stream, arguments, planned)
         }
     }
 
     fn launch_linear_rows_encoding_tensor_maps(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         arguments: LinearRows,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
         arguments
             .tensor_maps_if_wide_enough_for_large_calls(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
-                self.launch_linear_rows(device, arguments, tensor_maps.as_ref(), planned)
+                self.launch_linear_rows(device, stream, arguments, tensor_maps.as_ref(), planned)
             })
     }
 
     fn launch_nvfp4_linear_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         Nvfp4LinearRows {
             input_rows:
                 Nvfp4ActivationRowsAndBlockScales {
@@ -547,6 +583,7 @@ impl DenseProjectionKernels {
                      }| {
                         self.launch_kernel(
                             device,
+                            stream,
                             planned,
                             &mut [
                                 (&raw mut input_maps).cast(),
@@ -564,6 +601,7 @@ impl DenseProjectionKernels {
         } else {
             self.launch_kernel(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut packed_input_rows_pointer).cast(),
@@ -584,19 +622,62 @@ impl DenseProjectionKernels {
     fn launch_nvfp4_linear_rows_encoding_tensor_maps(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         arguments: Nvfp4LinearRows,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
         arguments
             .tensor_maps(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
-                self.launch_nvfp4_linear_rows(device, arguments, tensor_maps.as_ref(), planned)
+                self.launch_nvfp4_linear_rows(
+                    device,
+                    stream,
+                    arguments,
+                    tensor_maps.as_ref(),
+                    planned,
+                )
             })
+    }
+
+    fn launch_on_optional_stream(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        launch: &DenseProjectionLaunch,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        match *launch {
+            DenseProjectionLaunch::PairedFp8E4m3AndBf16Projections(arguments) => self
+                .launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
+                    device, stream, arguments, planned,
+                ),
+            DenseProjectionLaunch::Fp8E4m3LinearRows(arguments) => self
+                .launch_fp8_e4m3_linear_rows_encoding_tensor_maps(
+                    device, stream, arguments, planned,
+                ),
+            DenseProjectionLaunch::Fp8E4m3SplitOutputLinearRows(arguments) => self
+                .launch_fp8_e4m3_split_output_linear_rows_encoding_tensor_maps(
+                    device, stream, arguments, planned,
+                ),
+            DenseProjectionLaunch::LinearRows(arguments) => {
+                self.launch_linear_rows_encoding_tensor_maps(device, stream, arguments, planned)
+            }
+            DenseProjectionLaunch::RouterLogitRows(arguments) => {
+                self.launch_projection(device, stream, arguments, planned)
+            }
+            DenseProjectionLaunch::Nvfp4LinearRows(arguments) => self
+                .launch_nvfp4_linear_rows_encoding_tensor_maps(device, stream, arguments, planned),
+            DenseProjectionLaunch::SplitOutputLinearRows(arguments) => self
+                .launch_split_output_linear_rows_encoding_tensor_maps(
+                    device, stream, arguments, planned,
+                ),
+        }
     }
 
     fn launch_paired_fp8_e4m3_and_bf16_projections(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         PairedFp8E4m3AndBf16Projections {
             fp8_e4m3:
                 Fp8E4m3SplitOutputLinearRows {
@@ -646,6 +727,7 @@ impl DenseProjectionKernels {
 
             self.launch_kernel(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut fp8_e4m3_tensor_maps_argument).cast(),
@@ -663,6 +745,7 @@ impl DenseProjectionKernels {
         } else {
             self.launch_kernel(
                 device,
+                stream,
                 planned,
                 &mut [
                     (&raw mut input_code_rows_pointer).cast(),
@@ -685,6 +768,7 @@ impl DenseProjectionKernels {
     fn launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         arguments: PairedFp8E4m3AndBf16Projections,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
@@ -693,6 +777,7 @@ impl DenseProjectionKernels {
             .and_then(|tensor_maps| {
                 self.launch_paired_fp8_e4m3_and_bf16_projections(
                     device,
+                    stream,
                     arguments,
                     &tensor_maps,
                     planned,
@@ -703,6 +788,7 @@ impl DenseProjectionKernels {
     fn launch_projection(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         LinearRows {
             input_rows,
             weight,
@@ -722,6 +808,7 @@ impl DenseProjectionKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
@@ -737,6 +824,7 @@ impl DenseProjectionKernels {
     fn launch_split_output_linear_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         SplitOutputLinearRows {
             input_rows,
             weight,
@@ -762,6 +850,7 @@ impl DenseProjectionKernels {
                 .and_then(|mut tensor_maps_argument| {
                     self.launch_kernel(
                         device,
+                        stream,
                         planned,
                         &mut [
                             (&raw mut tensor_maps_argument).cast(),
@@ -776,6 +865,7 @@ impl DenseProjectionKernels {
 
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
@@ -791,6 +881,7 @@ impl DenseProjectionKernels {
     fn launch_split_output_linear_rows_encoding_tensor_maps(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         arguments: SplitOutputLinearRows,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
@@ -799,6 +890,7 @@ impl DenseProjectionKernels {
             .and_then(|tensor_maps| {
                 self.launch_split_output_linear_rows(
                     device,
+                    stream,
                     arguments,
                     tensor_maps.as_ref(),
                     planned,

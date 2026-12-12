@@ -8,16 +8,16 @@ use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
-use crate::constants::QSA_MAX_HEAD_DIM;
-use crate::constants::QSA_MAX_INDEX_HEAD_DIM;
-use crate::qsa_compress_index_keys::QsaCompressIndexKeys;
-use crate::qsa_prep_qkv_and_write_kv_pages::QsaPrepQkvAndWriteKvPages;
-use crate::qsa_prepare_index_queries::QsaPrepareIndexQueries;
-use crate::qsa_score_and_select_groups::QsaScoreAndSelectGroups;
-use crate::qsa_sparse_attend_and_gate::QsaSparseAttendAndGate;
+use crate::compress_index_keys::CompressIndexKeys;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM;
+use crate::prepare_index_queries::PrepareIndexQueries;
+use crate::prepare_qkv_and_write_kv_pages::PrepareQkvAndWriteKvPages;
 use crate::qwen4_sparse_attention_kernel::Qwen4SparseAttentionKernel;
 use crate::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 use crate::qwen4_sparse_attention_launch::Qwen4SparseAttentionLaunch;
+use crate::score_and_select_key_blocks::ScoreAndSelectKeyBlocks;
+use crate::sparse_attend_and_gate::SparseAttendAndGate;
 
 const SCORE_SELECT_BLOCK_THREADS: u32 = 256;
 
@@ -54,14 +54,13 @@ impl Qwen4SparseAttentionKernels {
             Qwen4SparseAttentionLaunch::CompressIndexKeys(arguments) => {
                 self.launch_compress_index_keys(device, stream, arguments, dependent_launch)
             }
-            Qwen4SparseAttentionLaunch::PrepQkvAndWriteKvPages(arguments) => {
-                self.launch_prep_qkv_and_write_kv_pages(device, stream, arguments, dependent_launch)
-            }
             Qwen4SparseAttentionLaunch::PrepareIndexQueries(arguments) => {
                 self.launch_prepare_index_queries(device, stream, arguments, dependent_launch)
             }
-            Qwen4SparseAttentionLaunch::ScoreAndSelectGroups(arguments) => {
-                self.launch_score_and_select_groups(device, stream, arguments, dependent_launch)
+            Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvPages(arguments) => self
+                .launch_prepare_qkv_and_write_kv_pages(device, stream, arguments, dependent_launch),
+            Qwen4SparseAttentionLaunch::ScoreAndSelectKeyBlocks(arguments) => {
+                self.launch_score_and_select_key_blocks(device, stream, arguments, dependent_launch)
             }
             Qwen4SparseAttentionLaunch::SparseAttendAndGate(arguments) => {
                 self.launch_sparse_attend_and_gate(device, stream, arguments, dependent_launch)
@@ -84,14 +83,14 @@ impl Qwen4SparseAttentionKernels {
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        arguments: QsaCompressIndexKeys,
+        arguments: CompressIndexKeys,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4SparseAttentionKernelsError> {
         arguments.validate()?;
         let mut epsilon = arguments.epsilon;
         let mut pointers = [
             arguments.index_qk_rows.device_pointer,
-            arguments.k_norm_weight.device_pointer,
+            arguments.key_norm_weight.device_pointer,
             arguments.rotary_inv_freq.device_pointer,
             arguments.compression_tail_states.device_pointer,
             arguments.compressed_key_pages.device_pointer,
@@ -116,19 +115,19 @@ impl Qwen4SparseAttentionKernels {
             past_ptr,
         ] = &mut pointers;
         let mut dims = [
-            arguments.index_n_heads.get(),
-            arguments.index_head_dim.get(),
+            arguments.indexer_query_head_count.get(),
+            arguments.indexer_head_dim.get(),
             arguments.rotary_dim.get(),
             arguments.compress_ratio.get(),
-            arguments.groups_per_page.get(),
+            arguments.key_blocks_per_page.get(),
             arguments.sequence_count.get(),
         ];
         let [
-            index_n_heads_arg,
-            index_head_dim_arg,
+            indexer_query_heads_arg,
+            indexer_head_dim_arg,
             rotary_dim_arg,
             compress_ratio_arg,
-            groups_per_page_arg,
+            key_blocks_per_page_arg,
             sequence_count_arg,
         ] = &mut dims;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
@@ -141,7 +140,7 @@ impl Qwen4SparseAttentionKernels {
                 shape: GridAndBlockDimensions {
                     block_count_x: arguments.sequence_count.get(),
                     block_count_y: 1,
-                    threads_per_block: QSA_MAX_INDEX_HEAD_DIM,
+                    threads_per_block: QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM,
                 },
             },
             &mut [
@@ -157,11 +156,11 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(starts_ptr).cast(),
                 ptr::from_mut(counts_ptr).cast(),
                 ptr::from_mut(past_ptr).cast(),
-                ptr::from_mut(index_n_heads_arg).cast(),
-                ptr::from_mut(index_head_dim_arg).cast(),
+                ptr::from_mut(indexer_query_heads_arg).cast(),
+                ptr::from_mut(indexer_head_dim_arg).cast(),
                 ptr::from_mut(rotary_dim_arg).cast(),
                 ptr::from_mut(compress_ratio_arg).cast(),
-                ptr::from_mut(groups_per_page_arg).cast(),
+                ptr::from_mut(key_blocks_per_page_arg).cast(),
                 ptr::from_mut(sequence_count_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],
@@ -180,27 +179,102 @@ impl Qwen4SparseAttentionKernels {
             .map_err(Qwen4SparseAttentionKernelsError::KernelNotRun)
     }
 
-    fn launch_prep_qkv_and_write_kv_pages(
+    fn launch_prepare_index_queries(
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        arguments: QsaPrepQkvAndWriteKvPages,
+        arguments: PrepareIndexQueries,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), Qwen4SparseAttentionKernelsError> {
+        let total_heads = arguments.validate()?;
+        let PrepareIndexQueries {
+            index_qk_rows,
+            query_norm_weight,
+            rotary_inv_freq,
+            token_positions,
+            mut epsilon,
+            indexer_query_head_count,
+            indexer_head_dim,
+            rotary_dim,
+            token_count,
+            prepared_indexer_queries,
+        } = arguments;
+        let mut pointers = [
+            index_qk_rows.device_pointer,
+            query_norm_weight.device_pointer,
+            rotary_inv_freq.device_pointer,
+            token_positions.device_pointer,
+            prepared_indexer_queries.device_pointer,
+        ];
+        let [
+            qk_ptr,
+            q_norm_ptr,
+            inv_freq_ptr,
+            positions_ptr,
+            prepared_queries_ptr,
+        ] = &mut pointers;
+        let mut dims = [
+            indexer_query_head_count.get(),
+            indexer_head_dim.get(),
+            rotary_dim.get(),
+            token_count.get(),
+        ];
+        let [
+            indexer_query_heads_arg,
+            indexer_head_dim_arg,
+            rotary_dim_arg,
+            token_count_arg,
+        ] = &mut dims;
+        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+
+        self.launch_kernel_on_stream(
+            device,
+            stream,
+            PlannedKernelLaunch {
+                kernel: Qwen4SparseAttentionKernel::PrepareIndexQueries,
+                shape: GridAndBlockDimensions {
+                    block_count_x: total_heads,
+                    block_count_y: 1,
+                    threads_per_block: QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM,
+                },
+            },
+            &mut [
+                ptr::from_mut(qk_ptr).cast(),
+                ptr::from_mut(q_norm_ptr).cast(),
+                ptr::from_mut(inv_freq_ptr).cast(),
+                ptr::from_mut(positions_ptr).cast(),
+                (&raw mut epsilon).cast(),
+                ptr::from_mut(indexer_query_heads_arg).cast(),
+                ptr::from_mut(indexer_head_dim_arg).cast(),
+                ptr::from_mut(rotary_dim_arg).cast(),
+                ptr::from_mut(token_count_arg).cast(),
+                ptr::from_mut(prepared_queries_ptr).cast(),
+                (&raw mut dependent_launch_arg).cast(),
+            ],
+        )
+    }
+
+    fn launch_prepare_qkv_and_write_kv_pages(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: PrepareQkvAndWriteKvPages,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4SparseAttentionKernelsError> {
         let total_blocks = arguments.validate()?;
         let mut epsilon = arguments.epsilon;
         let mut pointers = [
-            arguments.q_gate_rows.device_pointer,
+            arguments.query_gate_rows.device_pointer,
             arguments.raw_keys.device_pointer,
             arguments.raw_values.device_pointer,
-            arguments.q_norm_weight.device_pointer,
-            arguments.k_norm_weight.device_pointer,
+            arguments.query_norm_weight.device_pointer,
+            arguments.key_norm_weight.device_pointer,
             arguments.rotary_inv_freq.device_pointer,
             arguments.page_tables.device_pointer,
             arguments.token_page_table_offsets.device_pointer,
             arguments.token_positions.device_pointer,
             arguments.prepared_queries.device_pointer,
-            arguments.gate_output.device_pointer,
+            arguments.attention_gate_rows.device_pointer,
             arguments.key_pages.device_pointer,
             arguments.value_pages.device_pointer,
         ];
@@ -241,11 +315,11 @@ impl Qwen4SparseAttentionKernels {
             device,
             stream,
             PlannedKernelLaunch {
-                kernel: Qwen4SparseAttentionKernel::PrepQkvAndWriteKvPages,
+                kernel: Qwen4SparseAttentionKernel::PrepareQkvAndWriteKvPages,
                 shape: GridAndBlockDimensions {
                     block_count_x: total_blocks,
                     block_count_y: 1,
-                    threads_per_block: QSA_MAX_HEAD_DIM,
+                    threads_per_block: QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM,
                 },
             },
             &mut [
@@ -274,113 +348,38 @@ impl Qwen4SparseAttentionKernels {
         )
     }
 
-    fn launch_prepare_index_queries(
+    fn launch_score_and_select_key_blocks(
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        arguments: QsaPrepareIndexQueries,
-        dependent_launch: DependentLaunch,
-    ) -> Result<(), Qwen4SparseAttentionKernelsError> {
-        let total_heads = arguments.validate()?;
-        let QsaPrepareIndexQueries {
-            index_qk_rows,
-            q_norm_weight,
-            rotary_inv_freq,
-            token_positions,
-            mut epsilon,
-            index_n_heads,
-            index_head_dim,
-            rotary_dim,
-            token_count,
-            indexed_queries,
-        } = arguments;
-        let mut pointers = [
-            index_qk_rows.device_pointer,
-            q_norm_weight.device_pointer,
-            rotary_inv_freq.device_pointer,
-            token_positions.device_pointer,
-            indexed_queries.device_pointer,
-        ];
-        let [
-            qk_ptr,
-            q_norm_ptr,
-            inv_freq_ptr,
-            positions_ptr,
-            indexed_queries_ptr,
-        ] = &mut pointers;
-        let mut dims = [
-            index_n_heads.get(),
-            index_head_dim.get(),
-            rotary_dim.get(),
-            token_count.get(),
-        ];
-        let [
-            index_n_heads_arg,
-            index_head_dim_arg,
-            rotary_dim_arg,
-            token_count_arg,
-        ] = &mut dims;
-        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
-
-        self.launch_kernel_on_stream(
-            device,
-            stream,
-            PlannedKernelLaunch {
-                kernel: Qwen4SparseAttentionKernel::PrepareIndexQueries,
-                shape: GridAndBlockDimensions {
-                    block_count_x: total_heads,
-                    block_count_y: 1,
-                    threads_per_block: QSA_MAX_INDEX_HEAD_DIM,
-                },
-            },
-            &mut [
-                ptr::from_mut(qk_ptr).cast(),
-                ptr::from_mut(q_norm_ptr).cast(),
-                ptr::from_mut(inv_freq_ptr).cast(),
-                ptr::from_mut(positions_ptr).cast(),
-                (&raw mut epsilon).cast(),
-                ptr::from_mut(index_n_heads_arg).cast(),
-                ptr::from_mut(index_head_dim_arg).cast(),
-                ptr::from_mut(rotary_dim_arg).cast(),
-                ptr::from_mut(token_count_arg).cast(),
-                ptr::from_mut(indexed_queries_ptr).cast(),
-                (&raw mut dependent_launch_arg).cast(),
-            ],
-        )
-    }
-
-    fn launch_score_and_select_groups(
-        &self,
-        device: &CudaDevice,
-        stream: &CudaStream,
-        arguments: QsaScoreAndSelectGroups,
+        arguments: ScoreAndSelectKeyBlocks,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4SparseAttentionKernelsError> {
         arguments.validate()?;
-        let QsaScoreAndSelectGroups {
-            indexed_queries,
+        let ScoreAndSelectKeyBlocks {
+            prepared_indexer_queries,
             compressed_key_pages,
             page_tables,
             token_page_table_offsets,
             token_positions,
-            index_n_heads,
-            index_head_dim,
+            indexer_query_head_count,
+            indexer_head_dim,
             compress_ratio,
-            group_budget,
-            groups_per_page,
+            key_block_budget,
+            key_blocks_per_page,
             token_count,
-            selected_group_counts,
-            selected_group_indices,
+            selected_key_block_counts,
+            selected_key_block_indices,
             ..
         } = arguments;
         let mut pointers = [
-            indexed_queries.device_pointer,
+            prepared_indexer_queries.device_pointer,
             compressed_key_pages.device_pointer,
             page_tables.device_pointer,
             token_page_table_offsets.device_pointer,
             token_positions.device_pointer,
-            selected_group_counts.device_pointer,
-            selected_group_indices.device_pointer,
+            selected_key_block_counts.device_pointer,
+            selected_key_block_indices.device_pointer,
         ];
         let [
             queries_ptr,
@@ -392,19 +391,19 @@ impl Qwen4SparseAttentionKernels {
             selected_indices_ptr,
         ] = &mut pointers;
         let mut dims = [
-            index_n_heads.get(),
-            index_head_dim.get(),
+            indexer_query_head_count.get(),
+            indexer_head_dim.get(),
             compress_ratio.get(),
-            group_budget.get(),
-            groups_per_page.get(),
+            key_block_budget.get(),
+            key_blocks_per_page.get(),
             token_count.get(),
         ];
         let [
-            index_n_heads_arg,
-            index_head_dim_arg,
+            indexer_query_heads_arg,
+            indexer_head_dim_arg,
             compress_ratio_arg,
-            group_budget_arg,
-            groups_per_page_arg,
+            key_block_budget_arg,
+            key_blocks_per_page_arg,
             token_count_arg,
         ] = &mut dims;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
@@ -413,7 +412,7 @@ impl Qwen4SparseAttentionKernels {
             device,
             stream,
             PlannedKernelLaunch {
-                kernel: Qwen4SparseAttentionKernel::ScoreAndSelectGroups,
+                kernel: Qwen4SparseAttentionKernel::ScoreAndSelectKeyBlocks,
                 shape: GridAndBlockDimensions {
                     block_count_x: token_count.get(),
                     block_count_y: 1,
@@ -426,11 +425,11 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(page_tables_ptr).cast(),
                 ptr::from_mut(pt_offsets_ptr).cast(),
                 ptr::from_mut(positions_ptr).cast(),
-                ptr::from_mut(index_n_heads_arg).cast(),
-                ptr::from_mut(index_head_dim_arg).cast(),
+                ptr::from_mut(indexer_query_heads_arg).cast(),
+                ptr::from_mut(indexer_head_dim_arg).cast(),
                 ptr::from_mut(compress_ratio_arg).cast(),
-                ptr::from_mut(group_budget_arg).cast(),
-                ptr::from_mut(groups_per_page_arg).cast(),
+                ptr::from_mut(key_block_budget_arg).cast(),
+                ptr::from_mut(key_blocks_per_page_arg).cast(),
                 ptr::from_mut(token_count_arg).cast(),
                 ptr::from_mut(selected_counts_ptr).cast(),
                 ptr::from_mut(selected_indices_ptr).cast(),
@@ -443,20 +442,20 @@ impl Qwen4SparseAttentionKernels {
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        arguments: QsaSparseAttendAndGate,
+        arguments: SparseAttendAndGate,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4SparseAttentionKernelsError> {
         let total_heads = arguments.validate()?;
         let mut pointers = [
             arguments.prepared_queries.device_pointer,
-            arguments.gate_rows.device_pointer,
+            arguments.attention_gate_rows.device_pointer,
             arguments.key_pages.device_pointer,
             arguments.value_pages.device_pointer,
             arguments.page_tables.device_pointer,
             arguments.token_page_table_offsets.device_pointer,
             arguments.token_positions.device_pointer,
-            arguments.selected_group_counts.device_pointer,
-            arguments.selected_group_indices.device_pointer,
+            arguments.selected_key_block_counts.device_pointer,
+            arguments.selected_key_block_indices.device_pointer,
             arguments.attention_output.device_pointer,
         ];
         let [
@@ -476,7 +475,7 @@ impl Qwen4SparseAttentionKernels {
             arguments.kv_head_count.get(),
             arguments.head_dim.get(),
             arguments.compress_ratio.get(),
-            arguments.group_budget.get(),
+            arguments.key_block_budget.get(),
             arguments.tokens_per_page.get(),
             arguments.token_count.get(),
         ];
@@ -485,7 +484,7 @@ impl Qwen4SparseAttentionKernels {
             kv_heads_arg,
             head_dim_arg,
             compress_ratio_arg,
-            group_budget_arg,
+            key_block_budget_arg,
             tokens_per_page_arg,
             token_count_arg,
         ] = &mut dims;
@@ -499,7 +498,7 @@ impl Qwen4SparseAttentionKernels {
                 shape: GridAndBlockDimensions {
                     block_count_x: total_heads,
                     block_count_y: 1,
-                    threads_per_block: QSA_MAX_HEAD_DIM,
+                    threads_per_block: QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM,
                 },
             },
             &mut [
@@ -516,7 +515,7 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(kv_heads_arg).cast(),
                 ptr::from_mut(head_dim_arg).cast(),
                 ptr::from_mut(compress_ratio_arg).cast(),
-                ptr::from_mut(group_budget_arg).cast(),
+                ptr::from_mut(key_block_budget_arg).cast(),
                 ptr::from_mut(tokens_per_page_arg).cast(),
                 ptr::from_mut(token_count_arg).cast(),
                 ptr::from_mut(output_ptr).cast(),

@@ -74,7 +74,7 @@ fn run_async_gather_step(
         .len()
         .saturating_mul(PLE_NGRAM_HEAD_COUNT)
         .saturating_mul(*row_width);
-    table.gather_and_enqueue_h2d(
+    table.gather_and_enqueue_host_to_device(
         device,
         transfer_stream,
         ple_ready_event,
@@ -201,7 +201,7 @@ fn host_ngram_table_gathers_and_transfers_async_across_double_buffers() {
     assert_eq!(actual_step2, expected_step2);
 
     table
-        .gather_and_enqueue_h2d(
+        .gather_and_enqueue_host_to_device(
             &device,
             &transfer_stream,
             &ple_ready_event,

@@ -4,55 +4,55 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::constants::QSA_MAX_GROUP_BUDGET;
-use crate::constants::QSA_MAX_INDEX_HEAD_DIM;
-use crate::constants::QSA_MAX_INDEX_HEADS;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_INDEXER_QUERY_HEAD_COUNT;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_KEY_BLOCK_BUDGET;
 use crate::qwen4_sparse_attention_buffer_argument::Qwen4SparseAttentionBufferArgument;
 use crate::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct QsaScoreAndSelectGroups {
-    pub indexed_queries: CudaDeviceRegion,
+pub struct ScoreAndSelectKeyBlocks {
+    pub prepared_indexer_queries: CudaDeviceRegion,
     pub compressed_key_pages: CudaDeviceRegion,
     pub page_tables: CudaDeviceRegion,
     pub token_page_table_offsets: CudaDeviceRegion,
     pub token_positions: CudaDeviceRegion,
-    pub index_n_heads: NonZeroU32,
-    pub index_head_dim: NonZeroU32,
+    pub indexer_query_head_count: NonZeroU32,
+    pub indexer_head_dim: NonZeroU32,
     pub compress_ratio: NonZeroU32,
-    pub group_budget: NonZeroU32,
-    pub groups_per_page: NonZeroU32,
+    pub key_block_budget: NonZeroU32,
+    pub key_blocks_per_page: NonZeroU32,
     pub page_count: NonZeroU32,
     pub token_count: NonZeroU32,
-    pub selected_group_counts: CudaDeviceRegion,
-    pub selected_group_indices: CudaDeviceRegion,
+    pub selected_key_block_counts: CudaDeviceRegion,
+    pub selected_key_block_indices: CudaDeviceRegion,
 }
 
-impl QsaScoreAndSelectGroups {
+impl ScoreAndSelectKeyBlocks {
     pub(crate) fn validate(&self) -> Result<(), Qwen4SparseAttentionKernelsError> {
         let &Self {
-            indexed_queries,
+            prepared_indexer_queries,
             compressed_key_pages,
             page_tables,
             token_page_table_offsets,
             token_positions,
-            index_n_heads,
-            index_head_dim,
-            group_budget,
-            groups_per_page,
+            indexer_query_head_count,
+            indexer_head_dim,
+            key_block_budget,
+            key_blocks_per_page,
             page_count,
             token_count,
-            selected_group_counts,
-            selected_group_indices,
+            selected_key_block_counts,
+            selected_key_block_indices,
             ..
         } = self;
 
-        if index_n_heads.get() > QSA_MAX_INDEX_HEADS
-            || index_head_dim.get() > QSA_MAX_INDEX_HEAD_DIM
-            || group_budget.get() > QSA_MAX_GROUP_BUDGET
+        if indexer_query_head_count.get() > QWEN4_SPARSE_ATTENTION_MAX_INDEXER_QUERY_HEAD_COUNT
+            || indexer_head_dim.get() > QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM
+            || key_block_budget.get() > QWEN4_SPARSE_ATTENTION_MAX_KEY_BLOCK_BUDGET
         {
             return Err(Qwen4SparseAttentionKernelsError::GeometryUnsupported {
-                reason: "invalid indexer group selection geometry",
+                reason: "invalid indexer key-block selection geometry",
             });
         }
 
@@ -60,10 +60,14 @@ impl QsaScoreAndSelectGroups {
 
         [
             BufferArgumentRequiredBytes {
-                argument: Qwen4SparseAttentionBufferArgument::IndexedQueries,
-                allocation: indexed_queries,
+                argument: Qwen4SparseAttentionBufferArgument::PreparedIndexerQueries,
+                allocation: prepared_indexer_queries,
                 required_byte_count: checked_region_byte_count(
-                    &[token_count.get(), index_n_heads.get(), index_head_dim.get()],
+                    &[
+                        token_count.get(),
+                        indexer_query_head_count.get(),
+                        indexer_head_dim.get(),
+                    ],
                     size_of::<u16>(),
                 ),
             },
@@ -73,8 +77,8 @@ impl QsaScoreAndSelectGroups {
                 required_byte_count: checked_region_byte_count(
                     &[
                         page_count.get(),
-                        groups_per_page.get(),
-                        index_head_dim.get(),
+                        key_blocks_per_page.get(),
+                        indexer_head_dim.get(),
                     ],
                     size_of::<u16>(),
                 ),
@@ -95,15 +99,15 @@ impl QsaScoreAndSelectGroups {
                 required_byte_count: token_u32_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: Qwen4SparseAttentionBufferArgument::SelectedGroupCounts,
-                allocation: selected_group_counts,
+                argument: Qwen4SparseAttentionBufferArgument::SelectedKeyBlockCounts,
+                allocation: selected_key_block_counts,
                 required_byte_count: token_u32_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: Qwen4SparseAttentionBufferArgument::SelectedGroupIndices,
-                allocation: selected_group_indices,
+                argument: Qwen4SparseAttentionBufferArgument::SelectedKeyBlockIndices,
+                allocation: selected_key_block_indices,
                 required_byte_count: checked_region_byte_count(
-                    &[token_count.get(), group_budget.get()],
+                    &[token_count.get(), key_block_budget.get()],
                     size_of::<u32>(),
                 ),
             },

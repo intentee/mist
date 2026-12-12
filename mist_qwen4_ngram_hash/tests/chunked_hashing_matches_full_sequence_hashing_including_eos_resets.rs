@@ -1,15 +1,15 @@
 use mist_qwen4_checkpoint_schema::constants::END_OF_TEXT_TOKEN_ID;
-use mist_qwen4_checkpoint_schema::constants::PLE_LAYER_MULTIPLIERS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_OFFSETS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_VOCAB_SIZES;
+use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_TOKEN_MULTIPLIERS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_TOTAL_ROWS;
 use mist_qwen4_ngram_hash::qwen4_ngram_hash_parameters::Qwen4NgramHashParameters;
 
 #[test]
 fn chunked_hashing_matches_full_sequence_hashing_including_eos_resets() {
     let parameters = Qwen4NgramHashParameters::from_checkpoint_buffers(
-        &PLE_LAYER_MULTIPLIERS,
+        &PLE_NGRAM_TOKEN_MULTIPLIERS,
         &PLE_NGRAM_HEAD_OFFSETS,
         &PLE_NGRAM_HEAD_VOCAB_SIZES,
         END_OF_TEXT_TOKEN_ID,

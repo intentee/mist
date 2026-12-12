@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
 
 use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::logit_argmax_kernel::LogitArgmaxKernel;
@@ -32,6 +33,29 @@ impl LogitArgmaxKernels {
             })
     }
 
+    /// Validates and queues an argmax launch on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`LogitArgmaxKernelsError`] of invalid arguments or of a kernel that cannot be launched.
+    pub fn enqueue_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        highest_vocabulary_logit_rows: HighestVocabularyLogitRows,
+    ) -> Result<(), LogitArgmaxKernelsError> {
+        let planned = self.planned_launch(&highest_vocabulary_logit_rows);
+
+        highest_vocabulary_logit_rows.validate().and_then(|()| {
+            self.launch_on_optional_stream(
+                device,
+                Some(stream),
+                highest_vocabulary_logit_rows,
+                planned,
+            )
+        })
+    }
+
     /// # Errors
     ///
     /// Returns the [`LogitArgmaxKernelsError`] of a buffer too small for its logits, token bits or highest logits, of a buffer whose required byte count overflows, or of a kernel that cannot be launched or does not complete.
@@ -59,32 +83,10 @@ impl LogitArgmaxKernels {
     pub fn launch(
         &self,
         device: &CudaDevice,
-        HighestVocabularyLogitRows {
-            logit_rows,
-            vocabulary_token_bits,
-            logit_row_width,
-            highest_logits,
-            ..
-        }: HighestVocabularyLogitRows,
+        highest_vocabulary_logit_rows: HighestVocabularyLogitRows,
         planned: PlannedKernelLaunch<LogitArgmaxKernel>,
     ) -> Result<(), LogitArgmaxKernelsError> {
-        let mut logit_rows_pointer = logit_rows.device_pointer;
-        let mut vocabulary_token_bits_pointer = vocabulary_token_bits.device_pointer;
-        let mut token_count_argument = logit_row_width.get();
-        let mut highest_logits_pointer = highest_logits.device_pointer;
-
-        self.kernels
-            .launch(
-                device,
-                planned,
-                &mut [
-                    (&raw mut logit_rows_pointer).cast(),
-                    (&raw mut vocabulary_token_bits_pointer).cast(),
-                    (&raw mut token_count_argument).cast(),
-                    (&raw mut highest_logits_pointer).cast(),
-                ],
-            )
-            .map_err(LogitArgmaxKernelsError::KernelNotRun)
+        self.launch_on_optional_stream(device, None, highest_vocabulary_logit_rows, planned)
     }
 
     #[must_use]
@@ -107,5 +109,38 @@ impl LogitArgmaxKernels {
         self.kernels
             .unload(device)
             .map_err(LogitArgmaxKernelsError::KernelsNotUnloaded)
+    }
+
+    fn launch_on_optional_stream(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        HighestVocabularyLogitRows {
+            logit_rows,
+            vocabulary_token_bits,
+            logit_row_width,
+            highest_logits,
+            ..
+        }: HighestVocabularyLogitRows,
+        planned: PlannedKernelLaunch<LogitArgmaxKernel>,
+    ) -> Result<(), LogitArgmaxKernelsError> {
+        let mut logit_rows_pointer = logit_rows.device_pointer;
+        let mut vocabulary_token_bits_pointer = vocabulary_token_bits.device_pointer;
+        let mut token_count_argument = logit_row_width.get();
+        let mut highest_logits_pointer = highest_logits.device_pointer;
+
+        self.kernels
+            .launch_on_optional_stream(
+                device,
+                stream,
+                planned,
+                &mut [
+                    (&raw mut logit_rows_pointer).cast(),
+                    (&raw mut vocabulary_token_bits_pointer).cast(),
+                    (&raw mut token_count_argument).cast(),
+                    (&raw mut highest_logits_pointer).cast(),
+                ],
+            )
+            .map_err(LogitArgmaxKernelsError::KernelNotRun)
     }
 }

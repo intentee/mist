@@ -4,16 +4,16 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::constants::QSA_MAX_COMPRESS_RATIO;
-use crate::constants::QSA_MAX_INDEX_HEAD_DIM;
-use crate::constants::QSA_MAX_INDEX_HEADS;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_COMPRESS_RATIO;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM;
+use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_INDEXER_QUERY_HEAD_COUNT;
 use crate::qwen4_sparse_attention_buffer_argument::Qwen4SparseAttentionBufferArgument;
 use crate::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct QsaCompressIndexKeys {
+pub struct CompressIndexKeys {
     pub index_qk_rows: CudaDeviceRegion,
-    pub k_norm_weight: CudaDeviceRegion,
+    pub key_norm_weight: CudaDeviceRegion,
     pub rotary_inv_freq: CudaDeviceRegion,
     pub epsilon: f64,
     pub compression_tail_states: CudaDeviceRegion,
@@ -24,32 +24,32 @@ pub struct QsaCompressIndexKeys {
     pub sequence_token_starts: CudaDeviceRegion,
     pub sequence_token_counts: CudaDeviceRegion,
     pub sequence_past_lengths: CudaDeviceRegion,
-    pub index_n_heads: NonZeroU32,
-    pub index_head_dim: NonZeroU32,
+    pub indexer_query_head_count: NonZeroU32,
+    pub indexer_head_dim: NonZeroU32,
     pub rotary_dim: NonZeroU32,
     pub compress_ratio: NonZeroU32,
-    pub groups_per_page: NonZeroU32,
+    pub key_blocks_per_page: NonZeroU32,
     pub page_count: NonZeroU32,
     pub slot_count: NonZeroU32,
     pub sequence_count: NonZeroU32,
     pub total_token_count: NonZeroU32,
 }
 
-impl QsaCompressIndexKeys {
+impl CompressIndexKeys {
     pub(crate) fn validate(&self) -> Result<(), Qwen4SparseAttentionKernelsError> {
-        if self.index_n_heads.get() > QSA_MAX_INDEX_HEADS
-            || self.index_head_dim.get() > QSA_MAX_INDEX_HEAD_DIM
-            || self.rotary_dim.get() > self.index_head_dim.get()
+        if self.indexer_query_head_count.get() > QWEN4_SPARSE_ATTENTION_MAX_INDEXER_QUERY_HEAD_COUNT
+            || self.indexer_head_dim.get() > QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM
+            || self.rotary_dim.get() > self.indexer_head_dim.get()
             || !self.rotary_dim.get().is_multiple_of(2)
             || self.compress_ratio.get() < 2
-            || self.compress_ratio.get() > QSA_MAX_COMPRESS_RATIO
+            || self.compress_ratio.get() > QWEN4_SPARSE_ATTENTION_MAX_COMPRESS_RATIO
         {
             return Err(Qwen4SparseAttentionKernelsError::GeometryUnsupported {
                 reason: "invalid indexer key compression geometry",
             });
         }
 
-        let qk_heads = self.index_n_heads.get().saturating_add(1);
+        let qk_heads = self.indexer_query_head_count.get().saturating_add(1);
         let tail_len = self.compress_ratio.get().saturating_sub(1);
         let sequence_meta =
             checked_region_byte_count(&[self.sequence_count.get()], size_of::<u32>());
@@ -61,15 +61,15 @@ impl QsaCompressIndexKeys {
                     &[
                         self.total_token_count.get(),
                         qk_heads,
-                        self.index_head_dim.get(),
+                        self.indexer_head_dim.get(),
                     ],
                     size_of::<u16>(),
                 ),
             ),
             (
-                Qwen4SparseAttentionBufferArgument::KeyNormWeight,
-                self.k_norm_weight,
-                checked_region_byte_count(&[self.index_head_dim.get()], size_of::<u16>()),
+                Qwen4SparseAttentionBufferArgument::IndexerKeyNormWeight,
+                self.key_norm_weight,
+                checked_region_byte_count(&[self.indexer_head_dim.get()], size_of::<u16>()),
             ),
             (
                 Qwen4SparseAttentionBufferArgument::RotaryInvFreq,
@@ -80,7 +80,7 @@ impl QsaCompressIndexKeys {
                 Qwen4SparseAttentionBufferArgument::CompressionTailStates,
                 self.compression_tail_states,
                 checked_region_byte_count(
-                    &[self.slot_count.get(), tail_len, self.index_head_dim.get()],
+                    &[self.slot_count.get(), tail_len, self.indexer_head_dim.get()],
                     size_of::<u16>(),
                 ),
             ),
@@ -90,8 +90,8 @@ impl QsaCompressIndexKeys {
                 checked_region_byte_count(
                     &[
                         self.page_count.get(),
-                        self.groups_per_page.get(),
-                        self.index_head_dim.get(),
+                        self.key_blocks_per_page.get(),
+                        self.indexer_head_dim.get(),
                     ],
                     size_of::<u16>(),
                 ),

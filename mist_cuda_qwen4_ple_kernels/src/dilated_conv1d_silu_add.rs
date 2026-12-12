@@ -4,13 +4,13 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
-use crate::constants::MAX_PLE_CONV_KERNEL_SIZE;
-use crate::constants::MAX_PLE_CONV_STATE_LENGTH;
+use crate::constants::QWEN4_PLE_MAX_CONV_KERNEL_SIZE;
+use crate::constants::QWEN4_PLE_MAX_CONV_STATE_LENGTH;
 use crate::qwen4_ple_buffer_argument::Qwen4PleBufferArgument;
 use crate::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PleDilatedConv1dSiluAdd {
+pub struct DilatedConv1dSiluAdd {
     pub conv_input: CudaDeviceRegion,
     pub gated_value: CudaDeviceRegion,
     pub conv_weight: CudaDeviceRegion,
@@ -24,10 +24,10 @@ pub struct PleDilatedConv1dSiluAdd {
     pub slot_count: NonZeroU32,
     pub sequence_count: NonZeroU32,
     pub total_token_count: NonZeroU32,
-    pub hidden_states_io: CudaDeviceRegion,
+    pub residual_hidden_states: CudaDeviceRegion,
 }
 
-impl PleDilatedConv1dSiluAdd {
+impl DilatedConv1dSiluAdd {
     pub(crate) fn validate(&self) -> Result<(), Qwen4PleKernelsError> {
         let &Self {
             conv_input,
@@ -43,7 +43,7 @@ impl PleDilatedConv1dSiluAdd {
             slot_count,
             sequence_count,
             total_token_count,
-            hidden_states_io,
+            residual_hidden_states,
         } = self;
 
         let state_length = kernel_size
@@ -51,7 +51,8 @@ impl PleDilatedConv1dSiluAdd {
             .saturating_sub(1)
             .checked_mul(dilation.get());
         let Some(state_length) = state_length.filter(|&length| {
-            kernel_size.get() <= MAX_PLE_CONV_KERNEL_SIZE && length <= MAX_PLE_CONV_STATE_LENGTH
+            kernel_size.get() <= QWEN4_PLE_MAX_CONV_KERNEL_SIZE
+                && length <= QWEN4_PLE_MAX_CONV_STATE_LENGTH
         }) else {
             return Err(Qwen4PleKernelsError::ConvGeometryUnsupported {
                 kernel_size: kernel_size.get(),
@@ -109,8 +110,8 @@ impl PleDilatedConv1dSiluAdd {
                 required_byte_count: sequence_meta_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: Qwen4PleBufferArgument::DilatedConvHiddenStatesIo,
-                allocation: hidden_states_io,
+                argument: Qwen4PleBufferArgument::DilatedConvResidualHiddenStates,
+                allocation: residual_hidden_states,
                 required_byte_count: token_channel_bytes,
             },
         ]

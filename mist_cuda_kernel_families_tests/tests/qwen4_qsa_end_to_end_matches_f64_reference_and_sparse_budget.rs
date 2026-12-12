@@ -9,13 +9,13 @@ use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernel_families_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernel_families_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
-use mist_cuda_qwen4_sparse_attention_kernels::qsa_compress_index_keys::QsaCompressIndexKeys;
-use mist_cuda_qwen4_sparse_attention_kernels::qsa_prep_qkv_and_write_kv_pages::QsaPrepQkvAndWriteKvPages;
-use mist_cuda_qwen4_sparse_attention_kernels::qsa_prepare_index_queries::QsaPrepareIndexQueries;
-use mist_cuda_qwen4_sparse_attention_kernels::qsa_score_and_select_groups::QsaScoreAndSelectGroups;
-use mist_cuda_qwen4_sparse_attention_kernels::qsa_sparse_attend_and_gate::QsaSparseAttendAndGate;
+use mist_cuda_qwen4_sparse_attention_kernels::compress_index_keys::CompressIndexKeys;
+use mist_cuda_qwen4_sparse_attention_kernels::prepare_index_queries::PrepareIndexQueries;
+use mist_cuda_qwen4_sparse_attention_kernels::prepare_qkv_and_write_kv_pages::PrepareQkvAndWriteKvPages;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels::Qwen4SparseAttentionKernels;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_launch::Qwen4SparseAttentionLaunch;
+use mist_cuda_qwen4_sparse_attention_kernels::score_and_select_key_blocks::ScoreAndSelectKeyBlocks;
+use mist_cuda_qwen4_sparse_attention_kernels::sparse_attend_and_gate::SparseAttendAndGate;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_f64_vector_math::sigmoid::sigmoid;
@@ -85,9 +85,9 @@ fn run_indexer_compression(
         kernels.launch_on_stream(
             device,
             stream,
-            &Qwen4SparseAttentionLaunch::CompressIndexKeys(QsaCompressIndexKeys {
+            &Qwen4SparseAttentionLaunch::CompressIndexKeys(CompressIndexKeys {
                 index_qk_rows: *index_qk,
-                k_norm_weight: *k_norm,
+                key_norm_weight: *k_norm,
                 rotary_inv_freq: *inv_freq,
                 epsilon: 1e-6_f64,
                 compression_tail_states: *tail_dev,
@@ -98,11 +98,11 @@ fn run_indexer_compression(
                 sequence_token_starts: *starts_dev,
                 sequence_token_counts: *counts_dev,
                 sequence_past_lengths: *past_dev,
-                index_n_heads: NonZeroU32::new(2).ok_or("zero")?,
-                index_head_dim: NonZeroU32::new(8).ok_or("zero")?,
+                indexer_query_head_count: NonZeroU32::new(2).ok_or("zero")?,
+                indexer_head_dim: NonZeroU32::new(8).ok_or("zero")?,
                 rotary_dim: NonZeroU32::new(4).ok_or("zero")?,
                 compress_ratio: NonZeroU32::new(4).ok_or("zero")?,
-                groups_per_page: NonZeroU32::new(2).ok_or("zero")?,
+                key_blocks_per_page: NonZeroU32::new(2).ok_or("zero")?,
                 page_count: NonZeroU32::new(3).ok_or("zero")?,
                 slot_count: NonZeroU32::new(1).ok_or("zero")?,
                 sequence_count: NonZeroU32::new(1).ok_or("zero")?,
@@ -269,12 +269,12 @@ fn build_qkv_and_attend_launches(
     }: &QkvAttendBuffers,
 ) -> [Qwen4SparseAttentionLaunch; 2] {
     [
-        Qwen4SparseAttentionLaunch::PrepQkvAndWriteKvPages(QsaPrepQkvAndWriteKvPages {
-            q_gate_rows: **q_gate,
+        Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvPages(PrepareQkvAndWriteKvPages {
+            query_gate_rows: **q_gate,
             raw_keys: **keys,
             raw_values: **values,
-            q_norm_weight: **q_norm,
-            k_norm_weight: **k_norm,
+            query_norm_weight: **q_norm,
+            key_norm_weight: **k_norm,
             rotary_inv_freq: **inv_freq,
             page_tables: **page_tables,
             token_page_table_offsets: **pt_offsets,
@@ -288,25 +288,25 @@ fn build_qkv_and_attend_launches(
             page_count: NonZeroU32::new(3).unwrap_or(NonZeroU32::MIN),
             token_count: NonZeroU32::new(11).unwrap_or(NonZeroU32::MIN),
             prepared_queries: **prepared_q,
-            gate_output: **gate_out,
+            attention_gate_rows: **gate_out,
             key_pages: **key_pages,
             value_pages: **value_pages,
         }),
-        Qwen4SparseAttentionLaunch::SparseAttendAndGate(QsaSparseAttendAndGate {
+        Qwen4SparseAttentionLaunch::SparseAttendAndGate(SparseAttendAndGate {
             prepared_queries: **prepared_q,
-            gate_rows: **gate_out,
+            attention_gate_rows: **gate_out,
             key_pages: **key_pages,
             value_pages: **value_pages,
             page_tables: **page_tables,
             token_page_table_offsets: **pt_offsets,
             token_positions: **positions,
-            selected_group_counts: **selected_counts,
-            selected_group_indices: **selected_indices,
+            selected_key_block_counts: **selected_counts,
+            selected_key_block_indices: **selected_indices,
             query_head_count: NonZeroU32::new(4).unwrap_or(NonZeroU32::MIN),
             kv_head_count: NonZeroU32::new(2).unwrap_or(NonZeroU32::MIN),
             head_dim: NonZeroU32::new(8).unwrap_or(NonZeroU32::MIN),
             compress_ratio: NonZeroU32::new(4).unwrap_or(NonZeroU32::MIN),
-            group_budget: NonZeroU32::new(1).unwrap_or(NonZeroU32::MIN),
+            key_block_budget: NonZeroU32::new(1).unwrap_or(NonZeroU32::MIN),
             tokens_per_page: NonZeroU32::new(4).unwrap_or(NonZeroU32::MIN),
             page_count: NonZeroU32::new(3).unwrap_or(NonZeroU32::MIN),
             token_count: NonZeroU32::new(11).unwrap_or(NonZeroU32::MIN),
@@ -541,17 +541,17 @@ fn qsa_indexer_compression_chunked_invariance_and_sparse_budget_selection_are_ex
         .launch_on_stream(
             device,
             &stream,
-            &Qwen4SparseAttentionLaunch::PrepareIndexQueries(QsaPrepareIndexQueries {
+            &Qwen4SparseAttentionLaunch::PrepareIndexQueries(PrepareIndexQueries {
                 index_qk_rows: *fixture.index_qk,
-                q_norm_weight: *fixture.q_norm,
+                query_norm_weight: *fixture.q_norm,
                 rotary_inv_freq: *fixture.inv_freq,
                 token_positions: *fixture.positions,
                 epsilon: 1e-6_f64,
-                index_n_heads: NonZeroU32::new(2).unwrap(),
-                index_head_dim: NonZeroU32::new(8).unwrap(),
+                indexer_query_head_count: NonZeroU32::new(2).unwrap(),
+                indexer_head_dim: NonZeroU32::new(8).unwrap(),
                 rotary_dim: NonZeroU32::new(4).unwrap(),
                 token_count: NonZeroU32::new(18).unwrap(),
-                indexed_queries: *fixture.indexed_queries,
+                prepared_indexer_queries: *fixture.indexed_queries,
             }),
             DependentLaunch::AtCompletion,
         )
@@ -575,21 +575,21 @@ fn qsa_indexer_compression_chunked_invariance_and_sparse_budget_selection_are_ex
     qsa.launch_on_stream(
         device,
         &stream,
-        &Qwen4SparseAttentionLaunch::ScoreAndSelectGroups(QsaScoreAndSelectGroups {
-            indexed_queries: *fixture.indexed_queries,
+        &Qwen4SparseAttentionLaunch::ScoreAndSelectKeyBlocks(ScoreAndSelectKeyBlocks {
+            prepared_indexer_queries: *fixture.indexed_queries,
             compressed_key_pages: *full.compressed_pages_dev,
             page_tables: *fixture.page_tables,
             token_page_table_offsets: *fixture.token_pt_offsets,
             token_positions: *fixture.positions,
-            index_n_heads: NonZeroU32::new(2).unwrap(),
-            index_head_dim: NonZeroU32::new(8).unwrap(),
+            indexer_query_head_count: NonZeroU32::new(2).unwrap(),
+            indexer_head_dim: NonZeroU32::new(8).unwrap(),
             compress_ratio: NonZeroU32::new(4).unwrap(),
-            group_budget: NonZeroU32::new(2).unwrap(),
-            groups_per_page: NonZeroU32::new(2).unwrap(),
+            key_block_budget: NonZeroU32::new(2).unwrap(),
+            key_blocks_per_page: NonZeroU32::new(2).unwrap(),
             page_count: NonZeroU32::new(3).unwrap(),
             token_count: NonZeroU32::new(18).unwrap(),
-            selected_group_counts: *selected_counts_dev,
-            selected_group_indices: *selected_indices_dev,
+            selected_key_block_counts: *selected_counts_dev,
+            selected_key_block_indices: *selected_indices_dev,
         }),
         DependentLaunch::AtCompletion,
     )

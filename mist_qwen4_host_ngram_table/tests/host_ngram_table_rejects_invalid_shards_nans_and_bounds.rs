@@ -93,7 +93,7 @@ fn host_ngram_table_rejects_invalid_shards_and_nans() {
             width,
             max_tokens,
         ),
-        Err(Qwen4HostNgramTableError::NoShardsDeclared)
+        Err(Qwen4HostNgramTableError::EmptyShardList)
     ));
     assert!(matches!(
         Qwen4HostNgramTable::load_from_checkpoint(
@@ -104,7 +104,7 @@ fn host_ngram_table_rejects_invalid_shards_and_nans() {
             width,
             max_tokens,
         ),
-        Err(Qwen4HostNgramTableError::CheckpointTensorNotReadable { .. })
+        Err(Qwen4HostNgramTableError::CheckpointTensorUnreadable { .. })
     ));
     assert!(matches!(
         Qwen4HostNgramTable::load_from_checkpoint(
@@ -137,7 +137,7 @@ fn host_ngram_table_rejects_invalid_shards_and_nans() {
             width,
             max_tokens,
         ),
-        Err(Qwen4HostNgramTableError::CheckpointTensorNotReadable { .. })
+        Err(Qwen4HostNgramTableError::CheckpointTensorUnreadable { .. })
     ));
     assert!(matches!(
         Qwen4HostNgramTable::load_from_checkpoint(
@@ -216,7 +216,7 @@ fn host_ngram_table_rejects_overflow_excessive_staging_and_truncated_reads() {
             width,
             max_tokens,
         ),
-        Err(Qwen4HostNgramTableError::CheckpointTensorNotReadable { .. })
+        Err(Qwen4HostNgramTableError::CheckpointTensorUnreadable { .. })
     ));
 
     let scale_first_dir = TempDir::new().unwrap();
@@ -263,7 +263,7 @@ fn host_ngram_table_rejects_overflow_excessive_staging_and_truncated_reads() {
             width,
             max_tokens,
         ),
-        Err(Qwen4HostNgramTableError::CheckpointTensorNotReadable { .. })
+        Err(Qwen4HostNgramTableError::CheckpointTensorUnreadable { .. })
     ));
 
     device.close().unwrap();
@@ -328,7 +328,7 @@ fn host_ngram_table_rejects_fp8_nans_and_out_of_bounds_gathers() {
     let device_buffer = device.allocate_memory(PLE_NGRAM_HEAD_COUNT * 4).unwrap();
 
     assert!(matches!(
-        table.gather_and_enqueue_h2d(
+        table.gather_and_enqueue_host_to_device(
             &device,
             &stream,
             &event,
@@ -341,7 +341,7 @@ fn host_ngram_table_rejects_fp8_nans_and_out_of_bounds_gathers() {
         })
     ));
     assert!(matches!(
-        table.gather_and_enqueue_h2d(
+        table.gather_and_enqueue_host_to_device(
             &device,
             &stream,
             &event,

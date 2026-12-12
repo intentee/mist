@@ -5,6 +5,7 @@ use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
@@ -60,6 +61,25 @@ impl NormalizationKernels {
         )
     }
 
+    /// Validates and queues a normalization launch on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`NormalizationKernelsError`] of invalid arguments or of a kernel that cannot be launched.
+    pub fn enqueue_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        launch: &NormalizationLaunch,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), NormalizationKernelsError> {
+        let planned = launch.planned_launch(launch.fixed_launch_shape());
+
+        launch.validate().and_then(|()| {
+            self.launch_on_optional_stream(device, Some(stream), launch, planned, dependent_launch)
+        })
+    }
+
     /// # Errors
     ///
     /// Returns the [`NormalizationKernelsError`] of a buffer too small for its rows, gates or scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
@@ -86,24 +106,7 @@ impl NormalizationKernels {
         planned: PlannedKernelLaunch<NormalizationKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), NormalizationKernelsError> {
-        match *launch {
-            NormalizationLaunch::AddRmsNormAndQuantize(arguments) => self
-                .launch_add_rms_norm_and_quantize_rows(
-                    device,
-                    arguments,
-                    planned,
-                    dependent_launch,
-                ),
-            NormalizationLaunch::AddRmsNorm(arguments) => {
-                self.launch_add_rms_norm_rows(device, arguments, planned, dependent_launch)
-            }
-            NormalizationLaunch::GatedRmsNorm(arguments) => {
-                self.launch_gated_rms_norm_rows(device, arguments, planned, dependent_launch)
-            }
-            NormalizationLaunch::RmsNorm(arguments) => {
-                self.launch_rms_norm_rows(device, arguments, planned, dependent_launch)
-            }
-        }
+        self.launch_on_optional_stream(device, None, launch, planned, dependent_launch)
     }
 
     /// # Errors
@@ -129,6 +132,7 @@ impl NormalizationKernels {
     fn launch_add_rms_norm_and_quantize_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         AddRmsNormAndQuantizeRows {
             norm:
                 AddRmsNormRows {
@@ -191,12 +195,13 @@ impl NormalizationKernels {
 
         kernel_parameters.push((&raw mut dependent_launch_argument).cast());
 
-        self.launch_kernel(device, planned, &mut kernel_parameters)
+        self.launch_kernel(device, stream, planned, &mut kernel_parameters)
     }
 
     fn launch_add_rms_norm_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         AddRmsNormRows {
             residual_rows,
             branch_rows,
@@ -221,6 +226,7 @@ impl NormalizationKernels {
         let mut dependent_launch_argument = dependent_launch.kernel_parameter();
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut residual_rows_pointer).cast(),
@@ -238,6 +244,7 @@ impl NormalizationKernels {
     fn launch_gated_rms_norm_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         GatedRmsNormRows {
             input_rows,
             gate_rows,
@@ -264,6 +271,7 @@ impl NormalizationKernels {
         let mut dependent_launch_argument = dependent_launch.kernel_parameter();
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
@@ -281,17 +289,52 @@ impl NormalizationKernels {
     fn launch_kernel(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         planned: PlannedKernelLaunch<NormalizationKernel>,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), NormalizationKernelsError> {
         self.kernels
-            .launch(device, planned, kernel_parameters)
+            .launch_on_optional_stream(device, stream, planned, kernel_parameters)
             .map_err(NormalizationKernelsError::KernelNotRun)
+    }
+
+    fn launch_on_optional_stream(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        launch: &NormalizationLaunch,
+        planned: PlannedKernelLaunch<NormalizationKernel>,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), NormalizationKernelsError> {
+        match *launch {
+            NormalizationLaunch::AddRmsNormAndQuantize(arguments) => self
+                .launch_add_rms_norm_and_quantize_rows(
+                    device,
+                    stream,
+                    arguments,
+                    planned,
+                    dependent_launch,
+                ),
+            NormalizationLaunch::AddRmsNorm(arguments) => {
+                self.launch_add_rms_norm_rows(device, stream, arguments, planned, dependent_launch)
+            }
+            NormalizationLaunch::GatedRmsNorm(arguments) => self.launch_gated_rms_norm_rows(
+                device,
+                stream,
+                arguments,
+                planned,
+                dependent_launch,
+            ),
+            NormalizationLaunch::RmsNorm(arguments) => {
+                self.launch_rms_norm_rows(device, stream, arguments, planned, dependent_launch)
+            }
+        }
     }
 
     fn launch_rms_norm_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         RmsNormRows {
             input_rows,
             scale,
@@ -312,6 +355,7 @@ impl NormalizationKernels {
         let mut dependent_launch_argument = dependent_launch.kernel_parameter();
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),

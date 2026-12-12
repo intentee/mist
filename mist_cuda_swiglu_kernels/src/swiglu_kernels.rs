@@ -5,6 +5,7 @@ use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
 use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
@@ -28,6 +29,26 @@ impl SwigluKernels {
             .map_err(SwigluKernelsError::KernelsNotLoaded)
     }
 
+    /// Validates and queues a `SwiGLU` launch on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`SwigluKernelsError`] of invalid arguments or of a kernel that cannot be launched.
+    pub fn enqueue_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        launch: &SwigluLaunch,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), SwigluKernelsError> {
+        let fixed_shape = launch.fixed_launch_shape();
+        let planned = launch.planned_launch(fixed_shape);
+
+        launch.validate(fixed_shape).and_then(|()| {
+            self.launch_on_optional_stream(device, Some(stream), launch, planned, dependent_launch)
+        })
+    }
+
     /// Queues a validated launch on the device's default stream.
     ///
     /// # Errors
@@ -40,18 +61,7 @@ impl SwigluKernels {
         planned: PlannedKernelLaunch<SwigluKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), SwigluKernelsError> {
-        match *launch {
-            SwigluLaunch::SwigluAndQuantizeNvfp4Rows(arguments) => self
-                .launch_swiglu_and_quantize_nvfp4_rows(
-                    device,
-                    arguments,
-                    planned,
-                    dependent_launch,
-                ),
-            SwigluLaunch::SwigluRows(arguments) => {
-                self.launch_swiglu_rows(device, arguments, planned, dependent_launch)
-            }
-        }
+        self.launch_on_optional_stream(device, None, launch, planned, dependent_launch)
     }
 
     /// # Errors
@@ -91,17 +101,42 @@ impl SwigluKernels {
     fn launch_kernel(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         planned: PlannedKernelLaunch<SwigluKernel>,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), SwigluKernelsError> {
         self.kernels
-            .launch(device, planned, kernel_parameters)
+            .launch_on_optional_stream(device, stream, planned, kernel_parameters)
             .map_err(SwigluKernelsError::KernelNotRun)
+    }
+
+    fn launch_on_optional_stream(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        launch: &SwigluLaunch,
+        planned: PlannedKernelLaunch<SwigluKernel>,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), SwigluKernelsError> {
+        match *launch {
+            SwigluLaunch::SwigluAndQuantizeNvfp4Rows(arguments) => self
+                .launch_swiglu_and_quantize_nvfp4_rows(
+                    device,
+                    stream,
+                    arguments,
+                    planned,
+                    dependent_launch,
+                ),
+            SwigluLaunch::SwigluRows(arguments) => {
+                self.launch_swiglu_rows(device, stream, arguments, planned, dependent_launch)
+            }
+        }
     }
 
     fn launch_swiglu_and_quantize_nvfp4_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         SwigluAndQuantizeNvfp4Rows {
             gate,
             up,
@@ -144,6 +179,7 @@ impl SwigluKernels {
         let mut dependent_launch_argument = dependent_launch.kernel_parameter();
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut gate_rows_pointer).cast(),
@@ -165,6 +201,7 @@ impl SwigluKernels {
     fn launch_swiglu_rows(
         &self,
         device: &CudaDevice,
+        stream: Option<&CudaStream>,
         SwigluRows {
             gate,
             up,
@@ -196,6 +233,7 @@ impl SwigluKernels {
         let mut dependent_launch_argument = dependent_launch.kernel_parameter();
         self.launch_kernel(
             device,
+            stream,
             planned,
             &mut [
                 (&raw mut gate_rows_pointer).cast(),

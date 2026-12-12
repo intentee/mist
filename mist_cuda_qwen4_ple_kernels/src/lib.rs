@@ -3,9 +3,7 @@ pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod dequantize_fp8_ngram_rows;
 #[cfg(feature = "cuda")]
-pub mod ple_dilated_conv1d_silu_add;
-#[cfg(feature = "cuda")]
-pub mod ple_signed_sqrt_gate;
+pub mod dilated_conv1d_silu_add;
 #[cfg(feature = "cuda")]
 pub mod qwen4_ple_buffer_argument;
 #[cfg(feature = "cuda")]
@@ -16,3 +14,5 @@ pub mod qwen4_ple_kernels;
 pub mod qwen4_ple_kernels_error;
 #[cfg(feature = "cuda")]
 pub mod qwen4_ple_launch;
+#[cfg(feature = "cuda")]
+pub mod signed_sqrt_gate;
