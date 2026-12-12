@@ -1,8 +1,10 @@
 pub mod completed_generation;
+pub mod decoded_output;
 pub mod generation_gateway;
 pub mod generation_gateway_error;
 pub mod generation_specification;
 pub mod generation_stream;
+pub mod generation_stream_ending;
 pub mod output_format;
 mod output_validation;
 mod prepared_generation;

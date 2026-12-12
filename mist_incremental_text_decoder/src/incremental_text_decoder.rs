@@ -35,6 +35,15 @@ impl IncrementalTextDecoder {
         }
     }
 
+    #[must_use]
+    pub fn finish_lossy_on_truncation(self) -> Option<String> {
+        if self.pending_bytes.is_empty() {
+            None
+        } else {
+            Some("\u{FFFD}".to_owned())
+        }
+    }
+
     /// # Errors
     ///
     /// Returns [`IncrementalTextDecoderError::ControlTokenInText`] for a control token, or the [`IncrementalTextDecoderError`] of a token without bytes or of bytes that are not UTF-8.
@@ -211,5 +220,26 @@ mod tests {
         decoder.push_token_id(0).unwrap();
 
         assert!(matches!(decoder.finish(), Ok(())));
+    }
+
+    #[test]
+    fn truncated_utf8_prefix_flushes_replacement_character() {
+        let mut decoder = decoder();
+
+        decoder.push_token_id(1).unwrap();
+
+        assert_eq!(
+            decoder.finish_lossy_on_truncation(),
+            Some("\u{FFFD}".to_owned())
+        );
+    }
+
+    #[test]
+    fn complete_utf8_flushes_no_replacement_character() {
+        let mut decoder = decoder();
+
+        decoder.push_token_id(0).unwrap();
+
+        assert_eq!(decoder.finish_lossy_on_truncation(), None);
     }
 }

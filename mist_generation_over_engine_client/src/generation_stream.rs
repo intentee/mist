@@ -8,6 +8,7 @@ use mist_engine_client::generation_receiver::GenerationReceiver;
 use mist_incremental_text_decoder::incremental_text_decoder::IncrementalTextDecoder;
 
 use crate::generation_gateway_error::GenerationGatewayError;
+use crate::generation_stream_ending::GenerationStreamEnding;
 use crate::streamed_token::StreamedToken;
 
 pub struct GenerationStream<TTokenConstraintError> {
@@ -18,11 +19,11 @@ pub struct GenerationStream<TTokenConstraintError> {
 impl<TTokenConstraintError: Error> GenerationStream<TTokenConstraintError> {
     /// # Errors
     ///
-    /// Returns the [`GenerationGatewayError`] of a generation that failed, of an engine that failed during it, or of output that ends inside a character.
+    /// Returns the [`GenerationGatewayError`] of a generation that failed, of an engine that failed during it, or of stop-terminated output that ends inside a character.
     pub async fn into_ending<TBackend: Backend<Error: 'static>, TCompilerError: Error + 'static>(
         self,
     ) -> Result<
-        GenerationEnding,
+        GenerationStreamEnding,
         GenerationGatewayError<TBackend, TCompilerError, TTokenConstraintError>,
     > {
         let Self {
@@ -38,10 +39,19 @@ impl<TTokenConstraintError: Error> GenerationStream<TTokenConstraintError> {
                 GenerationOutcome::Failed { failure } => {
                     Err(GenerationGatewayError::GenerationFailed { failure })
                 }
-                GenerationOutcome::Finished { ending } => text_decoder
-                    .finish()
-                    .map(|()| ending)
-                    .map_err(GenerationGatewayError::OutputNotDecodable),
+                GenerationOutcome::Finished { ending } => match ending {
+                    GenerationEnding::MaxGeneratedTokenCountReached => Ok(GenerationStreamEnding {
+                        ending,
+                        trailing_text: text_decoder.finish_lossy_on_truncation(),
+                    }),
+                    GenerationEnding::StopTokenGenerated { .. } => text_decoder
+                        .finish()
+                        .map(|()| GenerationStreamEnding {
+                            ending,
+                            trailing_text: None,
+                        })
+                        .map_err(GenerationGatewayError::OutputNotDecodable),
+                },
             })
     }
 

@@ -27,6 +27,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use mist_backend::backend::Backend;
 use mist_chat_output_splitter::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_output_splitter::chat_output_piece::ChatOutputPiece;
+use mist_chat_output_splitter::chat_output_section::ChatOutputSection;
 use mist_chat_output_splitter::chat_output_splitter::ChatOutputSplitter;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
@@ -40,9 +41,11 @@ use mist_continuous_batching_engine::generated_token_log_probabilities::Generate
 use mist_continuous_batching_engine::generation_ending::GenerationEnding;
 use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
 use mist_generation_over_engine_client::completed_generation::CompletedGeneration;
+use mist_generation_over_engine_client::decoded_output::DecodedOutput;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
 use mist_generation_over_engine_client::generation_specification::GenerationSpecification;
 use mist_generation_over_engine_client::generation_stream::GenerationStream;
+use mist_generation_over_engine_client::generation_stream_ending::GenerationStreamEnding;
 use mist_generation_over_engine_client::output_format::OutputFormat;
 use mist_generation_over_engine_client::streamed_token::StreamedToken;
 use mist_incremental_text_decoder::decoded_token::DecodedToken;
@@ -311,16 +314,38 @@ where
         generation_stream
             .into_ending()
             .await
-            .map(|ending| {
-                self.send_chat_ending_chunks(
-                    chat_completion_id,
-                    metadata,
-                    &tool_call_stream,
-                    emitted_token_count,
-                    &ending,
-                    event_sender,
-                );
-            })
+            .map(
+                |GenerationStreamEnding {
+                     ending,
+                     trailing_text,
+                 }| {
+                    if let Some(trailing_delta) =
+                        Self::trailing_chat_delta(chat_output_splitter.section, trailing_text)
+                    {
+                        let _: Result<(), _> =
+                            event_sender.send(Event::default().json_data(self.chat_chunk(
+                                &chat_completion_id,
+                                metadata.created_unix_seconds,
+                                OpenAiChatChunkChoice {
+                                    index: 0,
+                                    delta: trailing_delta,
+                                    logprobs: None,
+                                    finish_reason: None,
+                                },
+                                metadata.include_usage,
+                            )));
+                    }
+
+                    self.send_chat_ending_chunks(
+                        chat_completion_id,
+                        metadata,
+                        &tool_call_stream,
+                        emitted_token_count,
+                        &ending,
+                        event_sender,
+                    );
+                },
+            )
             .map_err(OpenAiApiError::Generation)
     }
 
@@ -546,35 +571,43 @@ where
         generation_stream
             .into_ending()
             .await
-            .map(|ending| {
-                let _: Result<(), _> =
-                    event_sender.send(Event::default().json_data(self.completion_chunk(
-                        &completion_id,
-                        created_unix_seconds,
-                        OpenAiCompletionChoice {
-                            index: 0,
-                            text: String::new(),
-                            logprobs: None,
-                            finish_reason: Some(ending.finish_reason().into()),
-                        },
-                        include_usage,
-                    )));
-
-                if include_usage {
-                    let usage =
-                        Self::stream_token_usage(prompt_token_count, emitted_token_count, &ending);
-
+            .map(
+                |GenerationStreamEnding {
+                     ending,
+                     trailing_text,
+                 }| {
                     let _: Result<(), _> =
-                        event_sender.send(Event::default().json_data(OpenAiCompletionChunk {
-                            id: completion_id,
-                            object: OpenAiObject::TextCompletion,
-                            created: created_unix_seconds,
-                            model: self.served_model_id.clone(),
-                            choices: Vec::new(),
-                            usage: OpenAiStreamUsage::Reported(usage),
-                        }));
-                }
-            })
+                        event_sender.send(Event::default().json_data(self.completion_chunk(
+                            &completion_id,
+                            created_unix_seconds,
+                            OpenAiCompletionChoice {
+                                index: 0,
+                                text: trailing_text.unwrap_or_default(),
+                                logprobs: None,
+                                finish_reason: Some(ending.finish_reason().into()),
+                            },
+                            include_usage,
+                        )));
+
+                    if include_usage {
+                        let usage = Self::stream_token_usage(
+                            prompt_token_count,
+                            emitted_token_count,
+                            &ending,
+                        );
+
+                        let _: Result<(), _> =
+                            event_sender.send(Event::default().json_data(OpenAiCompletionChunk {
+                                id: completion_id,
+                                object: OpenAiObject::TextCompletion,
+                                created: created_unix_seconds,
+                                model: self.served_model_id.clone(),
+                                choices: Vec::new(),
+                                usage: OpenAiStreamUsage::Reported(usage),
+                            }));
+                    }
+                },
+            )
             .map_err(OpenAiApiError::Generation)
     }
 
@@ -978,7 +1011,10 @@ where
     fn split_chat_output(
         mut chat_output_splitter: ChatOutputSplitter,
         output_tokens: &[GeneratedToken],
-        decoded_tokens: Vec<DecodedToken>,
+        DecodedOutput {
+            tokens: decoded_tokens,
+            trailing_text,
+        }: DecodedOutput,
     ) -> Result<SplitChatOutput, ApiError<TBackend, TCompiler, TRenderer>> {
         let mut split_chat_output = SplitChatOutput {
             reasoning: String::new(),
@@ -1012,7 +1048,21 @@ where
                         | ChatOutputPiece::ToolCallText { .. } => {}
                     })
             })
-            .map(|()| split_chat_output)
+            .map(|()| {
+                if let Some(trailing_text) = trailing_text {
+                    match chat_output_splitter.section {
+                        ChatOutputSection::Content => {
+                            split_chat_output.content.push_str(&trailing_text);
+                        }
+                        ChatOutputSection::Reasoning => {
+                            split_chat_output.reasoning.push_str(&trailing_text);
+                        }
+                        ChatOutputSection::ToolCall => {}
+                    }
+                }
+
+                split_chat_output
+            })
             .map_err(OpenAiApiError::ChatOutputNotSplittable)
     }
 
@@ -1249,6 +1299,23 @@ where
         }
     }
 
+    fn trailing_chat_delta(
+        chat_output_section: ChatOutputSection,
+        trailing_text: Option<String>,
+    ) -> Option<OpenAiChatDelta> {
+        trailing_text.and_then(|text| match chat_output_section {
+            ChatOutputSection::Content => Some(OpenAiChatDelta {
+                content: Some(text),
+                ..OpenAiChatDelta::default()
+            }),
+            ChatOutputSection::Reasoning => Some(OpenAiChatDelta {
+                reasoning_content: Some(text),
+                ..OpenAiChatDelta::default()
+            }),
+            ChatOutputSection::ToolCall => None,
+        })
+    }
+
     async fn whole_chat_completion(
         &self,
         PreparedChat {
@@ -1277,10 +1344,10 @@ where
         let generation_id_text = generation_id.arrival_index.to_string();
 
         self.generation_gateway
-            .decode_output(&output_tokens, validation_outcome)
+            .decode_output(&output_tokens, validation_outcome, &ending)
             .map_err(OpenAiApiError::Generation)
-            .and_then(|decoded_tokens| {
-                Self::split_chat_output(chat_output_splitter, &output_tokens, decoded_tokens)
+            .and_then(|decoded_output| {
+                Self::split_chat_output(chat_output_splitter, &output_tokens, decoded_output)
             })
             .and_then(
                 |SplitChatOutput {
@@ -1364,15 +1431,21 @@ where
         } = completed_generation;
 
         self.generation_gateway
-            .decode_output(&output_tokens, validation_outcome)
+            .decode_output(&output_tokens, validation_outcome, &ending)
             .map_err(OpenAiApiError::Generation)
-            .and_then(|decoded_tokens| {
-                decoded_tokens
-                    .into_iter()
-                    .map(Self::completion_text_piece)
-                    .collect::<Result<Vec<String>, ApiError<TBackend, TCompiler, TRenderer>>>()
-            })
-            .and_then(|text_pieces| {
+            .and_then(
+                |DecodedOutput {
+                     tokens: decoded_tokens,
+                     trailing_text,
+                 }| {
+                    decoded_tokens
+                        .into_iter()
+                        .map(Self::completion_text_piece)
+                        .collect::<Result<Vec<String>, ApiError<TBackend, TCompiler, TRenderer>>>()
+                        .map(|text_pieces| (text_pieces, trailing_text))
+                },
+            )
+            .and_then(|(text_pieces, trailing_text)| {
                 Self::creation_time().map(|created| {
                     Json(OpenAiCompletion {
                         id: format!("cmpl-{}", generation_id.arrival_index),
@@ -1387,7 +1460,11 @@ where
                                 &text_pieces,
                                 0,
                             ),
-                            text: text_pieces.concat(),
+                            text: text_pieces
+                                .iter()
+                                .map(String::as_str)
+                                .chain(trailing_text.as_deref())
+                                .collect(),
                             finish_reason: Some(ending.finish_reason().into()),
                         }],
                         usage: OpenAiTokenUsage {

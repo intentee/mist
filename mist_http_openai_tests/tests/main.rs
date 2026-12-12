@@ -51,3 +51,4 @@ mod streamed_json_object_chat_completion_is_rejected;
 mod tools_declared_twice_are_rejected;
 mod tools_with_a_json_object_response_format_are_rejected;
 mod top_logprobs_without_logprobs_is_rejected;
+mod utf8_truncation_at_token_limit_returns_replacement_character;
