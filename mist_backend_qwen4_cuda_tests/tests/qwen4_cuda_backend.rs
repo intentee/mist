@@ -246,28 +246,61 @@ fn run_tier1_reference_parity_check(
 
 fn verify_bf16_continuation_and_readouts(backend: &mut Qwen4CudaBackend) -> TestResult {
     let continued = backend.run_step(&BackendStep {
-        sequences: vec![ScheduledSequence {
-            sequence_slot: 0,
-            pages_source: SequencePagesSource::Resident,
-            first_new_token_position: 10,
-            new_token_ids: vec![4, 8, 12, 16, 20, 24, 28, 32, 36, 40],
-            readout: SequenceReadout::EveryNewTokenLogits,
-            recurrent_state_source: RecurrentStateSource::Resident,
-            recurrent_state_snapshot_saves: Vec::new(),
-        }],
+        sequences: vec![
+            ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: 20,
+                new_token_ids: vec![4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56],
+                readout: SequenceReadout::EveryNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: Vec::new(),
+            },
+            ScheduledSequence {
+                sequence_slot: 1,
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: 20,
+                new_token_ids: vec![4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48],
+                readout: SequenceReadout::Nothing,
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
+                    token_count: 32,
+                    snapshot_kv_pages: vec![1],
+                }],
+            },
+        ],
     })?;
     let continued_seq = continued
         .sequences
         .first()
         .ok_or("missing continued sequence")?;
-    ensure_eq(&continued_seq.vectors.len(), &10, "continued vectors")?;
+    ensure_eq(&continued_seq.vectors.len(), &14, "continued vectors")?;
+
+    let unaligned_snapshot = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Resident,
+            first_new_token_position: 34,
+            new_token_ids: vec![5, 6],
+            readout: SequenceReadout::Nothing,
+            recurrent_state_source: RecurrentStateSource::Resident,
+            recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
+                token_count: 35,
+                snapshot_kv_pages: vec![1],
+            }],
+        }],
+    });
+    ensure(
+        unaligned_snapshot.is_err(),
+        "non-chunk-aligned snapshot save must be rejected",
+    )?;
 
     let mixed_decode = backend.run_step(&BackendStep {
         sequences: vec![
             ScheduledSequence {
                 sequence_slot: 0,
                 pages_source: SequencePagesSource::Resident,
-                first_new_token_position: 20,
+                first_new_token_position: 34,
                 new_token_ids: vec![5],
                 readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
                 recurrent_state_source: RecurrentStateSource::Resident,
@@ -276,10 +309,10 @@ fn verify_bf16_continuation_and_readouts(backend: &mut Qwen4CudaBackend) -> Test
             ScheduledSequence {
                 sequence_slot: 2,
                 pages_source: SequencePagesSource::Assigned {
-                    kv_pages: vec![0, 3],
+                    kv_pages: vec![0, 1, 3],
                     recurrent_state_pages: Vec::new(),
                 },
-                first_new_token_position: 10,
+                first_new_token_position: 32,
                 new_token_ids: vec![6],
                 readout: SequenceReadout::LastNewTokenLogits,
                 recurrent_state_source: RecurrentStateSource::Snapshot {
@@ -311,7 +344,7 @@ fn verify_bf16_argmax_and_nothing_steps(backend: &mut Qwen4CudaBackend) -> TestR
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Resident,
-            first_new_token_position: 21,
+            first_new_token_position: 35,
             new_token_ids: vec![9],
             readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
             recurrent_state_source: RecurrentStateSource::Resident,
@@ -337,7 +370,7 @@ fn verify_bf16_argmax_and_nothing_steps(backend: &mut Qwen4CudaBackend) -> TestR
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Resident,
-            first_new_token_position: 22,
+            first_new_token_position: 36,
             new_token_ids: vec![10],
             readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
             recurrent_state_source: RecurrentStateSource::Resident,
@@ -387,7 +420,7 @@ fn verify_bf16_argmax_and_nothing_steps(backend: &mut Qwen4CudaBackend) -> TestR
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Resident,
-            first_new_token_position: 23,
+            first_new_token_position: 37,
             new_token_ids: vec![11],
             readout: SequenceReadout::Nothing,
             recurrent_state_source: RecurrentStateSource::Resident,
@@ -483,8 +516,11 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
             .profile()
             .memory_footprint
             .bytes_per_recurrent_state_slot
-            > 0,
-        "bytes_per_recurrent_state_slot must be positive",
+            > backend
+                .profile()
+                .memory_footprint
+                .bytes_per_recurrent_state_snapshot_slot,
+        "snapshot slots omit open-chunk WY buffers and must be smaller than active slots",
     )?;
 
     let empty = backend.run_step(&BackendStep {
@@ -492,28 +528,24 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
     })?;
     ensure_eq(&empty.sequences.len(), &0, "empty step sequences")?;
 
-    let prompt: Vec<u32> = vec![3, 7, 11, 15, 19, 23, 27, 31, 35, 39];
+    let prompt: Vec<u32> = vec![
+        3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47, 51, 55, 59, 63, 2, 6, 10, 14,
+    ];
     let prefill = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Assigned {
-                kv_pages: vec![0, 1],
+                kv_pages: vec![0, 1, 5],
                 recurrent_state_pages: Vec::new(),
             },
             first_new_token_position: 0,
             new_token_ids: prompt.clone(),
             readout: SequenceReadout::LastNewTokenLogits,
             recurrent_state_source: RecurrentStateSource::Zeroed,
-            recurrent_state_snapshot_saves: vec![
-                RecurrentStateSnapshotSave {
-                    token_count: 4,
-                    snapshot_kv_pages: vec![0],
-                },
-                RecurrentStateSnapshotSave {
-                    token_count: 10,
-                    snapshot_kv_pages: vec![1],
-                },
-            ],
+            recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
+                token_count: 16,
+                snapshot_kv_pages: vec![0],
+            }],
         }],
     })?;
     let prefill_logits = prefill
@@ -526,7 +558,7 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
         "prefill logits must be finite",
     )?;
 
-    let tail_tokens = prompt.get(4..).ok_or("missing prompt tail")?.to_vec();
+    let tail_tokens = prompt.get(16..).ok_or("missing prompt tail")?.to_vec();
     let restored = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 1,
@@ -534,7 +566,7 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
                 kv_pages: vec![0, 2],
                 recurrent_state_pages: Vec::new(),
             },
-            first_new_token_position: 4,
+            first_new_token_position: 16,
             new_token_ids: tail_tokens,
             readout: SequenceReadout::LastNewTokenLogits,
             recurrent_state_source: RecurrentStateSource::Snapshot {
@@ -551,7 +583,7 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
     ensure_eq(
         prefill_logits,
         restored_logits,
-        "snapshot restore at token 4 must match uninterrupted prefill",
+        "snapshot restore at token 16 must match uninterrupted prefill",
     )?;
 
     verify_bf16_continuation_and_readouts(&mut backend)?;

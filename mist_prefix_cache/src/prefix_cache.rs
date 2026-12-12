@@ -116,8 +116,12 @@ impl PrefixCache {
 
         if let Some(&node_id) = self.node_ids_by_key.get(&key) {
             return self
-                .retain(&[node_id])
-                .map(|()| KvPageInsertion::AlreadyCached { node_id });
+                .next_use_tick()
+                .and_then(|last_use_tick| self.retain_node(node_id, last_use_tick))
+                .map(|cached_kv_page| KvPageInsertion::AlreadyCached {
+                    node_id,
+                    cached_kv_page,
+                });
         }
 
         let node_id = PrefixNodeId {
@@ -387,7 +391,7 @@ impl PrefixCache {
         self.next_use_tick().and_then(|last_use_tick| {
             node_path
                 .iter()
-                .try_for_each(|&node_id| self.retain_node(node_id, last_use_tick))
+                .try_for_each(|&node_id| self.retain_node(node_id, last_use_tick).map(|_| ()))
         })
     }
 
@@ -646,11 +650,12 @@ impl PrefixCache {
         &mut self,
         node_id: PrefixNodeId,
         last_use_tick: u64,
-    ) -> Result<(), PrefixCacheError> {
+    ) -> Result<u32, PrefixCacheError> {
         self.nodes
             .get_mut(&node_id)
             .ok_or(PrefixCacheError::NodeNotCached { node_id })
             .and_then(|node| {
+                let kv_page = node.kv_page;
                 let was_unretained = node.retain_count == 0;
                 let previous_last_use_tick = node.last_use_tick;
                 let previous_snapshot_candidate = node.snapshot_eviction_candidate();
@@ -664,6 +669,7 @@ impl PrefixCache {
                         node.last_use_tick = last_use_tick;
 
                         (
+                            kv_page,
                             was_unretained,
                             previous_last_use_tick,
                             previous_snapshot_candidate,
@@ -674,6 +680,7 @@ impl PrefixCache {
             })
             .and_then(
                 |(
+                    kv_page,
                     was_unretained,
                     previous_last_use_tick,
                     previous_snapshot_candidate,
@@ -695,13 +702,15 @@ impl PrefixCache {
                         Ok(())
                     };
 
-                    kv_update.and_then(|()| {
-                        self.sync_snapshot_eviction_membership(
-                            previous_snapshot_candidate,
-                            updated_snapshot_candidate,
-                            snapshot_page_count,
-                        )
-                    })
+                    kv_update
+                        .and_then(|()| {
+                            self.sync_snapshot_eviction_membership(
+                                previous_snapshot_candidate,
+                                updated_snapshot_candidate,
+                                snapshot_page_count,
+                            )
+                        })
+                        .map(|()| kv_page)
                 },
             )
     }
@@ -769,9 +778,8 @@ mod tests {
             .cache_and_retain_kv_page(parent, page_token_ids, kv_page)
             .unwrap()
         {
-            KvPageInsertion::Inserted { node_id } | KvPageInsertion::AlreadyCached { node_id } => {
-                node_id
-            }
+            KvPageInsertion::Inserted { node_id }
+            | KvPageInsertion::AlreadyCached { node_id, .. } => node_id,
         }
     }
 
@@ -827,7 +835,10 @@ mod tests {
             cache
                 .cache_and_retain_kv_page(PrefixParent::Root, vec![1, 2], 30)
                 .unwrap(),
-            KvPageInsertion::AlreadyCached { node_id: first }
+            KvPageInsertion::AlreadyCached {
+                node_id: first,
+                cached_kv_page: 10,
+            }
         );
     }
 

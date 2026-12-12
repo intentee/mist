@@ -114,6 +114,11 @@ impl KvMemory {
         snapshot_release.and(path_release)
     }
 
+    /// Returns a duplicate private KV page freed by prefix-cache deduplication to the unreserved pool.
+    pub fn release_deduplicated_kv_page(&mut self, kv_page: u32) {
+        self.reservations.release_kv_pages(vec![kv_page]);
+    }
+
     /// Releases the resume-snapshot retain held by an admitted sequence once its first step has copied the snapshot into its active slot.
     ///
     /// # Errors
@@ -439,9 +444,8 @@ mod tests {
 
     fn cached_node(insertion: KvPageInsertion) -> PrefixNodeId {
         match insertion {
-            KvPageInsertion::Inserted { node_id } | KvPageInsertion::AlreadyCached { node_id } => {
-                node_id
-            }
+            KvPageInsertion::Inserted { node_id }
+            | KvPageInsertion::AlreadyCached { node_id, .. } => node_id,
         }
     }
 
@@ -798,5 +802,16 @@ mod tests {
                 None,
             )
             .unwrap();
+    }
+
+    #[test]
+    fn release_deduplicated_kv_page_returns_page_to_unreserved_pool() {
+        let mut memory = kv_memory();
+        let page = memory.try_reserve_kv_page().unwrap().unwrap();
+        let before_release = memory.occupancy().unreserved_kv_pages;
+
+        memory.release_deduplicated_kv_page(page);
+
+        assert_eq!(memory.occupancy().unreserved_kv_pages, before_release + 1);
     }
 }

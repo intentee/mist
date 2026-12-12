@@ -11,6 +11,7 @@ use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_event::CudaEvent;
@@ -183,6 +184,7 @@ fn build_backend_profile(
             host_pinned_memory_bytes,
             bytes_per_kv_page: pools.bytes_per_kv_page,
             bytes_per_recurrent_state_slot: pools.total_recurrent_slot_bytes(),
+            bytes_per_recurrent_state_snapshot_slot: pools.total_recurrent_snapshot_slot_bytes(),
             recurrent_state_slot_count: u64::from(recurrent_state_slot_count.get()),
             recurrent_state_snapshot_slot_count: u64::from(recurrent_state_snapshot_slot_count),
         },
@@ -392,41 +394,32 @@ impl Qwen4CudaBackend {
             .map(|()| self.kernels)
     }
 
-    fn enqueue_copy_recurrent_slot(
+    fn enqueue_copy_persistent_recurrent_state(
         &self,
-        source_slot: u32,
-        destination_slot: u32,
+        src_gdn: &CudaDeviceRegion,
+        dst_gdn: &CudaDeviceRegion,
+        source_physical_slot: u32,
+        destination_physical_slot: u32,
     ) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
         let ple_slot_bytes = self.pools.ple_slot_bytes;
         let qsa_tail_slot_bytes = self.pools.qsa_tail_slot_bytes;
 
-        self.pools
-            .recurrent_slot_regions
-            .get(source_slot as usize)
-            .zip(
-                self.pools
-                    .recurrent_slot_regions
-                    .get(destination_slot as usize),
-            )
-            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-            .and_then(|(src_gdn, dst_gdn)| {
-                self.compute_stream
-                    .copy_device_to_device_async(device, src_gdn, dst_gdn)
-                    .map_err(Qwen4CudaBackendError::CudaDriver)
-            })
+        self.compute_stream
+            .copy_device_to_device_async(device, src_gdn, dst_gdn)
+            .map_err(Qwen4CudaBackendError::CudaDriver)
             .and_then(|()| {
                 self.pools
                     .ple_conv_states
                     .sub_region(
-                        (source_slot as usize).saturating_mul(ple_slot_bytes),
+                        (source_physical_slot as usize).saturating_mul(ple_slot_bytes),
                         ple_slot_bytes,
                     )
                     .and_then(|src_ple| {
                         self.pools
                             .ple_conv_states
                             .sub_region(
-                                (destination_slot as usize).saturating_mul(ple_slot_bytes),
+                                (destination_physical_slot as usize).saturating_mul(ple_slot_bytes),
                                 ple_slot_bytes,
                             )
                             .map(|dst_ple| (src_ple, dst_ple))
@@ -442,13 +435,14 @@ impl Qwen4CudaBackend {
                 self.pools.qsa_tail_states.iter().try_for_each(|tail_pool| {
                     tail_pool
                         .sub_region(
-                            (source_slot as usize).saturating_mul(qsa_tail_slot_bytes),
+                            (source_physical_slot as usize).saturating_mul(qsa_tail_slot_bytes),
                             qsa_tail_slot_bytes,
                         )
                         .and_then(|src_tail| {
                             tail_pool
                                 .sub_region(
-                                    (destination_slot as usize).saturating_mul(qsa_tail_slot_bytes),
+                                    (destination_physical_slot as usize)
+                                        .saturating_mul(qsa_tail_slot_bytes),
                                     qsa_tail_slot_bytes,
                                 )
                                 .map(|dst_tail| (src_tail, dst_tail))
@@ -470,11 +464,12 @@ impl Qwen4CudaBackend {
         let device = self.kernels.device();
         let ple_slot_bytes = self.pools.ple_slot_bytes;
         let qsa_tail_slot_bytes = self.pools.qsa_tail_slot_bytes;
+        let persistent_gdn_bytes = self.pools.persistent_gdn_slot_byte_count;
 
         preparations.iter().try_for_each(|&prep| match prep {
             SlotPreparation::Zero { slot } => self
                 .pools
-                .recurrent_slot_regions
+                .active_gdn_slot_regions
                 .get(slot as usize)
                 .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
                 .and_then(|gdn_region| {
@@ -521,7 +516,28 @@ impl Qwen4CudaBackend {
                 .checked_add(snapshot_slot)
                 .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
                 .and_then(|physical_snapshot_slot| {
-                    self.enqueue_copy_recurrent_slot(physical_snapshot_slot, destination_slot)
+                    self.pools
+                        .snapshot_gdn_slot_regions
+                        .get(snapshot_slot as usize)
+                        .zip(
+                            self.pools
+                                .active_gdn_slot_regions
+                                .get(destination_slot as usize),
+                        )
+                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                        .and_then(|(src_gdn, dst_active_gdn)| {
+                            dst_active_gdn
+                                .sub_region(0, persistent_gdn_bytes)
+                                .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                                .and_then(|dst_persistent_gdn| {
+                                    self.enqueue_copy_persistent_recurrent_state(
+                                        src_gdn,
+                                        &dst_persistent_gdn,
+                                        physical_snapshot_slot,
+                                        destination_slot,
+                                    )
+                                })
+                        })
                 }),
         })
     }
@@ -531,6 +547,7 @@ impl Qwen4CudaBackend {
         saves: &[SnapshotSaveOp],
     ) -> Result<(), Qwen4CudaBackendError> {
         let active_slots = self.capacity.recurrent_state_slot_count.get();
+        let persistent_gdn_bytes = self.pools.persistent_gdn_slot_byte_count;
         saves.iter().try_for_each(
             |&SnapshotSaveOp {
                  source_slot,
@@ -540,7 +557,28 @@ impl Qwen4CudaBackend {
                     .checked_add(snapshot_slot)
                     .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
                     .and_then(|physical_snapshot_slot| {
-                        self.enqueue_copy_recurrent_slot(source_slot, physical_snapshot_slot)
+                        self.pools
+                            .active_gdn_slot_regions
+                            .get(source_slot as usize)
+                            .zip(
+                                self.pools
+                                    .snapshot_gdn_slot_regions
+                                    .get(snapshot_slot as usize),
+                            )
+                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                            .and_then(|(src_active_gdn, dst_gdn)| {
+                                src_active_gdn
+                                    .sub_region(0, persistent_gdn_bytes)
+                                    .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                                    .and_then(|src_persistent_gdn| {
+                                        self.enqueue_copy_persistent_recurrent_state(
+                                            &src_persistent_gdn,
+                                            dst_gdn,
+                                            source_slot,
+                                            physical_snapshot_slot,
+                                        )
+                                    })
+                            })
                     })
             },
         )

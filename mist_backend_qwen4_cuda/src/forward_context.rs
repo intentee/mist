@@ -92,7 +92,7 @@ use crate::routed_expert_weights::RoutedExpertWeights;
 struct GdnLayerLaunchParts {
     frags: GdnLayerFragmentOffsets,
     qkv_width: NonZeroU32,
-    total_slots: NonZeroU32,
+    active_slots: NonZeroU32,
     sequences: SlottedSequences,
     delta_rule_states: DeltaRuleStates,
     chunk_coefficients: DeltaRuleChunkCoefficients,
@@ -206,7 +206,7 @@ impl ForwardContext<'_> {
         &GdnLayerLaunchParts {
             frags,
             qkv_width,
-            total_slots,
+            active_slots,
             sequences,
             delta_rule_states,
             chunk_coefficients,
@@ -230,7 +230,7 @@ impl ForwardContext<'_> {
                     states: ConvolutionStates {
                         fragments: RecurrentStateFragments {
                             addresses: self.pools.gdn_fragment_addresses,
-                            sequence_slot_count: total_slots,
+                            sequence_slot_count: active_slots,
                             fragments_per_sequence_slot: self.pools.gdn_fragments_per_slot,
                             first_fragment: frags.conv,
                         },
@@ -298,14 +298,16 @@ impl ForwardContext<'_> {
     ) -> Result<GdnLayerLaunchParts, Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
-        self.capacity
-            .total_recurrent_slots()
-            .zip(self.pools.gdn_layer_fragments.get(gdn_layer_index).copied())
+        let active_slots = self.capacity.recurrent_state_slot_count;
+        self.pools
+            .gdn_layer_fragments
+            .get(gdn_layer_index)
+            .copied()
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-            .map(|(total_slots, frags)| GdnLayerLaunchParts {
+            .map(|frags| GdnLayerLaunchParts {
                 frags,
                 qkv_width,
-                total_slots,
+                active_slots,
                 sequences: SlottedSequences {
                     token_starts: ws.metadata.sequence_token_starts,
                     token_counts: ws.metadata.sequence_token_counts,
@@ -315,7 +317,7 @@ impl ForwardContext<'_> {
                 delta_rule_states: DeltaRuleStates {
                     fragments: RecurrentStateFragments {
                         addresses: self.pools.gdn_fragment_addresses,
-                        sequence_slot_count: total_slots,
+                        sequence_slot_count: active_slots,
                         fragments_per_sequence_slot: self.pools.gdn_fragments_per_slot,
                         first_fragment: frags.first_value_head,
                     },

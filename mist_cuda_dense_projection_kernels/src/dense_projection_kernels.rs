@@ -20,7 +20,6 @@ use crate::nvfp4_weight::Nvfp4Weight;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
-use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::tensor_map_layout::TensorMapLayout;
 use crate::vocabulary_logit_projection::VocabularyLogitProjection;
@@ -202,7 +201,10 @@ impl DenseProjectionKernels {
         &self,
         device: &CudaDevice,
         stream: Option<&CudaStream>,
-        Fp8E4m3LinearRows {
+        arguments: Fp8E4m3LinearRows,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let Fp8E4m3LinearRows {
             input_rows:
                 Fp8E4m3ActivationRowsAndRowScales {
                     code_rows: input_code_rows,
@@ -217,10 +219,7 @@ impl DenseProjectionKernels {
             input_column_count,
             output_column_count,
             output_rows,
-        }: Fp8E4m3LinearRows,
-        &tensor_maps: &RowGridOperandTensorMaps,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
+        } = arguments;
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
         let mut row_scales_pointer = row_scales.device_pointer;
         let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
@@ -231,22 +230,24 @@ impl DenseProjectionKernels {
         let mut output_rows_pointer = output_rows.device_pointer;
 
         if planned.kernel == DenseProjectionKernel::Fp8E4m3LinearMmaRowGridTilesStagedByTma {
-            let mut tensor_maps_argument = tensor_maps;
-
-            self.launch_kernel(
-                device,
-                stream,
-                planned,
-                &mut [
-                    (&raw mut tensor_maps_argument).cast(),
-                    (&raw mut row_scales_pointer).cast(),
-                    (&raw mut output_channel_scales_pointer).cast(),
-                    (&raw mut input_column_count_argument).cast(),
-                    (&raw mut output_column_count_argument).cast(),
-                    (&raw mut row_count_argument).cast(),
-                    (&raw mut output_rows_pointer).cast(),
-                ],
-            )
+            arguments
+                .tensor_maps(TensorMapLayout::encoded)
+                .and_then(|mut tensor_maps_argument| {
+                    self.launch_kernel(
+                        device,
+                        stream,
+                        planned,
+                        &mut [
+                            (&raw mut tensor_maps_argument).cast(),
+                            (&raw mut row_scales_pointer).cast(),
+                            (&raw mut output_channel_scales_pointer).cast(),
+                            (&raw mut input_column_count_argument).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut row_count_argument).cast(),
+                            (&raw mut output_rows_pointer).cast(),
+                        ],
+                    )
+                })
         } else {
             self.launch_kernel(
                 device,
@@ -266,25 +267,14 @@ impl DenseProjectionKernels {
         }
     }
 
-    fn launch_fp8_e4m3_linear_rows_encoding_tensor_maps(
-        &self,
-        device: &CudaDevice,
-        stream: Option<&CudaStream>,
-        arguments: Fp8E4m3LinearRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        arguments
-            .tensor_maps(TensorMapLayout::encoded)
-            .and_then(|tensor_maps| {
-                self.launch_fp8_e4m3_linear_rows(device, stream, arguments, &tensor_maps, planned)
-            })
-    }
-
     fn launch_fp8_e4m3_split_output_linear_rows(
         &self,
         device: &CudaDevice,
         stream: Option<&CudaStream>,
-        Fp8E4m3SplitOutputLinearRows {
+        arguments: Fp8E4m3SplitOutputLinearRows,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let Fp8E4m3SplitOutputLinearRows {
             input_rows:
                 Fp8E4m3ActivationRowsAndRowScales {
                     code_rows: input_code_rows,
@@ -298,10 +288,7 @@ impl DenseProjectionKernels {
             row_count,
             input_column_count,
             output_segments,
-        }: Fp8E4m3SplitOutputLinearRows,
-        &tensor_maps: &RowGridOperandTensorMaps,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
+        } = arguments;
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
         let mut row_scales_pointer = row_scales.device_pointer;
         let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
@@ -314,22 +301,24 @@ impl DenseProjectionKernels {
         if planned.kernel
             == DenseProjectionKernel::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma
         {
-            let mut tensor_maps_argument = tensor_maps;
-
-            self.launch_kernel(
-                device,
-                stream,
-                planned,
-                &mut [
-                    (&raw mut tensor_maps_argument).cast(),
-                    (&raw mut row_scales_pointer).cast(),
-                    (&raw mut output_channel_scales_pointer).cast(),
-                    (&raw mut input_column_count_argument).cast(),
-                    (&raw mut output_column_count_argument).cast(),
-                    (&raw mut row_count_argument).cast(),
-                    (&raw mut output_segments_argument).cast(),
-                ],
-            )
+            arguments
+                .tensor_maps(TensorMapLayout::encoded)
+                .and_then(|mut tensor_maps_argument| {
+                    self.launch_kernel(
+                        device,
+                        stream,
+                        planned,
+                        &mut [
+                            (&raw mut tensor_maps_argument).cast(),
+                            (&raw mut row_scales_pointer).cast(),
+                            (&raw mut output_channel_scales_pointer).cast(),
+                            (&raw mut input_column_count_argument).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut row_count_argument).cast(),
+                            (&raw mut output_segments_argument).cast(),
+                        ],
+                    )
+                })
         } else {
             self.launch_kernel(
                 device,
@@ -347,26 +336,6 @@ impl DenseProjectionKernels {
                 ],
             )
         }
-    }
-
-    fn launch_fp8_e4m3_split_output_linear_rows_encoding_tensor_maps(
-        &self,
-        device: &CudaDevice,
-        stream: Option<&CudaStream>,
-        arguments: Fp8E4m3SplitOutputLinearRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        arguments
-            .tensor_maps(TensorMapLayout::encoded)
-            .and_then(|tensor_maps| {
-                self.launch_fp8_e4m3_split_output_linear_rows(
-                    device,
-                    stream,
-                    arguments,
-                    &tensor_maps,
-                    planned,
-                )
-            })
     }
 
     fn launch_kernel(
@@ -386,7 +355,6 @@ impl DenseProjectionKernels {
         device: &CudaDevice,
         stream: Option<&CudaStream>,
         arguments: LinearRows,
-        tensor_maps: Option<&RowGridOperandTensorMaps>,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
         if planned.kernel == DenseProjectionKernel::LinearMmaLargeRowGridTilesStagedByTma {
@@ -402,9 +370,8 @@ impl DenseProjectionKernels {
             let mut row_count_argument = row_count.get();
             let mut output_rows_pointer = output_rows.device_pointer;
 
-            tensor_maps
-                .copied()
-                .ok_or(DenseProjectionKernelsError::LinearRowsTensorMapsAbsent)
+            arguments
+                .tensor_maps(TensorMapLayout::encoded)
                 .and_then(|mut tensor_maps_argument| {
                     self.launch_kernel(
                         device,
@@ -424,25 +391,14 @@ impl DenseProjectionKernels {
         }
     }
 
-    fn launch_linear_rows_encoding_tensor_maps(
-        &self,
-        device: &CudaDevice,
-        stream: Option<&CudaStream>,
-        arguments: LinearRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        arguments
-            .tensor_maps_if_wide_enough_for_large_calls(TensorMapLayout::encoded)
-            .and_then(|tensor_maps| {
-                self.launch_linear_rows(device, stream, arguments, tensor_maps.as_ref(), planned)
-            })
-    }
-
     fn launch_nvfp4_linear_rows(
         &self,
         device: &CudaDevice,
         stream: Option<&CudaStream>,
-        Nvfp4LinearRows {
+        arguments: Nvfp4LinearRows,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let Nvfp4LinearRows {
             input_rows:
                 Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows,
@@ -459,10 +415,7 @@ impl DenseProjectionKernels {
             input_row_bytes,
             output_column_count,
             output_rows,
-        }: Nvfp4LinearRows,
-        tensor_maps: Option<&Nvfp4LinearTensorMaps>,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
+        } = arguments;
         let input_column_count = input_row_bytes.columns();
 
         let mut packed_input_rows_pointer = packed_code_rows.device_pointer;
@@ -478,31 +431,28 @@ impl DenseProjectionKernels {
         let mut output_rows_pointer = output_rows.device_pointer;
 
         if planned.kernel == DenseProjectionKernel::Nvfp4LinearMmaRowGridTilesStagedByTma {
-            tensor_maps
-                .copied()
-                .ok_or(DenseProjectionKernelsError::Nvfp4LinearTensorMapsAbsent)
-                .and_then(
-                    |Nvfp4LinearTensorMaps {
-                         input: mut input_maps,
-                         weight: mut weight_maps,
-                     }| {
-                        self.launch_kernel(
-                            device,
-                            stream,
-                            planned,
-                            &mut [
-                                (&raw mut input_maps).cast(),
-                                (&raw mut weight_maps).cast(),
-                                (&raw mut accumulator_scales_pointer).cast(),
-                                (&raw mut output_columns_per_accumulator_scale_argument).cast(),
-                                (&raw mut input_column_count_argument).cast(),
-                                (&raw mut output_column_count_argument).cast(),
-                                (&raw mut row_count_argument).cast(),
-                                (&raw mut output_rows_pointer).cast(),
-                            ],
-                        )
-                    },
-                )
+            arguments.tensor_maps(TensorMapLayout::encoded).and_then(
+                |Nvfp4LinearTensorMaps {
+                     input: mut input_maps,
+                     weight: mut weight_maps,
+                 }| {
+                    self.launch_kernel(
+                        device,
+                        stream,
+                        planned,
+                        &mut [
+                            (&raw mut input_maps).cast(),
+                            (&raw mut weight_maps).cast(),
+                            (&raw mut accumulator_scales_pointer).cast(),
+                            (&raw mut output_columns_per_accumulator_scale_argument).cast(),
+                            (&raw mut input_column_count_argument).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut row_count_argument).cast(),
+                            (&raw mut output_rows_pointer).cast(),
+                        ],
+                    )
+                },
+            )
         } else {
             self.launch_kernel(
                 device,
@@ -524,26 +474,6 @@ impl DenseProjectionKernels {
         }
     }
 
-    fn launch_nvfp4_linear_rows_encoding_tensor_maps(
-        &self,
-        device: &CudaDevice,
-        stream: Option<&CudaStream>,
-        arguments: Nvfp4LinearRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        arguments
-            .tensor_maps(TensorMapLayout::encoded)
-            .and_then(|tensor_maps| {
-                self.launch_nvfp4_linear_rows(
-                    device,
-                    stream,
-                    arguments,
-                    tensor_maps.as_ref(),
-                    planned,
-                )
-            })
-    }
-
     fn launch_on_optional_stream(
         &self,
         device: &CudaDevice,
@@ -552,30 +482,27 @@ impl DenseProjectionKernels {
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
         match *launch {
-            DenseProjectionLaunch::PairedFp8E4m3AndBf16Projections(arguments) => self
-                .launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
-                    device, stream, arguments, planned,
-                ),
-            DenseProjectionLaunch::Fp8E4m3LinearRows(arguments) => self
-                .launch_fp8_e4m3_linear_rows_encoding_tensor_maps(
-                    device, stream, arguments, planned,
-                ),
-            DenseProjectionLaunch::Fp8E4m3SplitOutputLinearRows(arguments) => self
-                .launch_fp8_e4m3_split_output_linear_rows_encoding_tensor_maps(
-                    device, stream, arguments, planned,
-                ),
+            DenseProjectionLaunch::PairedFp8E4m3AndBf16Projections(arguments) => {
+                self.launch_paired_fp8_e4m3_and_bf16_projections(device, stream, arguments, planned)
+            }
+            DenseProjectionLaunch::Fp8E4m3LinearRows(arguments) => {
+                self.launch_fp8_e4m3_linear_rows(device, stream, arguments, planned)
+            }
+            DenseProjectionLaunch::Fp8E4m3SplitOutputLinearRows(arguments) => {
+                self.launch_fp8_e4m3_split_output_linear_rows(device, stream, arguments, planned)
+            }
             DenseProjectionLaunch::LinearRows(arguments) => {
-                self.launch_linear_rows_encoding_tensor_maps(device, stream, arguments, planned)
+                self.launch_linear_rows(device, stream, arguments, planned)
             }
             DenseProjectionLaunch::RouterLogitRows(arguments) => {
                 self.launch_projection(device, stream, arguments, planned)
             }
-            DenseProjectionLaunch::Nvfp4LinearRows(arguments) => self
-                .launch_nvfp4_linear_rows_encoding_tensor_maps(device, stream, arguments, planned),
-            DenseProjectionLaunch::SplitOutputLinearRows(arguments) => self
-                .launch_split_output_linear_rows_encoding_tensor_maps(
-                    device, stream, arguments, planned,
-                ),
+            DenseProjectionLaunch::Nvfp4LinearRows(arguments) => {
+                self.launch_nvfp4_linear_rows(device, stream, arguments, planned)
+            }
+            DenseProjectionLaunch::SplitOutputLinearRows(arguments) => {
+                self.launch_split_output_linear_rows(device, stream, arguments, planned)
+            }
         }
     }
 
@@ -583,7 +510,10 @@ impl DenseProjectionKernels {
         &self,
         device: &CudaDevice,
         stream: Option<&CudaStream>,
-        PairedFp8E4m3AndBf16Projections {
+        arguments: PairedFp8E4m3AndBf16Projections,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let PairedFp8E4m3AndBf16Projections {
             fp8_e4m3:
                 Fp8E4m3SplitOutputLinearRows {
                     input_rows:
@@ -607,10 +537,7 @@ impl DenseProjectionKernels {
                     output_column_count: bf16_output_column_count,
                     output_rows: bf16_output_rows,
                 },
-        }: PairedFp8E4m3AndBf16Projections,
-        &PairedProjectionTensorMaps { fp8_e4m3, bf16 }: &PairedProjectionTensorMaps,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
+        } = arguments;
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
         let mut row_scales_pointer = row_scales.device_pointer;
         let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
@@ -627,25 +554,29 @@ impl DenseProjectionKernels {
         if planned.kernel
             == DenseProjectionKernel::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma
         {
-            let mut fp8_e4m3_tensor_maps_argument = fp8_e4m3;
-            let mut bf16_tensor_maps_argument = bf16;
-
-            self.launch_kernel(
-                device,
-                stream,
-                planned,
-                &mut [
-                    (&raw mut fp8_e4m3_tensor_maps_argument).cast(),
-                    (&raw mut row_scales_pointer).cast(),
-                    (&raw mut output_channel_scales_pointer).cast(),
-                    (&raw mut input_column_count_argument).cast(),
-                    (&raw mut output_column_count_argument).cast(),
-                    (&raw mut row_count_argument).cast(),
-                    (&raw mut output_segments_argument).cast(),
-                    (&raw mut bf16_output_column_count_argument).cast(),
-                    (&raw mut bf16_tensor_maps_argument).cast(),
-                    (&raw mut bf16_output_rows_pointer).cast(),
-                ],
+            arguments.tensor_maps(TensorMapLayout::encoded).and_then(
+                |PairedProjectionTensorMaps {
+                     fp8_e4m3: mut fp8_e4m3_tensor_maps_argument,
+                     bf16: mut bf16_tensor_maps_argument,
+                 }| {
+                    self.launch_kernel(
+                        device,
+                        stream,
+                        planned,
+                        &mut [
+                            (&raw mut fp8_e4m3_tensor_maps_argument).cast(),
+                            (&raw mut row_scales_pointer).cast(),
+                            (&raw mut output_channel_scales_pointer).cast(),
+                            (&raw mut input_column_count_argument).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut row_count_argument).cast(),
+                            (&raw mut output_segments_argument).cast(),
+                            (&raw mut bf16_output_column_count_argument).cast(),
+                            (&raw mut bf16_tensor_maps_argument).cast(),
+                            (&raw mut bf16_output_rows_pointer).cast(),
+                        ],
+                    )
+                },
             )
         } else {
             self.launch_kernel(
@@ -668,26 +599,6 @@ impl DenseProjectionKernels {
                 ],
             )
         }
-    }
-
-    fn launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
-        &self,
-        device: &CudaDevice,
-        stream: Option<&CudaStream>,
-        arguments: PairedFp8E4m3AndBf16Projections,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        arguments
-            .tensor_maps(TensorMapLayout::encoded)
-            .and_then(|tensor_maps| {
-                self.launch_paired_fp8_e4m3_and_bf16_projections(
-                    device,
-                    stream,
-                    arguments,
-                    &tensor_maps,
-                    planned,
-                )
-            })
     }
 
     fn launch_projection(
@@ -730,16 +641,16 @@ impl DenseProjectionKernels {
         &self,
         device: &CudaDevice,
         stream: Option<&CudaStream>,
-        SplitOutputLinearRows {
+        arguments: SplitOutputLinearRows,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let SplitOutputLinearRows {
             input_rows,
             weight,
             row_count,
             input_column_count,
             output_segments,
-        }: SplitOutputLinearRows,
-        tensor_maps: Option<&RowGridOperandTensorMaps>,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
+        } = arguments;
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
@@ -749,10 +660,8 @@ impl DenseProjectionKernels {
 
         if planned.kernel == DenseProjectionKernel::SplitOutputLinearMmaLargeRowGridTilesStagedByTma
         {
-            return tensor_maps
-                .copied()
-                .ok_or(DenseProjectionKernelsError::SplitOutputLinearRowsTensorMapsAbsent)
-                .and_then(|mut tensor_maps_argument| {
+            return arguments.tensor_maps(TensorMapLayout::encoded).and_then(
+                |mut tensor_maps_argument| {
                     self.launch_kernel(
                         device,
                         stream,
@@ -765,7 +674,8 @@ impl DenseProjectionKernels {
                             (&raw mut output_segments_argument).cast(),
                         ],
                     )
-                });
+                },
+            );
         }
 
         self.launch_kernel(
@@ -781,26 +691,6 @@ impl DenseProjectionKernels {
                 (&raw mut output_segments_argument).cast(),
             ],
         )
-    }
-
-    fn launch_split_output_linear_rows_encoding_tensor_maps(
-        &self,
-        device: &CudaDevice,
-        stream: Option<&CudaStream>,
-        arguments: SplitOutputLinearRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        arguments
-            .tensor_maps_if_wide_enough_for_large_calls(TensorMapLayout::encoded)
-            .and_then(|tensor_maps| {
-                self.launch_split_output_linear_rows(
-                    device,
-                    stream,
-                    arguments,
-                    tensor_maps.as_ref(),
-                    planned,
-                )
-            })
     }
 
     fn validate_then_launch_and_await(

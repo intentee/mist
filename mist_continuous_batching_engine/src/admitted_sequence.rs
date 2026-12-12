@@ -57,6 +57,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
         EngineStepEvents { generation_events }: &mut EngineStepEvents<TTokenConstraint::Error>,
+        released_duplicate_kv_pages: &mut bool,
     ) -> Result<SequenceAdvance<Self>, InferenceEngineError<TBackendError>> {
         self.generation
             .advance(
@@ -65,6 +66,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
                 kv_memory,
                 tokens_per_kv_page,
                 generation_events,
+                released_duplicate_kv_pages,
             )
             .map(|sequence_advance| {
                 sequence_advance.continuing_as(|generation| Self { generation })
@@ -94,11 +96,16 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
     pub fn plan_step<TBackendError: Error + 'static>(
         &self,
         token_count: usize,
+        tokens_per_kv_page: NonZeroUsize,
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
-        self.generation
-            .plan_step(token_count, state_snapshot_interval_tokens, kv_memory)
+        self.generation.plan_step(
+            token_count,
+            tokens_per_kv_page,
+            state_snapshot_interval_tokens,
+            kv_memory,
+        )
     }
 
     pub const fn required_kv_page_count_after(

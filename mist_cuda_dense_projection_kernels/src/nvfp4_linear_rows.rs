@@ -83,7 +83,7 @@ impl Nvfp4LinearRows {
             CudaTensorMap,
             DenseProjectionKernelsError,
         >,
-    ) -> Result<Option<Nvfp4LinearTensorMaps>, DenseProjectionKernelsError> {
+    ) -> Result<Nvfp4LinearTensorMaps, DenseProjectionKernelsError> {
         let &Self {
             input_rows:
                 Nvfp4ActivationRowsAndBlockScales {
@@ -127,36 +127,34 @@ impl Nvfp4LinearRows {
             },
         };
 
-        self.operand_rows_admit_tensor_maps()
-            .then(|| {
-                found_or_encoded_tensor_map(packed_codes_of(packed_code_rows, rows)).and_then(
-                    |input_packed_codes| {
-                        found_or_encoded_tensor_map(block_scales_of(input_block_scale_rows, rows))
-                            .and_then(|input_block_scales| {
-                                found_or_encoded_tensor_map(packed_codes_of(packed_rows, columns))
-                                    .and_then(|weight_packed_codes| {
-                                        found_or_encoded_tensor_map(block_scales_of(
-                                            block_scale_rows,
-                                            columns,
-                                        ))
-                                        .map(
-                                            |weight_block_scales| Nvfp4LinearTensorMaps {
-                                                input: Nvfp4OperandTensorMaps {
-                                                    packed_codes: input_packed_codes,
-                                                    block_scales: input_block_scales,
-                                                },
-                                                weight: Nvfp4OperandTensorMaps {
-                                                    packed_codes: weight_packed_codes,
-                                                    block_scales: weight_block_scales,
-                                                },
-                                            },
-                                        )
-                                    })
-                            })
+        found_or_encoded_tensor_map(packed_codes_of(packed_code_rows, rows)).and_then(
+            |input_packed_codes| {
+                found_or_encoded_tensor_map(block_scales_of(input_block_scale_rows, rows)).and_then(
+                    |input_block_scales| {
+                        found_or_encoded_tensor_map(packed_codes_of(packed_rows, columns)).and_then(
+                            |weight_packed_codes| {
+                                found_or_encoded_tensor_map(block_scales_of(
+                                    block_scale_rows,
+                                    columns,
+                                ))
+                                .map(|weight_block_scales| {
+                                    Nvfp4LinearTensorMaps {
+                                        input: Nvfp4OperandTensorMaps {
+                                            packed_codes: input_packed_codes,
+                                            block_scales: input_block_scales,
+                                        },
+                                        weight: Nvfp4OperandTensorMaps {
+                                            packed_codes: weight_packed_codes,
+                                            block_scales: weight_block_scales,
+                                        },
+                                    }
+                                })
+                            },
+                        )
                     },
                 )
-            })
-            .transpose()
+            },
+        )
     }
 
     pub(crate) fn validate(

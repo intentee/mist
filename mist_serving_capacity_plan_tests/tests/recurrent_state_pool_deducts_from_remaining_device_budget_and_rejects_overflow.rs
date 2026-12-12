@@ -12,7 +12,9 @@ use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend
 fn recurrent_state_pool_deducts_from_remaining_device_budget_and_rejects_overflow() {
     let planning_profile = planning_backend_profile();
     let bytes_per_slot = 786_432;
+    let bytes_per_snapshot_slot = 393_216;
     let slot_count = 100;
+    let snapshot_slot_count = 2;
     let dual_pool_plan = CapacityPlan::new(
         SERVED_MODEL_ID,
         MAX_CONTEXT_TOKENS,
@@ -22,7 +24,9 @@ fn recurrent_state_pool_deducts_from_remaining_device_budget_and_rejects_overflo
             kv_pages_per_recurrent_state: 0,
             memory_footprint: BackendMemoryFootprint {
                 bytes_per_recurrent_state_slot: bytes_per_slot,
+                bytes_per_recurrent_state_snapshot_slot: bytes_per_snapshot_slot,
                 recurrent_state_slot_count: slot_count,
+                recurrent_state_snapshot_slot_count: snapshot_slot_count,
                 ..planning_profile.memory_footprint
             },
             ..planning_profile
@@ -30,7 +34,7 @@ fn recurrent_state_pool_deducts_from_remaining_device_budget_and_rejects_overflo
     )
     .unwrap();
 
-    assert_eq!(dual_pool_plan.kv_page_count, 37_581);
+    assert_eq!(dual_pool_plan.kv_page_count, 37_580);
     assert_eq!(
         dual_pool_plan.bytes_per_recurrent_state_slot,
         bytes_per_slot

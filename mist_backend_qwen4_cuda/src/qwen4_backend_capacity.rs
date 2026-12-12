@@ -1,5 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
+
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 
@@ -76,6 +78,10 @@ impl Qwen4BackendCapacity {
             .tokens_per_kv_page
             .get()
             .is_multiple_of(indexer_compress_ratio.get())
+            && self
+                .tokens_per_kv_page
+                .get()
+                .is_multiple_of(DeltaRuleChunkCoefficients::tokens_per_chunk().get())
             && self.max_sequences_per_step.get() <= self.recurrent_state_slot_count.get()
             && self.max_kv_pages_per_sequence.get() <= self.kv_page_count.get()
             && self.total_recurrent_slots().is_some();

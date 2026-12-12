@@ -5,7 +5,7 @@ use crate::step_token_span::StepTokenSpan;
 
 pub struct AdmittedSequenceMemoryStep {
     pub token_span: StepTokenSpan,
-    pub cacheable_token_count: usize,
+    pub prompt_last_full_page_tokens: usize,
     pub readout: SequenceReadout,
     pub fork_snapshot_saves: Vec<RecurrentStateSnapshotSave>,
 }

@@ -148,6 +148,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
         generation_events: &mut Vec<GenerationEvent<TTokenConstraint::Error>>,
+        released_duplicate_kv_pages: &mut bool,
     ) -> Result<SequenceAdvance<Self>, InferenceEngineError<TBackendError>> {
         self.admitted_sequence_memory
             .advance(
@@ -158,7 +159,9 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 kv_memory,
                 tokens_per_kv_page,
             )
-            .map(|()| {
+            .map(|released_any| {
+                *released_duplicate_kv_pages |= released_any;
+
                 self.advance_with_readout_output(
                     next_token_position,
                     readout_output,
@@ -207,16 +210,19 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     pub fn plan_step<TBackendError: Error + 'static>(
         &self,
         token_count: usize,
+        tokens_per_kv_page: NonZeroUsize,
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
         let token_span = self.admitted_sequence_memory.step_token_span(token_count);
+        let prompt_last_full_page_tokens =
+            (self.prompt_token_count / tokens_per_kv_page).saturating_mul(tokens_per_kv_page.get());
 
         self.admitted_sequence_memory.plan_step(
             &self.known_token_ids,
             AdmittedSequenceMemoryStep {
                 token_span,
-                cacheable_token_count: self.known_token_ids.len(),
+                prompt_last_full_page_tokens,
                 readout: if token_span.next_cached_token_count == self.known_token_ids.len() {
                     self.sampling_readout.clone()
                 } else {

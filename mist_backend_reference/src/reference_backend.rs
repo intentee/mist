@@ -540,6 +540,7 @@ mod tests {
                 host_pinned_memory_bytes: 0,
                 bytes_per_kv_page: NonZeroU64::MIN,
                 bytes_per_recurrent_state_slot: 0,
+                bytes_per_recurrent_state_snapshot_slot: 0,
                 recurrent_state_slot_count: 0,
                 recurrent_state_snapshot_slot_count: 0,
             },

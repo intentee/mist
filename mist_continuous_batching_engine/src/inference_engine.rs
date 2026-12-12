@@ -241,6 +241,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         };
         let mut continuing_sequences = Vec::new();
         let mut finished_sequence_memories = Vec::new();
+        let mut released_duplicate_kv_pages = false;
         let kv_memory = &mut self.admission_controller.kv_memory;
         let tokens_per_kv_page = self.tokens_per_kv_page;
 
@@ -267,6 +268,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                             kv_memory,
                             tokens_per_kv_page,
                             &mut events,
+                            &mut released_duplicate_kv_pages,
                         )
                         .map(|sequence_advance| match sequence_advance {
                             SequenceAdvance::Continuing(admitted_sequence) => {
@@ -284,33 +286,54 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             })
             .and_then(|()| {
                 self.admitted_sequences = continuing_sequences;
+                let any_sequence_finished = !finished_sequence_memories.is_empty();
 
-                finished_sequence_memories.into_iter().try_for_each(
-                    |ReleasableSequenceMemory {
-                         private_reservation,
-                         referenced_node_path,
-                         retained_resume_snapshot_node,
-                     }| {
-                        self.admission_controller
-                            .finish_sequence(
-                                private_reservation,
-                                &referenced_node_path,
-                                retained_resume_snapshot_node,
-                            )
-                            .map_err(InferenceEngineError::SequenceReleaseFailed)
-                            .map(|admitted_requests| {
-                                self.admitted_sequences
-                                    .extend(admitted_requests.into_iter().map(
-                                        |admitted_request| {
+                finished_sequence_memories
+                    .into_iter()
+                    .try_for_each(
+                        |ReleasableSequenceMemory {
+                             private_reservation,
+                             referenced_node_path,
+                             retained_resume_snapshot_node,
+                         }| {
+                            self.admission_controller
+                                .finish_sequence(
+                                    private_reservation,
+                                    &referenced_node_path,
+                                    retained_resume_snapshot_node,
+                                )
+                                .map_err(InferenceEngineError::SequenceReleaseFailed)
+                                .map(|admitted_requests| {
+                                    self.admitted_sequences.extend(
+                                        admitted_requests.into_iter().map(|admitted_request| {
                                             AdmittedSequence::new(
                                                 admitted_request,
                                                 self.backend.vocabulary_token_ids(),
                                             )
-                                        },
-                                    ));
-                            })
-                    },
-                )
+                                        }),
+                                    );
+                                })
+                        },
+                    )
+                    .and_then(|()| {
+                        if released_duplicate_kv_pages && !any_sequence_finished {
+                            self.admission_controller
+                                .admit_queued_requests()
+                                .map_err(InferenceEngineError::SequenceReleaseFailed)
+                                .map(|admitted_requests| {
+                                    self.admitted_sequences.extend(
+                                        admitted_requests.into_iter().map(|admitted_request| {
+                                            AdmittedSequence::new(
+                                                admitted_request,
+                                                self.backend.vocabulary_token_ids(),
+                                            )
+                                        }),
+                                    );
+                                })
+                        } else {
+                            Ok(())
+                        }
+                    })
             })
             .map(|()| events)
     }
@@ -395,6 +418,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         token_counts: Vec<usize>,
         scheduled_commits: &mut Vec<StepParticipation>,
     ) -> Result<Vec<SequenceStepOutput>, InferenceEngineError<TBackend::Error>> {
+        let tokens_per_kv_page = self.tokens_per_kv_page;
         let state_snapshot_interval_tokens = self.state_snapshot_interval_tokens;
         let kv_memory = &mut self.admission_controller.kv_memory;
         let mut sequences = Vec::new();
@@ -408,7 +432,12 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     Ok(())
                 } else {
                     admitted_sequence
-                        .plan_step(token_count, state_snapshot_interval_tokens, kv_memory)
+                        .plan_step(
+                            token_count,
+                            tokens_per_kv_page,
+                            state_snapshot_interval_tokens,
+                            kv_memory,
+                        )
                         .map(
                             |SequenceStepPlan {
                                  scheduled_sequence,
@@ -1526,6 +1555,124 @@ mod tests {
         assert!(
             (probability_sum - 1.0).abs() < 1e-12,
             "vocabulary probabilities must sum to 1.0 without unassigned padding rows, got {probability_sum}"
+        );
+    }
+
+    #[test]
+    fn concurrent_identical_prompts_deduplicate_kv_pages_and_admit_queued_request() {
+        let capacity_plan = CapacityPlan {
+            device_memory_budget_bytes: 10,
+            kv_page_count: 10,
+            max_kv_pages_per_sequence: 4,
+            batch_row_capacity: 3,
+            step_token_budget: 10,
+            ..tiny_capacity_plan()
+        };
+        let backend_profile = BackendProfile {
+            max_kv_pages_per_sequence: 4,
+            batch_row_capacity: 3,
+            step_token_budget: NonZeroU64::MIN.saturating_add(9),
+            ..tiny_backend_profile()
+        };
+        let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(
+            ReferenceBackend::new(
+                SyntheticReferenceTransformer::load_tiny_hybrid()
+                    .unwrap()
+                    .transformer,
+                backend_profile,
+                Arc::new(tiny_vocabulary_token_ids()),
+            )
+            .unwrap(),
+            &planned(&capacity_plan, &backend_profile),
+        )
+        .unwrap();
+
+        let first_id = engine
+            .submit_generation(greedy_request(vec![1, 2, 3, 4, 5], 2, BTreeSet::new()))
+            .unwrap()
+            .unwrap();
+        let second_id = engine
+            .submit_generation(greedy_request(vec![1, 2, 3, 4, 5], 2, BTreeSet::new()))
+            .unwrap()
+            .unwrap();
+        let queued_id = engine
+            .submit_generation(greedy_request(vec![6, 7, 8], 1, BTreeSet::new()))
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            [
+                engine.occupancy().admitted_generations,
+                engine.occupancy().queued_requests
+            ],
+            [2, 1]
+        );
+
+        let first_step_events = engine.step().unwrap().generation_events;
+        assert_eq!(
+            [
+                engine.occupancy().admitted_generations,
+                engine.occupancy().queued_requests
+            ],
+            [3, 0]
+        );
+
+        let mut all_events = first_step_events;
+        all_events.extend(events_until_generations_end(&mut engine, 3));
+        assert_eq!(
+            generated_token_ids(&all_events, first_id),
+            generated_token_ids(&all_events, second_id)
+        );
+        assert_eq!(generated_token_ids(&all_events, queued_id).len(), 1);
+    }
+
+    #[test]
+    fn unaligned_prompt_saves_mid_step_boundary_snapshot_and_decode_suppresses_tail_snapshots() {
+        let capacity_plan = CapacityPlan {
+            device_memory_budget_bytes: 10,
+            kv_page_count: 10,
+            max_kv_pages_per_sequence: 5,
+            step_token_budget: 6,
+            ..tiny_capacity_plan()
+        };
+        let backend_profile = BackendProfile {
+            max_kv_pages_per_sequence: 5,
+            step_token_budget: NonZeroU64::MIN.saturating_add(5),
+            ..tiny_backend_profile()
+        };
+        let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(
+            ReferenceBackend::new(
+                SyntheticReferenceTransformer::load_tiny_hybrid()
+                    .unwrap()
+                    .transformer,
+                backend_profile,
+                Arc::new(tiny_vocabulary_token_ids()),
+            )
+            .unwrap(),
+            &planned(&capacity_plan, &backend_profile),
+        )
+        .unwrap();
+
+        let first_id = engine
+            .submit_generation(greedy_request(vec![1, 2, 3], 3, BTreeSet::new()))
+            .unwrap()
+            .unwrap();
+        let first_events = events_until_generations_end(&mut engine, 1);
+        let first_tokens = generated_token_ids(&first_events, first_id);
+        let forwarded_after_first = engine.backend.forwarded_token_count();
+
+        let second_id = engine
+            .submit_generation(greedy_request(vec![1, 2, 3], 1, BTreeSet::new()))
+            .unwrap()
+            .unwrap();
+        let second_events = events_until_generations_end(&mut engine, 1);
+        assert_eq!(
+            generated_token_ids(&second_events, second_id).first(),
+            first_tokens.first()
+        );
+        assert_eq!(
+            engine.backend.forwarded_token_count() - forwarded_after_first,
+            1
         );
     }
 }

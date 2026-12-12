@@ -171,6 +171,7 @@ fn collect_snapshot_cuts(
     capacity: &Qwen4BackendCapacity,
     cut_points: &mut BTreeSet<u32>,
 ) -> Result<Vec<CutSnapshotSave>, Qwen4CudaBackendError> {
+    let chunk_size = DeltaRuleChunkCoefficients::tokens_per_chunk().get();
     saves
         .iter()
         .map(
@@ -178,20 +179,22 @@ fn collect_snapshot_cuts(
                  token_count,
                  snapshot_kv_pages,
              }| {
-                (*token_count > first_new_token_position && *token_count <= last_position)
-                    .then(|| token_count.saturating_sub(first_new_token_position))
-                    .ok_or(Qwen4CudaBackendError::InvalidStep {
-                        reason: "snapshot save token_count out of sequence bounds",
+                (*token_count > first_new_token_position
+                    && *token_count <= last_position
+                    && token_count.is_multiple_of(chunk_size))
+                .then(|| token_count.saturating_sub(first_new_token_position))
+                .ok_or(Qwen4CudaBackendError::InvalidStep {
+                    reason: "snapshot save token_count out of sequence bounds or not chunk-aligned",
+                })
+                .and_then(|cut| {
+                    resolve_snapshot_slot(snapshot_kv_pages, capacity).map(|snapshot_slot| {
+                        cut_points.insert(cut);
+                        CutSnapshotSave {
+                            token_count: cut,
+                            snapshot_slot,
+                        }
                     })
-                    .and_then(|cut| {
-                        resolve_snapshot_slot(snapshot_kv_pages, capacity).map(|snapshot_slot| {
-                            cut_points.insert(cut);
-                            CutSnapshotSave {
-                                token_count: cut,
-                                snapshot_slot,
-                            }
-                        })
-                    })
+                })
             },
         )
         .collect()

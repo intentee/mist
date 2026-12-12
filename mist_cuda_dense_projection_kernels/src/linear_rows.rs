@@ -68,32 +68,26 @@ impl LinearRows {
         .row_tiling(projection_kind)
     }
 
-    pub(crate) fn tensor_maps_if_wide_enough_for_large_calls(
+    pub(crate) fn tensor_maps(
         &self,
         found_or_encoded_tensor_map: impl FnMut(
             TensorMapLayout,
         )
             -> Result<CudaTensorMap, DenseProjectionKernelsError>,
-    ) -> Result<Option<RowGridOperandTensorMaps>, DenseProjectionKernelsError> {
-        LINEAR_ROWS_KIND
-            .kernels
-            .large_call_row_grid_tiles_for(self.input_column_count)
-            .map(|_| {
-                self.input_column_count
-                    .checked_mul(BF16_ELEMENT_BYTES)
-                    .ok_or(DenseProjectionKernelsError::LinearRowsRowBytesExceedU32 {
-                        input_column_count: self.input_column_count,
-                    })
-                    .and_then(|row_bytes| {
-                        RowGridOperandTensorMaps::of_operand_rows(
-                            self.input_rows,
-                            self.weight,
-                            row_bytes,
-                            found_or_encoded_tensor_map,
-                        )
-                    })
+    ) -> Result<RowGridOperandTensorMaps, DenseProjectionKernelsError> {
+        self.input_column_count
+            .checked_mul(BF16_ELEMENT_BYTES)
+            .ok_or(DenseProjectionKernelsError::LinearRowsRowBytesExceedU32 {
+                input_column_count: self.input_column_count,
             })
-            .transpose()
+            .and_then(|row_bytes| {
+                RowGridOperandTensorMaps::of_operand_rows(
+                    self.input_rows,
+                    self.weight,
+                    row_bytes,
+                    found_or_encoded_tensor_map,
+                )
+            })
     }
 
     pub(crate) fn validate_linear_rows(

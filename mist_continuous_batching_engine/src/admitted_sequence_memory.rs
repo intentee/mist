@@ -88,7 +88,7 @@ impl AdmittedSequenceMemory {
         planned_state_snapshots: Vec<PlannedStateSnapshot>,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
-    ) -> Result<(), InferenceEngineError<TBackendError>> {
+    ) -> Result<bool, InferenceEngineError<TBackendError>> {
         self.cached_token_count = next_cached_token_count;
         self.sequence_pages_residency = SequencePagesResidency::Resident;
         self.next_recurrent_state_source = RecurrentStateSource::Resident;
@@ -148,7 +148,7 @@ impl AdmittedSequenceMemory {
                     new_token_count,
                     next_cached_token_count,
                 },
-            cacheable_token_count,
+            prompt_last_full_page_tokens,
             readout,
             fork_snapshot_saves,
         }: AdmittedSequenceMemoryStep,
@@ -162,13 +162,21 @@ impl AdmittedSequenceMemory {
             })
             .map_err(InferenceEngineError::SequencePositionExceedsU32)
             .and_then(|(first_new_token_position, next_token_position)| {
-                let aligned_step_end_snapshot = (next_cached_token_count > first_new_token_index
-                    && next_cached_token_count <= cacheable_token_count
-                    && next_cached_token_count
-                        .is_multiple_of(state_snapshot_interval_tokens.get()))
-                .then_some(next_cached_token_count);
+                let planned_snapshot_prefix_tokens = if prompt_last_full_page_tokens
+                    > first_new_token_index
+                    && prompt_last_full_page_tokens <= next_cached_token_count
+                {
+                    Some(prompt_last_full_page_tokens)
+                } else if next_cached_token_count > first_new_token_index
+                    && next_cached_token_count <= prompt_last_full_page_tokens
+                    && next_cached_token_count.is_multiple_of(state_snapshot_interval_tokens.get())
+                {
+                    Some(next_cached_token_count)
+                } else {
+                    None
+                };
 
-                aligned_step_end_snapshot
+                planned_snapshot_prefix_tokens
                     .map_or(Ok(Vec::new()), |prefix_token_count| {
                         kv_memory
                             .try_reserve_state_snapshot_storage()
@@ -187,9 +195,18 @@ impl AdmittedSequenceMemory {
                     })
                     .map(|planned_state_snapshots| {
                         let cache_snapshot_saves = planned_state_snapshots.iter().map(
-                            |PlannedStateSnapshot { snapshot_pages, .. }| {
+                            |PlannedStateSnapshot {
+                                 prefix_token_count,
+                                 snapshot_pages,
+                             }| {
+                                let tokens_before_step_end =
+                                    next_cached_token_count.saturating_sub(*prefix_token_count);
+                                let snapshot_token_count = next_token_position.saturating_sub(
+                                    u32::try_from(tokens_before_step_end).unwrap_or(0),
+                                );
+
                                 RecurrentStateSnapshotSave {
-                                    token_count: next_token_position,
+                                    token_count: snapshot_token_count,
                                     snapshot_kv_pages: snapshot_pages.clone(),
                                 }
                             },
@@ -249,19 +266,21 @@ impl AdmittedSequenceMemory {
         planned_state_snapshots: Vec<PlannedStateSnapshot>,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
-    ) -> Result<(), InferenceEngineError<TBackendError>> {
+    ) -> Result<bool, InferenceEngineError<TBackendError>> {
         let page_token_count = tokens_per_kv_page.get();
         let cached_page_count = self.referenced_node_path.len();
         let full_page_count =
             self.cached_token_count.min(cacheable_token_count) / tokens_per_kv_page;
         let mut planned_state_snapshots = planned_state_snapshots.into_iter().peekable();
+        let mut released_duplicate_kv_pages = false;
 
         self.kv_page_table
-            .iter()
+            .iter_mut()
             .enumerate()
             .take(full_page_count)
             .skip(cached_page_count)
-            .try_for_each(|(page_index, &kv_page)| {
+            .try_for_each(|(page_index, kv_page_slot)| {
+                let kv_page = *kv_page_slot;
                 let page_token_ids: Vec<u32> = known_token_ids
                     .iter()
                     .skip(page_index.saturating_mul(page_token_count))
@@ -284,7 +303,18 @@ impl AdmittedSequenceMemory {
 
                                 node_id
                             }
-                            KvPageInsertion::AlreadyCached { node_id } => node_id,
+                            KvPageInsertion::AlreadyCached {
+                                node_id,
+                                cached_kv_page,
+                            } => {
+                                self.unshared_kv_pages.remove(&kv_page);
+                                *kv_page_slot = cached_kv_page;
+                                kv_memory.release_deduplicated_kv_page(kv_page);
+                                self.sequence_pages_residency = SequencePagesResidency::NotResident;
+                                released_duplicate_kv_pages = true;
+
+                                node_id
+                            }
                         };
 
                         self.referenced_node_path.push(node_id);
@@ -306,6 +336,7 @@ impl AdmittedSequenceMemory {
                         }
                     })
             })
+            .map(|()| released_duplicate_kv_pages)
             .map_err(InferenceEngineError::KvMemoryOperationFailed)
     }
 }

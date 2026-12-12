@@ -41,16 +41,6 @@ pub enum DenseProjectionKernelsError {
         "the BF16 rows of a split-output projection of {input_column_count} columns do not fit 32 bits of bytes"
     )]
     SplitOutputLinearRowsRowBytesExceedU32 { input_column_count: NonZeroU32 },
-    #[error(
-        "the BF16 linear projection tiles staged by TMA were launched without their tensor maps"
-    )]
-    LinearRowsTensorMapsAbsent,
-    #[error(
-        "the BF16 split-output projection tiles staged by TMA were launched without their tensor maps"
-    )]
-    SplitOutputLinearRowsTensorMapsAbsent,
-    #[error("the NVFP4 projection tiles staged by TMA were launched without their tensor maps")]
-    Nvfp4LinearTensorMapsAbsent,
     #[error("a dense projection kernel cannot be run")]
     KernelNotRun(#[source] LoadedCudaKernelFamilyError<DenseProjectionKernel>),
     #[error("the dense projection kernels cannot be loaded")]

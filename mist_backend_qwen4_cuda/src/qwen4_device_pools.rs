@@ -94,13 +94,84 @@ fn plan_kv_pool(
         })
 }
 
+fn build_gdn_slot_layout(
+    dimensions: &Qwen4ModelDimensions,
+    GdnFragmentByteSizes {
+        conv_state,
+        value_head_state,
+        open_chunk_rows,
+        open_chunk_keys,
+    }: GdnFragmentByteSizes,
+) -> Result<GdnSlotLayout, Qwen4CudaBackendError> {
+    let gdn_layers = dimensions.gdn_layer_count();
+    let value_heads = dimensions.linear_attention_value_head_count.get();
+    let key_heads = dimensions.linear_attention_key_head_count.get();
+    let mut slot_builder = ArenaBuilder::default();
+    let mut fragment_offsets_in_slot = Vec::new();
+    let mut persistent_layer_starts = Vec::with_capacity(gdn_layers as usize);
+
+    for _ in 0..gdn_layers {
+        let conv_fragment = u32::try_from(fragment_offsets_in_slot.len()).unwrap_or(0);
+        fragment_offsets_in_slot.push(slot_builder.reserve(conv_state).byte_offset);
+
+        let first_value_head_fragment = u32::try_from(fragment_offsets_in_slot.len()).unwrap_or(0);
+        for _ in 0..value_heads {
+            fragment_offsets_in_slot.push(slot_builder.reserve(value_head_state).byte_offset);
+        }
+
+        persistent_layer_starts.push((conv_fragment, first_value_head_fragment));
+    }
+
+    slot_builder
+        .total_bytes()
+        .and_then(|persistent_gdn_slot_bytes| {
+            let mut layer_fragments = Vec::with_capacity(gdn_layers as usize);
+
+            for (conv_fragment, first_value_head_fragment) in persistent_layer_starts {
+                let first_open_chunk_rows_fragment =
+                    u32::try_from(fragment_offsets_in_slot.len()).unwrap_or(0);
+                for _ in 0..value_heads {
+                    fragment_offsets_in_slot
+                        .push(slot_builder.reserve(open_chunk_rows).byte_offset);
+                }
+
+                let first_open_chunk_keys_fragment =
+                    u32::try_from(fragment_offsets_in_slot.len()).unwrap_or(0);
+                for _ in 0..key_heads {
+                    fragment_offsets_in_slot
+                        .push(slot_builder.reserve(open_chunk_keys).byte_offset);
+                }
+
+                layer_fragments.push(GdnLayerFragmentOffsets {
+                    conv: conv_fragment,
+                    first_value_head: first_value_head_fragment,
+                    first_open_chunk_rows: first_open_chunk_rows_fragment,
+                    first_open_chunk_keys: first_open_chunk_keys_fragment,
+                });
+            }
+
+            u32::try_from(fragment_offsets_in_slot.len())
+                .ok()
+                .and_then(NonZeroU32::new)
+                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                .and_then(|fragments_per_slot| {
+                    slot_builder
+                        .total_bytes()
+                        .map(|gdn_slot_bytes| GdnSlotLayout {
+                            persistent_gdn_slot_bytes,
+                            gdn_slot_bytes,
+                            fragments_per_slot,
+                            fragment_offsets_in_slot,
+                            layer_fragments,
+                        })
+                })
+        })
+}
+
 fn plan_gdn_slot_layout(
     dimensions: &Qwen4ModelDimensions,
 ) -> Result<GdnSlotLayout, Qwen4CudaBackendError> {
     let tokens_per_chunk = DeltaRuleChunkCoefficients::tokens_per_chunk().get();
-    let gdn_layers = dimensions.gdn_layer_count();
-    let value_heads = dimensions.linear_attention_value_head_count.get();
-    let key_heads = dimensions.linear_attention_key_head_count.get();
     let key_dim = dimensions.linear_attention_key_head_dim.get();
     let value_dim = dimensions.linear_attention_value_head_dim.get();
 
@@ -137,64 +208,15 @@ fn plan_gdn_slot_layout(
                                 size_of::<u16>(),
                             )
                             .and_then(|open_chunk_keys_bytes| {
-                                let mut slot_builder = ArenaBuilder::default();
-                                let mut fragment_offsets_in_slot = Vec::new();
-                                let mut layer_fragments = Vec::with_capacity(gdn_layers as usize);
-
-                                for _ in 0..gdn_layers {
-                                    let conv_fragment =
-                                        u32::try_from(fragment_offsets_in_slot.len()).unwrap_or(0);
-                                    fragment_offsets_in_slot
-                                        .push(slot_builder.reserve(conv_state_bytes).byte_offset);
-
-                                    let first_value_head_fragment =
-                                        u32::try_from(fragment_offsets_in_slot.len()).unwrap_or(0);
-                                    for _ in 0..value_heads {
-                                        fragment_offsets_in_slot.push(
-                                            slot_builder
-                                                .reserve(value_head_state_bytes)
-                                                .byte_offset,
-                                        );
-                                    }
-
-                                    let first_open_chunk_rows_fragment =
-                                        u32::try_from(fragment_offsets_in_slot.len()).unwrap_or(0);
-                                    for _ in 0..value_heads {
-                                        fragment_offsets_in_slot.push(
-                                            slot_builder.reserve(open_chunk_rows_bytes).byte_offset,
-                                        );
-                                    }
-
-                                    let first_open_chunk_keys_fragment =
-                                        u32::try_from(fragment_offsets_in_slot.len()).unwrap_or(0);
-                                    for _ in 0..key_heads {
-                                        fragment_offsets_in_slot.push(
-                                            slot_builder.reserve(open_chunk_keys_bytes).byte_offset,
-                                        );
-                                    }
-
-                                    layer_fragments.push(GdnLayerFragmentOffsets {
-                                        conv: conv_fragment,
-                                        first_value_head: first_value_head_fragment,
-                                        first_open_chunk_rows: first_open_chunk_rows_fragment,
-                                        first_open_chunk_keys: first_open_chunk_keys_fragment,
-                                    });
-                                }
-
-                                u32::try_from(fragment_offsets_in_slot.len())
-                                    .ok()
-                                    .and_then(NonZeroU32::new)
-                                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                    .and_then(|fragments_per_slot| {
-                                        slot_builder.total_bytes().map(|gdn_slot_bytes| {
-                                            GdnSlotLayout {
-                                                gdn_slot_bytes,
-                                                fragments_per_slot,
-                                                fragment_offsets_in_slot,
-                                                layer_fragments,
-                                            }
-                                        })
-                                    })
+                                build_gdn_slot_layout(
+                                    dimensions,
+                                    GdnFragmentByteSizes {
+                                        conv_state: conv_state_bytes,
+                                        value_head_state: value_head_state_bytes,
+                                        open_chunk_rows: open_chunk_rows_bytes,
+                                        open_chunk_keys: open_chunk_keys_bytes,
+                                    },
+                                )
                             })
                         })
                     })
@@ -206,8 +228,11 @@ fn plan_gdn_slot_layout(
 fn plan_recurrent_pool(
     builder: &mut ArenaBuilder,
     dimensions: &Qwen4ModelDimensions,
+    active_slots: NonZeroU32,
+    snapshot_slots: u32,
     total_slots: NonZeroU32,
     &GdnSlotLayout {
+        persistent_gdn_slot_bytes,
         gdn_slot_bytes,
         fragments_per_slot,
         ..
@@ -215,10 +240,12 @@ fn plan_recurrent_pool(
 ) -> Result<RecurrentPoolPlan, Qwen4CudaBackendError> {
     let slots = total_slots.get();
     gdn_slot_bytes
-        .checked_mul(slots as usize)
+        .checked_mul(active_slots.get() as usize)
+        .zip(persistent_gdn_slot_bytes.checked_mul(snapshot_slots as usize))
         .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-        .map(|gdn_all_slots_bytes| {
-            let gdn_slots_plan = builder.reserve(gdn_all_slots_bytes);
+        .map(|(active_gdn_bytes, snapshot_gdn_bytes)| {
+            let active_gdn_slots_plan = builder.reserve(active_gdn_bytes);
+            let snapshot_gdn_slots_plan = builder.reserve(snapshot_gdn_bytes);
             let ple_conv_plan = builder.reserve_elements(
                 &[
                     slots,
@@ -236,8 +263,10 @@ fn plan_recurrent_pool(
                 qsa_tail_plans
                     .push(builder.reserve_elements(&[slots, tail_len, idx_dim], size_of::<u16>()));
             }
-            let frag_table_plan =
-                builder.reserve_elements(&[slots, fragments_per_slot.get()], size_of::<u64>());
+            let frag_table_plan = builder.reserve_elements(
+                &[active_slots.get(), fragments_per_slot.get()],
+                size_of::<u64>(),
+            );
 
             let ple_slot_bytes = (dimensions.ple_conv_state_length() as usize)
                 .saturating_mul(dimensions.hyper_width() as usize)
@@ -247,7 +276,8 @@ fn plan_recurrent_pool(
                 .saturating_mul(size_of::<u16>());
 
             RecurrentPoolPlan {
-                gdn_slots_plan,
+                active_gdn_slots_plan,
+                snapshot_gdn_slots_plan,
                 ple_conv_plan,
                 qsa_tail_plans,
                 frag_table_plan,
@@ -510,63 +540,119 @@ fn plan_all_pools(
             let mut builder = ArenaBuilder::default();
             plan_kv_pool(&mut builder, dimensions, capacity).and_then(|kv| {
                 plan_gdn_slot_layout(dimensions).and_then(|gdn_layout| {
-                    plan_recurrent_pool(&mut builder, dimensions, total_slots, &gdn_layout)
-                        .and_then(|recurrent| {
-                            let metadata = plan_workspace_metadata(
-                                &mut builder,
-                                capacity,
-                                gdn_layout.fragments_per_slot,
-                            );
-                            let attention =
-                                plan_workspace_attention(&mut builder, dimensions, capacity);
-                            plan_workspace_moe_and_readout(&mut builder, dimensions, capacity)
-                                .and_then(|moe_readout| {
-                                    let workspace_byte_count = moe_readout
-                                        .highest_logits
-                                        .byte_offset
-                                        .saturating_add(moe_readout.highest_logits.byte_count)
-                                        .saturating_sub(metadata.token_ids.byte_offset);
-                                    let readout_bytes = moe_readout
-                                        .logits_f32
-                                        .byte_count
-                                        .max(moe_readout.highest_logits.byte_count);
-                                    builder.total_bytes().and_then(|total_device_bytes| {
-                                        metadata
-                                            .metadata_bytes
-                                            .checked_next_multiple_of(256)
-                                            .and_then(|readout_offset| {
-                                                readout_offset
-                                                    .checked_add(readout_bytes)
-                                                    .and_then(NonZeroUsize::new)
-                                                    .map(|total| (readout_offset, total))
-                                            })
-                                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                            .map(
-                                                |(
-                                                    pinned_readout_offset_bytes,
-                                                    pinned_total_bytes,
-                                                )| {
-                                                    AllPoolsPlan {
-                                                        total_device_bytes,
-                                                        workspace_byte_count,
-                                                        pinned_readout_offset_bytes,
-                                                        pinned_total_bytes,
-                                                        kv,
-                                                        recurrent,
-                                                        gdn_layout,
-                                                        workspace: WorkspacePlan {
-                                                            metadata,
-                                                            attention,
-                                                            moe_readout,
-                                                        },
-                                                    }
+                    plan_recurrent_pool(
+                        &mut builder,
+                        dimensions,
+                        capacity.recurrent_state_slot_count,
+                        capacity.recurrent_state_snapshot_slot_count,
+                        total_slots,
+                        &gdn_layout,
+                    )
+                    .and_then(|recurrent| {
+                        let metadata = plan_workspace_metadata(
+                            &mut builder,
+                            capacity,
+                            gdn_layout.fragments_per_slot,
+                        );
+                        let attention =
+                            plan_workspace_attention(&mut builder, dimensions, capacity);
+                        plan_workspace_moe_and_readout(&mut builder, dimensions, capacity).and_then(
+                            |moe_readout| {
+                                let workspace_byte_count = moe_readout
+                                    .highest_logits
+                                    .byte_offset
+                                    .saturating_add(moe_readout.highest_logits.byte_count)
+                                    .saturating_sub(metadata.token_ids.byte_offset);
+                                let readout_bytes = moe_readout
+                                    .logits_f32
+                                    .byte_count
+                                    .max(moe_readout.highest_logits.byte_count);
+                                builder.total_bytes().and_then(|total_device_bytes| {
+                                    metadata
+                                        .metadata_bytes
+                                        .checked_next_multiple_of(256)
+                                        .and_then(|readout_offset| {
+                                            readout_offset
+                                                .checked_add(readout_bytes)
+                                                .and_then(NonZeroUsize::new)
+                                                .map(|total| (readout_offset, total))
+                                        })
+                                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                        .map(|(pinned_readout_offset_bytes, pinned_total_bytes)| {
+                                            AllPoolsPlan {
+                                                total_device_bytes,
+                                                workspace_byte_count,
+                                                pinned_readout_offset_bytes,
+                                                pinned_total_bytes,
+                                                kv,
+                                                recurrent,
+                                                gdn_layout,
+                                                workspace: WorkspacePlan {
+                                                    metadata,
+                                                    attention,
+                                                    moe_readout,
                                                 },
-                                            )
-                                    })
+                                            }
+                                        })
                                 })
-                        })
+                            },
+                        )
+                    })
                 })
             })
+        })
+}
+
+fn carve_gdn_slot_regions_and_addresses(
+    active_gdn_slots_region: &CudaDeviceRegion,
+    snapshot_gdn_slots_region: &CudaDeviceRegion,
+    GdnSlotLayout {
+        persistent_gdn_slot_bytes,
+        gdn_slot_bytes,
+        fragments_per_slot,
+        fragment_offsets_in_slot,
+        ..
+    }: &GdnSlotLayout,
+    active_slots: NonZeroU32,
+    snapshot_slots: u32,
+) -> Result<CarvedGdnSlots, Qwen4CudaBackendError> {
+    let mut active_gdn_slot_regions = Vec::with_capacity(active_slots.get() as usize);
+    let mut snapshot_gdn_slot_regions = Vec::with_capacity(snapshot_slots as usize);
+    let mut address_table_bytes = Vec::with_capacity(
+        (active_slots.get() as usize)
+            .saturating_mul(fragments_per_slot.get() as usize)
+            .saturating_mul(size_of::<u64>()),
+    );
+    (0..(active_slots.get() as usize))
+        .try_for_each(|slot| {
+            let slot_offset = slot.saturating_mul(*gdn_slot_bytes);
+            active_gdn_slots_region
+                .sub_region(slot_offset, *gdn_slot_bytes)
+                .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                .map(|slot_region| {
+                    let base_pointer = slot_region.device_pointer;
+                    for &fragment_offset in fragment_offsets_in_slot {
+                        let pointer = base_pointer.saturating_add(fragment_offset as u64);
+                        address_table_bytes.extend_from_slice(&pointer.to_le_bytes());
+                    }
+                    active_gdn_slot_regions.push(slot_region);
+                })
+        })
+        .and_then(|()| {
+            (0..(snapshot_slots as usize)).try_for_each(|slot| {
+                let slot_offset = slot.saturating_mul(*persistent_gdn_slot_bytes);
+                snapshot_gdn_slots_region
+                    .sub_region(slot_offset, *persistent_gdn_slot_bytes)
+                    .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                    .map(|slot_region| {
+                        snapshot_gdn_slot_regions.push(slot_region);
+                    })
+            })
+        })
+        .map(|()| CarvedGdnSlots {
+            active_gdn_slot_regions,
+            snapshot_gdn_slot_regions,
+            address_table_bytes,
         })
 }
 
@@ -580,7 +666,8 @@ fn initialize_pools(
         workspace: workspace_plan,
         ..
     }: &AllPoolsPlan,
-    total_slots: NonZeroU32,
+    active_slots: NonZeroU32,
+    snapshot_slots: u32,
     AllowedTokenIdSet { bit_words }: &AllowedTokenIdSet,
     vocabulary_size: u32,
 ) -> Result<InitializedPools, Qwen4CudaBackendError> {
@@ -600,7 +687,8 @@ fn initialize_pools(
             },
         )
         .collect();
-    let gdn_slots_region = carver.carve(recurrent_plan.gdn_slots_plan);
+    let active_gdn_slots_region = carver.carve(recurrent_plan.active_gdn_slots_plan);
+    let snapshot_gdn_slots_region = carver.carve(recurrent_plan.snapshot_gdn_slots_plan);
     let gdn_fragment_addresses = carver.carve(recurrent_plan.frag_table_plan);
     let ple_conv_states = carver.carve(recurrent_plan.ple_conv_plan);
     let qsa_tail_states: Vec<CudaDeviceRegion> = recurrent_plan
@@ -620,30 +708,22 @@ fn initialize_pools(
         .finish()
         .and_then(|()| carve_workspace(arena, workspace_plan))
         .and_then(|ws| {
-            let mut recurrent_slot_regions = Vec::with_capacity(total_slots.get() as usize);
-            let mut address_table_bytes = Vec::with_capacity(
-                (total_slots.get() as usize)
-                    .saturating_mul(gdn_layout.fragments_per_slot.get() as usize)
-                    .saturating_mul(size_of::<u64>()),
-            );
-            (0..(total_slots.get() as usize))
-                .try_for_each(|slot| {
-                    let slot_offset = slot.saturating_mul(gdn_layout.gdn_slot_bytes);
-                    gdn_slots_region
-                        .sub_region(slot_offset, gdn_layout.gdn_slot_bytes)
-                        .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
-                        .map(|slot_region| {
-                            let base_pointer = slot_region.device_pointer;
-                            for &fragment_offset in &gdn_layout.fragment_offsets_in_slot {
-                                let pointer = base_pointer.saturating_add(fragment_offset as u64);
-                                address_table_bytes.extend_from_slice(&pointer.to_le_bytes());
-                            }
-                            recurrent_slot_regions.push(slot_region);
-                        })
-                })
-                .and_then(|()| {
+            carve_gdn_slot_regions_and_addresses(
+                &active_gdn_slots_region,
+                &snapshot_gdn_slots_region,
+                gdn_layout,
+                active_slots,
+                snapshot_slots,
+            )
+            .and_then(
+                |CarvedGdnSlots {
+                     active_gdn_slot_regions,
+                     snapshot_gdn_slot_regions,
+                     address_table_bytes,
+                 }| {
                     device
-                        .zero_memory(&gdn_slots_region)
+                        .zero_memory(&active_gdn_slots_region)
+                        .and_then(|()| device.zero_memory(&snapshot_gdn_slots_region))
                         .and_then(|()| device.zero_memory(&ple_conv_states))
                         .and_then(|()| {
                             qsa_tail_states
@@ -671,16 +751,18 @@ fn initialize_pools(
                             device.zero_memory(&ws.empty_mid_segment_saves.fragment_addresses)
                         })
                         .map_err(Qwen4CudaBackendError::CudaDriver)
-                })
-                .map(|()| InitializedPools {
-                    kv_layers,
-                    recurrent_slot_regions,
-                    gdn_fragment_addresses,
-                    ple_conv_states,
-                    qsa_tail_states,
-                    vocabulary_token_bits,
-                    workspace: ws,
-                })
+                        .map(|()| InitializedPools {
+                            kv_layers,
+                            active_gdn_slot_regions,
+                            snapshot_gdn_slot_regions,
+                            gdn_fragment_addresses,
+                            ple_conv_states,
+                            qsa_tail_states,
+                            vocabulary_token_bits,
+                            workspace: ws,
+                        })
+                },
+            )
         })
 }
 
@@ -786,12 +868,26 @@ fn carve_workspace(
     c.finish().map(|()| workspace)
 }
 
+struct CarvedGdnSlots {
+    active_gdn_slot_regions: Vec<CudaDeviceRegion>,
+    snapshot_gdn_slot_regions: Vec<CudaDeviceRegion>,
+    address_table_bytes: Vec<u8>,
+}
+
+struct GdnFragmentByteSizes {
+    conv_state: usize,
+    value_head_state: usize,
+    open_chunk_rows: usize,
+    open_chunk_keys: usize,
+}
+
 struct InitializedDeviceAllocation<TValue> {
     allocation: CudaDeviceAllocation,
     value: TValue,
 }
 
 struct GdnSlotLayout {
+    persistent_gdn_slot_bytes: usize,
     gdn_slot_bytes: usize,
     fragments_per_slot: NonZeroU32,
     fragment_offsets_in_slot: Vec<usize>,
@@ -810,7 +906,8 @@ struct KvPoolPlan {
 }
 
 struct RecurrentPoolPlan {
-    gdn_slots_plan: ArenaSlicePlan,
+    active_gdn_slots_plan: ArenaSlicePlan,
+    snapshot_gdn_slots_plan: ArenaSlicePlan,
     ple_conv_plan: ArenaSlicePlan,
     qsa_tail_plans: Vec<ArenaSlicePlan>,
     frag_table_plan: ArenaSlicePlan,
@@ -820,7 +917,8 @@ struct RecurrentPoolPlan {
 
 struct InitializedPools {
     kv_layers: Vec<QsaLayerKvPages>,
-    recurrent_slot_regions: Vec<CudaDeviceRegion>,
+    active_gdn_slot_regions: Vec<CudaDeviceRegion>,
+    snapshot_gdn_slot_regions: Vec<CudaDeviceRegion>,
     gdn_fragment_addresses: CudaDeviceRegion,
     ple_conv_states: CudaDeviceRegion,
     qsa_tail_states: Vec<CudaDeviceRegion>,
@@ -950,8 +1048,10 @@ pub struct Qwen4DevicePools {
     pub pinned_host_staging: CudaPinnedHostAllocation,
     pub kv_layers: Vec<QsaLayerKvPages>,
     pub bytes_per_kv_page: NonZeroU64,
-    pub recurrent_slot_byte_count: usize,
-    pub recurrent_slot_regions: Vec<CudaDeviceRegion>,
+    pub active_gdn_slot_byte_count: usize,
+    pub persistent_gdn_slot_byte_count: usize,
+    pub active_gdn_slot_regions: Vec<CudaDeviceRegion>,
+    pub snapshot_gdn_slot_regions: Vec<CudaDeviceRegion>,
     pub gdn_fragment_addresses: CudaDeviceRegion,
     pub gdn_fragments_per_slot: NonZeroU32,
     pub gdn_layer_fragments: Vec<GdnLayerFragmentOffsets>,
@@ -972,78 +1072,74 @@ impl Qwen4DevicePools {
         capacity: &Qwen4BackendCapacity,
         vocabulary_token_ids: &AllowedTokenIdSet,
     ) -> Result<Self, Qwen4CudaBackendError> {
-        capacity
-            .total_recurrent_slots()
-            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-            .and_then(|total_slots| {
-                plan_all_pools(dimensions, capacity).and_then(|plan| {
-                    CudaPinnedHostAllocation::new(device, plan.pinned_total_bytes)
+        plan_all_pools(dimensions, capacity).and_then(|plan| {
+            CudaPinnedHostAllocation::new(device, plan.pinned_total_bytes)
+                .map_err(Qwen4CudaBackendError::CudaDriver)
+                .and_then(|pinned_host_staging| {
+                    device
+                        .allocate_memory(plan.total_device_bytes)
                         .map_err(Qwen4CudaBackendError::CudaDriver)
-                        .and_then(|pinned_host_staging| {
-                            device
-                                .allocate_memory(plan.total_device_bytes)
-                                .map_err(Qwen4CudaBackendError::CudaDriver)
-                                .and_then(|device_allocation| {
-                                    initialize_or_free_device_allocation(
+                        .and_then(|device_allocation| {
+                            initialize_or_free_device_allocation(
+                                device,
+                                device_allocation,
+                                |region| {
+                                    initialize_pools(
                                         device,
-                                        device_allocation,
-                                        |region| {
-                                            initialize_pools(
-                                                device,
-                                                region,
-                                                &plan,
-                                                total_slots,
-                                                vocabulary_token_ids,
-                                                dimensions.vocabulary_size.get(),
-                                            )
-                                        },
+                                        region,
+                                        &plan,
+                                        capacity.recurrent_state_slot_count,
+                                        capacity.recurrent_state_snapshot_slot_count,
+                                        vocabulary_token_ids,
+                                        dimensions.vocabulary_size.get(),
                                     )
-                                    .map(
-                                        |InitializedDeviceAllocation {
-                                             allocation: device_allocation,
-                                             value:
-                                                 InitializedPools {
-                                                     kv_layers,
-                                                     recurrent_slot_regions,
-                                                     gdn_fragment_addresses,
-                                                     ple_conv_states,
-                                                     qsa_tail_states,
-                                                     vocabulary_token_bits,
-                                                     workspace,
-                                                 },
-                                         }| Self {
-                                            device_allocation,
-                                            workspace_byte_count: plan.workspace_byte_count,
-                                            pinned_host_staging,
-                                            kv_layers,
-                                            bytes_per_kv_page: plan.kv.bytes_per_kv_page,
-                                            recurrent_slot_byte_count: plan
-                                                .gdn_layout
-                                                .gdn_slot_bytes,
-                                            recurrent_slot_regions,
-                                            gdn_fragment_addresses,
-                                            gdn_fragments_per_slot: plan
-                                                .gdn_layout
-                                                .fragments_per_slot,
-                                            gdn_layer_fragments: plan.gdn_layout.layer_fragments,
-                                            ple_conv_states,
-                                            ple_slot_bytes: plan.recurrent.ple_slot_bytes,
-                                            qsa_tail_states,
-                                            qsa_tail_slot_bytes: plan.recurrent.qsa_tail_slot_bytes,
-                                            vocabulary_token_bits,
-                                            workspace,
-                                            pinned_metadata_capacity_bytes: plan
-                                                .workspace
-                                                .metadata
-                                                .metadata_bytes,
-                                            pinned_readout_offset_bytes: plan
-                                                .pinned_readout_offset_bytes,
-                                        },
-                                    )
-                                })
+                                },
+                            )
+                            .map(
+                                |InitializedDeviceAllocation {
+                                     allocation: device_allocation,
+                                     value:
+                                         InitializedPools {
+                                             kv_layers,
+                                             active_gdn_slot_regions,
+                                             snapshot_gdn_slot_regions,
+                                             gdn_fragment_addresses,
+                                             ple_conv_states,
+                                             qsa_tail_states,
+                                             vocabulary_token_bits,
+                                             workspace,
+                                         },
+                                 }| Self {
+                                    device_allocation,
+                                    workspace_byte_count: plan.workspace_byte_count,
+                                    pinned_host_staging,
+                                    kv_layers,
+                                    bytes_per_kv_page: plan.kv.bytes_per_kv_page,
+                                    active_gdn_slot_byte_count: plan.gdn_layout.gdn_slot_bytes,
+                                    persistent_gdn_slot_byte_count: plan
+                                        .gdn_layout
+                                        .persistent_gdn_slot_bytes,
+                                    active_gdn_slot_regions,
+                                    snapshot_gdn_slot_regions,
+                                    gdn_fragment_addresses,
+                                    gdn_fragments_per_slot: plan.gdn_layout.fragments_per_slot,
+                                    gdn_layer_fragments: plan.gdn_layout.layer_fragments,
+                                    ple_conv_states,
+                                    ple_slot_bytes: plan.recurrent.ple_slot_bytes,
+                                    qsa_tail_states,
+                                    qsa_tail_slot_bytes: plan.recurrent.qsa_tail_slot_bytes,
+                                    vocabulary_token_bits,
+                                    workspace,
+                                    pinned_metadata_capacity_bytes: plan
+                                        .workspace
+                                        .metadata
+                                        .metadata_bytes,
+                                    pinned_readout_offset_bytes: plan.pinned_readout_offset_bytes,
+                                },
+                            )
                         })
                 })
-            })
+        })
     }
 
     pub fn free(self, device: &CudaDevice) -> Result<(), Qwen4CudaBackendError> {
@@ -1075,7 +1171,15 @@ impl Qwen4DevicePools {
     pub const fn total_recurrent_slot_bytes(&self) -> u64 {
         let qsa_tail_total =
             (self.qsa_tail_states.len() as u64).saturating_mul(self.qsa_tail_slot_bytes as u64);
-        (self.recurrent_slot_byte_count as u64)
+        (self.active_gdn_slot_byte_count as u64)
+            .saturating_add(self.ple_slot_bytes as u64)
+            .saturating_add(qsa_tail_total)
+    }
+
+    pub const fn total_recurrent_snapshot_slot_bytes(&self) -> u64 {
+        let qsa_tail_total =
+            (self.qsa_tail_states.len() as u64).saturating_mul(self.qsa_tail_slot_bytes as u64);
+        (self.persistent_gdn_slot_byte_count as u64)
             .saturating_add(self.ple_slot_bytes as u64)
             .saturating_add(qsa_tail_total)
     }
