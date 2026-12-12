@@ -1522,7 +1522,10 @@ where
             ToolCalling::Disabled if tool_call_count == 0 => Ok(Vec::new()),
             ToolCalling::Disabled => Err(OpenAiApiError::GeneratedToolCallWithoutDeclaredTools),
             ToolCalling::Enabled { declared_tools } => {
-                Self::parsed_tool_calls(declared_tools, grammar_captures)
+                Self::parsed_tool_calls(declared_tools, grammar_captures).map(|mut tool_calls| {
+                    tool_calls.truncate(tool_call_count);
+                    tool_calls
+                })
             }
         }
     }

@@ -16,6 +16,13 @@ pub enum ToolError {
     },
     #[error("the tool name {name:?} is not 1 to 64 ASCII letters, digits, underscores or hyphens")]
     ToolNameMalformed { name: String },
+    #[error(
+        "the parameter name {parameter_name:?} of the tool {name} is not 1 to 64 ASCII letters, digits, underscores or hyphens"
+    )]
+    ToolParameterNameMalformed {
+        name: String,
+        parameter_name: String,
+    },
     #[error("the parameters of the tool {name} are not an object schema with properties")]
     ToolParametersNotAnObjectSchema {
         name: String,
