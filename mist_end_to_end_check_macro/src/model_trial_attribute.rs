@@ -36,6 +36,12 @@ impl ModelTrialAttribute {
             ModelTrialFixture::Checkpoint => Ok(quote! {
                 ::mist_end_to_end_check_harness::fixture_trial::FixtureTrial::Checkpoint(#trial_name)
             }),
+            ModelTrialFixture::Served if !is_async => Err(ModelTrialMacroError::ServedTrialIsSync),
+            ModelTrialFixture::Served => Ok(quote! {
+                ::mist_end_to_end_check_harness::fixture_trial::FixtureTrial::Served(
+                    |served| ::std::boxed::Box::pin(#trial_name(served))
+                )
+            }),
         }
         .map_err(|error| syn::Error::new_spanned(&trial_function.sig, error))?;
 

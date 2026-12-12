@@ -27,8 +27,8 @@ pub enum OpenAiApiError<
     TConstraintError,
     TRendererError,
 > {
-    #[error("an assistant message in the conversation has neither content nor tool calls")]
-    AssistantMessageWithoutContentOrToolCalls,
+    #[error("messages[{message_index}] has neither content nor tool calls")]
+    AssistantMessageWithoutContentOrToolCalls { message_index: usize },
     #[error("the arguments of a tool call in the conversation are JSON, but not an object")]
     AssistantToolCallArgumentsNotAnObject,
     #[error("the arguments of a tool call in the conversation are not JSON")]
@@ -129,7 +129,7 @@ where
 
     const fn kind(&self) -> &'static str {
         match self {
-            Self::AssistantMessageWithoutContentOrToolCalls => {
+            Self::AssistantMessageWithoutContentOrToolCalls { .. } => {
                 "assistant_message_without_content_or_tool_calls"
             }
             Self::AssistantToolCallArgumentsNotAnObject => {
@@ -176,6 +176,9 @@ where
 
     fn param(&self) -> Option<String> {
         match self {
+            Self::AssistantMessageWithoutContentOrToolCalls { message_index } => {
+                Some(format!("messages[{message_index}]"))
+            }
             Self::ChatPromptNotEncodable(ChatPromptError::TextNotTokenizable {
                 location, ..
             }) => location.request_param(),
@@ -200,7 +203,7 @@ where
             }
             Self::Generation(generation_gateway_error) => generation_gateway_error.status_code(),
             Self::ModelNotServed { .. } => StatusCode::NOT_FOUND,
-            Self::AssistantMessageWithoutContentOrToolCalls
+            Self::AssistantMessageWithoutContentOrToolCalls { .. }
             | Self::AssistantToolCallArgumentsNotAnObject
             | Self::AssistantToolCallArgumentsNotJson(_)
             | Self::ChatPromptNotEncodable(_)

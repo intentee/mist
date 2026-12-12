@@ -18,6 +18,7 @@ use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
 use mist_backend_qwen4_cuda::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 use mist_backend_qwen4_cuda::qwen4_model_dimensions::Qwen4ModelDimensions;
 use mist_backend_qwen4_cuda_tests::loaded_tiny_qwen4_backend::LoadedTinyQwen4Backend;
+use mist_backend_qwen4_cuda_tests::reference_dimensions_of::reference_dimensions_of;
 use mist_backend_qwen4_cuda_tests::synthetic_qwen4_checkpoint::SyntheticQwen4Checkpoint;
 use mist_backend_qwen4_cuda_tests::synthetic_tensor_mutation::SyntheticTensorMutation;
 use mist_backend_qwen4_cuda_tests::tiny_qwen4_dimensions::tiny_qwen4_dimensions;
@@ -37,7 +38,6 @@ use mist_http_test_client::json_response::JsonResponse;
 use mist_http_test_client::server_sent_data::ServerSentData;
 use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
-use mist_qwen4_f64_reference::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
 use mist_qwen4_f64_reference::qwen4_reference_model::Qwen4ReferenceModel;
 use mist_qwen4_f64_reference::qwen4_reference_precision::Qwen4ReferencePrecision;
 use mist_qwen4_fidelity_metrics::fidelity_summary::FidelitySummary;
@@ -112,75 +112,6 @@ fn make_invalid_step(
             recurrent_state_source,
             recurrent_state_snapshot_saves: Vec::new(),
         }],
-    }
-}
-
-fn reference_dimensions_of(
-    &Qwen4ModelDimensions {
-        vocabulary_size,
-        hidden_size,
-        layer_count,
-        hyper_connection_stream_count,
-        hyper_connection_low_rank,
-        linear_attention_key_head_count,
-        linear_attention_value_head_count,
-        linear_attention_key_head_dim,
-        linear_attention_value_head_dim,
-        linear_attention_conv_kernel_size,
-        full_attention_query_head_count,
-        full_attention_kv_head_count,
-        full_attention_head_dim,
-        full_attention_rotary_dim,
-        indexer_query_head_count,
-        indexer_head_dim,
-        indexer_compress_ratio,
-        indexer_key_block_budget,
-        rope_theta,
-        routed_expert_count,
-        active_expert_count,
-        routed_expert_intermediate_size,
-        shared_expert_intermediate_size,
-        ple_layer_index,
-        ple_embedding_dim,
-        ple_conv_kernel_size,
-        ple_conv_dilation,
-        ple_shard_count,
-        eos_token_id,
-        rms_norm_epsilon,
-    }: &Qwen4ModelDimensions,
-) -> Qwen4ReferenceDimensions {
-    Qwen4ReferenceDimensions {
-        vocabulary_size,
-        hidden_size,
-        layer_count,
-        full_attention_interval: NonZeroU32::MIN.saturating_add(3),
-        hyper_connection_stream_count,
-        hyper_connection_lowrank: hyper_connection_low_rank,
-        linear_attention_key_head_count,
-        linear_attention_value_head_count,
-        linear_attention_key_head_dim,
-        linear_attention_value_head_dim,
-        linear_attention_conv_kernel_size,
-        qsa_query_head_count: full_attention_query_head_count,
-        qsa_kv_head_count: full_attention_kv_head_count,
-        qsa_head_dim: full_attention_head_dim,
-        qsa_rotary_dim: full_attention_rotary_dim,
-        qsa_indexer_head_count: indexer_query_head_count,
-        qsa_indexer_head_dim: indexer_head_dim,
-        qsa_indexer_compress_ratio: indexer_compress_ratio,
-        qsa_indexer_budget_tokens: indexer_key_block_budget.saturating_mul(indexer_compress_ratio),
-        rope_theta: f64::from(rope_theta),
-        routed_expert_count,
-        experts_per_token: active_expert_count,
-        moe_intermediate_size: routed_expert_intermediate_size,
-        shared_expert_intermediate_size,
-        ple_layer_index,
-        ple_embed_dim: ple_embedding_dim,
-        ple_conv_kernel_size,
-        ple_conv_dilation,
-        ple_shard_count,
-        eos_token_id,
-        rms_norm_epsilon: f64::from(rms_norm_epsilon),
     }
 }
 

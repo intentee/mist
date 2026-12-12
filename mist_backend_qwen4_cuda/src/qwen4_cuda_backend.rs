@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
@@ -290,6 +291,35 @@ impl Qwen4CudaBackend {
                 capacity,
                 profile,
             }
+        })
+    }
+
+    /// Derives the maximum deterministic serving capacity for `Qwen4-35B-A3B` (`Nvfp4Mixed`) within `memory_budget_bytes`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Qwen4CudaBackendError::InvalidConfiguration`] when `memory_budget_bytes` cannot fit
+    /// model weights, 128K KV pages (`2048 * 64` tokens), workspace, and at least one active recurrent slot.
+    pub fn qwen4_35b_a3b_capacity_for_memory_budget(
+        memory_budget_bytes: u64,
+    ) -> Result<Qwen4BackendCapacity, Qwen4CudaBackendError> {
+        const MAX_ACTIVE_SLOTS: u32 = 128;
+
+        Qwen4DeviceWeights::qwen4_35b_a3b_nvfp4_byte_count().and_then(|weights_bytes| {
+            (1..=MAX_ACTIVE_SLOTS)
+                .rev()
+                .find_map(|active_slots| {
+                    let slots = NonZeroU32::MIN.saturating_add(active_slots.saturating_sub(1));
+                    Qwen4DevicePools::qwen4_35b_a3b_device_byte_count(slots)
+                        .ok()
+                        .filter(|&pools_bytes| {
+                            weights_bytes.saturating_add(pools_bytes) <= memory_budget_bytes
+                        })
+                        .map(|_| Qwen4BackendCapacity::for_qwen4_35b_a3b_active_slots(slots))
+                })
+                .ok_or(Qwen4CudaBackendError::InvalidConfiguration {
+                    reason: "device memory budget cannot fit Qwen4-35B-A3B weights, 128K KV pool, and one recurrent slot",
+                })
         })
     }
 
@@ -751,5 +781,39 @@ impl Backend for Qwen4CudaBackend {
 
     fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {
         &self.vocabulary_token_ids
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Qwen4CudaBackend;
+    use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+    use crate::qwen4_device_pools::Qwen4DevicePools;
+    use crate::qwen4_device_weights::Qwen4DeviceWeights;
+    use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
+
+    #[test]
+    fn rtx_5090_budget_derives_valid_qwen4_35b_capacity_within_budget() {
+        let rtx_5090_budget = 30_064_771_072_u64;
+        let capacity =
+            Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(rtx_5090_budget).unwrap();
+        let dims = Qwen4ModelDimensions::qwen4_35b_a3b();
+        let weights_bytes = Qwen4DeviceWeights::qwen4_35b_a3b_nvfp4_byte_count().unwrap();
+        let pools_bytes =
+            Qwen4DevicePools::qwen4_35b_a3b_device_byte_count(capacity.recurrent_state_slot_count)
+                .unwrap();
+        let total = weights_bytes.saturating_add(pools_bytes);
+
+        assert!(capacity.validate(&dims).is_ok());
+        assert!(capacity.recurrent_state_slot_count.get() >= 32);
+        assert!(total <= rtx_5090_budget);
+    }
+
+    #[test]
+    fn tiny_budget_is_rejected_for_qwen4_35b() {
+        assert!(matches!(
+            Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(1),
+            Err(Qwen4CudaBackendError::InvalidConfiguration { .. })
+        ));
     }
 }

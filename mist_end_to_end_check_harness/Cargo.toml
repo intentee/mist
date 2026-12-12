@@ -11,16 +11,44 @@ version.workspace = true
 doctest = false
 
 [features]
-cuda = []
+cuda = [
+  "dep:futures-util",
+  "dep:mist_backend_qwen4_cuda",
+  "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_generation_http_server",
+  "dep:mist_cuda_kernel_families",
+  "dep:mist_cuda_opened_device_with_kernels",
+  "dep:mist_http_node_lifecycle",
+  "dep:mist_qwen4_checkpoint_schema",
+  "dep:mist_supported_devices",
+  "dep:mist_token_constraint_llguidance",
+  "dep:tokio",
+  "mist_backend_qwen4_cuda/cuda",
+  "mist_cuda_driver_api/cuda",
+  "mist_cuda_generation_http_server/cuda",
+  "mist_cuda_kernel_families/cuda",
+  "mist_cuda_opened_device_with_kernels/cuda",
+]
 
 [dependencies]
+futures-util = { workspace = true, optional = true }
 inventory = { workspace = true }
+mist_backend_qwen4_cuda = { workspace = true, optional = true }
 mist_checkpoint_location = { workspace = true }
+mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_generation_http_server = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
+mist_cuda_opened_device_with_kernels = { workspace = true, optional = true }
+mist_http_node_lifecycle = { workspace = true, optional = true }
 mist_huggingface_download = { workspace = true }
 mist_huggingface_pinned_repository = { workspace = true }
+mist_qwen4_checkpoint_schema = { workspace = true, optional = true }
 mist_resolved_checkpoint_files = { workspace = true }
+mist_supported_devices = { workspace = true, optional = true }
+mist_token_constraint_llguidance = { workspace = true, optional = true }
 mist_tokenizer = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, optional = true }
 
 [lints]
 workspace = true

@@ -2,18 +2,11 @@ use std::net::SocketAddr;
 
 use axum::body::Body;
 use axum::http::Method;
-use axum::http::Request;
 use axum::http::StatusCode;
-use axum::http::header::CONNECTION;
-use axum::http::header::CONTENT_TYPE;
-use axum::http::header::HOST;
-use http_body_util::BodyExt;
-use hyper::client::conn::http1;
-use hyper_util::rt::TokioIo;
 use serde_json::Value;
-use tokio::net::TcpStream;
 
 use crate::http_test_client_error::HttpTestClientError;
+use crate::response_bytes::ResponseBytes;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SocketJsonResponse {
@@ -46,36 +39,10 @@ impl SocketJsonResponse {
         path: &str,
         body: Body,
     ) -> Result<Self, HttpTestClientError> {
-        let tcp_stream = TcpStream::connect(address)
-            .await
-            .map_err(HttpTestClientError::ServerAddressUnreachable)?;
-        let (mut request_sender, connection) = http1::handshake(TokioIo::new(tcp_stream))
-            .await
-            .map_err(HttpTestClientError::HttpConnectionNotEstablished)?;
+        let ResponseBytes { status, bytes } =
+            ResponseBytes::exchange_socket(address, method, path, body).await?;
 
-        tokio::spawn(connection);
-
-        let request = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(HOST, address.to_string())
-            .header(CONTENT_TYPE, "application/json")
-            .header(CONNECTION, "close")
-            .body(body)
-            .map_err(HttpTestClientError::RequestNotBuildable)?;
-        let response = request_sender
-            .send_request(request)
-            .await
-            .map_err(HttpTestClientError::RequestNotExchanged)?;
-        let status = response.status();
-        let body_bytes = response
-            .into_body()
-            .collect()
-            .await
-            .map_err(HttpTestClientError::ResponseBodyNotReceived)?
-            .to_bytes();
-
-        serde_json::from_slice(&body_bytes)
+        serde_json::from_slice(&bytes)
             .map(|body| Self { status, body })
             .map_err(HttpTestClientError::ResponseBodyNotJson)
     }

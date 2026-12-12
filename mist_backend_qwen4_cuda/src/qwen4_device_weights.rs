@@ -507,144 +507,160 @@ fn read_one_nvfp4_expert_scales(
     })
 }
 
-fn read_one_nvfp4_expert_tensors(
+fn read_tensor_exact_into(
     checkpoint: &ValidatedSafetensorsCheckpoint,
-    expert_prefix: &str,
-) -> Result<Nvfp4ExpertTensors, Qwen4CudaBackendError> {
-    read_tensor_bytes(checkpoint, &format!("{expert_prefix}.gate_proj.weight")).and_then(
-        |gate_packed| {
-            read_tensor_bytes(checkpoint, &format!("{expert_prefix}.up_proj.weight")).and_then(
-                |up_packed| {
-                    read_tensor_bytes(
-                        checkpoint,
-                        &format!("{expert_prefix}.gate_proj.weight_scale"),
-                    )
-                    .and_then(|gate_scale| {
-                        read_tensor_bytes(
-                            checkpoint,
-                            &format!("{expert_prefix}.up_proj.weight_scale"),
-                        )
-                        .and_then(|up_scale| {
-                            read_tensor_bytes(
-                                checkpoint,
-                                &format!("{expert_prefix}.down_proj.weight"),
-                            )
-                            .and_then(|down_packed| {
-                                read_tensor_bytes(
-                                    checkpoint,
-                                    &format!("{expert_prefix}.down_proj.weight_scale"),
-                                )
-                                .map(|down_scale| {
-                                    Nvfp4ExpertTensors {
-                                        gate_packed,
-                                        up_packed,
-                                        gate_scale,
-                                        up_scale,
-                                        down_packed,
-                                        down_scale,
-                                    }
-                                })
-                            })
-                        })
-                    })
-                },
-            )
-        },
-    )
+    name: &str,
+    destination: &mut [u8],
+) -> Result<(), Qwen4CudaBackendError> {
+    checkpoint
+        .tensor(name)
+        .and_then(|tensor| tensor.read_exact_into(destination))
+        .map_err(|source| Qwen4CudaBackendError::CheckpointTensorUnreadable {
+            name: name.to_owned(),
+            source: Box::new(source),
+        })
 }
 
-fn upload_one_nvfp4_expert(
-    device: &CudaDevice,
+fn stage_one_nvfp4_expert(
     checkpoint: &ValidatedSafetensorsCheckpoint,
-    &Nvfp4ExpertUploadBuffers {
+    Nvfp4ExpertStagingSlices {
         gate_up_packed,
         gate_up_block_scales,
-        down_packed: down_packed_region,
+        down_packed,
         down_block_scales,
-    }: &Nvfp4ExpertUploadBuffers,
+    }: Nvfp4ExpertStagingSlices<'_>,
     mlp_prefix: &str,
     expert_index: usize,
-    experts: usize,
 ) -> Result<Nvfp4ExpertScaleSummary, Qwen4CudaBackendError> {
     let expert_prefix = format!("{mlp_prefix}.experts.{expert_index}");
-    read_one_nvfp4_expert_tensors(checkpoint, &expert_prefix).and_then(
-        |Nvfp4ExpertTensors {
-             gate_packed,
-             up_packed,
-             gate_scale,
-             up_scale,
-             down_packed,
-             down_scale,
-         }| {
-            let gu_packed_stride = gate_up_packed.byte_count.checked_div(experts).unwrap_or(0);
-            let gu_scale_stride = gate_up_block_scales
-                .byte_count
-                .checked_div(experts)
-                .unwrap_or(0);
-            let down_packed_stride = down_packed_region
-                .byte_count
-                .checked_div(experts)
-                .unwrap_or(0);
-            let down_scale_stride = down_block_scales
-                .byte_count
-                .checked_div(experts)
-                .unwrap_or(0);
-            let half_packed = gu_packed_stride / 2;
-            let half_scale = gu_scale_stride / 2;
-            let sizes_ok = gate_packed.len() == half_packed
-                && up_packed.len() == half_packed
-                && gate_scale.len() == half_scale
-                && up_scale.len() == half_scale
-                && down_packed.len() == down_packed_stride
-                && down_scale.len() == down_scale_stride;
+    let (gate_packed_dst, up_packed_dst) = gate_up_packed.split_at_mut(gate_up_packed.len() / 2);
+    let (gate_scale_dst, up_scale_dst) =
+        gate_up_block_scales.split_at_mut(gate_up_block_scales.len() / 2);
 
-            sizes_ok
-                .then_some(())
-                .ok_or_else(|| Qwen4CudaBackendError::CheckpointTensorInvalid {
-                    name: expert_prefix.clone(),
-                    reason: "NVFP4 expert tensor byte length mismatch",
-                })
-                .and_then(|()| {
-                    let gu_packed_off = expert_index.saturating_mul(gu_packed_stride);
-                    let gu_scale_off = expert_index.saturating_mul(gu_scale_stride);
-                    device
-                        .copy_to_device(&gate_up_packed, gu_packed_off, &gate_packed)
-                        .and_then(|()| {
-                            device.copy_to_device(
-                                &gate_up_packed,
-                                gu_packed_off.saturating_add(half_packed),
-                                &up_packed,
-                            )
-                        })
-                        .and_then(|()| {
-                            device.copy_to_device(&gate_up_block_scales, gu_scale_off, &gate_scale)
-                        })
-                        .and_then(|()| {
-                            device.copy_to_device(
-                                &gate_up_block_scales,
-                                gu_scale_off.saturating_add(half_scale),
-                                &up_scale,
-                            )
-                        })
-                        .and_then(|()| {
-                            device.copy_to_device(
-                                &down_packed_region,
-                                expert_index.saturating_mul(down_packed_stride),
-                                &down_packed,
-                            )
-                        })
-                        .and_then(|()| {
-                            device.copy_to_device(
-                                &down_block_scales,
-                                expert_index.saturating_mul(down_scale_stride),
-                                &down_scale,
-                            )
-                        })
-                        .map_err(Qwen4CudaBackendError::CudaDriver)
-                })
-                .and_then(|()| read_one_nvfp4_expert_scales(checkpoint, &expert_prefix))
-        },
+    read_tensor_exact_into(
+        checkpoint,
+        &format!("{expert_prefix}.gate_proj.weight"),
+        gate_packed_dst,
     )
+    .and_then(|()| {
+        read_tensor_exact_into(
+            checkpoint,
+            &format!("{expert_prefix}.up_proj.weight"),
+            up_packed_dst,
+        )
+    })
+    .and_then(|()| {
+        read_tensor_exact_into(
+            checkpoint,
+            &format!("{expert_prefix}.gate_proj.weight_scale"),
+            gate_scale_dst,
+        )
+    })
+    .and_then(|()| {
+        read_tensor_exact_into(
+            checkpoint,
+            &format!("{expert_prefix}.up_proj.weight_scale"),
+            up_scale_dst,
+        )
+    })
+    .and_then(|()| {
+        read_tensor_exact_into(
+            checkpoint,
+            &format!("{expert_prefix}.down_proj.weight"),
+            down_packed,
+        )
+    })
+    .and_then(|()| {
+        read_tensor_exact_into(
+            checkpoint,
+            &format!("{expert_prefix}.down_proj.weight_scale"),
+            down_block_scales,
+        )
+    })
+    .and_then(|()| read_one_nvfp4_expert_scales(checkpoint, &expert_prefix))
+}
+
+fn stage_all_nvfp4_experts(
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    Nvfp4ExpertStagingBuffers {
+        gate_up_packed,
+        gate_up_block_scales,
+        down_packed,
+        down_block_scales,
+        gu_packed_stride,
+        gu_scale_stride,
+        down_packed_stride,
+        down_scale_stride,
+    }: &mut Nvfp4ExpertStagingBuffers,
+    mlp_prefix: &str,
+    experts: usize,
+) -> Result<Nvfp4LayerScales, Qwen4CudaBackendError> {
+    let mut shared_gate_up_input_scale = 0.0_f32;
+    let mut gate_w2_scales = Vec::with_capacity(experts);
+    let mut up_w2_scales = Vec::with_capacity(experts);
+    let mut down_input_scale_bytes = Vec::with_capacity(experts.saturating_mul(8));
+    let mut down_acc_scale_bytes = Vec::with_capacity(experts.saturating_mul(4));
+
+    gate_up_packed
+        .chunks_exact_mut(*gu_packed_stride)
+        .zip(gate_up_block_scales.chunks_exact_mut(*gu_scale_stride))
+        .zip(down_packed.chunks_exact_mut(*down_packed_stride))
+        .zip(down_block_scales.chunks_exact_mut(*down_scale_stride))
+        .enumerate()
+        .try_for_each(
+            |(
+                expert_index,
+                (((gate_up_packed, gate_up_block_scales), down_packed), down_block_scales),
+            )| {
+                stage_one_nvfp4_expert(
+                    checkpoint,
+                    Nvfp4ExpertStagingSlices {
+                        gate_up_packed,
+                        gate_up_block_scales,
+                        down_packed,
+                        down_block_scales,
+                    },
+                    mlp_prefix,
+                    expert_index,
+                )
+                .map(
+                    |Nvfp4ExpertScaleSummary {
+                         shared_gate_up_input_scale: expert_shared_scale,
+                         gate_w2_scale,
+                         up_w2_scale,
+                         down_input_scale_bytes: expert_down_in,
+                         down_acc_scale_bytes: expert_down_acc,
+                     }| {
+                        shared_gate_up_input_scale =
+                            shared_gate_up_input_scale.max(expert_shared_scale);
+                        gate_w2_scales.push(gate_w2_scale);
+                        up_w2_scales.push(up_w2_scale);
+                        down_input_scale_bytes.extend_from_slice(&expert_down_in);
+                        down_acc_scale_bytes.extend_from_slice(&expert_down_acc);
+                    },
+                )
+            },
+        )
+        .map(|()| {
+            let gate_up_acc_bytes = gate_w2_scales
+                .iter()
+                .zip(&up_w2_scales)
+                .flat_map(|(&gate_w2, &up_w2)| {
+                    [
+                        (shared_gate_up_input_scale * gate_w2).to_le_bytes(),
+                        (shared_gate_up_input_scale * up_w2).to_le_bytes(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                })
+                .collect();
+            Nvfp4LayerScales {
+                shared_gate_up_input_scale,
+                gate_up_acc_bytes,
+                down_input_scale_bytes,
+                down_acc_scale_bytes,
+            }
+        })
 }
 
 fn upload_nvfp4_routed_experts(
@@ -678,59 +694,40 @@ fn upload_nvfp4_routed_experts(
     let down_accumulator_scales = carver.carve(down_accumulator_scales);
 
     carver.finish().and_then(|()| {
-        let mut shared_gate_up_input_scale = 0.0_f32;
-        let mut gate_w2_scales = Vec::with_capacity(experts);
-        let mut up_w2_scales = Vec::with_capacity(experts);
-        let mut down_input_scale_bytes = Vec::with_capacity(experts.saturating_mul(8));
-        let mut down_acc_scale_bytes = Vec::with_capacity(experts.saturating_mul(4));
-
-        (0..experts)
-            .try_for_each(|expert_index| {
-                upload_one_nvfp4_expert(
-                    device,
-                    checkpoint,
-                    &buffers,
-                    mlp_prefix,
-                    expert_index,
-                    experts,
-                )
-                .map(
-                    |Nvfp4ExpertScaleSummary {
-                         shared_gate_up_input_scale: expert_shared_scale,
-                         gate_w2_scale,
-                         up_w2_scale,
-                         down_input_scale_bytes: expert_down_in,
-                         down_acc_scale_bytes: expert_down_acc,
-                     }| {
-                        shared_gate_up_input_scale =
-                            shared_gate_up_input_scale.max(expert_shared_scale);
-                        gate_w2_scales.push(gate_w2_scale);
-                        up_w2_scales.push(up_w2_scale);
-                        down_input_scale_bytes.extend_from_slice(&expert_down_in);
-                        down_acc_scale_bytes.extend_from_slice(&expert_down_acc);
-                    },
-                )
-            })
-            .and_then(|()| {
-                let gate_up_acc_bytes: Vec<u8> = gate_w2_scales
-                    .iter()
-                    .zip(&up_w2_scales)
-                    .flat_map(|(&gate_w2, &up_w2)| {
-                        [
-                            (shared_gate_up_input_scale * gate_w2).to_le_bytes(),
-                            (shared_gate_up_input_scale * up_w2).to_le_bytes(),
-                        ]
-                        .into_iter()
-                        .flatten()
-                    })
-                    .collect();
-
+        let mut staging = Nvfp4ExpertStagingBuffers::new(&buffers, experts);
+        stage_all_nvfp4_experts(checkpoint, &mut staging, mlp_prefix, experts).and_then(
+            |Nvfp4LayerScales {
+                 shared_gate_up_input_scale,
+                 gate_up_acc_bytes,
+                 down_input_scale_bytes,
+                 down_acc_scale_bytes,
+             }| {
                 device
-                    .copy_to_device(
-                        &gate_up_shared_input_global_scale,
-                        0,
-                        &encode_input_global_scale_bytes(shared_gate_up_input_scale),
-                    )
+                    .copy_to_device(&buffers.gate_up_packed, 0, &staging.gate_up_packed)
+                    .and_then(|()| {
+                        device.copy_to_device(
+                            &buffers.gate_up_block_scales,
+                            0,
+                            &staging.gate_up_block_scales,
+                        )
+                    })
+                    .and_then(|()| {
+                        device.copy_to_device(&buffers.down_packed, 0, &staging.down_packed)
+                    })
+                    .and_then(|()| {
+                        device.copy_to_device(
+                            &buffers.down_block_scales,
+                            0,
+                            &staging.down_block_scales,
+                        )
+                    })
+                    .and_then(|()| {
+                        device.copy_to_device(
+                            &gate_up_shared_input_global_scale,
+                            0,
+                            &encode_input_global_scale_bytes(shared_gate_up_input_scale),
+                        )
+                    })
                     .and_then(|()| {
                         device.copy_to_device(&gate_up_accumulator_scales, 0, &gate_up_acc_bytes)
                     })
@@ -751,7 +748,8 @@ fn upload_nvfp4_routed_experts(
                         down_input_global_scales,
                         down_accumulator_scales,
                     })
-            })
+            },
+        )
     })
 }
 
@@ -1137,13 +1135,58 @@ struct UploadedWeights {
     layers: Vec<DecoderLayerWeights>,
 }
 
-struct Nvfp4ExpertTensors {
-    gate_packed: Vec<u8>,
-    up_packed: Vec<u8>,
-    gate_scale: Vec<u8>,
-    up_scale: Vec<u8>,
+struct Nvfp4LayerScales {
+    shared_gate_up_input_scale: f32,
+    gate_up_acc_bytes: Vec<u8>,
+    down_input_scale_bytes: Vec<u8>,
+    down_acc_scale_bytes: Vec<u8>,
+}
+
+struct Nvfp4ExpertStagingSlices<'slice> {
+    gate_up_packed: &'slice mut [u8],
+    gate_up_block_scales: &'slice mut [u8],
+    down_packed: &'slice mut [u8],
+    down_block_scales: &'slice mut [u8],
+}
+
+struct Nvfp4ExpertStagingBuffers {
+    gate_up_packed: Vec<u8>,
+    gate_up_block_scales: Vec<u8>,
     down_packed: Vec<u8>,
-    down_scale: Vec<u8>,
+    down_block_scales: Vec<u8>,
+    gu_packed_stride: usize,
+    gu_scale_stride: usize,
+    down_packed_stride: usize,
+    down_scale_stride: usize,
+}
+
+impl Nvfp4ExpertStagingBuffers {
+    fn new(
+        &Nvfp4ExpertUploadBuffers {
+            gate_up_packed,
+            gate_up_block_scales,
+            down_packed,
+            down_block_scales,
+        }: &Nvfp4ExpertUploadBuffers,
+        experts: usize,
+    ) -> Self {
+        Self {
+            gate_up_packed: vec![0_u8; gate_up_packed.byte_count],
+            gate_up_block_scales: vec![0_u8; gate_up_block_scales.byte_count],
+            down_packed: vec![0_u8; down_packed.byte_count],
+            down_block_scales: vec![0_u8; down_block_scales.byte_count],
+            gu_packed_stride: gate_up_packed.byte_count.checked_div(experts).unwrap_or(0),
+            gu_scale_stride: gate_up_block_scales
+                .byte_count
+                .checked_div(experts)
+                .unwrap_or(0),
+            down_packed_stride: down_packed.byte_count.checked_div(experts).unwrap_or(0),
+            down_scale_stride: down_block_scales
+                .byte_count
+                .checked_div(experts)
+                .unwrap_or(0),
+        }
+    }
 }
 
 struct Nvfp4ExpertUploadBuffers {
@@ -1222,5 +1265,13 @@ impl Qwen4DeviceWeights {
         device
             .free_memory(self.allocation)
             .map_err(Qwen4CudaBackendError::CudaDriver)
+    }
+
+    pub fn qwen4_35b_a3b_nvfp4_byte_count() -> Result<u64, Qwen4CudaBackendError> {
+        plan_weights(
+            &Qwen4ModelDimensions::qwen4_35b_a3b(),
+            Qwen4CheckpointPrecision::Nvfp4Mixed,
+        )
+        .map(|PlannedWeights { total_bytes, .. }| total_bytes as u64)
     }
 }

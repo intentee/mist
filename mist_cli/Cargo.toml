@@ -19,15 +19,54 @@ path = "tests/main.rs"
 harness = false
 
 [features]
-cuda = ["mist_end_to_end_check_harness/cuda"]
+cuda = [
+  "dep:futures-util",
+  "dep:mist_backend_qwen4_cuda",
+  "dep:mist_checkpoint_location",
+  "dep:mist_cli_machine_readable_status_lines",
+  "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_generation_http_server",
+  "dep:mist_cuda_kernel_families",
+  "dep:mist_cuda_opened_device_with_kernels",
+  "dep:mist_http_node_lifecycle",
+  "dep:mist_huggingface_pinned_repository",
+  "dep:mist_resolved_checkpoint_files",
+  "dep:mist_supported_devices",
+  "dep:mist_token_constraint_llguidance",
+  "dep:mist_tokenizer",
+  "dep:tokio",
+  "mist_backend_qwen4_cuda/cuda",
+  "mist_cli_machine_readable_status_lines/cuda",
+  "mist_cuda_driver_api/cuda",
+  "mist_cuda_generation_http_server/cuda",
+  "mist_cuda_kernel_families/cuda",
+  "mist_cuda_opened_device_with_kernels/cuda",
+  "mist_end_to_end_check_harness/cuda",
+]
 
 [dependencies]
 clap = { workspace = true }
+futures-util = { workspace = true, optional = true }
+mist_backend_qwen4_cuda = { workspace = true, optional = true }
+mist_checkpoint_location = { workspace = true, optional = true }
+mist_cli_machine_readable_status_lines = { workspace = true, optional = true }
+mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_generation_http_server = { workspace = true, optional = true }
+mist_cuda_kernel_families = { workspace = true, optional = true }
+mist_cuda_opened_device_with_kernels = { workspace = true, optional = true }
+mist_http_node_lifecycle = { workspace = true, optional = true }
 mist_huggingface_download = { workspace = true }
+mist_huggingface_pinned_repository = { workspace = true, optional = true }
 mist_qwen4_checkpoint_schema = { workspace = true }
+mist_resolved_checkpoint_files = { workspace = true, optional = true }
+mist_supported_devices = { workspace = true, optional = true }
+mist_token_constraint_llguidance = { workspace = true, optional = true }
+mist_tokenizer = { workspace = true, optional = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, optional = true, features = ["net", "rt-multi-thread", "signal"] }
 
 [dev-dependencies]
+futures-util = { workspace = true }
 inventory = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen = { workspace = true }
@@ -36,7 +75,10 @@ mist_end_of_generation_token_ids = { workspace = true }
 mist_end_to_end_check_harness = { workspace = true }
 mist_end_to_end_check_macro = { workspace = true }
 mist_error_chain_message = { workspace = true }
+mist_http_test_client = { workspace = true }
 mist_huggingface_pinned_repository = { workspace = true }
+mist_qwen4_bf16_reference_fixture_builder = { workspace = true }
+mist_qwen4_fidelity_metrics = { workspace = true }
 mist_qwen4_ngram_hash = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
 mist_token_byte_table = { workspace = true }

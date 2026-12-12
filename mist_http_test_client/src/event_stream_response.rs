@@ -25,26 +25,8 @@ impl EventStreamResponse {
     ) -> Result<Self, HttpTestClientError> {
         let ResponseBytes { status, bytes } =
             ResponseBytes::fetch(router, Method::POST, path, Body::from(body.to_string())).await?;
-        let event_stream =
-            String::from_utf8(bytes).map_err(HttpTestClientError::ResponseBodyNotUtf8)?;
 
-        event_stream
-            .split_terminator("\n\n")
-            .map(|block| {
-                block
-                    .strip_prefix("data: ")
-                    .ok_or_else(|| HttpTestClientError::EventNotData {
-                        block: block.to_owned(),
-                    })
-                    .and_then(|data| match data {
-                        "[DONE]" => Ok(ServerSentData::Done),
-                        json => serde_json::from_str(json)
-                            .map(|value| ServerSentData::Json { value })
-                            .map_err(HttpTestClientError::EventDataNotJson),
-                    })
-            })
-            .collect::<Result<Vec<ServerSentData>, HttpTestClientError>>()
-            .map(|data| Self { status, data })
+        ServerSentData::parse_event_stream(bytes).map(|data| Self { status, data })
     }
 
     #[must_use]

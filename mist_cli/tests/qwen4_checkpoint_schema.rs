@@ -9,11 +9,11 @@ use mist_qwen4_ngram_hash::qwen4_ngram_hash_parameters::Qwen4NgramHashParameters
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
 #[model_trial(fixture = Checkpoint)]
-fn qwen4_bf16_reference_checkpoint_validates_against_schema_and_canonical_ngram_buffers(
+fn qwen4_nvfp4_checkpoint_validates_against_schema_and_canonical_ngram_buffers(
     ProvisionedCheckpoint { file_paths, .. }: &ProvisionedCheckpoint,
 ) {
     let weight_shard_paths = file_paths.paths_for_role(CheckpointFileRole::WeightsShard);
-    let schemas = Qwen4CheckpointPrecision::Bf16Reference.tensor_schemas();
+    let schemas = Qwen4CheckpointPrecision::Nvfp4Mixed.tensor_schemas();
     let validation_result =
         ValidatedSafetensorsCheckpoint::read_headers_and_validate(&schemas, &weight_shard_paths)
             .map_err(|error| format!("checkpoint schema validation failed: {error}"))

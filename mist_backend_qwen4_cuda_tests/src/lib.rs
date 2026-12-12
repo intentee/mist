@@ -3,6 +3,8 @@ pub mod loaded_tiny_qwen4_backend;
 #[cfg(feature = "cuda")]
 pub mod qwen4_cuda_backend_test_error;
 #[cfg(feature = "cuda")]
+pub mod reference_dimensions_of;
+#[cfg(feature = "cuda")]
 pub mod synthetic_qwen4_checkpoint;
 #[cfg(feature = "cuda")]
 pub mod synthetic_tensor_mutation;

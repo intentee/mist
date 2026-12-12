@@ -12,9 +12,13 @@ use mist_huggingface_pinned_repository::huggingface_repository_pin::HuggingFaceR
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::failed_trial::FailedTrial;
+#[cfg(feature = "cuda")]
+use crate::fixture_trial::ServedTrialFn;
 use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
+#[cfg(feature = "cuda")]
+use crate::served_trials_runner::ServedTrialsRunner;
 use crate::trial_outcome::TrialOutcome;
 
 /// Per-trial time limit applied strictly after checkpoint loading/provisioning completes.
@@ -24,6 +28,8 @@ pub struct ModelTrialPlan<'pin> {
     pub served_model_id: &'static str,
     pub repository_pin: &'pin HuggingFaceRepositoryPin,
     pub checkpoint_trials: Vec<NamedTrial<fn(&ProvisionedCheckpoint)>>,
+    #[cfg(feature = "cuda")]
+    pub served_trials: Vec<NamedTrial<ServedTrialFn>>,
 }
 
 impl ModelTrialPlan<'_> {
@@ -43,13 +49,34 @@ impl ModelTrialPlan<'_> {
         self.checkpoint_trials
             .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
 
-        self.checkpoint_trials
+        let checkpoint_failures: Vec<FailedTrial> = self
+            .checkpoint_trials
             .iter()
             .map(|&NamedTrial { trial_name, run }| {
                 self.synchronous_trial_failure(trial_name, run, &provisioned_checkpoint)
             })
             .filter_map(Result::transpose)
-            .collect()
+            .collect::<Result<Vec<FailedTrial>, ModelTrialsError>>()?;
+
+        #[cfg(feature = "cuda")]
+        let checkpoint_failures = {
+            let checkpoint = Arc::into_inner(provisioned_checkpoint).ok_or(
+                ModelTrialsError::SupportedModelWithoutCheckpointTrial {
+                    served_model_id: self.served_model_id,
+                },
+            )?;
+            let served_failures = ServedTrialsRunner {
+                checkpoint,
+                served_trials: self.served_trials,
+            }
+            .run()?;
+            checkpoint_failures
+                .into_iter()
+                .chain(served_failures)
+                .collect()
+        };
+
+        Ok(checkpoint_failures)
     }
 
     fn provisioned_checkpoint(&self) -> Result<ProvisionedCheckpoint, ModelTrialsError> {

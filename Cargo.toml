@@ -94,6 +94,7 @@ members = [
   "mist_output_validator_json_schema",
   "mist_philox",
   "mist_prefix_cache",
+  "mist_qwen4_bf16_reference_fixture_builder",
   "mist_qwen4_checkpoint_schema",
   "mist_qwen4_f64_reference",
   "mist_qwen4_fidelity_metrics",
@@ -151,11 +152,13 @@ mist_allowed_token_id_set = { path = "mist_allowed_token_id_set" }
 mist_argmax_slice_reduction = { path = "mist_argmax_slice_reduction" }
 mist_backend = { path = "mist_backend" }
 mist_backend_qwen4_cuda = { path = "mist_backend_qwen4_cuda" }
+mist_backend_qwen4_cuda_tests = { path = "mist_backend_qwen4_cuda_tests" }
 mist_backend_reference = { path = "mist_backend_reference" }
 mist_chat_output_splitter = { path = "mist_chat_output_splitter" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
 mist_chat_prompt_qwen = { path = "mist_chat_prompt_qwen" }
 mist_checkpoint_location = { path = "mist_checkpoint_location" }
+mist_cli_machine_readable_status_lines = { path = "mist_cli_machine_readable_status_lines" }
 mist_continuous_batching_engine = { path = "mist_continuous_batching_engine" }
 mist_cuda_activation_quantization_kernels = { path = "mist_cuda_activation_quantization_kernels" }
 mist_cuda_build = { path = "mist_cuda_build" }
@@ -230,6 +233,7 @@ mist_nvfp4_seeded_operand_fixtures = { path = "mist_nvfp4_seeded_operand_fixture
 mist_output_validator_json_schema = { path = "mist_output_validator_json_schema" }
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }
+mist_qwen4_bf16_reference_fixture_builder = { path = "mist_qwen4_bf16_reference_fixture_builder" }
 mist_qwen4_checkpoint_schema = { path = "mist_qwen4_checkpoint_schema" }
 mist_qwen4_f64_reference = { path = "mist_qwen4_f64_reference" }
 mist_qwen4_fidelity_metrics = { path = "mist_qwen4_fidelity_metrics" }
@@ -290,6 +294,18 @@ opt-level = 3
 [profile.dev.package.mist_f64_vector_math]
 opt-level = 3
 
+[profile.dev.package.mist_qwen4_host_ngram_table]
+opt-level = 3
+
+[profile.dev.package.llguidance]
+opt-level = 3
+
+[profile.dev.package.toktrie]
+opt-level = 3
+
+[profile.dev.package.tokenizers]
+opt-level = 3
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 warnings = "deny"
@@ -330,6 +346,7 @@ test_crates = [
   "mist_http_test_client",
   "mist_mma_reference",
   "mist_nvfp4_seeded_operand_fixtures",
+  "mist_qwen4_bf16_reference_fixture_builder",
   "mist_qwen4_f64_reference",
   "mist_qwen4_fidelity_metrics",
   "mist_safetensors_checkpoint_tests",

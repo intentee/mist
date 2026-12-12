@@ -219,6 +219,17 @@ impl Qwen4HostNgramTable {
             .ok_or(Qwen4HostNgramTableError::ByteSizeOverflow)
     }
 
+    fn chunk_contains_fp8_nan(chunk: &[u8]) -> bool {
+        let (words, tail) = chunk.as_chunks::<8>();
+        words.iter().any(|&word_bytes| {
+            let masked = u64::from_le_bytes(word_bytes) & 0x7F7F_7F7F_7F7F_7F7F;
+            let diff = masked ^ 0x7F7F_7F7F_7F7F_7F7F;
+            (diff.wrapping_sub(0x0101_0101_0101_0101) & !diff & 0x8080_8080_8080_8080) != 0
+        }) || tail
+            .iter()
+            .any(|&byte| byte == FP8_E4M3_POSITIVE_NAN || byte == FP8_E4M3_NEGATIVE_NAN)
+    }
+
     fn gather_token_chunk(
         table_bytes: &[u8],
         row_byte_width: usize,
@@ -238,12 +249,10 @@ impl Qwen4HostNgramTable {
                 let start = usize::try_from(row_index)
                     .unwrap_or(0)
                     .saturating_mul(row_byte_width);
-                for (destination_byte, &source_byte) in head_destination
-                    .iter_mut()
-                    .zip(table_bytes.iter().skip(start))
-                {
-                    *destination_byte = source_byte;
-                }
+                table_bytes
+                    .get(start..start.saturating_add(row_byte_width))
+                    .into_iter()
+                    .for_each(|source_row| head_destination.copy_from_slice(source_row));
             }
         }
     }
@@ -394,10 +403,7 @@ impl Qwen4HostNgramTable {
             for chunk in bytes.chunks(chunk_size) {
                 let flag = &found_nan;
                 scope.spawn(move || {
-                    if chunk
-                        .iter()
-                        .any(|&byte| byte == FP8_E4M3_POSITIVE_NAN || byte == FP8_E4M3_NEGATIVE_NAN)
-                    {
+                    if Self::chunk_contains_fp8_nan(chunk) {
                         flag.store(true, Ordering::Relaxed);
                     }
                 });
@@ -418,5 +424,27 @@ impl Qwen4HostNgramTable {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Qwen4HostNgramTable;
+
+    #[test]
+    fn swar_fp8_nan_check_detects_aligned_and_tail_nans() {
+        assert!(!Qwen4HostNgramTable::chunk_contains_fp8_nan(&[
+            0x00, 0x38, 0x7E, 0xFE, 0x01, 0x02, 0x03, 0x04, 0x7E
+        ]));
+        assert!(Qwen4HostNgramTable::chunk_contains_fp8_nan(&[
+            0x00, 0x00, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00
+        ]));
+        assert!(Qwen4HostNgramTable::chunk_contains_fp8_nan(&[
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF
+        ]));
+        assert!(Qwen4HostNgramTable::chunk_contains_fp8_nan(&[
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7F
+        ]));
+        assert!(Qwen4HostNgramTable::chunk_contains_fp8_nan(&[0xFF]));
     }
 }

@@ -23,6 +23,8 @@ impl ModelTrialsHarness {
             served_model_id: self.served_model_id,
             repository_pin: &self.repository_pin,
             checkpoint_trials: Vec::new(),
+            #[cfg(feature = "cuda")]
+            served_trials: Vec::new(),
         };
 
         for ModelTrial {
@@ -33,6 +35,10 @@ impl ModelTrialsHarness {
             match *fixture_trial {
                 FixtureTrial::Checkpoint(run) => {
                     plan.checkpoint_trials.push(NamedTrial { trial_name, run });
+                }
+                #[cfg(feature = "cuda")]
+                FixtureTrial::Served(run) => {
+                    plan.served_trials.push(NamedTrial { trial_name, run });
                 }
             }
         }

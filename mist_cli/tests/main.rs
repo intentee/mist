@@ -3,22 +3,128 @@ mod llguidance_token_constraint;
 mod main_exits_with_failure_when_fetching_from_a_hub_nothing_listens_on;
 mod mist_fetch;
 mod qwen4_checkpoint_schema;
+#[cfg(feature = "cuda")]
+mod qwen4_served_regressions;
+#[cfg(feature = "cuda")]
+mod qwen4_tier2_fidelity;
+#[cfg(feature = "cuda")]
+mod qwen4_tier3_benchmarks;
 mod qwen_chat_prompt_renderer;
 mod token_byte_table;
 mod tokenizer;
 
+#[cfg(feature = "cuda")]
+use std::io::BufRead;
+#[cfg(feature = "cuda")]
+use std::io::BufReader;
+#[cfg(feature = "cuda")]
+use std::process::Command;
 use std::process::ExitCode;
+#[cfg(feature = "cuda")]
+use std::process::Stdio;
 
+#[cfg(feature = "cuda")]
+use serde_json::Value;
+
+#[cfg(feature = "cuda")]
+use mist_cli_machine_readable_status_lines::mist_command_announcement::MistCommandAnnouncement;
+#[cfg(feature = "cuda")]
+use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_end_to_end_check_harness::model_trial::ModelTrial;
 use mist_end_to_end_check_harness::model_trials_harness::ModelTrialsHarness;
 use mist_error_chain_message::error_chain_message::error_chain_message;
+#[cfg(feature = "cuda")]
+use mist_http_test_client::socket_json_response::SocketJsonResponse;
 use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
-use mist_qwen4_checkpoint_schema::qwen4_bf16_reference_repository_pin::qwen4_bf16_reference_repository_pin;
+use mist_qwen4_checkpoint_schema::qwen4_nvfp4_repository_pin::qwen4_nvfp4_repository_pin;
+
+#[cfg(feature = "cuda")]
+fn run_main_signal_check() -> ExitCode {
+    match verify_mist_serve_main_and_sigterm() {
+        Ok(()) => {
+            println!("{SERVED_MODEL_ID}: mist serve main + SIGTERM ok");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(feature = "cuda")]
+fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mist"))
+        .args(["serve", SERVED_MODEL_ID, "--listen", "127.0.0.1:0"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|error| format!("failed to spawn mist serve: {error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "mist serve stdout not captured".to_owned())?;
+    let mut reader = BufReader::new(stdout);
+    let mut loads_line = String::new();
+    reader
+        .read_line(&mut loads_line)
+        .map_err(|error| format!("failed reading loads announcement: {error}"))?;
+    let expected_loads = MistCommandAnnouncement::Loads {
+        served_model_id: SERVED_MODEL_ID,
+    }
+    .to_string();
+    if loads_line.trim() != expected_loads {
+        let _ = child.kill();
+        return Err(format!(
+            "unexpected loads announcement: expected {expected_loads:?}, got {loads_line:?}"
+        ));
+    }
+
+    let mut serves_line = String::new();
+    reader
+        .read_line(&mut serves_line)
+        .map_err(|error| format!("failed reading serves announcement: {error}"))?;
+    let address = MistCommandAnnouncement::served_address(serves_line.trim(), SERVED_MODEL_ID)
+        .map_err(|error| format!("invalid serves announcement {serves_line:?}: {error}"))?;
+
+    let health = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("runtime error: {error}"))?
+        .block_on(SocketJsonResponse::get(address, "/v1/health"))
+        .map_err(|error| format!("GET /v1/health failed: {error}"))?;
+    if !health.status.is_success()
+        || health.field("/readiness") != Some(Value::String("ready".to_owned()))
+    {
+        let _ = child.kill();
+        return Err(format!("unexpected health response: {health:?}"));
+    }
+
+    let term_status = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .map_err(|error| format!("failed sending SIGTERM: {error}"))?;
+    if !term_status.success() {
+        let _ = child.kill();
+        return Err(format!("kill -TERM exited with {term_status}"));
+    }
+
+    let exit_status = child
+        .wait()
+        .map_err(|error| format!("failed waiting for mist serve: {error}"))?;
+    if !exit_status.success() {
+        return Err(format!(
+            "mist serve did not exit cleanly on SIGTERM: {exit_status}"
+        ));
+    }
+    CudaDevice::verify_only_visible_released()
+        .map_err(|error| format!("CUDA device not released after mist serve SIGTERM: {error}"))
+}
 
 fn main() -> ExitCode {
-    ModelTrialsHarness {
+    let harness_exit = ModelTrialsHarness {
         served_model_id: SERVED_MODEL_ID,
-        repository_pin: qwen4_bf16_reference_repository_pin(),
+        repository_pin: qwen4_nvfp4_repository_pin(),
     }
     .run(inventory::iter::<ModelTrial>)
     .map_or_else(
@@ -28,5 +134,12 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         },
         |()| ExitCode::SUCCESS,
-    )
+    );
+
+    #[cfg(feature = "cuda")]
+    if harness_exit == ExitCode::SUCCESS {
+        return run_main_signal_check();
+    }
+
+    harness_exit
 }

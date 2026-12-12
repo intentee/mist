@@ -2033,19 +2033,33 @@ name = "mist_cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "futures-util",
  "inventory",
+ "mist_backend_qwen4_cuda",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen",
+ "mist_checkpoint_location",
+ "mist_cli_machine_readable_status_lines",
+ "mist_cuda_driver_api",
+ "mist_cuda_generation_http_server",
+ "mist_cuda_kernel_families",
+ "mist_cuda_opened_device_with_kernels",
  "mist_dtype_i64",
  "mist_end_of_generation_token_ids",
  "mist_end_to_end_check_harness",
  "mist_end_to_end_check_macro",
  "mist_error_chain_message",
+ "mist_http_node_lifecycle",
+ "mist_http_test_client",
  "mist_huggingface_download",
  "mist_huggingface_pinned_repository",
+ "mist_qwen4_bf16_reference_fixture_builder",
  "mist_qwen4_checkpoint_schema",
+ "mist_qwen4_fidelity_metrics",
  "mist_qwen4_ngram_hash",
+ "mist_resolved_checkpoint_files",
  "mist_safetensors_checkpoint",
+ "mist_supported_devices",
  "mist_token_byte_table",
  "mist_token_constraint",
  "mist_token_constraint_llguidance",
@@ -2054,6 +2068,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -2611,13 +2626,24 @@ version = "0.1.0"
 name = "mist_end_to_end_check_harness"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "inventory",
+ "mist_backend_qwen4_cuda",
  "mist_checkpoint_location",
+ "mist_cuda_driver_api",
+ "mist_cuda_generation_http_server",
+ "mist_cuda_kernel_families",
+ "mist_cuda_opened_device_with_kernels",
+ "mist_http_node_lifecycle",
  "mist_huggingface_download",
  "mist_huggingface_pinned_repository",
+ "mist_qwen4_checkpoint_schema",
  "mist_resolved_checkpoint_files",
+ "mist_supported_devices",
+ "mist_token_constraint_llguidance",
  "mist_tokenizer",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -3056,6 +3082,43 @@ version = "0.1.0"
 name = "mist_prefix_cache"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "mist_qwen4_bf16_reference_fixture_builder"
+version = "0.1.0"
+dependencies = [
+ "mist_backend_qwen4_cuda",
+ "mist_backend_qwen4_cuda_tests",
+ "mist_cuda_dense_projection_kernels",
+ "mist_cuda_dependent_launch",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_embedding_lookup_kernels",
+ "mist_cuda_gated_delta_rule_kernels",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "mist_cuda_kernel_families",
+ "mist_cuda_normalization_kernels",
+ "mist_cuda_qwen4_hyper_connection_kernels",
+ "mist_cuda_qwen4_moe_kernels",
+ "mist_cuda_qwen4_ple_kernels",
+ "mist_cuda_qwen4_sparse_attention_kernels",
+ "mist_cuda_routed_experts_kernels",
+ "mist_cuda_swiglu_kernels",
+ "mist_delta_rule_token_gate",
+ "mist_dtype_bf16",
+ "mist_dtype_i64",
+ "mist_huggingface_pinned_repository",
+ "mist_qwen4_checkpoint_schema",
+ "mist_qwen4_f64_reference",
+ "mist_qwen4_fidelity_metrics",
+ "mist_qwen4_ngram_hash",
+ "mist_safetensors_checkpoint",
+ "mist_segment_chunk",
+ "mist_tokenizer",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -4419,6 +4482,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook-registry"
+version = "1.4.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
+dependencies = [
+ "errno",
+ "libc",
+]
+
+[[package]]
 name = "simd_cesu8"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4744,6 +4817,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

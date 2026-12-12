@@ -1017,6 +1017,22 @@ impl Qwen4DevicePools {
         self.pinned_host_staging.byte_count() as u64
     }
 
+    pub fn qwen4_35b_a3b_device_byte_count(
+        active_slots: NonZeroU32,
+    ) -> Result<u64, Qwen4CudaBackendError> {
+        let dims = Qwen4ModelDimensions::qwen4_35b_a3b();
+        let capacity = Qwen4BackendCapacity::for_qwen4_35b_a3b_active_slots(active_slots);
+        capacity
+            .total_recurrent_slots()
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|total_slots| plan_all_pools(&dims, &capacity, total_slots))
+            .map(
+                |AllPoolsPlan {
+                     total_device_bytes, ..
+                 }| total_device_bytes as u64,
+            )
+    }
+
     pub const fn total_recurrent_slot_bytes(&self, dimensions: &Qwen4ModelDimensions) -> u64 {
         let ple_bytes = (dimensions.ple_conv_state_length() as u64)
             .saturating_mul(dimensions.hyper_width() as u64)

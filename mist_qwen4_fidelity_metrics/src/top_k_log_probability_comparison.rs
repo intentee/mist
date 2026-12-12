@@ -89,6 +89,101 @@ impl TopKLogProbabilityComparison {
             max_absolute_logit_error: None,
         })
     }
+
+    /// Computes KL divergence (with lumped tail mass) and Top-1 agreement from two top-K log-probability lists.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Qwen4FidelityMetricsError`] if either slice is empty or contains invalid log-probabilities.
+    pub fn compute_from_top_k(
+        reference_top_k: &[TopKReferenceEntry],
+        served_top_k: &[TopKReferenceEntry],
+    ) -> Result<TokenFidelityObservation, Qwen4FidelityMetricsError> {
+        let Some(&TopKReferenceEntry {
+            token_id: reference_top_one,
+            ..
+        }) = reference_top_k.first()
+        else {
+            return Err(Qwen4FidelityMetricsError::InvalidTopKReference {
+                reason: "reference top-k entries must not be empty",
+            });
+        };
+        let Some(&TopKReferenceEntry {
+            token_id: served_top_one,
+            ..
+        }) = served_top_k.first()
+        else {
+            return Err(Qwen4FidelityMetricsError::EmptyObservations);
+        };
+
+        let mut served_total_mass = 0.0_f64;
+        let mut min_served_p = 1.0_f64;
+        for &TopKReferenceEntry {
+            log_probability, ..
+        } in served_top_k
+        {
+            if !log_probability.is_finite() || log_probability > 1e-9 {
+                return Err(Qwen4FidelityMetricsError::InvalidTopKReference {
+                    reason: "served log-probability must be finite and <= 0",
+                });
+            }
+            let prob = log_probability.exp();
+            served_total_mass += prob;
+            min_served_p = min_served_p.min(prob);
+        }
+        let served_missing_p = (1.0 - served_total_mass)
+            .max(TAIL_PROBABILITY_FLOOR)
+            .min(min_served_p.max(TAIL_PROBABILITY_FLOOR));
+        let served_missing_log_p = served_missing_p.ln();
+
+        let mut reference_mass = 0.0_f64;
+        let mut served_matched_mass = 0.0_f64;
+        let mut kl_divergence = 0.0_f64;
+
+        for &TopKReferenceEntry {
+            token_id,
+            log_probability,
+        } in reference_top_k
+        {
+            if !log_probability.is_finite() || log_probability > 1e-9 {
+                return Err(Qwen4FidelityMetricsError::InvalidTopKReference {
+                    reason: "reference log-probability must be finite and <= 0",
+                });
+            }
+            let reference_p = log_probability.exp();
+            reference_mass += reference_p;
+
+            let served_log_p = served_top_k
+                .iter()
+                .find(|&&TopKReferenceEntry { token_id: sid, .. }| sid == token_id)
+                .map_or(
+                    served_missing_log_p,
+                    |&TopKReferenceEntry {
+                         log_probability: served_lp,
+                         ..
+                     }| {
+                        served_matched_mass += served_lp.exp();
+                        served_lp
+                    },
+                );
+            kl_divergence = reference_p.mul_add(log_probability - served_log_p, kl_divergence);
+        }
+
+        let reference_tail = (1.0 - reference_mass).max(0.0);
+        if reference_tail > TAIL_PROBABILITY_FLOOR {
+            let served_tail = (1.0 - served_matched_mass).max(TAIL_PROBABILITY_FLOOR);
+            kl_divergence =
+                reference_tail.mul_add(reference_tail.ln() - served_tail.ln(), kl_divergence);
+        }
+
+        Ok(TokenFidelityObservation {
+            kl_divergence: kl_divergence.max(0.0),
+            top_one_agreed: reference_top_one == served_top_one,
+            reference_top_one_token_id: reference_top_one,
+            served_top_one_token_id: served_top_one,
+            max_absolute_logit_error: None,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -122,6 +217,12 @@ mod tests {
         assert_eq!(obs.reference_top_one_token_id, 0);
         assert_eq!(obs.served_top_one_token_id, 0);
         assert_eq!(obs.max_absolute_logit_error, None);
+
+        let top_k_obs = TopKLogProbabilityComparison::compute_from_top_k(&top_k, &top_k).ok();
+        assert!(matches!(
+            top_k_obs,
+            Some(ref value) if value.kl_divergence < 1e-12 && value.top_one_agreed
+        ));
     }
 
     #[test]

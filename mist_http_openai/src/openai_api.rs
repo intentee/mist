@@ -381,7 +381,9 @@ where
                 let tool_calls = tool_calls.unwrap_or_default();
 
                 if content.is_none() && tool_calls.is_empty() {
-                    return Err(OpenAiApiError::AssistantMessageWithoutContentOrToolCalls);
+                    return Err(OpenAiApiError::AssistantMessageWithoutContentOrToolCalls {
+                        message_index,
+                    });
                 }
 
                 let text_content = content

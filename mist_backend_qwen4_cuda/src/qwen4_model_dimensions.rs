@@ -120,10 +120,76 @@ impl Qwen4ModelDimensions {
         }
     }
 
-    pub(crate) const fn gdn_key_width(&self) -> u32 {
+    /// Returns the total GDN key projection width across all key heads.
+    #[must_use]
+    pub const fn gdn_key_width(&self) -> u32 {
         self.linear_attention_key_head_count
             .get()
             .saturating_mul(self.linear_attention_key_head_dim.get())
+    }
+
+    /// Returns the concatenated GDN query, key, and value projection width.
+    #[must_use]
+    pub const fn gdn_qkv_width(&self) -> u32 {
+        self.gdn_key_width()
+            .saturating_mul(2)
+            .saturating_add(self.gdn_value_width())
+    }
+
+    /// Returns the total GDN value projection width across all value heads.
+    #[must_use]
+    pub const fn gdn_value_width(&self) -> u32 {
+        self.linear_attention_value_head_count
+            .get()
+            .saturating_mul(self.linear_attention_value_head_dim.get())
+    }
+
+    /// Returns the flattened hyper-connection width (`hidden_size * stream_count`).
+    #[must_use]
+    pub const fn hyper_width(&self) -> u32 {
+        self.hidden_size
+            .get()
+            .saturating_mul(self.hyper_connection_stream_count.get())
+    }
+
+    /// Returns the PLE dilated convolution history length in tokens.
+    #[must_use]
+    pub const fn ple_conv_state_length(&self) -> u32 {
+        self.ple_conv_kernel_size
+            .get()
+            .saturating_sub(1)
+            .saturating_mul(self.ple_conv_dilation.get())
+    }
+
+    /// Returns the per-head width of each of the 16 PLE n-gram heads.
+    #[must_use]
+    pub const fn ple_ngram_head_dim(&self) -> u32 {
+        self.ple_embedding_dim.get().saturating_div(16)
+    }
+
+    /// Returns the packed QSA sparse indexer query-and-key projection width.
+    #[must_use]
+    pub const fn qsa_indexer_qk_width(&self) -> u32 {
+        self.indexer_query_head_count
+            .get()
+            .saturating_add(1)
+            .saturating_mul(self.indexer_head_dim.get())
+    }
+
+    /// Returns the total QSA key/value projection width across KV heads.
+    #[must_use]
+    pub const fn qsa_kv_width(&self) -> u32 {
+        self.full_attention_kv_head_count
+            .get()
+            .saturating_mul(self.full_attention_head_dim.get())
+    }
+
+    /// Returns the total QSA query projection width across query heads.
+    #[must_use]
+    pub const fn qsa_query_width(&self) -> u32 {
+        self.full_attention_query_head_count
+            .get()
+            .saturating_mul(self.full_attention_head_dim.get())
     }
 
     pub(crate) const fn gdn_layer_count(&self) -> u32 {
@@ -141,58 +207,10 @@ impl Qwen4ModelDimensions {
         count
     }
 
-    pub(crate) const fn gdn_qkv_width(&self) -> u32 {
-        self.gdn_key_width()
-            .saturating_mul(2)
-            .saturating_add(self.gdn_value_width())
-    }
-
-    pub(crate) const fn gdn_value_width(&self) -> u32 {
-        self.linear_attention_value_head_count
-            .get()
-            .saturating_mul(self.linear_attention_value_head_dim.get())
-    }
-
-    pub(crate) const fn hyper_width(&self) -> u32 {
-        self.hidden_size
-            .get()
-            .saturating_mul(self.hyper_connection_stream_count.get())
-    }
-
-    pub(crate) const fn ple_conv_state_length(&self) -> u32 {
-        self.ple_conv_kernel_size
-            .get()
-            .saturating_sub(1)
-            .saturating_mul(self.ple_conv_dilation.get())
-    }
-
-    pub(crate) const fn ple_ngram_head_dim(&self) -> u32 {
-        self.ple_embedding_dim.get().saturating_div(16)
-    }
-
-    pub(crate) const fn qsa_indexer_qk_width(&self) -> u32 {
-        self.indexer_query_head_count
-            .get()
-            .saturating_add(1)
-            .saturating_mul(self.indexer_head_dim.get())
-    }
-
-    pub(crate) const fn qsa_kv_width(&self) -> u32 {
-        self.full_attention_kv_head_count
-            .get()
-            .saturating_mul(self.full_attention_head_dim.get())
-    }
-
     pub(crate) const fn qsa_layer_count(&self) -> u32 {
         self.layer_count
             .get()
             .saturating_sub(self.gdn_layer_count())
-    }
-
-    pub(crate) const fn qsa_query_width(&self) -> u32 {
-        self.full_attention_query_head_count
-            .get()
-            .saturating_mul(self.full_attention_head_dim.get())
     }
 
     pub(crate) fn validate(&self) -> Result<(), Qwen4CudaBackendError> {

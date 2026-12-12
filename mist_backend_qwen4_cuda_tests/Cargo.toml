@@ -26,6 +26,7 @@ cuda = [
   "dep:mist_dtype_i64",
   "dep:mist_dtype_u8",
   "dep:mist_qwen4_checkpoint_schema",
+  "dep:mist_qwen4_f64_reference",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_shard_writer",
   "dep:mist_split_mix64",
@@ -52,6 +53,7 @@ mist_dtype_f8_e4m3 = { workspace = true, optional = true }
 mist_dtype_i64 = { workspace = true, optional = true }
 mist_dtype_u8 = { workspace = true, optional = true }
 mist_qwen4_checkpoint_schema = { workspace = true, optional = true }
+mist_qwen4_f64_reference = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_shard_writer = { workspace = true, optional = true }
 mist_split_mix64 = { workspace = true, optional = true }
@@ -66,7 +68,6 @@ mist_cuda_loaded_engine = { workspace = true }
 mist_cuda_opened_device_with_kernels = { workspace = true }
 mist_device_profile = { workspace = true }
 mist_http_test_client = { workspace = true }
-mist_qwen4_f64_reference = { workspace = true }
 mist_qwen4_fidelity_metrics = { workspace = true }
 mist_supported_devices = { workspace = true }
 mist_token_sampler = { workspace = true }
