@@ -1,4 +1,5 @@
 use std::io;
+use std::num::ParseIntError;
 
 use thiserror::Error;
 
@@ -11,6 +12,12 @@ pub enum HostMemoryProbeError {
     },
     #[error("host memory field `{field}` overflows u64 bytes")]
     ByteCountOverflow { field: &'static str },
+    #[error("host memory field `{field}` integer cannot be parsed")]
+    InvalidFieldInteger {
+        field: &'static str,
+        #[source]
+        source: ParseIntError,
+    },
     #[error("host memory field `{field}` has an invalid value or unit")]
     InvalidFieldValue { field: &'static str },
     #[error("host memory field `{field}` is missing from /proc/meminfo")]

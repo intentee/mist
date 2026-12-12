@@ -9,7 +9,11 @@ pub enum ChatTextLocation {
     MessageReasoningContent {
         message_index: usize,
     },
-    ToolCall {
+    ToolCallFunctionArguments {
+        message_index: usize,
+        tool_call_index: usize,
+    },
+    ToolCallFunctionName {
         message_index: usize,
         tool_call_index: usize,
     },
@@ -27,7 +31,8 @@ impl ChatTextLocation {
             Self::Unattributed => None,
             Self::MessageContent { .. }
             | Self::MessageReasoningContent { .. }
-            | Self::ToolCall { .. }
+            | Self::ToolCallFunctionArguments { .. }
+            | Self::ToolCallFunctionName { .. }
             | Self::ToolDeclaration { .. } => Some(self.to_string()),
         }
     }
@@ -42,12 +47,19 @@ impl fmt::Display for ChatTextLocation {
             Self::MessageReasoningContent { message_index } => {
                 write!(formatter, "messages[{message_index}].reasoning_content")
             }
-            Self::ToolCall {
+            Self::ToolCallFunctionArguments {
                 message_index,
                 tool_call_index,
             } => write!(
                 formatter,
                 "messages[{message_index}].tool_calls[{tool_call_index}].function.arguments"
+            ),
+            Self::ToolCallFunctionName {
+                message_index,
+                tool_call_index,
+            } => write!(
+                formatter,
+                "messages[{message_index}].tool_calls[{tool_call_index}].function.name"
             ),
             Self::ToolDeclaration { tool_index } => write!(formatter, "tools[{tool_index}]"),
             Self::Unattributed => formatter.write_str("prompt"),
@@ -70,12 +82,20 @@ mod tests {
             Some("messages[1].reasoning_content".to_owned())
         );
         assert_eq!(
-            ChatTextLocation::ToolCall {
+            ChatTextLocation::ToolCallFunctionArguments {
                 message_index: 1,
                 tool_call_index: 0,
             }
             .request_param(),
             Some("messages[1].tool_calls[0].function.arguments".to_owned())
+        );
+        assert_eq!(
+            ChatTextLocation::ToolCallFunctionName {
+                message_index: 1,
+                tool_call_index: 2,
+            }
+            .request_param(),
+            Some("messages[1].tool_calls[2].function.name".to_owned())
         );
         assert_eq!(
             ChatTextLocation::ToolDeclaration { tool_index: 3 }.request_param(),

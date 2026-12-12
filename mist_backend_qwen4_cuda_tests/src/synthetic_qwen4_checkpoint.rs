@@ -1,5 +1,7 @@
+use std::array;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
+use std::slice;
 
 use tempfile::TempDir;
 
@@ -490,7 +492,7 @@ fn push_ple_ngram_tables(
     let multipliers: [i64; 3] = [3, 5, 7];
     let vocab_sizes: [i64; PLE_NGRAM_HEAD_COUNT] = [4; PLE_NGRAM_HEAD_COUNT];
     let offsets: [i64; PLE_NGRAM_HEAD_COUNT] =
-        std::array::from_fn(|idx| i64::try_from(idx).unwrap_or(0).saturating_mul(4));
+        array::from_fn(|idx| i64::try_from(idx).unwrap_or(0).saturating_mul(4));
 
     let encode_i64 =
         |values: &[i64]| -> Vec<u8> { values.iter().flat_map(|item| item.to_le_bytes()).collect() };
@@ -834,7 +836,7 @@ impl SyntheticQwen4Checkpoint {
         };
         let checkpoint = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
             &schemas,
-            std::slice::from_ref(&shard_path),
+            slice::from_ref(&shard_path),
         )
         .map_err(Qwen4CudaBackendTestError::Checkpoint)?;
 

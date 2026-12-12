@@ -1,3 +1,5 @@
+use std::panic;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::sync::mpsc::RecvTimeoutError;
@@ -18,7 +20,7 @@ use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
 #[cfg(feature = "cuda")]
-use crate::served_trials_runner::ServedTrialsRunner;
+use crate::served_model_trial_runner::ServedModelTrialRunner;
 use crate::trial_outcome::TrialOutcome;
 
 /// Per-trial time limit applied strictly after checkpoint loading/provisioning completes.
@@ -65,7 +67,7 @@ impl ModelTrialPlan<'_> {
                     served_model_id: self.served_model_id,
                 },
             )?;
-            let served_failures = ServedTrialsRunner {
+            let served_failures = ServedModelTrialRunner {
                 checkpoint,
                 served_trials: self.served_trials,
             }
@@ -159,7 +161,7 @@ impl ModelTrialPlan<'_> {
             .name(trial_name.to_owned())
             .spawn(move || {
                 let started = Instant::now();
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
                     run(&fixture);
                 }))
                 .map_or_else(
@@ -171,7 +173,7 @@ impl ModelTrialPlan<'_> {
                     },
                 );
 
-                outcome_sender.send(outcome).ok();
+                let _: Result<(), _> = outcome_sender.send(outcome);
             })
             .map_err(|source| ModelTrialsError::TrialThreadNotSpawned { trial_name, source })?;
 

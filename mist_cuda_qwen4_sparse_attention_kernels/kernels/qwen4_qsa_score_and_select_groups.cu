@@ -1,9 +1,12 @@
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
+#include <vector_types.h>
 
+#include "bf16_pairs.cuh"
 #include "dependent_launch.cuh"
 #include "kernel_arguments.cuh"
 #include "qwen4_qsa_arguments.cuh"
@@ -15,6 +18,7 @@ namespace {
 constexpr std::uint32_t selection_wave_size = mist::qsa_max_group_budget;
 constexpr std::uint32_t selection_merge_size = selection_wave_size * 2U;
 constexpr std::uint32_t invalid_group_index = 0xFFFFFFFFU;
+constexpr std::uint32_t bf16_per_uint4 = sizeof(uint4) / sizeof(__nv_bfloat16);
 
 struct ScoredGroup {
     float score;
@@ -97,6 +101,25 @@ __device__ inline void bitonic_sort_indices_ascending(std::uint32_t (&indices)[C
     }
 }
 
+__device__ inline float dot_uint4_bf16(const __nv_bfloat16* const lhs, const __nv_bfloat16* const rhs)
+{
+    uint4 lhs_raw {};
+    uint4 rhs_raw {};
+    std::memcpy(&lhs_raw, __builtin_assume_aligned(lhs, sizeof(uint4)), sizeof(lhs_raw));
+    std::memcpy(&rhs_raw, __builtin_assume_aligned(rhs, sizeof(uint4)), sizeof(rhs_raw));
+    const std::uint32_t lhs_words[sizeof(uint4) / sizeof(std::uint32_t)] {lhs_raw.x, lhs_raw.y, lhs_raw.z, lhs_raw.w};
+    const std::uint32_t rhs_words[sizeof(uint4) / sizeof(std::uint32_t)] {rhs_raw.x, rhs_raw.y, rhs_raw.z, rhs_raw.w};
+    float sum = 0.0F;
+
+#pragma unroll
+    for (std::size_t idx = 0U; idx < sizeof(uint4) / sizeof(std::uint32_t); ++idx) {
+        sum = __fmaf_rn(mist::even_bf16_of_pair(lhs_words[idx]), mist::even_bf16_of_pair(rhs_words[idx]), sum);
+        sum = __fmaf_rn(mist::odd_bf16_of_pair(lhs_words[idx]), mist::odd_bf16_of_pair(rhs_words[idx]), sum);
+    }
+
+    return sum;
+}
+
 __device__ inline float score_one_group(
     const GroupScoringContext& ctx,
     const __nv_bfloat16 (&query_shared)[mist::qsa_max_index_heads * mist::qsa_max_index_head_dim],
@@ -108,17 +131,25 @@ __device__ inline float score_one_group(
     const std::uint64_t key_base =
         ((static_cast<std::uint64_t>(physical_page) * ctx.groups_per_page) + group_in_page) *
         ctx.index_head_dim;
+    const bool aligned_vector_dim =
+        (ctx.index_head_dim % bf16_per_uint4) == 0U && mist::is_uint4_aligned(ctx.compressed_key_pages);
     float score_sum = 0.0F;
 
     for (std::uint32_t head = 0U; head < ctx.index_n_heads; ++head) {
         const std::uint32_t q_head_base = head * ctx.index_head_dim;
         float dot = 0.0F;
 
-        for (std::uint32_t col = 0U; col < ctx.index_head_dim; ++col) {
-            dot = __fmaf_rn(
-                mist::widened(query_shared[q_head_base + col]),
-                mist::widened(ctx.compressed_key_pages[key_base + col]),
-                dot);
+        if (aligned_vector_dim) {
+            for (std::uint32_t col = 0U; col < ctx.index_head_dim; col += bf16_per_uint4) {
+                dot = __fadd_rn(dot, dot_uint4_bf16(&query_shared[q_head_base + col], &ctx.compressed_key_pages[key_base + col]));
+            }
+        } else {
+            for (std::uint32_t col = 0U; col < ctx.index_head_dim; ++col) {
+                dot = __fmaf_rn(
+                    mist::widened(query_shared[q_head_base + col]),
+                    mist::widened(ctx.compressed_key_pages[key_base + col]),
+                    dot);
+            }
         }
         score_sum = __fadd_rn(score_sum, fmaxf(dot, 0.0F));
     }
@@ -181,7 +212,7 @@ extern "C" __global__ void qwen4_qsa_score_and_select_groups(
     cudaGridDependencySynchronize();
     mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
-    __shared__ __nv_bfloat16 query_shared[mist::qsa_max_index_heads * mist::qsa_max_index_head_dim];
+    __shared__ __align__(16) __nv_bfloat16 query_shared[mist::qsa_max_index_heads * mist::qsa_max_index_head_dim];
     __shared__ ScoredGroup merge_buffer[selection_merge_size];
     __shared__ std::uint32_t output_indices[selection_wave_size];
 

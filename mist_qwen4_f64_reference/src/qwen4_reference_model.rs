@@ -3,10 +3,10 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use crate::mixed_hyper_streams::MixedHyperStreams;
 use crate::qwen4_f64_reference_error::Qwen4F64ReferenceError;
 use crate::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
-use crate::qwen4_reference_precision::Qwen4ReferencePrecision;
 use crate::reference_decoder_layer::ReferenceDecoderLayer;
 use crate::reference_hyper_mix::ReferenceHyperMix;
 use crate::reference_matrix::ReferenceMatrix;
+use crate::reference_weight_format::ReferenceWeightFormat;
 
 /// Exact independent `f64` reference implementation of the Qwen4 decoder stack.
 pub struct Qwen4ReferenceModel {
@@ -26,7 +26,7 @@ impl Qwen4ReferenceModel {
     pub fn load(
         checkpoint: &ValidatedSafetensorsCheckpoint,
         dims: Qwen4ReferenceDimensions,
-        precision: Qwen4ReferencePrecision,
+        weight_format: ReferenceWeightFormat,
     ) -> Result<Self, Qwen4F64ReferenceError> {
         let vocab = dims.vocabulary_size.get() as usize;
         let hidden = dims.hidden_size.get() as usize;
@@ -40,7 +40,10 @@ impl Qwen4ReferenceModel {
         let mut layers = Vec::with_capacity(dims.layer_count.get() as usize);
         for layer_idx in 0..dims.layer_count.get() {
             layers.push(ReferenceDecoderLayer::load(
-                checkpoint, layer_idx, &dims, precision,
+                checkpoint,
+                layer_idx,
+                &dims,
+                weight_format,
             )?);
         }
         let final_hc_mixer = ReferenceHyperMix::load(
@@ -64,7 +67,7 @@ impl Qwen4ReferenceModel {
     /// # Errors
     ///
     /// Returns [`Qwen4F64ReferenceError`] if any token ID exceeds the vocabulary size or n-gram hashing fails.
-    pub fn forward_sequence(
+    pub fn forward_sequence_logits(
         &self,
         token_ids: &[u32],
     ) -> Result<Vec<Vec<f64>>, Qwen4F64ReferenceError> {

@@ -1,10 +1,13 @@
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
+#include <vector_types.h>
 
 #include "activations.cuh"
+#include "bf16_pairs.cuh"
 #include "dependent_launch.cuh"
 #include "kernel_arguments.cuh"
 #include "qwen4_qsa_arguments.cuh"
@@ -13,56 +16,317 @@
 
 namespace {
 
-struct OnlineSoftmaxState {
-    float running_max;
-    float running_sum;
-    float weighted_value;
+constexpr std::uint32_t attend_block_threads = 256U;
+constexpr std::uint32_t attend_warps_per_block = attend_block_threads / mist::threads_per_warp;
+constexpr std::uint32_t bf16_per_uint4 = sizeof(uint4) / sizeof(__nv_bfloat16);
+constexpr std::size_t words_per_uint4 = sizeof(uint4) / sizeof(std::uint32_t);
+constexpr std::uint32_t single_uint4_per_lane_head_dim = mist::threads_per_warp * bf16_per_uint4;
+constexpr std::uint32_t max_elements_per_lane = mist::qsa_max_head_dim / mist::threads_per_warp;
+
+struct WarpSoftmaxState {
+    float running_max_score {};
+    float running_exp_sum {};
+    float weighted_values[max_elements_per_lane] {};
 };
 
-struct AttendKvContext {
-    float query_element;
-    std::uint32_t page_table_offset;
-    std::uint32_t kv_head;
-    std::uint32_t kv_head_count;
-    std::uint32_t tokens_per_page;
-    std::uint32_t head_dim;
-    float attention_scale;
-    std::uint32_t col;
-    const std::uint32_t* page_tables;
-    const __nv_bfloat16* key_pages;
-    const __nv_bfloat16* value_pages;
+struct HeadIoRows {
+    const __nv_bfloat16* query_row {};
+    const __nv_bfloat16* gate_row {};
+    __nv_bfloat16* output_row {};
 };
 
-__device__ inline void attend_one_kv_position(
-    const AttendKvContext& ctx,
-    const std::uint32_t kv_position,
-    mist::BlockReductionScratch<float>& warp_sums,
-    OnlineSoftmaxState& state)
+struct WarpAttendContext {
+    std::uint32_t warp_id {};
+    std::uint32_t lane {};
+    std::uint32_t page_table_offset {};
+    std::uint32_t kv_head {};
+    std::uint32_t kv_head_count {};
+    std::uint32_t tokens_per_page {};
+    std::uint32_t head_dim {};
+    std::uint32_t compress_ratio {};
+    std::uint32_t query_position {};
+    std::uint32_t selected_group_count {};
+    std::uint64_t selected_group_indices_offset {};
+    float attention_scale {};
+    const std::uint32_t* page_tables {};
+    const std::uint32_t* selected_group_indices {};
+    const __nv_bfloat16* key_pages {};
+    const __nv_bfloat16* value_pages {};
+};
+
+struct WarpMergeScratch {
+    float max_scores[attend_warps_per_block] {};
+    float exp_sums[attend_warps_per_block] {};
+    float weighted_values[attend_warps_per_block][mist::qsa_max_head_dim] {};
+};
+
+__device__ inline void unpack_uint4_bf16(const __nv_bfloat16* const source, float (&values)[bf16_per_uint4])
+{
+    uint4 raw {};
+    std::memcpy(&raw, __builtin_assume_aligned(source, sizeof(uint4)), sizeof(raw));
+    const std::uint32_t words[words_per_uint4] {raw.x, raw.y, raw.z, raw.w};
+
+#pragma unroll
+    for (std::size_t idx = 0U; idx < words_per_uint4; ++idx) {
+        values[idx * 2U] = mist::even_bf16_of_pair(words[idx]);
+        values[(idx * 2U) + 1U] = mist::odd_bf16_of_pair(words[idx]);
+    }
+}
+
+__device__ inline std::uint64_t kv_token_element_offset(const WarpAttendContext& ctx, const std::uint32_t kv_position)
 {
     const std::uint32_t physical_page = ctx.page_tables[ctx.page_table_offset + (kv_position / ctx.tokens_per_page)];
     const std::uint32_t slot_in_page = kv_position % ctx.tokens_per_page;
-    const std::uint64_t cell_base =
-        ((((static_cast<std::uint64_t>(physical_page) * ctx.kv_head_count) + ctx.kv_head) * ctx.tokens_per_page) +
-         slot_in_page) *
+    return ((((static_cast<std::uint64_t>(physical_page) * ctx.kv_head_count) + ctx.kv_head) * ctx.tokens_per_page) +
+            slot_in_page) *
         ctx.head_dim;
+}
 
-    const float key_element = ctx.col < ctx.head_dim ? mist::widened(ctx.key_pages[cell_base + ctx.col]) : 0.0F;
-    const float partial_dot = ctx.col < ctx.head_dim ? __fmul_rn(ctx.query_element, key_element) : 0.0F;
-    const float score = __fmul_rn(mist::block_sum(partial_dot, warp_sums), ctx.attention_scale);
+__device__ inline void attend_kv_token_vectorized(
+    const WarpAttendContext& ctx,
+    const float (&query_regs)[bf16_per_uint4],
+    const std::uint64_t kv_element_offset,
+    WarpSoftmaxState& state)
+{
+    const std::uint64_t lane_col_offset = static_cast<std::uint64_t>(ctx.lane) * bf16_per_uint4;
+    float key_vals[bf16_per_uint4];
+    unpack_uint4_bf16(&ctx.key_pages[kv_element_offset + lane_col_offset], key_vals);
 
-    const float next_max = fmaxf(state.running_max, score);
-    const float rescale = expf(__fsub_rn(state.running_max, next_max));
+    float partial_dot = 0.0F;
+#pragma unroll
+    for (std::uint32_t elem = 0U; elem < bf16_per_uint4; ++elem) {
+        partial_dot = __fmaf_rn(query_regs[elem], key_vals[elem], partial_dot);
+    }
+
+    const float score = __fmul_rn(mist::warp_sum(partial_dot), ctx.attention_scale);
+    const float next_max = fmaxf(state.running_max_score, score);
+    const float rescale = state.running_exp_sum == 0.0F ? 0.0F : expf(__fsub_rn(state.running_max_score, next_max));
     const float weight = expf(__fsub_rn(score, next_max));
-    const float value_element = ctx.col < ctx.head_dim ? mist::widened(ctx.value_pages[cell_base + ctx.col]) : 0.0F;
 
-    state.running_sum = __fmaf_rn(state.running_sum, rescale, weight);
-    state.weighted_value = __fmaf_rn(state.weighted_value, rescale, __fmul_rn(weight, value_element));
-    state.running_max = next_max;
+    float value_vals[bf16_per_uint4];
+    unpack_uint4_bf16(&ctx.value_pages[kv_element_offset + lane_col_offset], value_vals);
+
+    state.running_exp_sum = __fmaf_rn(state.running_exp_sum, rescale, weight);
+#pragma unroll
+    for (std::uint32_t elem = 0U; elem < bf16_per_uint4; ++elem) {
+        state.weighted_values[elem] =
+            __fmaf_rn(state.weighted_values[elem], rescale, __fmul_rn(weight, value_vals[elem]));
+    }
+    state.running_max_score = next_max;
+}
+
+__device__ inline void attend_kv_token_general(
+    const WarpAttendContext& ctx,
+    const float (&query_regs)[max_elements_per_lane],
+    const std::uint64_t kv_element_offset,
+    WarpSoftmaxState& state)
+{
+    float partial_dot = 0.0F;
+
+#pragma unroll
+    for (std::uint32_t elem = 0U; elem < max_elements_per_lane; ++elem) {
+        const std::uint32_t col = ctx.lane + (elem * mist::threads_per_warp);
+        if (col < ctx.head_dim) {
+            partial_dot =
+                __fmaf_rn(query_regs[elem], mist::widened(ctx.key_pages[kv_element_offset + col]), partial_dot);
+        }
+    }
+
+    const float score = __fmul_rn(mist::warp_sum(partial_dot), ctx.attention_scale);
+    const float next_max = fmaxf(state.running_max_score, score);
+    const float rescale = state.running_exp_sum == 0.0F ? 0.0F : expf(__fsub_rn(state.running_max_score, next_max));
+    const float weight = expf(__fsub_rn(score, next_max));
+
+    state.running_exp_sum = __fmaf_rn(state.running_exp_sum, rescale, weight);
+#pragma unroll
+    for (std::uint32_t elem = 0U; elem < max_elements_per_lane; ++elem) {
+        const std::uint32_t col = ctx.lane + (elem * mist::threads_per_warp);
+        if (col < ctx.head_dim) {
+            const float value_element = mist::widened(ctx.value_pages[kv_element_offset + col]);
+            state.weighted_values[elem] =
+                __fmaf_rn(state.weighted_values[elem], rescale, __fmul_rn(weight, value_element));
+        }
+    }
+    state.running_max_score = next_max;
+}
+
+__device__ inline void accumulate_warp_attention_vectorized(
+    const WarpAttendContext& ctx,
+    const HeadIoRows& rows,
+    WarpMergeScratch& scratch)
+{
+    const std::uint32_t complete_groups = (ctx.query_position + 1U) / ctx.compress_ratio;
+    const std::uint32_t tail_start = complete_groups * ctx.compress_ratio;
+    const std::uint32_t tail_count = tail_start <= ctx.query_position ? (ctx.query_position - tail_start) + 1U : 0U;
+    const std::uint32_t lane_col_base = ctx.lane * bf16_per_uint4;
+
+    float query_regs[bf16_per_uint4];
+    unpack_uint4_bf16(&rows.query_row[lane_col_base], query_regs);
+
+    WarpSoftmaxState state {
+        mist::Maximum::identity<float>(),
+        0.0F,
+        {},
+    };
+    const bool page_aligned_groups = (ctx.tokens_per_page % ctx.compress_ratio) == 0U;
+
+    for (std::uint32_t idx = ctx.warp_id; idx < ctx.selected_group_count; idx += attend_warps_per_block) {
+        const std::uint32_t group_start =
+            ctx.selected_group_indices[ctx.selected_group_indices_offset + idx] * ctx.compress_ratio;
+        if (page_aligned_groups) {
+            const std::uint64_t group_base = kv_token_element_offset(ctx, group_start);
+            for (std::uint32_t offset = 0U; offset < ctx.compress_ratio; ++offset) {
+                attend_kv_token_vectorized(
+                    ctx,
+                    query_regs,
+                    group_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                    state);
+            }
+        } else {
+            for (std::uint32_t offset = 0U; offset < ctx.compress_ratio; ++offset) {
+                attend_kv_token_vectorized(
+                    ctx, query_regs, kv_token_element_offset(ctx, group_start + offset), state);
+            }
+        }
+    }
+
+    if (tail_count > 0U && page_aligned_groups) {
+        const std::uint64_t tail_base = kv_token_element_offset(ctx, tail_start);
+        for (std::uint32_t offset = ctx.warp_id; offset < tail_count; offset += attend_warps_per_block) {
+            attend_kv_token_vectorized(
+                ctx,
+                query_regs,
+                tail_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                state);
+        }
+    } else {
+        for (std::uint32_t offset = ctx.warp_id; offset < tail_count; offset += attend_warps_per_block) {
+            attend_kv_token_vectorized(
+                ctx, query_regs, kv_token_element_offset(ctx, tail_start + offset), state);
+        }
+    }
+
+    if (ctx.lane == 0U) {
+        scratch.max_scores[ctx.warp_id] = state.running_max_score;
+        scratch.exp_sums[ctx.warp_id] = state.running_exp_sum;
+    }
+#pragma unroll
+    for (std::uint32_t elem = 0U; elem < bf16_per_uint4; ++elem) {
+        scratch.weighted_values[ctx.warp_id][lane_col_base + elem] = state.weighted_values[elem];
+    }
+}
+
+__device__ inline void accumulate_warp_attention_general(
+    const WarpAttendContext& ctx,
+    const HeadIoRows& rows,
+    WarpMergeScratch& scratch)
+{
+    const std::uint32_t complete_groups = (ctx.query_position + 1U) / ctx.compress_ratio;
+    const std::uint32_t tail_start = complete_groups * ctx.compress_ratio;
+    const std::uint32_t tail_count = tail_start <= ctx.query_position ? (ctx.query_position - tail_start) + 1U : 0U;
+
+    float query_regs[max_elements_per_lane] {};
+#pragma unroll
+    for (std::uint32_t elem = 0U; elem < max_elements_per_lane; ++elem) {
+        const std::uint32_t col = ctx.lane + (elem * mist::threads_per_warp);
+        if (col < ctx.head_dim) {
+            query_regs[elem] = mist::widened(rows.query_row[col]);
+        }
+    }
+
+    WarpSoftmaxState state {
+        mist::Maximum::identity<float>(),
+        0.0F,
+        {},
+    };
+    const bool page_aligned_groups = (ctx.tokens_per_page % ctx.compress_ratio) == 0U;
+
+    for (std::uint32_t idx = ctx.warp_id; idx < ctx.selected_group_count; idx += attend_warps_per_block) {
+        const std::uint32_t group_start =
+            ctx.selected_group_indices[ctx.selected_group_indices_offset + idx] * ctx.compress_ratio;
+        if (page_aligned_groups) {
+            const std::uint64_t group_base = kv_token_element_offset(ctx, group_start);
+            for (std::uint32_t offset = 0U; offset < ctx.compress_ratio; ++offset) {
+                attend_kv_token_general(
+                    ctx,
+                    query_regs,
+                    group_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                    state);
+            }
+        } else {
+            for (std::uint32_t offset = 0U; offset < ctx.compress_ratio; ++offset) {
+                attend_kv_token_general(
+                    ctx, query_regs, kv_token_element_offset(ctx, group_start + offset), state);
+            }
+        }
+    }
+
+    if (tail_count > 0U && page_aligned_groups) {
+        const std::uint64_t tail_base = kv_token_element_offset(ctx, tail_start);
+        for (std::uint32_t offset = ctx.warp_id; offset < tail_count; offset += attend_warps_per_block) {
+            attend_kv_token_general(
+                ctx,
+                query_regs,
+                tail_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                state);
+        }
+    } else {
+        for (std::uint32_t offset = ctx.warp_id; offset < tail_count; offset += attend_warps_per_block) {
+            attend_kv_token_general(
+                ctx, query_regs, kv_token_element_offset(ctx, tail_start + offset), state);
+        }
+    }
+
+    if (ctx.lane == 0U) {
+        scratch.max_scores[ctx.warp_id] = state.running_max_score;
+        scratch.exp_sums[ctx.warp_id] = state.running_exp_sum;
+    }
+#pragma unroll
+    for (std::uint32_t elem = 0U; elem < max_elements_per_lane; ++elem) {
+        const std::uint32_t col = ctx.lane + (elem * mist::threads_per_warp);
+        if (col < ctx.head_dim) {
+            scratch.weighted_values[ctx.warp_id][col] = state.weighted_values[elem];
+        }
+    }
+}
+
+__device__ inline void merge_warps_gate_and_store(
+    const WarpAttendContext& ctx,
+    const HeadIoRows& rows,
+    const WarpMergeScratch& scratch)
+{
+    const std::uint32_t col = threadIdx.x;
+    if (col >= ctx.head_dim) {
+        return;
+    }
+
+    float global_max = mist::Maximum::identity<float>();
+#pragma unroll
+    for (std::uint32_t warp = 0U; warp < attend_warps_per_block; ++warp) {
+        if (scratch.exp_sums[warp] > 0.0F) {
+            global_max = fmaxf(global_max, scratch.max_scores[warp]);
+        }
+    }
+
+    float total_sum = 0.0F;
+    float total_weighted = 0.0F;
+#pragma unroll
+    for (std::uint32_t warp = 0U; warp < attend_warps_per_block; ++warp) {
+        if (scratch.exp_sums[warp] > 0.0F) {
+            const float scale = expf(__fsub_rn(scratch.max_scores[warp], global_max));
+            total_sum = __fmaf_rn(scratch.exp_sums[warp], scale, total_sum);
+            total_weighted = __fmaf_rn(scratch.weighted_values[warp][col], scale, total_weighted);
+        }
+    }
+
+    const float attended = mist::widened(__float2bfloat16_rn(__fdiv_rn(total_weighted, total_sum)));
+    const float gate_weight = mist::sigmoid(mist::widened(rows.gate_row[col]));
+    rows.output_row[col] = __float2bfloat16_rn(__fmul_rn(attended, gate_weight));
 }
 
 }
 
-extern "C" __global__ void qwen4_qsa_sparse_attend_and_gate(
+extern "C" __global__ void __launch_bounds__(attend_block_threads) qwen4_qsa_sparse_attend_and_gate(
     const mist::QsaPreparedQueries<const __nv_bfloat16> prepared_queries,
     const mist::QsaGateOutput<const __nv_bfloat16> gate_rows,
     const mist::QsaKeyPages<const __nv_bfloat16> key_pages,
@@ -85,7 +349,7 @@ extern "C" __global__ void qwen4_qsa_sparse_attend_and_gate(
     cudaGridDependencySynchronize();
     mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
-    __shared__ mist::BlockReductionScratch<float> warp_sums;
+    __shared__ WarpMergeScratch scratch;
 
     if (head_dim.value == 0U || head_dim.value > mist::qsa_max_head_dim ||
         kv_head_count.value == 0U || query_head_count.value < kv_head_count.value ||
@@ -104,55 +368,38 @@ extern "C" __global__ void qwen4_qsa_sparse_attend_and_gate(
     const auto query_head = static_cast<std::uint32_t>(linear_head % query_head_count.value);
     const std::uint32_t heads_per_kv = query_head_count.value / kv_head_count.value;
     const std::uint32_t kv_head = query_head / heads_per_kv;
-    const std::uint32_t col = threadIdx.x;
     const std::uint64_t q_base = linear_head * head_dim.value;
 
-    const float query_element = col < head_dim.value ? mist::widened(prepared_queries.elements[q_base + col]) : 0.0F;
-    const float attention_scale = __fdiv_rn(1.0F, __fsqrt_rn(static_cast<float>(head_dim.value)));
-    const std::uint32_t position = token_positions.elements[token];
-    const std::uint32_t page_table_offset = token_page_table_offsets.elements[token];
-    const std::uint32_t selected_count = selected_group_counts.elements[token];
-    const std::uint64_t selected_base = token * group_budget.value;
-
-    const AttendKvContext context {
-        query_element,
-        page_table_offset,
+    const WarpAttendContext context {
+        threadIdx.x / mist::threads_per_warp,
+        threadIdx.x % mist::threads_per_warp,
+        token_page_table_offsets.elements[token],
         kv_head,
         kv_head_count.value,
         tokens_per_page.value,
         head_dim.value,
-        attention_scale,
-        col,
+        compress_ratio.value,
+        token_positions.elements[token],
+        selected_group_counts.elements[token],
+        token * group_budget.value,
+        __fdiv_rn(1.0F, __fsqrt_rn(static_cast<float>(head_dim.value))),
         page_tables.elements,
+        selected_group_indices.elements,
         key_pages.elements,
         value_pages.elements,
     };
-    OnlineSoftmaxState state {
-        mist::Maximum::identity<float>(),
-        0.0F,
-        0.0F,
+    const HeadIoRows rows {
+        &prepared_queries.elements[q_base],
+        &gate_rows.elements[q_base],
+        &attention_output.elements[q_base],
     };
 
-    for (std::uint32_t idx = 0U; idx < selected_count; ++idx) {
-        const std::uint32_t group_index = selected_group_indices.elements[selected_base + idx];
-        const std::uint32_t group_start = group_index * compress_ratio.value;
-
-        for (std::uint32_t offset = 0U; offset < compress_ratio.value; ++offset) {
-            attend_one_kv_position(context, group_start + offset, warp_sums, state);
-        }
+    if (head_dim.value == single_uint4_per_lane_head_dim && mist::is_uint4_aligned(rows.query_row) &&
+        mist::is_uint4_aligned(key_pages.elements) && mist::is_uint4_aligned(value_pages.elements)) {
+        accumulate_warp_attention_vectorized(context, rows, scratch);
+    } else {
+        accumulate_warp_attention_general(context, rows, scratch);
     }
-
-    const std::uint32_t complete_groups = (position + 1U) / compress_ratio.value;
-    const std::uint32_t tail_start = complete_groups * compress_ratio.value;
-
-    for (std::uint32_t kv_position = tail_start; kv_position <= position; ++kv_position) {
-        attend_one_kv_position(context, kv_position, warp_sums, state);
-    }
-
-    if (col < head_dim.value) {
-        const float attended = mist::widened(__float2bfloat16_rn(__fdiv_rn(state.weighted_value, state.running_sum)));
-        const float gate_weight = mist::sigmoid(mist::widened(gate_rows.elements[q_base + col]));
-
-        attention_output.elements[q_base + col] = __float2bfloat16_rn(__fmul_rn(attended, gate_weight));
-    }
+    __syncthreads();
+    merge_warps_gate_and_store(context, rows, scratch);
 }

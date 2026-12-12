@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include <cuda_bf16.h>
+#include <vector_types.h>
 
 namespace mist {
 
@@ -31,6 +32,13 @@ __device__ inline float even_bf16_of_pair(const std::uint32_t pair)
 __device__ inline float odd_bf16_of_pair(const std::uint32_t pair)
 {
     return __uint_as_float(pair & odd_bf16_of_pair_mask);
+}
+
+__device__ inline bool is_uint4_aligned(const void* const pointer)
+{
+    std::uintptr_t address = 0U;
+    std::memcpy(&address, static_cast<const void*>(&pointer), sizeof(address));
+    return (address % sizeof(uint4)) == 0U;
 }
 
 }

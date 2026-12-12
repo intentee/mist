@@ -1,19 +1,22 @@
+use std::io;
+
 use hyper::body::Bytes;
+use hyper::http;
 use serde_json::Value;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum MistBenchCommandError {
     #[error("the asynchronous runtime of the benchmark cannot be built")]
-    AsyncRuntimeNotBuilt(#[source] std::io::Error),
+    AsyncRuntimeNotBuilt(#[source] io::Error),
     #[error("a TCP connection to the server cannot be established")]
-    TcpConnectionNotEstablished(#[source] std::io::Error),
+    TcpConnectionNotEstablished(#[source] io::Error),
     #[error("an HTTP connection to the server cannot be established")]
     HttpConnectionNotEstablished(#[source] hyper::Error),
     #[error("the HTTP connection carrying a benchmark request failed")]
     HttpConnectionFailedAfterHandshake(#[source] hyper::Error),
     #[error("a benchmark request cannot be built")]
-    RequestNotBuildable(#[source] hyper::http::Error),
+    RequestNotBuildable(#[source] http::Error),
     #[error("a benchmark request cannot be exchanged with the server")]
     RequestNotExchanged(#[source] hyper::Error),
     #[error("the body of a benchmark response cannot be received")]
@@ -40,5 +43,5 @@ pub enum MistBenchCommandError {
         requested_output_token_count: u32,
     },
     #[error("a benchmark report cannot be written")]
-    ReportNotWritten(#[source] std::io::Error),
+    ReportNotWritten(#[source] io::Error),
 }

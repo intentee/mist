@@ -10,7 +10,7 @@ use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_qwen4_bf16_reference_fixture_builder::bf16_layer_streaming_evaluator::Bf16LayerStreamingEvaluator;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_qwen4_f64_reference::qwen4_reference_model::Qwen4ReferenceModel;
-use mist_qwen4_f64_reference::qwen4_reference_precision::Qwen4ReferencePrecision;
+use mist_qwen4_f64_reference::reference_weight_format::ReferenceWeightFormat;
 use mist_qwen4_fidelity_metrics::fidelity_summary::FidelitySummary;
 use mist_qwen4_fidelity_metrics::full_logit_comparison::FullLogitComparison;
 
@@ -25,7 +25,7 @@ fn streaming_bf16_evaluator_matches_exact_f64_reference() -> Result<(), Box<dyn 
     let reference = Qwen4ReferenceModel::load(
         &synthetic.checkpoint,
         reference_dimensions_of(&dims),
-        Qwen4ReferencePrecision::Bf16,
+        ReferenceWeightFormat::Bf16,
     )?;
 
     let sequences = vec![
@@ -42,7 +42,7 @@ fn streaming_bf16_evaluator_matches_exact_f64_reference() -> Result<(), Box<dyn 
 
     let mut observations = Vec::new();
     for (seq, gpu_row) in sequences.iter().zip(&gpu_logits) {
-        let ref_rows = reference.forward_sequence(seq)?;
+        let ref_rows = reference.forward_sequence_logits(seq)?;
         let ref_last = ref_rows.last().ok_or("missing reference last row")?;
         let gpu_f64: Vec<f64> = gpu_row.iter().map(|&val| f64::from(val)).collect();
         observations.push(FullLogitComparison::compute(ref_last, &gpu_f64)?);

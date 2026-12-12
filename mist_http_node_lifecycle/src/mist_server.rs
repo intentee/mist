@@ -3,6 +3,7 @@ use std::future::IntoFuture;
 use std::io;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use futures_util::TryFutureExt;
 use futures_util::future;
 use tokio::net::TcpListener;
@@ -15,6 +16,9 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::mist_server_error::MistServerError;
+
+const BYTES_PER_SERVED_CONTEXT_TOKEN_BODY_BUDGET: u64 = 128;
+const MINIMUM_HTTP_BODY_LIMIT_BYTES: usize = 2 * 1024 * 1024;
 
 pub struct MistServer<
     TBackend: Backend<Error: Send + Sync + 'static> + Send + Sync + 'static,
@@ -58,6 +62,14 @@ where
             )
         })
         .and_then(|capacity_plan_json| {
+            let max_request_body_bytes = usize::try_from(
+                capacity_plan
+                    .served_context_tokens
+                    .saturating_mul(BYTES_PER_SERVED_CONTEXT_TOKEN_BODY_BUDGET),
+            )
+            .unwrap_or(usize::MAX)
+            .max(MINIMUM_HTTP_BODY_LIMIT_BYTES);
+
             axum::serve(
                 listener,
                 NativeStatusApi {
@@ -65,7 +77,8 @@ where
                     capacity_plan_json,
                 }
                 .into_router()
-                .merge(model_api_router),
+                .merge(model_api_router)
+                .layer(DefaultBodyLimit::max(max_request_body_bytes)),
             )
             .with_graceful_shutdown(shutdown_signal)
             .into_future()

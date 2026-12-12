@@ -5,6 +5,7 @@ use crate::qwen4_f64_reference_error::Qwen4F64ReferenceError;
 use crate::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
 use crate::qwen4_reference_math::Qwen4ReferenceMath;
 use crate::reference_matrix::ReferenceMatrix;
+use crate::reference_tensor_decoder::ReferenceTensorDecoder;
 
 /// Hyper-connection stream-mixing projection weights (`hc_norm`, `input_mix_weight_down`, `input_mix_weight_up`).
 pub struct ReferenceHyperMix {
@@ -23,7 +24,7 @@ impl ReferenceHyperMix {
         let lowrank = dims.hyper_connection_lowrank.get() as usize;
 
         Ok(Self {
-            hc_norm: ReferenceMatrix::decode_bf16_vector(
+            hc_norm: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.hc_norm.weight"),
                 hyper_width,

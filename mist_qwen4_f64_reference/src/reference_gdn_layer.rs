@@ -4,6 +4,7 @@ use crate::qwen4_f64_reference_error::Qwen4F64ReferenceError;
 use crate::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
 use crate::qwen4_reference_math::Qwen4ReferenceMath;
 use crate::reference_matrix::ReferenceMatrix;
+use crate::reference_tensor_decoder::ReferenceTensorDecoder;
 
 /// Exact `f64` reference implementation of a Qwen4 Gated `DeltaNet` (`linear_attention`) layer.
 pub struct ReferenceGdnLayer {
@@ -67,22 +68,22 @@ impl ReferenceGdnLayer {
                 value_heads,
                 hidden,
             )?,
-            conv1d_weight: ReferenceMatrix::decode_bf16_vector(
+            conv1d_weight: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.conv1d.weight"),
                 qkv_width.saturating_mul(conv_kernel),
             )?,
-            a_log: ReferenceMatrix::decode_bf16_vector(
+            a_log: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.A_log"),
                 value_heads,
             )?,
-            dt_bias: ReferenceMatrix::decode_bf16_vector(
+            dt_bias: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.dt_bias"),
                 value_heads,
             )?,
-            norm_weight: ReferenceMatrix::decode_bf16_vector(
+            norm_weight: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.norm.weight"),
                 value_head_dim,
@@ -180,7 +181,7 @@ impl ReferenceGdnLayer {
                 let z_slice = z_row
                     .get(z_start..z_start.saturating_add(value_dim))
                     .unwrap_or(&[]);
-                gated_concat.extend(Qwen4ReferenceMath::rms_norm_gated_sigmoid(
+                gated_concat.extend(Qwen4ReferenceMath::rms_norm_with_sigmoid_gate(
                     &head_out,
                     z_slice,
                     &self.norm_weight,

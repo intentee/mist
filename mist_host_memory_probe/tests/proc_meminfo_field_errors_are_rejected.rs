@@ -15,7 +15,10 @@ fn proc_meminfo_field_errors_are_rejected() {
     ));
     assert!(matches!(
         HostMemoryInfo::parse_proc_meminfo("MemTotal: abc kB\nMemAvailable: 512 kB\n"),
-        Err(HostMemoryProbeError::InvalidFieldValue { field: "MemTotal" })
+        Err(HostMemoryProbeError::InvalidFieldInteger {
+            field: "MemTotal",
+            ..
+        })
     ));
     assert!(matches!(
         HostMemoryInfo::parse_proc_meminfo(

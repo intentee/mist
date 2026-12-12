@@ -9,5 +9,5 @@ pub mod provisioned_checkpoint;
 #[cfg(feature = "cuda")]
 pub mod served_model;
 #[cfg(feature = "cuda")]
-mod served_trials_runner;
+mod served_model_trial_runner;
 mod trial_outcome;

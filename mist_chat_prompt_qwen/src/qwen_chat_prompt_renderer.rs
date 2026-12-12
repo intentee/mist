@@ -224,21 +224,28 @@ impl QwenChatPromptRenderer {
         message_index: usize,
         tool_call_index: usize,
     ) {
-        let location = ChatTextLocation::ToolCall {
+        let name_location = ChatTextLocation::ToolCallFunctionName {
+            message_index,
+            tool_call_index,
+        };
+        let arguments_location = ChatTextLocation::ToolCallFunctionArguments {
             message_index,
             tool_call_index,
         };
         prompt.push_marker(ChatMarker::ToolCallStart);
-        prompt.push_located_text(&format!("\n<function={name}>\n"), location);
+        prompt.push_located_text(&format!("\n<function={name}>\n"), name_location);
 
         for (parameter_name, value) in arguments {
-            prompt.push_located_text(&format!("<parameter={parameter_name}>\n"), location);
+            prompt.push_located_text(
+                &format!("<parameter={parameter_name}>\n"),
+                arguments_location,
+            );
             prompt.push_located_text(
                 &match value {
                     Value::String(text) => text.clone(),
                     other_value => other_value.to_string(),
                 },
-                location,
+                arguments_location,
             );
             prompt.push_fixed_text(QwenFixedText::LineEndAndParameterClosingTagLine.text());
         }

@@ -80,7 +80,7 @@ impl Qwen4ReferenceMath {
     }
 
     #[must_use]
-    pub fn rms_norm_gated_sigmoid(
+    pub fn rms_norm_with_sigmoid_gate(
         input: &[f64],
         gate: &[f64],
         weight: &[f64],

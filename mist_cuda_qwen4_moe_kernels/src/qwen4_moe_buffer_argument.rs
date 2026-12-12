@@ -19,10 +19,11 @@ pub enum Qwen4MoeBufferArgument {
     Bf16ExpertTokenInputRows,
     Bf16ExpertWeights,
     RouteRouterLogits,
-    RouteSharedExpertGateLogits,
     RouteSharedExpertGateScales,
+    RouteSharedExpertGateWeight,
     RouteTokenExpertRoutingWeights,
     RouteTokenExperts,
+    RouteTokenInputRows,
 }
 
 impl Display for Qwen4MoeBufferArgument {
@@ -44,12 +45,13 @@ impl Display for Qwen4MoeBufferArgument {
             Self::Bf16ExpertTokenInputRows => "qwen4_bf16_expert.token_input_rows",
             Self::Bf16ExpertWeights => "qwen4_bf16_expert.expert_weights",
             Self::RouteRouterLogits => "qwen4_route_tokens.router_logits",
-            Self::RouteSharedExpertGateLogits => "qwen4_route_tokens.shared_expert_gate_logits",
             Self::RouteSharedExpertGateScales => "qwen4_route_tokens.shared_expert_gate_scales",
+            Self::RouteSharedExpertGateWeight => "qwen4_route_tokens.shared_expert_gate_weight",
             Self::RouteTokenExpertRoutingWeights => {
                 "qwen4_route_tokens.token_expert_routing_weights"
             }
             Self::RouteTokenExperts => "qwen4_route_tokens.token_experts",
+            Self::RouteTokenInputRows => "qwen4_route_tokens.token_input_rows",
         })
     }
 }

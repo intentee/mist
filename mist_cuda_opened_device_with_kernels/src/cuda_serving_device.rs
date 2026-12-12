@@ -28,7 +28,7 @@ impl<'devices> CudaServingDevice<'devices> {
             .map_err(CudaServingDeviceError::DeviceNotOpenable)
             .and_then(|device| {
                 device_release_verified_after_failure(
-                    Self::of_opened_device(device, supported_devices),
+                    || Self::of_opened_device(device, supported_devices),
                     CudaServingDeviceError::DeviceReleaseNotVerified,
                 )
             })

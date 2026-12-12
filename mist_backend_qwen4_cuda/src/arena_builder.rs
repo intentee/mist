@@ -73,20 +73,21 @@ impl ArenaBuilder {
 #[cfg(test)]
 mod tests {
     use crate::arena_builder::ArenaBuilder;
+    use crate::arena_slice_plan::ArenaSlicePlan;
     use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
     #[test]
     fn arena_builder_latches_overflow_in_reserve_and_reserve_elements() {
         let mut first = ArenaBuilder::default();
-        let _ = first.reserve(1);
-        let _ = first.reserve(usize::MAX);
+        let _: ArenaSlicePlan = first.reserve(1);
+        let _: ArenaSlicePlan = first.reserve(usize::MAX);
         assert!(matches!(
             first.total_bytes(),
             Err(Qwen4CudaBackendError::ByteSizeOverflow)
         ));
 
         let mut second = ArenaBuilder::default();
-        let _ = second.reserve_elements(&[u32::MAX, u32::MAX], usize::MAX);
+        let _: ArenaSlicePlan = second.reserve_elements(&[u32::MAX, u32::MAX], usize::MAX);
         assert!(matches!(
             second.total_bytes(),
             Err(Qwen4CudaBackendError::ByteSizeOverflow)

@@ -49,11 +49,11 @@ mod tests {
             byte_count: 256,
         };
         let mut carver = ArenaCarver::new(&arena);
-        let _ = carver.carve(ArenaSlicePlan {
+        let _: CudaDeviceRegion = carver.carve(ArenaSlicePlan {
             byte_offset: 128,
             byte_count: 512,
         });
-        let _ = carver.carve(ArenaSlicePlan {
+        let _: CudaDeviceRegion = carver.carve(ArenaSlicePlan {
             byte_offset: 512,
             byte_count: 16,
         });

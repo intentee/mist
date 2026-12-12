@@ -1,4 +1,8 @@
+use std::future::Future;
 use std::num::NonZeroUsize;
+use std::pin::pin;
+use std::task::Context;
+use std::task::Waker;
 
 use mist_engine_thread_tests::greedy_generation_request::greedy_generation_request;
 use mist_engine_thread_tests::tiny_engine_thread::tiny_engine_thread;
@@ -7,6 +11,19 @@ use mist_engine_thread_tests::tiny_engine_thread::tiny_engine_thread;
 async fn dropped_generation_receiver_cancels_in_flight_generation() {
     let engine_thread = tiny_engine_thread().unwrap();
     let engine_client = engine_thread.client();
+    {
+        let mut cancelled_before_dequeue = pin!(engine_client.submit_generation(
+            greedy_generation_request(vec![1], NonZeroUsize::new(3).unwrap())
+        ));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(
+            cancelled_before_dequeue
+                .as_mut()
+                .poll(&mut context)
+                .is_pending()
+        );
+    }
+
     let first = engine_client
         .submit_generation(greedy_generation_request(
             vec![1],

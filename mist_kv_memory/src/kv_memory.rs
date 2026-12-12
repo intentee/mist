@@ -93,16 +93,39 @@ impl KvMemory {
 
     /// # Errors
     ///
-    /// Returns [`KvMemoryError::SequencePagesNotReleased`] when the prefix cache cannot release a referenced page.
+    /// Returns [`KvMemoryError::SequencePagesNotReleased`] when the prefix cache cannot release a referenced page or resume snapshot retain.
     pub fn release(
         &mut self,
         reservation: SequenceReservation,
         referenced_node_path: &[PrefixNodeId],
+        retained_resume_snapshot_node: Option<PrefixNodeId>,
+    ) -> Result<(), KvMemoryError> {
+        let snapshot_release = retained_resume_snapshot_node.map_or(Ok(()), |node_id| {
+            self.prefix_cache
+                .release_snapshot(node_id)
+                .map_err(KvMemoryError::SequencePagesNotReleased)
+        });
+        let path_release = self
+            .prefix_cache
+            .release(referenced_node_path)
+            .map_err(KvMemoryError::SequencePagesNotReleased);
+
+        self.reservations.release_sequence(reservation);
+        snapshot_release.and(path_release)
+    }
+
+    /// Releases the resume-snapshot retain held by an admitted sequence once its first step has copied the snapshot into its active slot.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KvMemoryError::SequencePagesNotReleased`] when the prefix cache cannot release the snapshot retain.
+    pub fn release_resume_snapshot_retain(
+        &mut self,
+        node_id: PrefixNodeId,
     ) -> Result<(), KvMemoryError> {
         self.prefix_cache
-            .release(referenced_node_path)
+            .release_snapshot(node_id)
             .map_err(KvMemoryError::SequencePagesNotReleased)
-            .map(|()| self.reservations.release_sequence(reservation))
     }
 
     /// # Errors
@@ -129,6 +152,11 @@ impl KvMemory {
                         other_outcome => Ok(other_outcome),
                     })
             })
+    }
+
+    /// Returns uncommitted snapshot storage pages or slots back to the reservation pool.
+    pub fn return_uncommitted_snapshot_storage(&mut self, snapshot_pages: Vec<u32>) {
+        self.release_snapshot_storage(snapshot_pages);
     }
 
     /// Allocates one KV page on demand, reclaiming evictable cache entries if needed.
@@ -249,13 +277,39 @@ impl KvMemory {
         }
     }
 
+    fn release_unreserved_prefix(
+        &mut self,
+        node_path: &[PrefixNodeId],
+        retained_resume_snapshot_node: Option<PrefixNodeId>,
+    ) -> Result<(), KvMemoryError> {
+        let snapshot_release = retained_resume_snapshot_node.map_or(Ok(()), |node_id| {
+            self.prefix_cache
+                .release_snapshot(node_id)
+                .map_err(KvMemoryError::ResumablePrefixNotReleased)
+        });
+        let path_release = self
+            .prefix_cache
+            .release(node_path)
+            .map_err(KvMemoryError::ResumablePrefixNotReleased);
+
+        snapshot_release.and(path_release)
+    }
+
     fn try_reserve_with_prefix(
         &mut self,
         resumable_prefix: ResumablePrefix,
         demand: KvPageDemand,
     ) -> Result<SequenceMemoryReservationOutcome, KvMemoryError> {
+        let retained_resume_snapshot_node = (resumable_prefix.token_count > 0)
+            .then(|| resumable_prefix.node_path.last().copied())
+            .flatten();
+
         self.prefix_cache
             .retain(&resumable_prefix.node_path)
+            .and_then(|()| {
+                retained_resume_snapshot_node
+                    .map_or(Ok(()), |node_id| self.prefix_cache.retain_snapshot(node_id))
+            })
             .map_err(KvMemoryError::ResumablePrefixNotRetained)
             .and_then(|()| {
                 let net_demand =
@@ -284,17 +338,19 @@ impl KvMemory {
                         required,
                         unreserved,
                     } => self
-                        .prefix_cache
-                        .release(&resumable_prefix.node_path)
-                        .map_err(KvMemoryError::ResumablePrefixNotReleased)
+                        .release_unreserved_prefix(
+                            &resumable_prefix.node_path,
+                            retained_resume_snapshot_node,
+                        )
                         .map(|()| SequenceMemoryReservationOutcome::NotEnoughKvPages {
                             required,
                             available: unreserved.saturating_add(evictable_total_page_count),
                         }),
                     SequenceReservationOutcome::NoUnreservedSequenceSlot => self
-                        .prefix_cache
-                        .release(&resumable_prefix.node_path)
-                        .map_err(KvMemoryError::ResumablePrefixNotReleased)
+                        .release_unreserved_prefix(
+                            &resumable_prefix.node_path,
+                            retained_resume_snapshot_node,
+                        )
                         .map(|()| SequenceMemoryReservationOutcome::NoUnreservedSequenceSlot),
                 })
             })
@@ -423,6 +479,7 @@ mod tests {
                     private_snapshot_kv_pages: Vec::new(),
                 },
                 &[node_id],
+                None,
             )
             .unwrap();
 
@@ -512,10 +569,12 @@ mod tests {
                     private_snapshot_kv_pages: Vec::new(),
                 },
                 &[node_one],
+                None,
             )
             .unwrap();
 
         let second = admitted(memory.reserve_sequence(&[1, 2, 3, 4], demand_four).unwrap());
+        memory.release_resume_snapshot_retain(node_one).unwrap();
         let node_two = cached_node(
             memory
                 .cache_filled_kv_page(
@@ -536,6 +595,7 @@ mod tests {
                     private_snapshot_kv_pages: Vec::new(),
                 },
                 &[node_one, node_two],
+                None,
             )
             .unwrap();
 
@@ -614,6 +674,7 @@ mod tests {
                     private_snapshot_kv_pages: Vec::new(),
                 },
                 &[node_one],
+                None,
             )
             .unwrap();
 
@@ -653,5 +714,89 @@ mod tests {
             snapshot_pages(memory.try_reserve_state_snapshot_storage().unwrap()),
             second_pages
         );
+    }
+
+    #[test]
+    fn dual_pool_reclaims_superseded_snapshot_while_sequence_stays_retained_unless_resume_pinned() {
+        let mut memory = dual_pool_kv_memory(4, 2);
+        let first = admitted(
+            memory
+                .reserve_sequence(&[1, 2, 3, 4, 5, 6], dual_pool_demand(4, 2, 6))
+                .unwrap(),
+        );
+        let page_zero = *first.reservation.kv_pages.first().unwrap();
+        let page_one = *first.reservation.kv_pages.get(1).unwrap();
+        let page_two = *first.reservation.kv_pages.get(2).unwrap();
+
+        let node_one = cached_node(
+            memory
+                .cache_filled_kv_page(PrefixParent::Root, vec![1, 2], page_zero)
+                .unwrap(),
+        );
+        let slot_zero = snapshot_pages(memory.try_reserve_state_snapshot_storage().unwrap());
+        memory.cache_state_snapshot(node_one, slot_zero).unwrap();
+
+        let resuming = admitted(
+            memory
+                .reserve_sequence(&[1, 2, 9], dual_pool_demand(4, 2, 2))
+                .unwrap(),
+        );
+        assert_eq!(resuming.resumable_prefix.node_path, vec![node_one]);
+
+        let node_two = cached_node(
+            memory
+                .cache_filled_kv_page(
+                    PrefixParent::Node { node_id: node_one },
+                    vec![3, 4],
+                    page_one,
+                )
+                .unwrap(),
+        );
+        let slot_one = snapshot_pages(memory.try_reserve_state_snapshot_storage().unwrap());
+        memory.cache_state_snapshot(node_two, slot_one).unwrap();
+
+        assert!(matches!(
+            memory.try_reserve_state_snapshot_storage().unwrap(),
+            KvPagesReservationOutcome::NotEnoughUnreservedKvPages { .. }
+        ));
+
+        memory.release_resume_snapshot_retain(node_one).unwrap();
+        let recycled_slot = snapshot_pages(memory.try_reserve_state_snapshot_storage().unwrap());
+        assert_eq!(recycled_slot, vec![0]);
+        memory.return_uncommitted_snapshot_storage(recycled_slot);
+        let recycled_slot = snapshot_pages(memory.try_reserve_state_snapshot_storage().unwrap());
+        assert_eq!(recycled_slot, vec![0]);
+
+        let node_three = cached_node(
+            memory
+                .cache_filled_kv_page(
+                    PrefixParent::Node { node_id: node_two },
+                    vec![5, 6],
+                    page_two,
+                )
+                .unwrap(),
+        );
+        memory
+            .cache_state_snapshot(node_three, recycled_slot)
+            .unwrap();
+        memory
+            .release(
+                resuming.reservation,
+                &resuming.resumable_prefix.node_path,
+                None,
+            )
+            .unwrap();
+        memory
+            .release(
+                SequenceReservation {
+                    sequence_slot: first.reservation.sequence_slot,
+                    kv_pages: Vec::new(),
+                    recurrent_state_pages: Vec::new(),
+                    private_snapshot_kv_pages: Vec::new(),
+                },
+                &[node_one, node_two, node_three],
+                None,
+            )
+            .unwrap();
     }
 }

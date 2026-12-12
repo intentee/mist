@@ -21,6 +21,12 @@ use crate::bf16_reference_fixture_error::Bf16ReferenceFixtureError;
 
 const ARENA_ALIGNMENT: usize = 256;
 
+struct CarvedLayerArenas {
+    weights: LayerWeightRegions,
+    state: SequenceStateRegions,
+    ws: WorkspaceRegions,
+}
+
 #[derive(Clone, Copy)]
 struct PackedSlice {
     offset: usize,
@@ -344,8 +350,8 @@ impl PlannedStateAndMetadata {
         &self,
         arena: &CudaDeviceRegion,
         kv_page_count: NonZeroU32,
-    ) -> Result<StateRegions, Bf16ReferenceFixtureError> {
-        Ok(StateRegions {
+    ) -> Result<SequenceStateRegions, Bf16ReferenceFixtureError> {
+        Ok(SequenceStateRegions {
             token_ids: ArenaPacker::carve(arena, self.token_ids)?,
             token_positions: ArenaPacker::carve(arena, self.token_positions)?,
             token_page_table_offsets: ArenaPacker::carve(arena, self.token_page_table_offsets)?,
@@ -391,10 +397,7 @@ struct PlannedWorkspace {
     embedded_rows: PackedSlice,
     hyper_states: PackedSlice,
     hyper_normed: PackedSlice,
-    ws_hc_down: PackedSlice,
     ws_hc_silu: PackedSlice,
-    ws_hc_up: PackedSlice,
-    ws_hc_inject_logits: PackedSlice,
     block_input: PackedSlice,
     block_output: PackedSlice,
     ple_embeddings: PackedSlice,
@@ -429,10 +432,9 @@ struct PlannedWorkspace {
     qsa_selected_indices: PackedSlice,
     qsa_attn_out: PackedSlice,
     ws_moe_router_logits: PackedSlice,
-    ws_moe_shared_gate_logits: PackedSlice,
     ws_moe_token_experts: PackedSlice,
     ws_moe_routing_weights: PackedSlice,
-    ws_moe_shared_gate_weights: PackedSlice,
+    ws_moe_shared_gate_scales: PackedSlice,
     ws_moe_grouped_row_token_indices: PackedSlice,
     ws_moe_assignment_grouped_row_indices: PackedSlice,
     ws_moe_tile_experts: PackedSlice,
@@ -462,7 +464,6 @@ impl PlannedWorkspace {
         let vocab = dims.vocabulary_size.get();
         let hc_w = dims.hyper_width();
         let hc_low = dims.hyper_connection_low_rank.get();
-        let hc_streams = dims.hyper_connection_stream_count.get();
         let gdn_qkv_w = dims.gdn_qkv_width();
         let gdn_val_w = dims.gdn_value_width();
         let gdn_key_w = dims.gdn_key_width();
@@ -490,10 +491,7 @@ impl PlannedWorkspace {
             embedded_rows: packer.reserve(&[tokens, hidden], 2),
             hyper_states: packer.reserve(&[tokens, hc_w], 2),
             hyper_normed: packer.reserve(&[tokens, hc_w], 2),
-            ws_hc_down: packer.reserve(&[tokens, hc_low], 2),
             ws_hc_silu: packer.reserve(&[tokens, hc_low], 2),
-            ws_hc_up: packer.reserve(&[tokens, hc_w], 2),
-            ws_hc_inject_logits: packer.reserve(&[tokens, hc_streams], 2),
             block_input: packer.reserve(&[tokens, hidden], 2),
             block_output: packer.reserve(&[tokens, hidden], 2),
             ple_embeddings: packer.reserve(&[tokens, dims.ple_embedding_dim.get()], 2),
@@ -529,10 +527,9 @@ impl PlannedWorkspace {
             qsa_selected_indices: packer.reserve(&[tokens, qsa_budget], 4),
             qsa_attn_out: packer.reserve(&[tokens, qsa_q_w], 2),
             ws_moe_router_logits: packer.reserve(&[tokens, experts], 4),
-            ws_moe_shared_gate_logits: packer.reserve(&[tokens], 4),
             ws_moe_token_experts: packer.reserve(&[assignments], 4),
             ws_moe_routing_weights: packer.reserve(&[assignments], 4),
-            ws_moe_shared_gate_weights: packer.reserve(&[tokens], 4),
+            ws_moe_shared_gate_scales: packer.reserve(&[tokens], 4),
             ws_moe_grouped_row_token_indices: packer.reserve(&[assignments], 4),
             ws_moe_assignment_grouped_row_indices: packer.reserve(&[assignments], 4),
             ws_moe_tile_experts: packer.reserve(&[max_tiles], 4),
@@ -561,10 +558,7 @@ impl PlannedWorkspace {
             embedded_rows: ArenaPacker::carve(arena, self.embedded_rows)?,
             hyper_states: ArenaPacker::carve(arena, self.hyper_states)?,
             hyper_normed: ArenaPacker::carve(arena, self.hyper_normed)?,
-            ws_hc_down: ArenaPacker::carve(arena, self.ws_hc_down)?,
             ws_hc_silu: ArenaPacker::carve(arena, self.ws_hc_silu)?,
-            ws_hc_up: ArenaPacker::carve(arena, self.ws_hc_up)?,
-            ws_hc_inject_logits: ArenaPacker::carve(arena, self.ws_hc_inject_logits)?,
             block_input: ArenaPacker::carve(arena, self.block_input)?,
             block_output: ArenaPacker::carve(arena, self.block_output)?,
             ple_embeddings: ArenaPacker::carve(arena, self.ple_embeddings)?,
@@ -602,10 +596,9 @@ impl PlannedWorkspace {
             qsa_selected_indices: ArenaPacker::carve(arena, self.qsa_selected_indices)?,
             qsa_attn_out: ArenaPacker::carve(arena, self.qsa_attn_out)?,
             ws_moe_router_logits: ArenaPacker::carve(arena, self.ws_moe_router_logits)?,
-            ws_moe_shared_gate_logits: ArenaPacker::carve(arena, self.ws_moe_shared_gate_logits)?,
             ws_moe_token_experts: ArenaPacker::carve(arena, self.ws_moe_token_experts)?,
             ws_moe_routing_weights: ArenaPacker::carve(arena, self.ws_moe_routing_weights)?,
-            ws_moe_shared_gate_weights: ArenaPacker::carve(arena, self.ws_moe_shared_gate_weights)?,
+            ws_moe_shared_gate_scales: ArenaPacker::carve(arena, self.ws_moe_shared_gate_scales)?,
             ws_moe_grouped_row_token_indices: ArenaPacker::carve(
                 arena,
                 self.ws_moe_grouped_row_token_indices,
@@ -674,7 +667,7 @@ pub struct LayerWeightRegions {
     pub moe_experts_down_proj: CudaDeviceRegion,
 }
 
-pub struct StateRegions {
+pub struct SequenceStateRegions {
     pub token_ids: CudaDeviceRegion,
     pub token_positions: CudaDeviceRegion,
     pub token_page_table_offsets: CudaDeviceRegion,
@@ -706,10 +699,7 @@ pub struct WorkspaceRegions {
     pub embedded_rows: CudaDeviceRegion,
     pub hyper_states: CudaDeviceRegion,
     pub hyper_normed: CudaDeviceRegion,
-    pub ws_hc_down: CudaDeviceRegion,
     pub ws_hc_silu: CudaDeviceRegion,
-    pub ws_hc_up: CudaDeviceRegion,
-    pub ws_hc_inject_logits: CudaDeviceRegion,
     pub block_input: CudaDeviceRegion,
     pub block_output: CudaDeviceRegion,
     pub ple_embeddings: CudaDeviceRegion,
@@ -744,10 +734,9 @@ pub struct WorkspaceRegions {
     pub qsa_selected_indices: CudaDeviceRegion,
     pub qsa_attn_out: CudaDeviceRegion,
     pub ws_moe_router_logits: CudaDeviceRegion,
-    pub ws_moe_shared_gate_logits: CudaDeviceRegion,
     pub ws_moe_token_experts: CudaDeviceRegion,
     pub ws_moe_routing_weights: CudaDeviceRegion,
-    pub ws_moe_shared_gate_weights: CudaDeviceRegion,
+    pub ws_moe_shared_gate_scales: CudaDeviceRegion,
     pub ws_moe_grouped_row_token_indices: CudaDeviceRegion,
     pub ws_moe_assignment_grouped_row_indices: CudaDeviceRegion,
     pub ws_moe_tile_experts: CudaDeviceRegion,
@@ -769,7 +758,7 @@ pub struct WorkspaceRegions {
 pub struct StreamingLayerArenas {
     allocation: CudaDeviceAllocation,
     pub weights: LayerWeightRegions,
-    pub state: StateRegions,
+    pub state: SequenceStateRegions,
     pub ws: WorkspaceRegions,
 }
 
@@ -798,28 +787,26 @@ impl StreamingLayerArenas {
         let allocation = device
             .allocate_memory(packer.cursor)
             .map_err(Bf16ReferenceFixtureError::CudaDriver)?;
-        let arenas = Self::carve_all(allocation, kv_page_count, &weights, &state, &ws)?;
-        arenas.initialize_static_tables(device, dims, sequence_count.get(), &state)?;
+        let arenas = match Self::carve_all(&allocation.region, kv_page_count, &weights, &state, &ws)
+        {
+            Ok(CarvedLayerArenas { weights, state, ws }) => Self {
+                allocation,
+                weights,
+                state,
+                ws,
+            },
+            Err(error) => {
+                let _: Result<(), _> = device.free_memory(allocation);
+                return Err(error);
+            }
+        };
+        if let Err(error) =
+            arenas.initialize_static_tables(device, dims, sequence_count.get(), &state)
+        {
+            let _: Result<(), _> = arenas.free(device);
+            return Err(error);
+        }
         Ok(arenas)
-    }
-
-    fn carve_all(
-        allocation: CudaDeviceAllocation,
-        kv_page_count: NonZeroU32,
-        weights: &PlannedLayerWeights,
-        state: &PlannedStateAndMetadata,
-        ws: &PlannedWorkspace,
-    ) -> Result<Self, Bf16ReferenceFixtureError> {
-        let arena_region = &allocation.region;
-        let weights = weights.carve(arena_region)?;
-        let state = state.carve(arena_region, kv_page_count)?;
-        let ws = ws.carve(arena_region)?;
-        Ok(Self {
-            allocation,
-            weights,
-            state,
-            ws,
-        })
     }
 
     pub fn free(self, device: &CudaDevice) -> Result<(), Bf16ReferenceFixtureError> {
@@ -877,24 +864,6 @@ impl StreamingLayerArenas {
                 .to_le_bytes()
             })
             .collect();
-        device
-            .copy_to_device(region, 0, &bytes)
-            .map_err(Bf16ReferenceFixtureError::CudaDriver)
-    }
-
-    pub fn upload_raw_tensor(
-        device: &CudaDevice,
-        checkpoint: &ValidatedSafetensorsCheckpoint,
-        name: &str,
-        region: &CudaDeviceRegion,
-    ) -> Result<(), Bf16ReferenceFixtureError> {
-        let bytes = checkpoint
-            .tensor(name)
-            .and_then(LocatedTensor::read_bytes)
-            .map_err(|source| Bf16ReferenceFixtureError::CheckpointTensor {
-                name: name.to_owned(),
-                source: Box::new(source),
-            })?;
         device
             .copy_to_device(region, 0, &bytes)
             .map_err(Bf16ReferenceFixtureError::CudaDriver)
@@ -1006,6 +975,24 @@ impl StreamingLayerArenas {
             .map_err(Bf16ReferenceFixtureError::CudaDriver)
     }
 
+    pub fn upload_tensor_bytes(
+        device: &CudaDevice,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
+        name: &str,
+        region: &CudaDeviceRegion,
+    ) -> Result<(), Bf16ReferenceFixtureError> {
+        let bytes = checkpoint
+            .tensor(name)
+            .and_then(LocatedTensor::read_bytes)
+            .map_err(|source| Bf16ReferenceFixtureError::CheckpointTensor {
+                name: name.to_owned(),
+                source: Box::new(source),
+            })?;
+        device
+            .copy_to_device(region, 0, &bytes)
+            .map_err(Bf16ReferenceFixtureError::CudaDriver)
+    }
+
     pub fn upload_u32_slice(
         device: &CudaDevice,
         region: &CudaDeviceRegion,
@@ -1015,6 +1002,19 @@ impl StreamingLayerArenas {
         device
             .copy_to_device(region, 0, &bytes)
             .map_err(Bf16ReferenceFixtureError::CudaDriver)
+    }
+
+    fn carve_all(
+        arena_region: &CudaDeviceRegion,
+        kv_page_count: NonZeroU32,
+        weights: &PlannedLayerWeights,
+        state: &PlannedStateAndMetadata,
+        ws: &PlannedWorkspace,
+    ) -> Result<CarvedLayerArenas, Bf16ReferenceFixtureError> {
+        let weights = weights.carve(arena_region)?;
+        let state = state.carve(arena_region, kv_page_count)?;
+        let ws = ws.carve(arena_region)?;
+        Ok(CarvedLayerArenas { weights, state, ws })
     }
 
     fn initialize_static_tables(

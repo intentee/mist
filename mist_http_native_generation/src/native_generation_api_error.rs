@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -46,7 +48,7 @@ impl<TBackend, TCompilerError, TConstraintError> IntoResponse
     for NativeGenerationApiError<TBackend, TCompilerError, TConstraintError>
 where
     TBackend: Backend<Error: 'static>,
-    Self: std::error::Error + 'static,
+    Self: Error + 'static,
 {
     fn into_response(self) -> Response {
         NativeErrorResponse {

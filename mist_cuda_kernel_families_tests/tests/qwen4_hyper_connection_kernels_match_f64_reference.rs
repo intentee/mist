@@ -10,11 +10,13 @@ use mist_cuda_kernel_families_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernel_families_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_qwen4_hyper_connection_kernels::expand_hyper_streams::ExpandHyperStreams;
 use mist_cuda_qwen4_hyper_connection_kernels::grouped_zero_centered_rms_norm_rows::GroupedZeroCenteredRmsNormRows;
+use mist_cuda_qwen4_hyper_connection_kernels::hyper_mix_down_silu::HyperMixDownSilu;
 use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_inject::HyperStreamInject;
 use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_mix::HyperStreamMix;
+use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_mix_from_logits::HyperStreamMixFromLogits;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels::Qwen4HyperConnectionKernels;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_launch::Qwen4HyperConnectionLaunch;
-use mist_cuda_qwen4_hyper_connection_kernels::scale_then_silu_rows::ScaleThenSiluRows;
+use mist_cuda_qwen4_hyper_connection_kernels::scale_silu_rows::ScaleSiluRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_f64_vector_math::sigmoid::sigmoid;
@@ -172,9 +174,118 @@ fn assert_max_diff_below(actual: &[f64], expected: &[f64], bound: f64) {
     assert!(diff < bound, "max_diff={diff}, bound={bound}");
 }
 
+fn reference_matmul_row_major(
+    input: &[f64],
+    weight: &[f64],
+    rows: usize,
+    in_cols: usize,
+    out_cols: usize,
+) -> Vec<f64> {
+    let mut output = Vec::with_capacity(rows.saturating_mul(out_cols));
+    for row in 0..rows {
+        let row_slice = input
+            .get(row.saturating_mul(in_cols)..row.saturating_add(1).saturating_mul(in_cols))
+            .unwrap_or(&[]);
+        for out_col in 0..out_cols {
+            let weight_slice = weight
+                .get(
+                    out_col.saturating_mul(in_cols)
+                        ..out_col.saturating_add(1).saturating_mul(in_cols),
+                )
+                .unwrap_or(&[]);
+            let dot = row_slice
+                .iter()
+                .zip(weight_slice.iter())
+                .map(|(&lhs, &rhs)| lhs * rhs)
+                .sum::<f64>();
+            output.push(dot);
+        }
+    }
+    output
+}
+
+fn build_hc_test_inputs() -> HcTestInputs {
+    let seq = |len: u16, modulo: u16, bias: f32, scale: f32| -> Vec<f32> {
+        (0_u16..len)
+            .map(|index| (f32::from(index.checked_rem(modulo).unwrap_or(0)) - bias) * scale)
+            .collect()
+    };
+    HcTestInputs {
+        normed: seq(64, 5, 2.0, 0.25),
+        mix_down_weight: seq(128, 9, 4.0, 0.12),
+        mix_up_weight: seq(128, 7, 3.0, 0.15),
+        inject_weight: seq(128, 11, 5.0, 0.08),
+    }
+}
+
+fn assert_hc_outputs_match_reference(
+    HcTestInputs {
+        normed,
+        mix_down_weight,
+        mix_up_weight,
+        inject_weight,
+    }: &HcTestInputs,
+    silu_actual: &[f64],
+    mixed_actual: &[f64],
+    hyper_out_actual: &[f64],
+) {
+    let normed_rounded = Bf16Rounding::rounded_values(normed).unwrap_or_default();
+    let down_expected = reference_matmul_row_major(
+        &normed_rounded,
+        &Bf16Rounding::rounded_values(mix_down_weight).unwrap_or_default(),
+        2,
+        32,
+        4,
+    );
+    let silu_expected: Vec<f64> = down_expected
+        .iter()
+        .map(|&value| (value * 0.25_f64) * sigmoid(value * 0.25_f64))
+        .collect();
+    assert_max_diff_below(silu_actual, &silu_expected, 2e-2_f64);
+
+    let mix_logits_expected = reference_matmul_row_major(
+        silu_actual,
+        &Bf16Rounding::rounded_values(mix_up_weight).unwrap_or_default(),
+        2,
+        4,
+        32,
+    );
+    assert_max_diff_below(
+        mixed_actual,
+        &reference_hyper_mix(&mix_logits_expected, &normed_rounded, 2, 4, 8),
+        2e-2_f64,
+    );
+    let inject_logits_expected = reference_matmul_row_major(
+        &normed_rounded,
+        &Bf16Rounding::rounded_values(inject_weight).unwrap_or_default(),
+        2,
+        32,
+        4,
+    );
+    assert_max_diff_below(
+        hyper_out_actual,
+        &reference_hyper_inject(
+            &normed_rounded,
+            mixed_actual,
+            &inject_logits_expected,
+            2,
+            4,
+            8,
+        ),
+        2e-2_f64,
+    );
+}
+
 struct ExpandAndNormOutput {
     expanded: Vec<f64>,
     normed: Vec<f64>,
+}
+
+struct HcTestInputs {
+    normed: Vec<f32>,
+    mix_down_weight: Vec<f32>,
+    mix_up_weight: Vec<f32>,
+    inject_weight: Vec<f32>,
 }
 
 #[test]
@@ -246,58 +357,50 @@ fn expand_and_grouped_rms_norm_match_f64_reference_with_batch_invariance() {
 }
 
 #[test]
-fn scale_silu_stream_mix_and_stream_inject_match_f64_reference() {
+fn mix_down_silu_stream_mix_and_stream_inject_match_f64_reference() {
     let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
     let device = kernels.device();
     let stream = CudaStream::new(device).unwrap();
     let mem = KernelCaseDeviceMemory { device };
-    let streams = NonZeroU32::new(4).unwrap();
-    let hidden = NonZeroU32::new(8).unwrap();
-    let tokens = NonZeroU32::new(2).unwrap();
-
-    let down_host: Vec<f32> = (0_u16..16)
-        .map(|index| (f32::from(index) - 7.5_f32) * 0.4_f32)
-        .collect();
-    let mix_logits_host: Vec<f32> = (0_u16..64)
-        .map(|index| (f32::from(index % 9) - 4.0_f32) * 0.3_f32)
-        .collect();
-    let normed_host: Vec<f32> = (0_u16..64)
-        .map(|index| (f32::from(index % 5) - 2.0_f32) * 0.5_f32)
-        .collect();
-    let inject_logits_host = [0.4_f32, -1.2, 2.0, 0.0, -0.8, 1.6, -2.4, 0.8];
+    let inputs = build_hc_test_inputs();
 
     let upload = |values: &[f32]| mem.uploaded(&Bf16Dtype.encode_from_f32(values)).unwrap();
-    let down_dev = upload(&down_host);
-    let silu_dev = mem.allocated(16 * 2).unwrap();
-    let mix_logits_dev = upload(&mix_logits_host);
-    let normed_dev = upload(&normed_host);
+    let normed_dev = upload(&inputs.normed);
+    let mix_down_weight_dev = upload(&inputs.mix_down_weight);
+    let mix_up_weight_dev = upload(&inputs.mix_up_weight);
+    let inject_weight_dev = upload(&inputs.inject_weight);
+    let silu_dev = mem.allocated(8 * 2).unwrap();
     let mixed_dev = mem.allocated(16 * 2).unwrap();
-    let inject_logits_dev = upload(&inject_logits_host);
     let hyper_out_dev = mem.allocated(64 * 2).unwrap();
 
     for launch in [
-        Qwen4HyperConnectionLaunch::ScaleThenSiluRows(ScaleThenSiluRows {
-            input_rows: *down_dev,
-            scale_factor: 0.25_f32,
-            column_count: hidden,
-            token_count: tokens,
-            output_rows: *silu_dev,
+        Qwen4HyperConnectionLaunch::HyperMixDownSilu(HyperMixDownSilu {
+            normed_streams: *normed_dev,
+            mix_down_weight: *mix_down_weight_dev,
+            pre_silu_scale: 0.25_f32,
+            flattened_stream_width: NonZeroU32::new(32).unwrap(),
+            low_rank: NonZeroU32::new(4).unwrap(),
+            token_count: NonZeroU32::new(2).unwrap(),
+            low_rank_output: *silu_dev,
         }),
         Qwen4HyperConnectionLaunch::HyperStreamMix(HyperStreamMix {
-            mix_logits: *mix_logits_dev,
+            low_rank_rows: *silu_dev,
+            mix_up_weight: *mix_up_weight_dev,
             normed_streams: *normed_dev,
-            stream_count: streams,
-            hidden_size: hidden,
-            token_count: tokens,
+            stream_count: NonZeroU32::new(4).unwrap(),
+            hidden_size: NonZeroU32::new(8).unwrap(),
+            low_rank: NonZeroU32::new(4).unwrap(),
+            token_count: NonZeroU32::new(2).unwrap(),
             mixed_output: *mixed_dev,
         }),
         Qwen4HyperConnectionLaunch::HyperStreamInject(HyperStreamInject {
             input_streams: *normed_dev,
+            normed_streams: *normed_dev,
+            block_inject_weight: *inject_weight_dev,
             block_output: *mixed_dev,
-            inject_logits: *inject_logits_dev,
-            stream_count: streams,
-            hidden_size: hidden,
-            token_count: tokens,
+            stream_count: NonZeroU32::new(4).unwrap(),
+            hidden_size: NonZeroU32::new(8).unwrap(),
+            token_count: NonZeroU32::new(2).unwrap(),
             output_streams: *hyper_out_dev,
         }),
     ] {
@@ -308,41 +411,391 @@ fn scale_silu_stream_mix_and_stream_inject_match_f64_reference() {
     }
     stream.synchronize(device).unwrap();
 
-    let silu_expected: Vec<f64> = Bf16Rounding::rounded_values(&down_host)
-        .unwrap()
-        .iter()
-        .map(|&value| (value * 0.25_f64) * sigmoid(value * 0.25_f64))
-        .collect();
-    assert_max_diff_below(
+    assert_hc_outputs_match_reference(
+        &inputs,
         &mem.downloaded(&silu_dev, &Bf16Dtype).unwrap(),
-        &silu_expected,
-        1e-2_f64,
-    );
-
-    let mixed_actual = mem.downloaded(&mixed_dev, &Bf16Dtype).unwrap();
-    let normed_rounded = Bf16Rounding::rounded_values(&normed_host).unwrap();
-    let mix_logits_rounded = Bf16Rounding::rounded_values(&mix_logits_host).unwrap();
-    let inject_rounded = Bf16Rounding::rounded_values(&inject_logits_host).unwrap();
-    assert_max_diff_below(
-        &mixed_actual,
-        &reference_hyper_mix(&mix_logits_rounded, &normed_rounded, 2, 4, 8),
-        1e-2_f64,
-    );
-    assert_max_diff_below(
+        &mem.downloaded(&mixed_dev, &Bf16Dtype).unwrap(),
         &mem.downloaded(&hyper_out_dev, &Bf16Dtype).unwrap(),
-        &reference_hyper_inject(&normed_rounded, &mixed_actual, &inject_rounded, 2, 4, 8),
-        1.5e-2_f64,
     );
 
     for region in [
         hyper_out_dev,
-        inject_logits_dev,
         mixed_dev,
-        normed_dev,
-        mix_logits_dev,
         silu_dev,
-        down_dev,
+        inject_weight_dev,
+        mix_up_weight_dev,
+        mix_down_weight_dev,
+        normed_dev,
     ] {
+        device.free_memory(region).unwrap();
+    }
+    stream.destroy(device).unwrap();
+    kernels.unload().unwrap().close().unwrap();
+    assert!(CudaDevice::verify_only_visible_released().is_ok());
+}
+
+#[test]
+fn tiled_hyper_mix_down_silu_matches_f64_reference() {
+    let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
+    let device = kernels.device();
+    let stream = CudaStream::new(device).unwrap();
+    let mem = KernelCaseDeviceMemory { device };
+
+    let tokens = 128_usize;
+    let width = 256_usize;
+    let rank = 4_usize;
+    let normed_host: Vec<f32> = (0_u32..32_768)
+        .map(|index| (f32::from(u16::try_from(index % 29).unwrap()) - 14.0_f32) * 0.05_f32)
+        .collect();
+    let weight_host: Vec<f32> = (0_u32..1_024)
+        .map(|index| (f32::from(u16::try_from(index % 19).unwrap()) - 9.0_f32) * 0.03_f32)
+        .collect();
+
+    let normed_bytes = Bf16Dtype.encode_from_f32(&normed_host);
+    let weight_bytes = Bf16Dtype.encode_from_f32(&weight_host);
+    let normed_dev = mem.uploaded(&normed_bytes).unwrap();
+    let weight_dev = mem.uploaded(&weight_bytes).unwrap();
+    let out_dev = mem.allocated(tokens * rank * 2).unwrap();
+
+    kernels
+        .qwen4_hyper_connection()
+        .launch_on_stream(
+            device,
+            &stream,
+            &Qwen4HyperConnectionLaunch::HyperMixDownSilu(HyperMixDownSilu {
+                normed_streams: *normed_dev,
+                mix_down_weight: *weight_dev,
+                pre_silu_scale: 0.25_f32,
+                flattened_stream_width: NonZeroU32::new(256).unwrap(),
+                low_rank: NonZeroU32::new(4).unwrap(),
+                token_count: NonZeroU32::new(128).unwrap(),
+                low_rank_output: *out_dev,
+            }),
+            DependentLaunch::AtCompletion,
+        )
+        .unwrap();
+    stream.synchronize(device).unwrap();
+
+    let actual = mem.downloaded(&out_dev, &Bf16Dtype).unwrap();
+    let normed_q = Bf16Dtype.decode_to_f64(&normed_bytes).unwrap();
+    let weight_q = Bf16Dtype.decode_to_f64(&weight_bytes).unwrap();
+    for (token_idx, (actual_row, input_row)) in actual
+        .chunks_exact(rank)
+        .zip(normed_q.chunks_exact(width))
+        .enumerate()
+    {
+        for (rank_idx, (&actual_val, weight_row)) in actual_row
+            .iter()
+            .zip(weight_q.chunks_exact(width))
+            .enumerate()
+        {
+            let dot: f64 = input_row
+                .iter()
+                .zip(weight_row)
+                .map(|(&lhs, &rhs)| lhs * rhs)
+                .sum();
+            let scaled = dot * 0.25_f64;
+            let expected = scaled / (1.0 + (-scaled).exp());
+            let diff = (actual_val - expected).abs();
+            assert!(
+                diff <= 2e-2,
+                "tiled mix_down_silu mismatch at ({token_idx},{rank_idx}): actual={actual_val} expected={expected} diff={diff}"
+            );
+        }
+    }
+
+    for region in [out_dev, weight_dev, normed_dev] {
+        device.free_memory(region).unwrap();
+    }
+    stream.destroy(device).unwrap();
+    kernels.unload().unwrap().close().unwrap();
+    assert!(CudaDevice::verify_only_visible_released().is_ok());
+}
+
+#[test]
+fn qwen4_35b_scale_grouped_rms_norm_matches_f64_reference() {
+    let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
+    let device = kernels.device();
+    let stream = CudaStream::new(device).unwrap();
+    let mem = KernelCaseDeviceMemory { device };
+
+    let rms_input: Vec<f32> = (0_u32..4_096)
+        .map(|idx| (f32::from(u16::try_from(idx % 23).unwrap()) - 11.0_f32) * 0.1_f32)
+        .collect();
+    let rms_weight: Vec<f32> = (0_u32..4_096)
+        .map(|idx| (f32::from(u16::try_from(idx % 17).unwrap()) - 8.0_f32) * 0.05_f32)
+        .collect();
+    let rms_in_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&rms_input))
+        .unwrap();
+    let rms_w_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&rms_weight))
+        .unwrap();
+    let rms_out_dev = mem.allocated(4_096 * 2).unwrap();
+    kernels
+        .qwen4_hyper_connection()
+        .launch_on_stream(
+            device,
+            &stream,
+            &Qwen4HyperConnectionLaunch::GroupedZeroCenteredRmsNormRows(
+                GroupedZeroCenteredRmsNormRows {
+                    input_rows: *rms_in_dev,
+                    unit_offset_weight: *rms_w_dev,
+                    epsilon: 1e-6_f64,
+                    group_count: NonZeroU32::new(2).unwrap(),
+                    group_size: NonZeroU32::new(2_048).unwrap(),
+                    token_count: NonZeroU32::new(1).unwrap(),
+                    output_rows: *rms_out_dev,
+                },
+            ),
+            DependentLaunch::AtCompletion,
+        )
+        .unwrap();
+    stream.synchronize(device).unwrap();
+
+    let rms_actual = mem.downloaded(&rms_out_dev, &Bf16Dtype).unwrap();
+    let rms_expected = reference_grouped_rms_norm(
+        &Bf16Rounding::rounded_values(&rms_input).unwrap(),
+        &Bf16Rounding::rounded_values(&rms_weight).unwrap(),
+        1,
+        2,
+        2_048,
+    );
+    assert_max_diff_below(&rms_actual, &rms_expected, 2e-2_f64);
+    for region in [rms_out_dev, rms_w_dev, rms_in_dev] {
+        device.free_memory(region).unwrap();
+    }
+    stream.destroy(device).unwrap();
+    kernels.unload().unwrap().close().unwrap();
+    assert!(CudaDevice::verify_only_visible_released().is_ok());
+}
+
+#[test]
+fn qwen4_35b_scale_hyper_stream_mix_matches_f64_reference() {
+    let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
+    let device = kernels.device();
+    let stream = CudaStream::new(device).unwrap();
+    let mem = KernelCaseDeviceMemory { device };
+
+    let low_rank_host: Vec<f32> = (0_u32..(5 * 64))
+        .map(|idx| (f32::from(u16::try_from(idx % 19).unwrap()) - 9.0_f32) * 0.08_f32)
+        .collect();
+    let mix_up_host: Vec<f32> = (0_u32..(4 * 64 * 64))
+        .map(|idx| (f32::from(u16::try_from(idx % 13).unwrap()) - 6.0_f32) * 0.05_f32)
+        .collect();
+    let normed_host: Vec<f32> = (0_u32..(5 * 4 * 64))
+        .map(|idx| (f32::from(u16::try_from(idx % 11).unwrap()) - 5.0_f32) * 0.15_f32)
+        .collect();
+    let low_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&low_rank_host))
+        .unwrap();
+    let up_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&mix_up_host))
+        .unwrap();
+    let normed_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&normed_host))
+        .unwrap();
+    let mixed_dev = mem.allocated(5 * 64 * 2).unwrap();
+    kernels
+        .qwen4_hyper_connection()
+        .launch_on_stream(
+            device,
+            &stream,
+            &Qwen4HyperConnectionLaunch::HyperStreamMix(HyperStreamMix {
+                low_rank_rows: *low_dev,
+                mix_up_weight: *up_dev,
+                normed_streams: *normed_dev,
+                stream_count: NonZeroU32::new(4).unwrap(),
+                hidden_size: NonZeroU32::new(64).unwrap(),
+                low_rank: NonZeroU32::new(64).unwrap(),
+                token_count: NonZeroU32::new(5).unwrap(),
+                mixed_output: *mixed_dev,
+            }),
+            DependentLaunch::AtCompletion,
+        )
+        .unwrap();
+    stream.synchronize(device).unwrap();
+
+    let low_q = Bf16Rounding::rounded_values(&low_rank_host).unwrap();
+    let up_q = Bf16Rounding::rounded_values(&mix_up_host).unwrap();
+    let normed_q = Bf16Rounding::rounded_values(&normed_host).unwrap();
+    let mix_logits = reference_matmul_row_major(&low_q, &up_q, 5, 64, 256);
+    let mix_expected = reference_hyper_mix(&mix_logits, &normed_q, 5, 4, 64);
+    let mix_actual = mem.downloaded(&mixed_dev, &Bf16Dtype).unwrap();
+    assert_max_diff_below(&mix_actual, &mix_expected, 2e-2_f64);
+
+    for region in [mixed_dev, normed_dev, up_dev, low_dev] {
+        device.free_memory(region).unwrap();
+    }
+    stream.destroy(device).unwrap();
+    kernels.unload().unwrap().close().unwrap();
+    assert!(CudaDevice::verify_only_visible_released().is_ok());
+}
+
+#[test]
+fn scale_silu_rows_and_stream_mix_from_logits_match_f64_reference() {
+    let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
+    let device = kernels.device();
+    let stream = CudaStream::new(device).unwrap();
+    let mem = KernelCaseDeviceMemory { device };
+
+    for cols in [16_usize, 10_usize] {
+        let tokens = 3_usize;
+        let streams = 4_usize;
+        let scale = 0.25_f32;
+        let silu_in: Vec<f32> = (0_u32..u32::try_from(tokens * cols).unwrap())
+            .map(|idx| (f32::from(u16::try_from(idx % 17).unwrap()) - 8.0_f32) * 0.2_f32)
+            .collect();
+        let silu_dev = mem.uploaded(&Bf16Dtype.encode_from_f32(&silu_in)).unwrap();
+        let silu_out = mem.allocated(tokens * cols * 2).unwrap();
+        kernels
+            .qwen4_hyper_connection()
+            .launch_on_stream(
+                device,
+                &stream,
+                &Qwen4HyperConnectionLaunch::ScaleSiluRows(ScaleSiluRows {
+                    input_rows: *silu_dev,
+                    pre_silu_scale: scale,
+                    column_count: NonZeroU32::new(u32::try_from(cols).unwrap()).unwrap(),
+                    token_count: NonZeroU32::new(u32::try_from(tokens).unwrap()).unwrap(),
+                    output_rows: *silu_out,
+                }),
+                DependentLaunch::AtCompletion,
+            )
+            .unwrap();
+
+        let logits_in: Vec<f32> = (0_u32..u32::try_from(tokens * streams * cols).unwrap())
+            .map(|idx| (f32::from(u16::try_from(idx % 13).unwrap()) - 6.0_f32) * 0.3_f32)
+            .collect();
+        let normed_in: Vec<f32> = (0_u32..u32::try_from(tokens * streams * cols).unwrap())
+            .map(|idx| (f32::from(u16::try_from(idx % 11).unwrap()) - 5.0_f32) * 0.25_f32)
+            .collect();
+        let logits_dev = mem
+            .uploaded(&Bf16Dtype.encode_from_f32(&logits_in))
+            .unwrap();
+        let normed_dev = mem
+            .uploaded(&Bf16Dtype.encode_from_f32(&normed_in))
+            .unwrap();
+        let mixed_dev = mem.allocated(tokens * cols * 2).unwrap();
+        kernels
+            .qwen4_hyper_connection()
+            .launch_on_stream(
+                device,
+                &stream,
+                &Qwen4HyperConnectionLaunch::HyperStreamMixFromLogits(HyperStreamMixFromLogits {
+                    mix_logits: *logits_dev,
+                    normed_streams: *normed_dev,
+                    stream_count: NonZeroU32::new(u32::try_from(streams).unwrap()).unwrap(),
+                    hidden_size: NonZeroU32::new(u32::try_from(cols).unwrap()).unwrap(),
+                    token_count: NonZeroU32::new(u32::try_from(tokens).unwrap()).unwrap(),
+                    mixed_output: *mixed_dev,
+                }),
+                DependentLaunch::AtCompletion,
+            )
+            .unwrap();
+        stream.synchronize(device).unwrap();
+
+        let silu_expected: Vec<f64> = Bf16Rounding::rounded_values(&silu_in)
+            .unwrap()
+            .into_iter()
+            .map(|value| {
+                let scaled = value * f64::from(scale);
+                scaled * sigmoid(scaled)
+            })
+            .collect();
+        assert_max_diff_below(
+            &mem.downloaded(&silu_out, &Bf16Dtype).unwrap(),
+            &silu_expected,
+            2e-2_f64,
+        );
+
+        let mix_expected = reference_hyper_mix(
+            &Bf16Rounding::rounded_values(&logits_in).unwrap(),
+            &Bf16Rounding::rounded_values(&normed_in).unwrap(),
+            tokens,
+            streams,
+            cols,
+        );
+        assert_max_diff_below(
+            &mem.downloaded(&mixed_dev, &Bf16Dtype).unwrap(),
+            &mix_expected,
+            2e-2_f64,
+        );
+
+        for region in [mixed_dev, normed_dev, logits_dev, silu_out, silu_dev] {
+            device.free_memory(region).unwrap();
+        }
+    }
+
+    stream.destroy(device).unwrap();
+    kernels.unload().unwrap().close().unwrap();
+    assert!(CudaDevice::verify_only_visible_released().is_ok());
+}
+
+#[test]
+fn fused_multi_stream_inject_matches_f64_reference() {
+    let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
+    let device = kernels.device();
+    let stream = CudaStream::new(device).unwrap();
+    let mem = KernelCaseDeviceMemory { device };
+
+    let tokens = 8_usize;
+    let streams = 4_usize;
+    let hidden = 16_usize;
+    let hyper_width = streams * hidden;
+    let normed_host: Vec<f32> = (0_u32..u32::try_from(tokens * hyper_width).unwrap())
+        .map(|idx| (f32::from(u16::try_from(idx % 13).unwrap()) - 6.0_f32) * 0.15_f32)
+        .collect();
+    let block_host: Vec<f32> = (0_u32..u32::try_from(tokens * hidden).unwrap())
+        .map(|idx| (f32::from(u16::try_from(idx % 11).unwrap()) - 5.0_f32) * 0.2_f32)
+        .collect();
+    let weight_host: Vec<f32> = (0_u32..u32::try_from(streams * hyper_width).unwrap())
+        .map(|idx| (f32::from(u16::try_from(idx % 9).unwrap()) - 4.0_f32) * 0.05_f32)
+        .collect();
+
+    let normed_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&normed_host))
+        .unwrap();
+    let block_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&block_host))
+        .unwrap();
+    let weight_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&weight_host))
+        .unwrap();
+    let out_dev = mem.allocated(tokens * hyper_width * 2).unwrap();
+
+    kernels
+        .qwen4_hyper_connection()
+        .launch_on_stream(
+            device,
+            &stream,
+            &Qwen4HyperConnectionLaunch::HyperStreamInject(HyperStreamInject {
+                input_streams: *normed_dev,
+                normed_streams: *normed_dev,
+                block_inject_weight: *weight_dev,
+                block_output: *block_dev,
+                stream_count: NonZeroU32::new(4).unwrap(),
+                hidden_size: NonZeroU32::new(16).unwrap(),
+                token_count: NonZeroU32::new(8).unwrap(),
+                output_streams: *out_dev,
+            }),
+            DependentLaunch::AtCompletion,
+        )
+        .unwrap();
+    stream.synchronize(device).unwrap();
+
+    let normed_q = Bf16Rounding::rounded_values(&normed_host).unwrap();
+    let block_q = Bf16Rounding::rounded_values(&block_host).unwrap();
+    let weight_q = Bf16Rounding::rounded_values(&weight_host).unwrap();
+    let logits = reference_matmul_row_major(&normed_q, &weight_q, tokens, hyper_width, streams);
+    let expected = reference_hyper_inject(&normed_q, &block_q, &logits, tokens, streams, hidden);
+    assert_max_diff_below(
+        &mem.downloaded(&out_dev, &Bf16Dtype).unwrap(),
+        &expected,
+        2e-2_f64,
+    );
+
+    for region in [out_dev, weight_dev, block_dev, normed_dev] {
         device.free_memory(region).unwrap();
     }
     stream.destroy(device).unwrap();

@@ -13,8 +13,6 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::Embeddin
 #[cfg(feature = "cuda")]
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 #[cfg(feature = "cuda")]
-use mist_cuda_kernel_families::kernel_families_error::KernelFamiliesError;
-#[cfg(feature = "cuda")]
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 #[cfg(feature = "cuda")]
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
@@ -67,9 +65,6 @@ pub enum Bf16ReferenceFixtureError {
     HyperConnectionKernel(#[source] Qwen4HyperConnectionKernelsError),
     #[error("invalid evaluation input: {reason}")]
     InvalidInput { reason: &'static str },
-    #[cfg(feature = "cuda")]
-    #[error("CUDA kernel families failed")]
-    KernelFamilies(#[source] KernelFamiliesError),
     #[cfg(feature = "cuda")]
     #[error("MoE kernel failed")]
     MoeKernel(#[source] Qwen4MoeKernelsError),

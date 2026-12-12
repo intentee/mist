@@ -1,5 +1,6 @@
 use jsonschema::Draft;
 use jsonschema::Validator;
+use jsonschema::draft202012;
 use serde_json::Value;
 
 use crate::json_schema_output_validator_error::JsonSchemaOutputValidatorError;
@@ -15,7 +16,7 @@ impl JsonSchemaOutputValidator {
     /// Returns [`JsonSchemaOutputValidatorError::SchemaDraftNotSupported`] when the schema declares a draft other than 2020-12, or [`JsonSchemaOutputValidatorError::SchemaNotCompilable`] when it is not a valid draft 2020-12 schema.
     pub fn new(schema: &Value) -> Result<Self, JsonSchemaOutputValidatorError> {
         match Draft::Draft202012.detect(schema) {
-            Draft::Draft202012 => jsonschema::draft202012::new(schema)
+            Draft::Draft202012 => draft202012::new(schema)
                 .map(|validator| Self { validator })
                 .map_err(Box::new)
                 .map_err(JsonSchemaOutputValidatorError::SchemaNotCompilable),

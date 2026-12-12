@@ -11,6 +11,7 @@ use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_event::CudaEvent;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
@@ -21,6 +22,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
 
+use crate::decode_graph_cache::DecodeGraphCache;
 use crate::forward_context::ForwardContext;
 use crate::prepared_round::PreparedRound;
 use crate::prepared_step_rounds::PreparedStepRounds;
@@ -35,6 +37,33 @@ use crate::round_readout_kind::RoundReadoutKind;
 use crate::slot_preparation::SlotPreparation;
 use crate::slot_resident_state::SlotResidentState;
 use crate::snapshot_save_op::SnapshotSaveOp;
+
+const MAX_CACHED_DECODE_GRAPHS: usize = 32;
+const DECODE_GRAPH_POOL_BYTES: u64 = 128 * 1024 * 1024;
+
+fn decode_graph_batch_size(
+    PreparedRound {
+        token_count,
+        sequence_count,
+        conv_chunk_count,
+        delta_rule_chunk_count,
+        readout_kind,
+        readout_row_indices,
+        ..
+    }: &PreparedRound,
+) -> Option<NonZeroU32> {
+    let tokens = token_count.get() as usize;
+    let is_identity_decode = *token_count == *sequence_count
+        && *conv_chunk_count == *token_count
+        && *delta_rule_chunk_count == *token_count
+        && *readout_kind == RoundReadoutKind::HighestLogit
+        && readout_row_indices.len() == tokens
+        && readout_row_indices
+            .iter()
+            .enumerate()
+            .all(|(index, &row)| row as usize == index);
+    is_identity_decode.then_some(*token_count)
+}
 
 fn read_i64_tensor(
     checkpoint: &ValidatedSafetensorsCheckpoint,
@@ -121,7 +150,6 @@ fn load_ngram_hash_parameters(
 }
 
 fn build_backend_profile(
-    dimensions: &Qwen4ModelDimensions,
     &Qwen4BackendCapacity {
         tokens_per_kv_page,
         max_tokens_per_step,
@@ -150,10 +178,10 @@ fn build_backend_profile(
         kv_pages_per_recurrent_state: 0,
         memory_footprint: BackendMemoryFootprint {
             weights_and_workspace_bytes,
-            graph_pool_bytes: 0,
+            graph_pool_bytes: DECODE_GRAPH_POOL_BYTES,
             host_pinned_memory_bytes,
             bytes_per_kv_page: pools.bytes_per_kv_page,
-            bytes_per_recurrent_state_slot: pools.total_recurrent_slot_bytes(dimensions),
+            bytes_per_recurrent_state_slot: pools.total_recurrent_slot_bytes(),
             recurrent_state_slot_count: u64::from(recurrent_state_slot_count.get()),
             recurrent_state_snapshot_slot_count: u64::from(recurrent_state_snapshot_slot_count),
         },
@@ -184,17 +212,18 @@ impl StreamBundle {
 
 /// Single-model Qwen4 CUDA inference backend with dual-pool device memory and host-pinned PLE n-gram streaming.
 ///
-/// Field declaration order matters for `Drop`: `pools`, `host_ple_table`, `ple_ready_event`,
-/// `transfer_stream`, and `compute_stream` must drop before `kernels` (which owns `CudaDevice`
-/// and releases the primary context).
+/// Field declaration order matters for `Drop`: `compute_stream` and `transfer_stream` drop first
+/// (synchronizing all queued GPU work on the owning context), then `ple_ready_event`, `decode_graphs`,
+/// `pools`, `host_ple_table`, and `weights`, and finally `kernels` (which releases the primary context).
 #[derive(Debug)]
 pub struct Qwen4CudaBackend {
+    compute_stream: CudaStream,
+    transfer_stream: CudaStream,
+    ple_ready_event: CudaEvent,
+    decode_graphs: DecodeGraphCache,
     pools: Qwen4DevicePools,
     host_ple_table: Qwen4HostPleTable,
     weights: Qwen4DeviceWeights,
-    ple_ready_event: CudaEvent,
-    transfer_stream: CudaStream,
-    compute_stream: CudaStream,
     ngram_hash: Qwen4NgramHashParameters,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     slot_states: Vec<SlotResidentState>,
@@ -235,24 +264,24 @@ impl Qwen4CudaBackend {
                 )
                 .and_then(|host_ple_table| {
                     StreamBundle::new(device).and_then(|streams| {
-                        Qwen4DevicePools::allocate(
+                        Qwen4DeviceWeights::load_from_checkpoint(
                             device,
+                            checkpoint,
                             &dimensions,
-                            &capacity,
-                            &vocabulary_token_ids,
+                            precision,
                         )
-                        .and_then(|pools| {
-                            match Qwen4DeviceWeights::load_from_checkpoint(
+                        .and_then(|weights| {
+                            match Qwen4DevicePools::allocate(
                                 device,
-                                checkpoint,
                                 &dimensions,
-                                precision,
+                                &capacity,
+                                &vocabulary_token_ids,
                             ) {
-                                Ok(weights) => {
+                                Ok(pools) => {
                                     Ok((ngram_hash, streams, host_ple_table, pools, weights))
                                 }
                                 Err(err) => {
-                                    let _ = pools.free(device);
+                                    let _: Result<(), Qwen4CudaBackendError> = weights.free(device);
                                     Err(err)
                                 }
                             }
@@ -262,20 +291,22 @@ impl Qwen4CudaBackend {
             });
 
         loaded.map(|(ngram_hash, streams, host_ple_table, pools, weights)| {
-            let profile =
-                build_backend_profile(&dimensions, &capacity, &weights, &host_ple_table, &pools);
-            let slot_states = vec![
-                SlotResidentState {
-                    kv_pages: Vec::new(),
+            let profile = build_backend_profile(&capacity, &weights, &host_ple_table, &pools);
+            let slot_states = (0..capacity.recurrent_state_slot_count.get())
+                .map(|_| SlotResidentState {
+                    kv_pages: Vec::with_capacity(capacity.max_kv_pages_per_sequence.get() as usize),
                     prev_two_tokens: [dimensions.eos_token_id, dimensions.eos_token_id],
-                };
-                capacity.recurrent_state_slot_count.get() as usize
-            ];
+                })
+                .collect();
             let snapshot_prev_two = vec![
                 [dimensions.eos_token_id, dimensions.eos_token_id];
                 capacity.recurrent_state_snapshot_slot_count as usize
             ];
             Self {
+                decode_graphs: DecodeGraphCache::with_max_batch_and_cached_graphs(
+                    capacity.recurrent_state_slot_count.get() as usize,
+                    MAX_CACHED_DECODE_GRAPHS,
+                ),
                 kernels,
                 compute_stream: streams.compute,
                 transfer_stream: streams.transfer,
@@ -313,7 +344,10 @@ impl Qwen4CudaBackend {
                     Qwen4DevicePools::qwen4_35b_a3b_device_byte_count(slots)
                         .ok()
                         .filter(|&pools_bytes| {
-                            weights_bytes.saturating_add(pools_bytes) <= memory_budget_bytes
+                            weights_bytes
+                                .saturating_add(pools_bytes)
+                                .saturating_add(DECODE_GRAPH_POOL_BYTES)
+                                <= memory_budget_bytes
                         })
                         .map(|_| Qwen4BackendCapacity::for_qwen4_35b_a3b_active_slots(slots))
                 })
@@ -331,6 +365,13 @@ impl Qwen4CudaBackend {
     pub fn unload(self) -> Result<KernelFamilies, Qwen4CudaBackendError> {
         let device = self.kernels.device();
         let results = [
+            self.compute_stream
+                .synchronize(device)
+                .map_err(Qwen4CudaBackendError::CudaDriver),
+            self.transfer_stream
+                .synchronize(device)
+                .map_err(Qwen4CudaBackendError::CudaDriver),
+            self.decode_graphs.destroy(device),
             self.pools.free(device),
             self.host_ple_table.free(device),
             self.weights.free(device),
@@ -350,14 +391,15 @@ impl Qwen4CudaBackend {
             .map(|()| self.kernels)
     }
 
-    fn copy_full_recurrent_slot(
+    fn enqueue_copy_recurrent_slot(
         &self,
         source_slot: u32,
         destination_slot: u32,
-        ple_slot_bytes: usize,
-        qsa_tail_slot_bytes: usize,
     ) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
+        let ple_slot_bytes = self.pools.ple_slot_bytes;
+        let qsa_tail_slot_bytes = self.pools.qsa_tail_slot_bytes;
+
         self.pools
             .recurrent_slot_regions
             .get(source_slot as usize)
@@ -425,16 +467,8 @@ impl Qwen4CudaBackend {
         preparations: &[SlotPreparation],
     ) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
-        let ple_slot_bytes = (self.dimensions.ple_conv_state_length() as usize)
-            .saturating_mul(self.dimensions.hyper_width() as usize)
-            .saturating_mul(size_of::<u16>());
-        let qsa_tail_slot_bytes = (self
-            .dimensions
-            .indexer_compress_ratio
-            .get()
-            .saturating_sub(1) as usize)
-            .saturating_mul(self.dimensions.indexer_head_dim.get() as usize)
-            .saturating_mul(size_of::<u16>());
+        let ple_slot_bytes = self.pools.ple_slot_bytes;
+        let qsa_tail_slot_bytes = self.pools.qsa_tail_slot_bytes;
 
         preparations.iter().try_for_each(|&prep| match prep {
             SlotPreparation::Zero { slot } => self
@@ -479,12 +513,15 @@ impl Qwen4CudaBackend {
             SlotPreparation::CopyFromSnapshot {
                 destination_slot,
                 snapshot_slot,
-            } => self.copy_full_recurrent_slot(
-                snapshot_slot,
-                destination_slot,
-                ple_slot_bytes,
-                qsa_tail_slot_bytes,
-            ),
+            } => self
+                .capacity
+                .recurrent_state_slot_count
+                .get()
+                .checked_add(snapshot_slot)
+                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                .and_then(|physical_snapshot_slot| {
+                    self.enqueue_copy_recurrent_slot(physical_snapshot_slot, destination_slot)
+                }),
         })
     }
 
@@ -492,28 +529,18 @@ impl Qwen4CudaBackend {
         &self,
         saves: &[SnapshotSaveOp],
     ) -> Result<(), Qwen4CudaBackendError> {
-        let ple_slot_bytes = (self.dimensions.ple_conv_state_length() as usize)
-            .saturating_mul(self.dimensions.hyper_width() as usize)
-            .saturating_mul(size_of::<u16>());
-        let qsa_tail_slot_bytes = (self
-            .dimensions
-            .indexer_compress_ratio
-            .get()
-            .saturating_sub(1) as usize)
-            .saturating_mul(self.dimensions.indexer_head_dim.get() as usize)
-            .saturating_mul(size_of::<u16>());
-
+        let active_slots = self.capacity.recurrent_state_slot_count.get();
         saves.iter().try_for_each(
             |&SnapshotSaveOp {
                  source_slot,
                  snapshot_slot,
              }| {
-                self.copy_full_recurrent_slot(
-                    source_slot,
-                    snapshot_slot,
-                    ple_slot_bytes,
-                    qsa_tail_slot_bytes,
-                )
+                active_slots
+                    .checked_add(snapshot_slot)
+                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                    .and_then(|physical_snapshot_slot| {
+                        self.enqueue_copy_recurrent_slot(source_slot, physical_snapshot_slot)
+                    })
             },
         )
     }
@@ -539,10 +566,14 @@ impl Qwen4CudaBackend {
             })
             .and_then(|()| self.enqueue_slot_preparations(&round.preparations))
             .and_then(|()| {
+                self.compute_stream
+                    .wait_event(device, &self.ple_ready_event)
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            })
+            .and_then(|()| {
                 let forward_ctx = ForwardContext {
                     kernels: &self.kernels,
                     stream: &self.compute_stream,
-                    ple_ready_event: &self.ple_ready_event,
                     ple_fp8_weight_scale: self.host_ple_table.fp8_weight_scale(),
                     dimensions: &self.dimensions,
                     capacity: &self.capacity,
@@ -551,14 +582,22 @@ impl Qwen4CudaBackend {
                     vocabulary_token_bits: self.pools.vocabulary_token_bits,
                     round,
                 };
-                forward_ctx.enqueue()
+                match decode_graph_batch_size(round) {
+                    Some(batch_size) => self.decode_graphs.launch_cached_or_capture(
+                        device,
+                        &self.compute_stream,
+                        batch_size,
+                        || forward_ctx.enqueue(),
+                    ),
+                    None => forward_ctx.enqueue(),
+                }
             })
             .and_then(|()| self.enqueue_snapshot_saves(&round.snapshot_saves))
             .and_then(|()| self.read_round_outputs(round, outputs))
             .inspect_err(|_| {
                 let device = self.kernels.device();
-                drop(self.compute_stream.synchronize(device));
-                drop(self.transfer_stream.synchronize(device));
+                let _: Result<(), CudaDriverError> = self.compute_stream.synchronize(device);
+                let _: Result<(), CudaDriverError> = self.transfer_stream.synchronize(device);
             })
     }
 
@@ -629,11 +668,7 @@ impl Qwen4CudaBackend {
                                                     HighestLogit::of_logits(logits, |token_id| {
                                                         self.vocabulary_token_ids.contains(token_id)
                                                     })
-                                                    .map_err(|_| {
-                                                        Qwen4CudaBackendError::InvalidStep {
-                                                            reason: "vocabulary token set contains no allowed token IDs",
-                                                        }
-                                                    })
+                                                    .map_err(Qwen4CudaBackendError::InvalidLogits)
                                                     .map(|highest| {
                                                         highest_vocabulary_logits.push(highest);
                                                     })
@@ -786,6 +821,7 @@ impl Backend for Qwen4CudaBackend {
 
 #[cfg(test)]
 mod tests {
+    use super::DECODE_GRAPH_POOL_BYTES;
     use super::Qwen4CudaBackend;
     use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
     use crate::qwen4_device_pools::Qwen4DevicePools;
@@ -794,7 +830,7 @@ mod tests {
 
     #[test]
     fn rtx_5090_budget_derives_valid_qwen4_35b_capacity_within_budget() {
-        let rtx_5090_budget = 30_064_771_072_u64;
+        let rtx_5090_budget = 32_749_125_632_u64;
         let capacity =
             Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(rtx_5090_budget).unwrap();
         let dims = Qwen4ModelDimensions::qwen4_35b_a3b();
@@ -802,10 +838,12 @@ mod tests {
         let pools_bytes =
             Qwen4DevicePools::qwen4_35b_a3b_device_byte_count(capacity.recurrent_state_slot_count)
                 .unwrap();
-        let total = weights_bytes.saturating_add(pools_bytes);
+        let total = weights_bytes
+            .saturating_add(pools_bytes)
+            .saturating_add(DECODE_GRAPH_POOL_BYTES);
 
         assert!(capacity.validate(&dims).is_ok());
-        assert!(capacity.recurrent_state_slot_count.get() >= 32);
+        assert!(capacity.recurrent_state_slot_count.get() >= 64);
         assert!(total <= rtx_5090_budget);
     }
 

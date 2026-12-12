@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::Router;
+use axum::extract::FromRequest;
+use axum::extract::Request;
 use axum::extract::State;
-use axum::extract::rejection::JsonRejection;
 use axum::routing::post;
 
 use mist_backend::backend::Backend;
@@ -50,10 +51,12 @@ where
 
     async fn generate(
         State(native_generation_api): State<Arc<Self>>,
-        payload: Result<Json<NativeGenerationRequest>, JsonRejection>,
+        request: Request,
     ) -> Result<Json<NativeGenerationResponse>, GenerationApiError<TBackend, TCompiler>> {
         let Json(native_generation_request) =
-            payload.map_err(NativeGenerationApiError::RequestBodyRejected)?;
+            Json::<NativeGenerationRequest>::from_request(request, &())
+                .await
+                .map_err(NativeGenerationApiError::RequestBodyRejected)?;
 
         native_generation_api
             .generation_gateway

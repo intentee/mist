@@ -47,7 +47,7 @@ impl PrefixCache {
 
     /// # Errors
     ///
-    /// Returns [`PrefixCacheError::NodeNotCached`] when the page is not cached.
+    /// Returns [`PrefixCacheError::NodeNotCached`] when the page is not cached, or [`PrefixCacheError::EvictablePageCountOverflow`] when the evictable snapshot count overflows.
     pub fn attach_snapshot(
         &mut self,
         node_id: PrefixNodeId,
@@ -57,33 +57,46 @@ impl PrefixCache {
             .nodes
             .get_mut(&node_id)
             .ok_or(PrefixCacheError::NodeNotCached { node_id })
-            .map(
-                |PrefixNode {
-                     state_snapshot,
-                     key,
-                     ..
-                 }| {
-                    if *state_snapshot == StateSnapshot::Absent {
-                        *state_snapshot = StateSnapshot::Saved { snapshot_pages };
+            .map(|node| {
+                if node.state_snapshot == StateSnapshot::Absent {
+                    let previous_candidate = node.snapshot_eviction_candidate();
+                    node.state_snapshot = StateSnapshot::Saved { snapshot_pages };
+                    let snapshot_page_count = node.state_snapshot.page_count();
+                    let updated_candidate = node.snapshot_eviction_candidate();
 
-                        (StateSnapshotAttachment::Attached, Some(key.parent))
-                    } else {
-                        (
-                            StateSnapshotAttachment::NotNeeded {
-                                unused_snapshot_pages: snapshot_pages,
-                            },
-                            None,
+                    (
+                        StateSnapshotAttachment::Attached,
+                        Some((
+                            node.key.parent,
+                            previous_candidate,
+                            updated_candidate,
+                            snapshot_page_count,
+                        )),
+                    )
+                } else {
+                    (
+                        StateSnapshotAttachment::NotNeeded {
+                            unused_snapshot_pages: snapshot_pages,
+                        },
+                        None,
+                    )
+                }
+            });
+
+        attachment.and_then(|(attachment, attached_info)| {
+            attached_info
+                .map_or(
+                    Ok(()),
+                    |(parent, previous_candidate, updated_candidate, snapshot_page_count)| {
+                        self.sync_snapshot_eviction_membership(
+                            previous_candidate,
+                            updated_candidate,
+                            snapshot_page_count,
                         )
-                    }
-                },
-            );
-
-        attachment.map(|(attachment, parent_to_supersede)| {
-            if let Some(parent) = parent_to_supersede {
-                self.mark_ancestors_superseded(parent);
-            }
-
-            attachment
+                        .and_then(|()| self.mark_ancestors_superseded(parent))
+                    },
+                )
+                .map(|()| attachment)
         })
     }
 
@@ -131,6 +144,7 @@ impl PrefixCache {
                             state_snapshot: StateSnapshot::Absent,
                             snapshot_superseded: false,
                             retain_count: 1,
+                            snapshot_retain_count: 0,
                             child_count: 0,
                             last_use_tick,
                         },
@@ -312,6 +326,60 @@ impl PrefixCache {
         })
     }
 
+    /// Releases one snapshot retain count on `node_id` without advancing `use_clock`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PrefixCacheError::NodeNotCached`], [`PrefixCacheError::NodeReleasedWithoutRetain`], or [`PrefixCacheError::EvictablePageCountOverflow`].
+    pub fn release_snapshot(&mut self, node_id: PrefixNodeId) -> Result<(), PrefixCacheError> {
+        self.nodes
+            .get_mut(&node_id)
+            .ok_or(PrefixCacheError::NodeNotCached { node_id })
+            .and_then(|node| {
+                let was_eviction_candidate = node.is_eviction_candidate();
+                let previous_candidate = node.snapshot_eviction_candidate();
+                let snapshot_page_count = node.state_snapshot.page_count();
+                let last_use_tick = node.last_use_tick;
+
+                node.snapshot_retain_count
+                    .checked_sub(1)
+                    .ok_or(PrefixCacheError::NodeReleasedWithoutRetain { node_id })
+                    .map(|snapshot_retain_count| {
+                        node.snapshot_retain_count = snapshot_retain_count;
+
+                        (
+                            !was_eviction_candidate && node.is_eviction_candidate(),
+                            last_use_tick,
+                            previous_candidate,
+                            node.snapshot_eviction_candidate(),
+                            snapshot_page_count,
+                        )
+                    })
+            })
+            .and_then(
+                |(
+                    became_eviction_candidate,
+                    last_use_tick,
+                    previous_candidate,
+                    updated_candidate,
+                    snapshot_page_count,
+                )| {
+                    if became_eviction_candidate {
+                        self.eviction_candidates.insert(EvictionCandidate {
+                            last_use_tick,
+                            node_id,
+                        });
+                    }
+
+                    self.sync_snapshot_eviction_membership(
+                        previous_candidate,
+                        updated_candidate,
+                        snapshot_page_count,
+                    )
+                },
+            )
+    }
+
     /// # Errors
     ///
     /// Returns the [`PrefixCacheError`] of a page that is not cached, or of a use clock, retain count or evictable page count that overflows or falls below zero.
@@ -321,6 +389,61 @@ impl PrefixCache {
                 .iter()
                 .try_for_each(|&node_id| self.retain_node(node_id, last_use_tick))
         })
+    }
+
+    /// Retains the snapshot slot of `node_id` so it cannot be reclaimed while a sequence waits to resume from it.
+    /// Does not advance `use_clock`; succeeds even when no snapshot is currently attached.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PrefixCacheError::NodeNotCached`], [`PrefixCacheError::RetainCountOverflow`], or [`PrefixCacheError::EvictablePageCountUnderflow`].
+    pub fn retain_snapshot(&mut self, node_id: PrefixNodeId) -> Result<(), PrefixCacheError> {
+        self.nodes
+            .get_mut(&node_id)
+            .ok_or(PrefixCacheError::NodeNotCached { node_id })
+            .and_then(|node| {
+                let was_eviction_candidate = node.is_eviction_candidate();
+                let previous_candidate = node.snapshot_eviction_candidate();
+                let snapshot_page_count = node.state_snapshot.page_count();
+                let last_use_tick = node.last_use_tick;
+
+                node.snapshot_retain_count
+                    .checked_add(1)
+                    .ok_or(PrefixCacheError::RetainCountOverflow { node_id })
+                    .map(|snapshot_retain_count| {
+                        node.snapshot_retain_count = snapshot_retain_count;
+
+                        (
+                            was_eviction_candidate,
+                            last_use_tick,
+                            previous_candidate,
+                            node.snapshot_eviction_candidate(),
+                            snapshot_page_count,
+                        )
+                    })
+            })
+            .and_then(
+                |(
+                    was_eviction_candidate,
+                    last_use_tick,
+                    previous_candidate,
+                    updated_candidate,
+                    snapshot_page_count,
+                )| {
+                    if was_eviction_candidate {
+                        self.eviction_candidates.remove(&EvictionCandidate {
+                            last_use_tick,
+                            node_id,
+                        });
+                    }
+
+                    self.sync_snapshot_eviction_membership(
+                        previous_candidate,
+                        updated_candidate,
+                        snapshot_page_count,
+                    )
+                },
+            )
     }
 
     fn decrement_child_count(
@@ -418,24 +541,34 @@ impl PrefixCache {
         }
     }
 
-    fn mark_ancestors_superseded(&mut self, mut parent: PrefixParent) {
-        while let PrefixParent::Node {
-            node_id: ancestor_id,
-        } = parent
+    fn mark_ancestors_superseded(
+        &mut self,
+        mut parent: PrefixParent,
+    ) -> Result<(), PrefixCacheError> {
+        let mut status = Ok(());
+
+        while status.is_ok()
+            && let PrefixParent::Node {
+                node_id: ancestor_id,
+            } = parent
             && let Some(ancestor) = self.nodes.get_mut(&ancestor_id)
         {
             let previous_candidate = ancestor.snapshot_eviction_candidate();
+            let snapshot_page_count = ancestor.state_snapshot.page_count();
 
             ancestor.snapshot_superseded = true;
-            if let Some(candidate) = previous_candidate {
-                self.snapshot_eviction_candidates.remove(&candidate);
-            }
-            if let Some(updated_candidate) = ancestor.snapshot_eviction_candidate() {
-                self.snapshot_eviction_candidates.insert(updated_candidate);
-            }
+            let updated_candidate = ancestor.snapshot_eviction_candidate();
+            let next_parent = ancestor.key.parent;
 
-            parent = ancestor.key.parent;
+            status = self.sync_snapshot_eviction_membership(
+                previous_candidate,
+                updated_candidate,
+                snapshot_page_count,
+            );
+            parent = next_parent;
         }
+
+        status
     }
 
     fn next_use_tick(&mut self) -> Result<u64, PrefixCacheError> {
@@ -454,6 +587,8 @@ impl PrefixCache {
             .get_mut(&node_id)
             .ok_or(PrefixCacheError::NodeNotCached { node_id })
             .and_then(|node| {
+                let previous_snapshot_candidate = node.snapshot_eviction_candidate();
+
                 node.retain_count
                     .checked_sub(1)
                     .ok_or(PrefixCacheError::NodeReleasedWithoutRetain { node_id })
@@ -463,46 +598,46 @@ impl PrefixCache {
 
                         PrefixNodeAfterRelease {
                             retain_count_is_zero: retain_count == 0,
-                            childless: node.child_count == 0,
+                            is_eviction_candidate: node.is_eviction_candidate(),
                             snapshot_page_count: node.state_snapshot.page_count(),
-                            snapshot_candidate: node.snapshot_eviction_candidate(),
+                            previous_snapshot_candidate,
+                            updated_snapshot_candidate: node.snapshot_eviction_candidate(),
                         }
                     })
             })
             .and_then(
                 |PrefixNodeAfterRelease {
                      retain_count_is_zero,
-                     childless,
+                     is_eviction_candidate,
                      snapshot_page_count,
-                     snapshot_candidate,
+                     previous_snapshot_candidate,
+                     updated_snapshot_candidate,
                  }| {
-                    if retain_count_is_zero {
+                    let kv_update = if retain_count_is_zero {
                         self.evictable_kv_page_count
                             .checked_add(1)
                             .ok_or(PrefixCacheError::EvictablePageCountOverflow)
-                            .and_then(|evictable_kv_page_count| {
-                                self.evictable_snapshot_page_count
-                                    .checked_add(snapshot_page_count)
-                                    .ok_or(PrefixCacheError::EvictablePageCountOverflow)
-                                    .map(|evictable_snapshot_page_count| {
-                                        self.evictable_kv_page_count = evictable_kv_page_count;
-                                        self.evictable_snapshot_page_count =
-                                            evictable_snapshot_page_count;
+                            .map(|evictable_kv_page_count| {
+                                self.evictable_kv_page_count = evictable_kv_page_count;
 
-                                        if childless {
-                                            self.eviction_candidates.insert(EvictionCandidate {
-                                                last_use_tick,
-                                                node_id,
-                                            });
-                                        }
-                                        if let Some(candidate) = snapshot_candidate {
-                                            self.snapshot_eviction_candidates.insert(candidate);
-                                        }
-                                    })
+                                if is_eviction_candidate {
+                                    self.eviction_candidates.insert(EvictionCandidate {
+                                        last_use_tick,
+                                        node_id,
+                                    });
+                                }
                             })
                     } else {
                         Ok(())
-                    }
+                    };
+
+                    kv_update.and_then(|()| {
+                        self.sync_snapshot_eviction_membership(
+                            previous_snapshot_candidate,
+                            updated_snapshot_candidate,
+                            snapshot_page_count,
+                        )
+                    })
                 },
             )
     }
@@ -516,44 +651,94 @@ impl PrefixCache {
             .get_mut(&node_id)
             .ok_or(PrefixCacheError::NodeNotCached { node_id })
             .and_then(|node| {
-                let unretained_release = if node.retain_count == 0 {
-                    let snapshot_page_count = node.state_snapshot.page_count();
-                    let snapshot_candidate = node.snapshot_eviction_candidate();
+                let was_unretained = node.retain_count == 0;
+                let previous_last_use_tick = node.last_use_tick;
+                let previous_snapshot_candidate = node.snapshot_eviction_candidate();
+                let snapshot_page_count = node.state_snapshot.page_count();
 
-                    self.evictable_kv_page_count
-                        .checked_sub(1)
-                        .ok_or(PrefixCacheError::EvictablePageCountUnderflow)
-                        .and_then(|evictable_kv_page_count| {
-                            self.evictable_snapshot_page_count
-                                .checked_sub(snapshot_page_count)
-                                .ok_or(PrefixCacheError::EvictablePageCountUnderflow)
-                                .map(|evictable_snapshot_page_count| {
-                                    self.evictable_kv_page_count = evictable_kv_page_count;
-                                    self.evictable_snapshot_page_count =
-                                        evictable_snapshot_page_count;
-                                    self.eviction_candidates.remove(&EvictionCandidate {
-                                        last_use_tick: node.last_use_tick,
-                                        node_id,
-                                    });
-                                    if let Some(candidate) = snapshot_candidate {
-                                        self.snapshot_eviction_candidates.remove(&candidate);
-                                    }
-                                })
-                        })
-                } else {
-                    Ok(())
-                };
+                node.retain_count
+                    .checked_add(1)
+                    .ok_or(PrefixCacheError::RetainCountOverflow { node_id })
+                    .map(|retain_count| {
+                        node.retain_count = retain_count;
+                        node.last_use_tick = last_use_tick;
 
-                unretained_release.and_then(|()| {
-                    node.retain_count
-                        .checked_add(1)
-                        .ok_or(PrefixCacheError::RetainCountOverflow { node_id })
-                        .map(|retain_count| {
-                            node.retain_count = retain_count;
-                            node.last_use_tick = last_use_tick;
-                        })
-                })
+                        (
+                            was_unretained,
+                            previous_last_use_tick,
+                            previous_snapshot_candidate,
+                            node.snapshot_eviction_candidate(),
+                            snapshot_page_count,
+                        )
+                    })
             })
+            .and_then(
+                |(
+                    was_unretained,
+                    previous_last_use_tick,
+                    previous_snapshot_candidate,
+                    updated_snapshot_candidate,
+                    snapshot_page_count,
+                )| {
+                    let kv_update = if was_unretained {
+                        self.evictable_kv_page_count
+                            .checked_sub(1)
+                            .ok_or(PrefixCacheError::EvictablePageCountUnderflow)
+                            .map(|evictable_kv_page_count| {
+                                self.evictable_kv_page_count = evictable_kv_page_count;
+                                self.eviction_candidates.remove(&EvictionCandidate {
+                                    last_use_tick: previous_last_use_tick,
+                                    node_id,
+                                });
+                            })
+                    } else {
+                        Ok(())
+                    };
+
+                    kv_update.and_then(|()| {
+                        self.sync_snapshot_eviction_membership(
+                            previous_snapshot_candidate,
+                            updated_snapshot_candidate,
+                            snapshot_page_count,
+                        )
+                    })
+                },
+            )
+    }
+
+    fn sync_snapshot_eviction_membership(
+        &mut self,
+        previous_candidate: Option<SnapshotEvictionCandidate>,
+        updated_candidate: Option<SnapshotEvictionCandidate>,
+        snapshot_page_count: u64,
+    ) -> Result<(), PrefixCacheError> {
+        match (previous_candidate, updated_candidate) {
+            (Some(previous), Some(updated)) => {
+                if previous != updated {
+                    self.snapshot_eviction_candidates.remove(&previous);
+                    self.snapshot_eviction_candidates.insert(updated);
+                }
+
+                Ok(())
+            }
+            (Some(previous), None) => self
+                .evictable_snapshot_page_count
+                .checked_sub(snapshot_page_count)
+                .ok_or(PrefixCacheError::EvictablePageCountUnderflow)
+                .map(|evictable_snapshot_page_count| {
+                    self.evictable_snapshot_page_count = evictable_snapshot_page_count;
+                    self.snapshot_eviction_candidates.remove(&previous);
+                }),
+            (None, Some(updated)) => self
+                .evictable_snapshot_page_count
+                .checked_add(snapshot_page_count)
+                .ok_or(PrefixCacheError::EvictablePageCountOverflow)
+                .map(|evictable_snapshot_page_count| {
+                    self.evictable_snapshot_page_count = evictable_snapshot_page_count;
+                    self.snapshot_eviction_candidates.insert(updated);
+                }),
+            (None, None) => Ok(()),
+        }
     }
 }
 
@@ -788,6 +973,69 @@ mod tests {
         assert_eq!(
             two_token_page_cache().attach_snapshot(node_id, vec![20]),
             Err(PrefixCacheError::NodeNotCached { node_id })
+        );
+    }
+
+    #[test]
+    fn superseded_snapshot_on_a_retained_node_is_reclaimable_unless_snapshot_pinned() {
+        let mut cache = two_token_page_cache();
+        let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
+        let second = insert(&mut cache, child_of(first), vec![3, 4], 11);
+
+        cache.attach_snapshot(first, vec![20]).unwrap();
+        assert_eq!(cache.evictable_snapshot_page_count(), 0);
+
+        cache.retain_snapshot(first).unwrap();
+        cache.attach_snapshot(second, vec![21]).unwrap();
+        assert_eq!(cache.evictable_snapshot_page_count(), 0);
+
+        cache.release_snapshot(first).unwrap();
+        assert_eq!(cache.evictable_snapshot_page_count(), 1);
+        assert_eq!(cache.reclaim_snapshots(1).unwrap(), vec![20]);
+        assert_eq!(cache.evictable_snapshot_page_count(), 0);
+        assert_eq!(cache.evictable_kv_page_count(), 0);
+    }
+
+    #[test]
+    fn releasing_an_unpinned_or_uncached_snapshot_is_rejected() {
+        let mut cache = two_token_page_cache();
+        let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
+        let missing = PrefixNodeId { creation_serial: 9 };
+
+        assert_eq!(
+            cache.release_snapshot(first),
+            Err(PrefixCacheError::NodeReleasedWithoutRetain { node_id: first })
+        );
+        assert_eq!(
+            cache.retain_snapshot(missing),
+            Err(PrefixCacheError::NodeNotCached { node_id: missing })
+        );
+        assert_eq!(
+            cache.release_snapshot(missing),
+            Err(PrefixCacheError::NodeNotCached { node_id: missing })
+        );
+    }
+
+    #[test]
+    fn snapshot_retain_blocks_and_unblocks_leaf_kv_eviction() {
+        let mut cache = two_token_page_cache();
+        let leaf = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
+        cache.attach_snapshot(leaf, vec![20]).unwrap();
+        cache.release(&[leaf]).unwrap();
+
+        cache.retain_snapshot(leaf).unwrap();
+        assert_eq!(
+            cache.reclaim_kv_pages(1).unwrap(),
+            ReclaimedCachePages::default()
+        );
+
+        cache.release_snapshot(leaf).unwrap();
+        assert_eq!(
+            cache.reclaim_kv_pages(1).unwrap(),
+            ReclaimedCachePages {
+                kv_pages: vec![10],
+                snapshot_pages: vec![20],
+            }
         );
     }
 }

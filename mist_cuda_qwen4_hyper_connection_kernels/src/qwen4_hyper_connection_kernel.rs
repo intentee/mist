@@ -35,18 +35,22 @@ macro_rules! qwen4_hyper_connection_kernel_family {
 qwen4_hyper_connection_kernel_family!([
     ExpandHyperStreams => "qwen4_expand_hyper_streams",
     GroupedZeroCenteredRmsNormRows => "qwen4_grouped_rms_norm_rows",
+    HyperMixDownSilu => "qwen4_hyper_mix_down_silu",
     HyperStreamInject => "qwen4_hyper_stream_inject",
     HyperStreamMix => "qwen4_hyper_stream_mix",
-    ScaleThenSiluRows => "qwen4_scale_silu_rows",
+    HyperStreamMixFromLogits => "qwen4_hyper_stream_mix_from_logits",
+    ScaleSiluRows => "qwen4_scale_silu_rows",
 ]);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4HyperConnectionKernel {
     ExpandHyperStreams,
     GroupedZeroCenteredRmsNormRows,
+    HyperMixDownSilu,
     HyperStreamInject,
     HyperStreamMix,
-    ScaleThenSiluRows,
+    HyperStreamMixFromLogits,
+    ScaleSiluRows,
 }
 
 #[cfg(test)]

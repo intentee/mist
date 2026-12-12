@@ -6,13 +6,13 @@ use serde_json::json;
 use mist_end_to_end_check_harness::served_model::ServedModel;
 use mist_end_to_end_check_macro::model_trial;
 use mist_http_test_client::socket_json_response::SocketJsonResponse;
-use mist_qwen4_bf16_reference_fixture_builder::bf16_prompt_reference::Bf16PromptReference;
+use mist_qwen4_bf16_reference_fixture_builder::bf16_prompt_baseline::Bf16PromptBaseline;
 use mist_qwen4_bf16_reference_fixture_builder::bf16_reference_fixture::Bf16ReferenceFixture;
 use mist_qwen4_bf16_reference_fixture_builder::choice_log_probability::ChoiceLogProbability;
 use mist_qwen4_checkpoint_schema::constants::END_OF_TEXT_TOKEN_ID;
 use mist_qwen4_checkpoint_schema::constants::IM_END_TOKEN_ID;
 use mist_qwen4_fidelity_metrics::paired_bootstrap_confidence_interval::PairedBootstrapConfidenceInterval;
-use mist_qwen4_fidelity_metrics::top_k_reference_entry::TopKReferenceEntry;
+use mist_qwen4_fidelity_metrics::top_k_log_probability_entry::TopKLogProbabilityEntry;
 
 const BOOTSTRAP_RESAMPLES: usize = 1_000;
 const BOOTSTRAP_SEED: u64 = 0x5157_454E_3400_0001;
@@ -81,7 +81,10 @@ fn assert_benchmark_suite_parity(
             reference_correct.len()
         );
         assert!(
-            served_accuracy >= 0.90 && mean_difference >= -0.05 && upper_bound_95 >= 0.0,
+            served_accuracy >= 0.96
+                && mean_difference >= -0.02
+                && lower_bound_95 >= -0.04
+                && upper_bound_95 >= 0.0,
             "{suite_name} fidelity regression: bf16={reference_accuracy:.3} nvfp4={served_accuracy:.3} CI=[{lower_bound_95:+.3}, {upper_bound_95:+.3}]"
         );
     }
@@ -116,7 +119,7 @@ async fn served_qwen4_matches_bf16_on_arc_challenge_and_gpqa(
     let mut gpqa_ref = Vec::new();
     let mut gpqa_served = Vec::new();
 
-    for Bf16PromptReference {
+    for Bf16PromptBaseline {
         prompt_id,
         category,
         prompt_token_ids,
@@ -156,7 +159,7 @@ async fn served_qwen4_matches_bf16_on_arc_challenge_and_gpqa(
         let Ok(resp) = response else {
             return;
         };
-        let served_entries: Vec<TopKReferenceEntry> = resp
+        let served_entries: Vec<TopKLogProbabilityEntry> = resp
             .field("/generated_tokens/0/log_probabilities/included/top")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
@@ -171,10 +174,10 @@ async fn served_qwen4_matches_bf16_on_arc_challenge_and_gpqa(
             |&ChoiceLogProbability { token_id, .. }| {
                 served_entries
                     .iter()
-                    .find(|&&TopKReferenceEntry { token_id: tid, .. }| tid == token_id)
+                    .find(|&&TopKLogProbabilityEntry { token_id: tid, .. }| tid == token_id)
                     .map_or(
                         f64::NEG_INFINITY,
-                        |&TopKReferenceEntry {
+                        |&TopKLogProbabilityEntry {
                              log_probability, ..
                          }| log_probability,
                     )
@@ -287,9 +290,10 @@ async fn served_qwen4_solves_gsm8k_multi_step_math(
         "Tier 3 GSM8K accuracy: {solved_count}/{}",
         GSM8K_CASES.len()
     );
-    assert!(
-        solved_count.saturating_mul(10) >= GSM8K_CASES.len().saturating_mul(8),
-        "GSM8K accuracy below 80%: {solved_count}/{}",
+    assert_eq!(
+        solved_count,
+        GSM8K_CASES.len(),
+        "GSM8K accuracy below 100%: {solved_count}/{}",
         GSM8K_CASES.len()
     );
 }

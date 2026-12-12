@@ -1,3 +1,4 @@
+use std::iter;
 use std::num::NonZeroUsize;
 
 use crate::fused_term::FusedTerm;
@@ -64,14 +65,14 @@ impl ElementProductChainArithmetic {
                         )
                     })
                     .chain(
-                        std::iter::repeat_n(
+                        iter::repeat_n(
                             FusedTerm::zero(zero_term_alignment_exponent),
                             self.products_per_output_per_instruction
                                 .saturating_sub(input_chunk.len()),
                         )
                         .map(Ok),
                     )
-                    .chain(std::iter::once(FusedTerm::of_accumulator(
+                    .chain(iter::once(FusedTerm::of_accumulator(
                         accumulator,
                         zero_term_alignment_exponent,
                     )))

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::time::SystemTimeError;
 
 use axum::Json;
@@ -107,7 +108,7 @@ impl<TBackend, TCompilerError, TConstraintError, TRendererError>
     OpenAiApiError<TBackend, TCompilerError, TConstraintError, TRendererError>
 where
     TBackend: Backend<Error: 'static>,
-    Self: std::error::Error + 'static,
+    Self: Error + 'static,
 {
     #[must_use]
     pub fn error_body(&self) -> Value {
@@ -230,7 +231,7 @@ impl<TBackend, TCompilerError, TConstraintError, TRendererError> IntoResponse
     for OpenAiApiError<TBackend, TCompilerError, TConstraintError, TRendererError>
 where
     TBackend: Backend<Error: 'static>,
-    Self: std::error::Error + 'static,
+    Self: Error + 'static,
 {
     fn into_response(self) -> Response {
         (self.status_code(), Json(self.error_body())).into_response()

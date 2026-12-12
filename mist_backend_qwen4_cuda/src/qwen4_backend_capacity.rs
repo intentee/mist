@@ -7,7 +7,7 @@ const SERVING_TOKENS_PER_KV_PAGE: u32 = 64;
 const SERVING_MAX_TOKENS_PER_STEP: u32 = 512;
 const SERVING_LOGIT_READOUT_ROW_CAPACITY: u32 = 64;
 const SERVING_KV_PAGE_COUNT: u32 = 2_048;
-const SERVING_SNAPSHOT_SLOT_COUNT: u32 = 4;
+const SERVING_SNAPSHOT_SLOT_COUNT: u32 = 10;
 
 /// Static device and host pool capacities for [`crate::qwen4_cuda_backend::Qwen4CudaBackend`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,6 +24,11 @@ pub struct Qwen4BackendCapacity {
 
 impl Qwen4BackendCapacity {
     pub(crate) const fn for_qwen4_35b_a3b_active_slots(active_slots: NonZeroU32) -> Self {
+        let readout_rows = if active_slots.get() > SERVING_LOGIT_READOUT_ROW_CAPACITY {
+            active_slots.get()
+        } else {
+            SERVING_LOGIT_READOUT_ROW_CAPACITY
+        };
         Self {
             max_tokens_per_step: NonZeroU32::MIN
                 .saturating_add(SERVING_MAX_TOKENS_PER_STEP.saturating_sub(1)),
@@ -36,7 +41,7 @@ impl Qwen4BackendCapacity {
             max_kv_pages_per_sequence: NonZeroU32::MIN
                 .saturating_add(SERVING_KV_PAGE_COUNT.saturating_sub(1)),
             logit_readout_row_capacity: NonZeroU32::MIN
-                .saturating_add(SERVING_LOGIT_READOUT_ROW_CAPACITY.saturating_sub(1)),
+                .saturating_add(readout_rows.saturating_sub(1)),
         }
     }
 

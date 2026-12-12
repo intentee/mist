@@ -10,7 +10,7 @@ use mist_cuda_qwen4_moe_kernels::qwen4_moe_buffer_argument::Qwen4MoeBufferArgume
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels::Qwen4MoeKernels;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels_error::Qwen4MoeKernelsError;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_launch::Qwen4MoeLaunch;
-use mist_cuda_qwen4_moe_kernels::route_tokens::RouteTokens;
+use mist_cuda_qwen4_moe_kernels::route_tokens_with_shared_gate::RouteTokensWithSharedGate;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_cuda_routed_experts_kernels::expert_tiles::ExpertTiles;
 
@@ -18,7 +18,8 @@ use mist_cuda_routed_experts_kernels::expert_tiles::ExpertTiles;
 fn qwen4_moe_buffer_argument_names_are_non_empty() {
     for argument in [
         Qwen4MoeBufferArgument::RouteRouterLogits,
-        Qwen4MoeBufferArgument::RouteSharedExpertGateLogits,
+        Qwen4MoeBufferArgument::RouteTokenInputRows,
+        Qwen4MoeBufferArgument::RouteSharedExpertGateWeight,
         Qwen4MoeBufferArgument::RouteTokenExperts,
         Qwen4MoeBufferArgument::RouteTokenExpertRoutingWeights,
         Qwen4MoeBufferArgument::RouteSharedExpertGateScales,
@@ -62,9 +63,11 @@ fn qwen4_moe_kernels_reject_invalid_buffers_and_routing_geometry() {
     };
 
     for launch in [
-        Qwen4MoeLaunch::RouteTokens(RouteTokens {
+        Qwen4MoeLaunch::RouteTokensWithSharedGate(RouteTokensWithSharedGate {
             router_logits: *tiny,
-            shared_expert_gate_logits: *big,
+            token_input_rows: *big,
+            shared_expert_gate_weight: *big,
+            hidden_size: eight,
             expert_count: four,
             experts_per_token: two,
             token_count: four,
@@ -113,9 +116,11 @@ fn qwen4_moe_kernels_reject_invalid_buffers_and_routing_geometry() {
         kernels.launch_on_stream(
             &device,
             &stream,
-            &Qwen4MoeLaunch::RouteTokens(RouteTokens {
+            &Qwen4MoeLaunch::RouteTokensWithSharedGate(RouteTokensWithSharedGate {
                 router_logits: *big,
-                shared_expert_gate_logits: *big,
+                token_input_rows: *big,
+                shared_expert_gate_weight: *big,
+                hidden_size: eight,
                 expert_count: two,
                 experts_per_token: four,
                 token_count: two,

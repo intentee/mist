@@ -66,7 +66,7 @@ async fn bind_and_serve(
                             })
                         },
                         async move {
-                            let _ =
+                            let _: future::Either<_, _> =
                                 future::select(Box::pin(sigint.recv()), Box::pin(sigterm.recv()))
                                     .await;
                         },

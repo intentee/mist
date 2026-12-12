@@ -1,4 +1,4 @@
-/// Device-side recurrent state preparation operation to enqueue before a sub-round.
+/// Recurrent state preparation operation to enqueue before a sub-round (device zero or snapshot restore).
 #[derive(Clone, Copy, Debug)]
 pub enum SlotPreparation {
     Zero {

@@ -579,7 +579,7 @@ impl GatedDeltaRuleKernels {
         ] = &mut fragment_counts;
 
         let mut mid_segment_snapshot_saves_argument = mid_segment_snapshot_saves.kernel_parameter();
-        let mut kernel_parameters = vec![
+        let mut params = [
             ptr::from_mut(queries_pointer).cast(),
             ptr::from_mut(keys_pointer).cast(),
             ptr::from_mut(values_pointer).cast(),
@@ -605,15 +605,11 @@ impl GatedDeltaRuleKernels {
             ptr::from_mut(first_value_head_fragment_argument).cast(),
             ptr::from_mut(first_open_chunk_rows_fragment_argument).cast(),
             ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
+            (&raw mut mid_segment_snapshot_saves_argument).cast(),
+            (&raw mut outputs_pointer).cast(),
         ];
 
-        if planned.kernel == GatedDeltaRuleKernel::GatedDeltaRuleHeads {
-            kernel_parameters.push((&raw mut mid_segment_snapshot_saves_argument).cast());
-        }
-
-        kernel_parameters.push((&raw mut outputs_pointer).cast());
-
-        self.launch_kernel(device, stream, planned, &mut kernel_parameters)
+        self.launch_kernel_with_optional_snapshot_parameter(device, stream, planned, &mut params)
     }
 
     fn launch_kernel(
@@ -626,6 +622,23 @@ impl GatedDeltaRuleKernels {
         self.kernels
             .launch_on_optional_stream(device, stream, planned, kernel_parameters)
             .map_err(GatedDeltaRuleKernelsError::KernelNotRun)
+    }
+
+    fn launch_kernel_with_optional_snapshot_parameter(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
+        params: &mut [*mut c_void; 27],
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
+        if planned.kernel == GatedDeltaRuleKernel::GatedDeltaRuleHeads {
+            self.launch_kernel(device, stream, planned, params)
+        } else {
+            let [.., snapshot_slot, output_slot] = params;
+            *snapshot_slot = *output_slot;
+            let [without_snapshot @ .., _] = params;
+            self.launch_kernel(device, stream, planned, without_snapshot)
+        }
     }
 
     fn launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(

@@ -597,3 +597,339 @@ async fn served_qwen4_preserves_multi_turn_prefix_cache_equivalence(
         "prefix-cache replay mismatch on turn 2"
     );
 }
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_handles_prompt_boundary_and_over_capacity_edge_cases(
+    ServedModel {
+        address,
+        model_tokenizer,
+        ..
+    }: &ServedModel,
+) {
+    let empty_resp = SocketJsonResponse::post(
+        *address,
+        "/v1/generate",
+        &json!({
+            "prompt_token_ids": [],
+            "max_generated_token_count": 4,
+            "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+            "sampling": "greedy",
+            "output_constraint": "unconstrained",
+            "log_probabilities": "omitted"
+        }),
+    )
+    .await;
+    assert!(
+        matches!(&empty_resp, Ok(resp) if resp.status.is_client_error()),
+        "empty prompt must be rejected with 4xx: {empty_resp:?}"
+    );
+
+    let seed_token = model_tokenizer
+        .encode("The")
+        .ok()
+        .and_then(|ids| ids.first().copied())
+        .unwrap_or(1);
+
+    for prompt_len in [1_usize, 64, 2_048, 2_049] {
+        let prompt_tokens = vec![seed_token; prompt_len];
+        let resp = SocketJsonResponse::post(
+            *address,
+            "/v1/generate",
+            &json!({
+                "prompt_token_ids": prompt_tokens,
+                "max_generated_token_count": 4,
+                "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+                "sampling": "greedy",
+                "output_constraint": "unconstrained",
+                "log_probabilities": "omitted"
+            }),
+        )
+        .await;
+        assert!(
+            matches!(&resp, Ok(r) if r.status.is_success()),
+            "boundary prompt_len={prompt_len} failed: {resp:?}"
+        );
+    }
+
+    let oversized_tokens = vec![seed_token; 131_073];
+    let oversized_resp = SocketJsonResponse::post(
+        *address,
+        "/v1/generate",
+        &json!({
+            "prompt_token_ids": oversized_tokens,
+            "max_generated_token_count": 1,
+            "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+            "sampling": "greedy",
+            "output_constraint": "unconstrained",
+            "log_probabilities": "omitted"
+        }),
+    )
+    .await;
+    assert!(
+        matches!(&oversized_resp, Ok(resp) if resp.status.is_client_error()),
+        "over-capacity 131,073-token prompt must be rejected with 4xx: {oversized_resp:?}"
+    );
+
+    let occupancy = SocketJsonResponse::get(*address, "/v1/occupancy").await;
+    assert!(
+        matches!(
+            &occupancy,
+            Ok(resp)
+                if resp.status.is_success()
+                    && resp.field("/admitted_generations").and_then(|val| val.as_u64()) == Some(0)
+                    && resp.field("/queued_requests").and_then(|val| val.as_u64()) == Some(0)
+        ),
+        "occupancy must return to 0 after boundary and rejection edge cases: {occupancy:?}"
+    );
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_serves_64k_long_context_concurrently_with_short_users(
+    ServedModel {
+        address,
+        model_tokenizer,
+        ..
+    }: &ServedModel,
+) {
+    let base_unit = model_tokenizer
+        .encode("The deterministic Rust inference engine preallocates all GPU pools. ")
+        .unwrap_or_else(|_| vec![1, 2, 3, 4]);
+    let long_prompt: Vec<u32> = base_unit.iter().copied().cycle().take(65_536).collect();
+    let short_prompt = model_tokenizer
+        .encode("What is the capital of Germany? Answer in one word:")
+        .unwrap_or_else(|_| vec![1, 2, 3]);
+
+    let long_body = json!({
+        "prompt_token_ids": long_prompt,
+        "max_generated_token_count": 8,
+        "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+        "sampling": "greedy",
+        "output_constraint": "unconstrained",
+        "log_probabilities": "omitted"
+    });
+    let target = *address;
+    let long_future =
+        async move { SocketJsonResponse::post(target, "/v1/generate", &long_body).await };
+
+    let short_futures = (0_usize..8).map(|_| {
+        let body = json!({
+            "prompt_token_ids": short_prompt,
+            "max_generated_token_count": 16,
+            "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+            "sampling": "greedy",
+            "output_constraint": "unconstrained",
+            "log_probabilities": "omitted"
+        });
+        async move { SocketJsonResponse::post(target, "/v1/generate", &body).await }
+    });
+
+    let (long_result, short_results) =
+        future::join(long_future, future::join_all(short_futures)).await;
+    assert!(
+        matches!(&long_result, Ok(resp) if resp.status.is_success()),
+        "64K long-context request failed under concurrent load: {long_result:?}"
+    );
+    for (idx, res) in short_results.iter().enumerate() {
+        assert!(
+            matches!(res, Ok(resp) if resp.status.is_success()),
+            "concurrent short request {idx} failed alongside 64K request: {res:?}"
+        );
+    }
+
+    let first_short = short_results
+        .first()
+        .and_then(|res| res.as_ref().ok())
+        .and_then(|resp| resp.field("/generated_tokens"));
+    assert!(
+        first_short.is_some()
+            && short_results.iter().all(|res| {
+                res.as_ref()
+                    .ok()
+                    .and_then(|resp| resp.field("/generated_tokens"))
+                    == first_short
+            }),
+        "short concurrent users must stay bit-for-bit identical alongside 64K long prefill"
+    );
+
+    let occupancy = SocketJsonResponse::get(*address, "/v1/occupancy").await;
+    assert!(
+        matches!(
+            &occupancy,
+            Ok(resp)
+                if resp.status.is_success()
+                    && resp.field("/admitted_generations").and_then(|val| val.as_u64()) == Some(0)
+                    && resp.field("/queued_requests").and_then(|val| val.as_u64()) == Some(0)
+        ),
+        "occupancy must return to 0 after 64K + concurrent short batch: {occupancy:?}"
+    );
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_retains_snapshots_across_parallel_growing_conversations(
+    ServedModel {
+        address,
+        model_tokenizer,
+        ..
+    }: &ServedModel,
+) {
+    let base_unit = model_tokenizer
+        .encode(
+            "Deterministic prefix cache snapshot retention across concurrent multi-turn users. ",
+        )
+        .unwrap_or_else(|_| vec![1, 2, 3, 4]);
+    let target = *address;
+
+    let turn_one_prompts: Vec<Vec<u32>> = (0_usize..8)
+        .map(|conv| {
+            let header = model_tokenizer
+                .encode(&format!("Conversation {conv} system context: "))
+                .unwrap_or_else(|_| vec![1, 2]);
+            header
+                .into_iter()
+                .chain(base_unit.iter().copied().cycle())
+                .take(512)
+                .collect()
+        })
+        .collect();
+
+    let turn_one_results = future::join_all(turn_one_prompts.iter().map(|prompt| {
+        let body = json!({
+            "prompt_token_ids": prompt,
+            "max_generated_token_count": 8,
+            "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+            "sampling": "greedy",
+            "output_constraint": "unconstrained",
+            "log_probabilities": "omitted"
+        });
+        async move { SocketJsonResponse::post(target, "/v1/generate", &body).await }
+    }))
+    .await;
+
+    for (idx, res) in turn_one_results.iter().enumerate() {
+        assert!(
+            matches!(res, Ok(resp) if resp.status.is_success()),
+            "Issue #5/#7 turn 1 conversation {idx} failed: {res:?}"
+        );
+    }
+
+    let turn_two_prompts: Vec<Vec<u32>> = turn_one_prompts
+        .iter()
+        .enumerate()
+        .map(|(conv, prefix)| {
+            let followup = model_tokenizer
+                .encode(&format!(" Turn 2 follow-up question for user {conv}:"))
+                .unwrap_or_else(|_| vec![3, 4]);
+            prefix.iter().copied().chain(followup).collect()
+        })
+        .collect();
+
+    let turn_two_results = future::join_all(turn_two_prompts.iter().map(|prompt| {
+        let body = json!({
+            "prompt_token_ids": prompt,
+            "max_generated_token_count": 8,
+            "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+            "sampling": "greedy",
+            "output_constraint": "unconstrained",
+            "log_probabilities": "omitted"
+        });
+        async move { SocketJsonResponse::post(target, "/v1/generate", &body).await }
+    }))
+    .await;
+
+    for (idx, res) in turn_two_results.iter().enumerate() {
+        assert!(
+            matches!(res, Ok(resp) if resp.status.is_success()),
+            "Issue #5/#7 turn 2 conversation {idx} failed: {res:?}"
+        );
+    }
+
+    let solo_replay = SocketJsonResponse::post(
+        target,
+        "/v1/generate",
+        &json!({
+            "prompt_token_ids": turn_two_prompts.first().cloned().unwrap_or_default(),
+            "max_generated_token_count": 8,
+            "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+            "sampling": "greedy",
+            "output_constraint": "unconstrained",
+            "log_probabilities": "omitted"
+        }),
+    )
+    .await;
+    assert_eq!(
+        turn_two_results
+            .first()
+            .and_then(|res| res.as_ref().ok())
+            .and_then(|resp| resp.field("/generated_tokens")),
+        solo_replay
+            .as_ref()
+            .ok()
+            .and_then(|resp| resp.field("/generated_tokens")),
+        "Issue #5/#7 snapshot resume must match solo replay"
+    );
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_streams_decode_smoothly_alongside_long_prefill(
+    ServedModel {
+        model_id: served_model_id,
+        address,
+        model_tokenizer,
+    }: &ServedModel,
+) {
+    let base_unit = model_tokenizer
+        .encode("Chunked prefill aligned to page boundaries avoids mid-step snapshot splits. ")
+        .unwrap_or_else(|_| vec![1, 2, 3, 4]);
+    let long_prompt: Vec<u32> = base_unit.iter().copied().cycle().take(4_096).collect();
+    let target = *address;
+
+    let long_body = json!({
+        "prompt_token_ids": long_prompt,
+        "max_generated_token_count": 4,
+        "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+        "sampling": "greedy",
+        "output_constraint": "unconstrained",
+        "log_probabilities": "omitted"
+    });
+    let decode_body = json!({
+        "model": served_model_id,
+        "messages": [
+            {"role": "user", "content": "Count from 1 to 5, separated by commas."}
+        ],
+        "max_completion_tokens": 24,
+        "temperature": 0.0,
+        "thinking": "disabled",
+        "stream": true,
+        "stream_options": {"include_usage": true}
+    });
+
+    let (long_res, stream_res) = future::join(
+        SocketJsonResponse::post(target, "/v1/generate", &long_body),
+        SocketEventStreamResponse::post(target, "/v1/chat/completions", &decode_body),
+    )
+    .await;
+    assert!(
+        matches!(&long_res, Ok(resp) if resp.status.is_success()),
+        "Issue #11 long prefill failed: {long_res:?}"
+    );
+    assert!(
+        matches!(&stream_res, Ok(resp) if resp.status.is_success()),
+        "Issue #11 concurrent streamed decode failed: {stream_res:?}"
+    );
+    if let Ok(SocketEventStreamResponse { data, .. }) = stream_res {
+        let mut assembled = String::new();
+        for event in &data {
+            if let ServerSentData::Json { value } = event
+                && let Some(delta) = value
+                    .pointer("/choices/0/delta/content")
+                    .and_then(Value::as_str)
+            {
+                assembled.push_str(delta);
+            }
+        }
+        assert!(
+            assembled.contains("1, 2, 3, 4, 5"),
+            "Issue #11 concurrent streamed decode mismatch: {assembled:?}"
+        );
+    }
+}

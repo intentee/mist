@@ -11,7 +11,7 @@ use crate::bf16_expert_linear_grouped_rows::Bf16ExpertLinearGroupedRows;
 use crate::qwen4_moe_kernel::Qwen4MoeKernel;
 use crate::qwen4_moe_kernels_error::Qwen4MoeKernelsError;
 use crate::qwen4_moe_launch::Qwen4MoeLaunch;
-use crate::route_tokens::RouteTokens;
+use crate::route_tokens_with_shared_gate::RouteTokensWithSharedGate;
 
 /// Loaded Qwen4 mixture-of-experts CUDA kernel family.
 #[derive(Debug)]
@@ -55,7 +55,7 @@ impl Qwen4MoeKernels {
             Qwen4MoeLaunch::Bf16ExpertLinearGroupedRows(args) => {
                 self.launch_bf16_grouped(device, stream, args, planned, dependent_launch)
             }
-            Qwen4MoeLaunch::RouteTokens(args) => {
+            Qwen4MoeLaunch::RouteTokensWithSharedGate(args) => {
                 self.launch_route_tokens(device, stream, args, planned, dependent_launch)
             }
         }
@@ -228,21 +228,25 @@ impl Qwen4MoeKernels {
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        RouteTokens {
+        RouteTokensWithSharedGate {
             router_logits,
-            shared_expert_gate_logits,
+            token_input_rows,
+            shared_expert_gate_weight,
+            hidden_size,
             expert_count,
             experts_per_token,
             token_count,
             token_experts,
             token_expert_routing_weights,
             shared_expert_gate_scales,
-        }: RouteTokens,
+        }: RouteTokensWithSharedGate,
         planned: PlannedKernelLaunch<Qwen4MoeKernel>,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4MoeKernelsError> {
         let mut logits_ptr = router_logits.device_pointer;
-        let mut shared_logits_ptr = shared_expert_gate_logits.device_pointer;
+        let mut input_ptr = token_input_rows.device_pointer;
+        let mut shared_weight_ptr = shared_expert_gate_weight.device_pointer;
+        let mut hidden_arg = hidden_size.get();
         let mut experts_arg = expert_count.get();
         let mut topk_arg = experts_per_token.get();
         let mut tokens_arg = token_count.get();
@@ -258,7 +262,9 @@ impl Qwen4MoeKernels {
                 planned,
                 &mut [
                     (&raw mut logits_ptr).cast(),
-                    (&raw mut shared_logits_ptr).cast(),
+                    (&raw mut input_ptr).cast(),
+                    (&raw mut shared_weight_ptr).cast(),
+                    (&raw mut hidden_arg).cast(),
                     (&raw mut experts_arg).cast(),
                     (&raw mut topk_arg).cast(),
                     (&raw mut tokens_arg).cast(),

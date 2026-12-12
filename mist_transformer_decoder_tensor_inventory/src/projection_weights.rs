@@ -15,7 +15,7 @@ impl ProjectionWeights {
         match self {
             Self::Fp8E4m3PerOutputChannel(Fp8E4m3ProjectionWeights { module_name, .. })
             | Self::Nvfp4(Nvfp4ProjectionWeights { module_name, .. }) => module_name,
-            Self::Unquantized(UnquantizedProjectionWeights { tensor_name, .. }) => tensor_name,
+            Self::Unquantized(UnquantizedProjectionWeights { tensor_name }) => tensor_name,
         }
     }
 }

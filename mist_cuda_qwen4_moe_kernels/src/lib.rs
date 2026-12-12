@@ -17,4 +17,4 @@ pub mod qwen4_moe_kernels_error;
 #[cfg(feature = "cuda")]
 pub mod qwen4_moe_launch;
 #[cfg(feature = "cuda")]
-pub mod route_tokens;
+pub mod route_tokens_with_shared_gate;

@@ -12,7 +12,7 @@ use mist_cuda_qwen4_moe_kernels::add_gated_shared_expert::AddGatedSharedExpert;
 use mist_cuda_qwen4_moe_kernels::bf16_expert_linear_gathering_rows::Bf16ExpertLinearGatheringRows;
 use mist_cuda_qwen4_moe_kernels::bf16_expert_linear_grouped_rows::Bf16ExpertLinearGroupedRows;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_launch::Qwen4MoeLaunch;
-use mist_cuda_qwen4_moe_kernels::route_tokens::RouteTokens;
+use mist_cuda_qwen4_moe_kernels::route_tokens_with_shared_gate::RouteTokensWithSharedGate;
 use mist_cuda_routed_experts_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_cuda_routed_experts_kernels::expert_tiles::ExpertTiles;
@@ -265,7 +265,7 @@ fn build_moe_host_fixtures() -> MoeHostFixtures {
     };
     MoeHostFixtures {
         router_logits: [0.5_f32, 1.5, 1.5, -0.5, 2.0, -1.0, 0.0, 1.0],
-        shared_logits: [0.6_f32, -0.8],
+        shared_gate_weight: [0.25_f32, -0.5, 0.75, -0.25, 0.5, -0.75, 0.25, 0.5],
         inputs: spread(16, 7, 3.0, 0.25),
         up_weights: spread(128, 9, 4.0, 0.15),
         down_weights: spread(128, 5, 2.0, 0.2),
@@ -295,9 +295,22 @@ fn chosen_experts_fixture() -> [ChosenExpert; 4] {
     ]
 }
 
+fn shared_gate_logits_f32(inputs: &[f32], gate_weight: &[f32]) -> [f32; 2] {
+    [0_usize, 1].map(|token| {
+        let start = token.saturating_mul(8);
+        inputs
+            .get(start..start.saturating_add(8))
+            .unwrap_or(&[])
+            .iter()
+            .zip(gate_weight)
+            .map(|(&lhs, &rhs)| lhs * rhs)
+            .sum()
+    })
+}
+
 struct MoeHostFixtures {
     router_logits: [f32; 8],
-    shared_logits: [f32; 2],
+    shared_gate_weight: [f32; 8],
     inputs: Vec<f32>,
     up_weights: Vec<f32>,
     down_weights: Vec<f32>,
@@ -343,7 +356,7 @@ fn qwen4_route_bf16_experts_and_gated_shared_add_match_f64_reference() {
 
     let MoeHostFixtures {
         router_logits: router_logits_host,
-        shared_logits: shared_logits_host,
+        shared_gate_weight: shared_gate_weight_host,
         inputs: inputs_host,
         up_weights: up_weights_host,
         down_weights: down_weights_host,
@@ -354,7 +367,7 @@ fn qwen4_route_bf16_experts_and_gated_shared_add_match_f64_reference() {
         |values: &[f32]| -> Vec<u8> { values.iter().copied().flat_map(f32::to_le_bytes).collect() };
     let upload_bf16 = |values: &[f32]| mem.uploaded(&Bf16Dtype.encode_from_f32(values)).unwrap();
     let router_logits_dev = mem.uploaded(&to_f32_bytes(&router_logits_host)).unwrap();
-    let shared_logits_dev = mem.uploaded(&to_f32_bytes(&shared_logits_host)).unwrap();
+    let shared_gate_weight_dev = upload_bf16(&shared_gate_weight_host);
     let inputs_dev = upload_bf16(&inputs_host);
     let up_weights_dev = upload_bf16(&up_weights_host);
     let down_weights_dev = upload_bf16(&down_weights_host);
@@ -366,9 +379,11 @@ fn qwen4_route_bf16_experts_and_gated_shared_add_match_f64_reference() {
         .launch_on_stream(
             device,
             &stream,
-            &Qwen4MoeLaunch::RouteTokens(RouteTokens {
+            &Qwen4MoeLaunch::RouteTokensWithSharedGate(RouteTokensWithSharedGate {
                 router_logits: *router_logits_dev,
-                shared_expert_gate_logits: *shared_logits_dev,
+                token_input_rows: *inputs_dev,
+                shared_expert_gate_weight: *shared_gate_weight_dev,
+                hidden_size: NonZeroU32::new(8).unwrap(),
                 expert_count: NonZeroU32::new(4).unwrap(),
                 experts_per_token: NonZeroU32::new(2).unwrap(),
                 token_count: NonZeroU32::new(2).unwrap(),
@@ -403,7 +418,7 @@ fn qwen4_route_bf16_experts_and_gated_shared_add_match_f64_reference() {
         &Bf16Rounding::rounded_values(&up_weights_host).unwrap(),
         &Bf16Rounding::rounded_values(&down_weights_host).unwrap(),
         &Bf16Rounding::rounded_values(&shared_out_host).unwrap(),
-        &shared_logits_host,
+        &shared_gate_logits_f32(&inputs_host, &shared_gate_weight_host),
         &chosen_experts_fixture(),
     );
     let actual = mem.downloaded(&scratch.combined_out, &Bf16Dtype).unwrap();
@@ -420,7 +435,7 @@ fn qwen4_route_bf16_experts_and_gated_shared_add_match_f64_reference() {
         down_weights_dev,
         up_weights_dev,
         inputs_dev,
-        shared_logits_dev,
+        shared_gate_weight_dev,
         router_logits_dev,
     ] {
         device.free_memory(alloc).unwrap();

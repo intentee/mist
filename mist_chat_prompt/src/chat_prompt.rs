@@ -68,15 +68,13 @@ impl ChatPrompt {
             Some(ChatSegment::Text {
                 text: mut previous,
                 location: previous_location,
-            }) => {
+            }) if previous_location == location
+                || previous_location == ChatTextLocation::Unattributed =>
+            {
                 previous.push_str(text);
-                let combined_location = match previous_location {
-                    ChatTextLocation::Unattributed => location,
-                    attributed => attributed,
-                };
                 self.segments.push(ChatSegment::Text {
                     text: previous,
-                    location: combined_location,
+                    location,
                 });
             }
             Some(ChatSegment::FixedText(previous)) => {
@@ -85,8 +83,8 @@ impl ChatPrompt {
                     location,
                 });
             }
-            marker_or_nothing => {
-                self.segments.extend(marker_or_nothing);
+            other_or_nothing => {
+                self.segments.extend(other_or_nothing);
                 self.segments.push(ChatSegment::Text {
                     text: text.to_owned(),
                     location,
@@ -145,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn text_merging_preserves_attributed_location_on_tokenization_error() {
+    fn distinct_attributed_locations_are_not_merged_on_tokenization_error() {
         let tokenizer = OpenedTokenizer::open(&tiny_tokenizer_path())
             .unwrap()
             .model_tokenizer;
@@ -154,8 +152,8 @@ mod tests {
         prompt.push_fixed_text("a");
         prompt.push_fixed_text("b");
         prompt.push_text("c");
-        prompt.push_located_text("<", ChatTextLocation::MessageContent { message_index: 2 });
-        prompt.push_located_text("d", ChatTextLocation::MessageContent { message_index: 3 });
+        prompt.push_located_text("d", ChatTextLocation::ToolDeclaration { tool_index: 0 });
+        prompt.push_located_text("<", ChatTextLocation::ToolDeclaration { tool_index: 1 });
 
         assert!(matches!(
             prompt.encode(
@@ -164,7 +162,7 @@ mod tests {
                 &FixedTextTokenIds::new(&[], &mut MemoizingTokenizer::new(&tokenizer))
             ),
             Err(ChatPromptError::TextNotTokenizable {
-                location: ChatTextLocation::MessageContent { message_index: 2 },
+                location: ChatTextLocation::ToolDeclaration { tool_index: 1 },
                 ..
             })
         ));

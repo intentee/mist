@@ -20,6 +20,7 @@ use crate::score_and_select_key_blocks::ScoreAndSelectKeyBlocks;
 use crate::sparse_attend_and_gate::SparseAttendAndGate;
 
 const SCORE_SELECT_BLOCK_THREADS: u32 = 256;
+const SPARSE_ATTEND_BLOCK_THREADS: u32 = 256;
 
 #[derive(Debug)]
 pub struct Qwen4SparseAttentionKernels {
@@ -498,7 +499,7 @@ impl Qwen4SparseAttentionKernels {
                 shape: GridAndBlockDimensions {
                     block_count_x: total_heads,
                     block_count_y: 1,
-                    threads_per_block: QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM,
+                    threads_per_block: SPARSE_ATTEND_BLOCK_THREADS,
                 },
             },
             &mut [

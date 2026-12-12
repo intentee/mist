@@ -398,6 +398,14 @@ impl CudaDevice {
         })
     }
 
+    pub(crate) const fn raw_context(&self) -> *mut c_void {
+        self.context
+    }
+
+    pub(crate) fn set_raw_context_current(context: *mut c_void) {
+        let _: c_uint = unsafe { cu_ctx_set_current(context) };
+    }
+
     fn attribute(
         &self,
         attribute: c_int,

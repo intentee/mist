@@ -9,7 +9,7 @@ use mist_cuda_primary_context_leak_check_tests::use_or_release_check_failure::Us
 fn always_check_reports_the_use_and_the_unverified_release_of_a_device_still_held() {
     let device = CudaDevice::open_only_visible().unwrap();
     let verified = device_release_verified_after(
-        Err::<u8, _>(UseOrReleaseCheckFailure::UseFailed),
+        || Err::<u8, _>(UseOrReleaseCheckFailure::UseFailed),
         UseOrReleaseCheckFailure::ReleaseNotVerified,
     );
 

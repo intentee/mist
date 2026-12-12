@@ -58,15 +58,16 @@ fn plan_gdn(builder: &mut ArenaBuilder, dimensions: &Qwen4ModelDimensions) -> Pl
     let value_heads = dimensions.linear_attention_value_head_count.get();
     let value_dim = dimensions.linear_attention_value_head_dim.get();
     let conv_k = dimensions.linear_attention_conv_kernel_size.get();
+    let in_proj_rows = qkv
+        .saturating_add(value_width)
+        .saturating_add(value_heads.saturating_mul(2));
 
     PlannedGdn {
         decay_rates_f64: builder.reserve_elements(&[value_heads], size_of::<f64>()),
         dt_biases_f64: builder.reserve_elements(&[value_heads], size_of::<f64>()),
         conv1d_f32: builder.reserve_elements(&[qkv, conv_k], size_of::<f32>()),
-        in_proj_qkv: builder.reserve_elements(&[qkv, hidden], size_of::<u16>()),
-        in_proj_z: builder.reserve_elements(&[value_width, hidden], size_of::<u16>()),
-        in_proj_a: builder.reserve_elements(&[value_heads, hidden], size_of::<u16>()),
-        in_proj_b: builder.reserve_elements(&[value_heads, hidden], size_of::<u16>()),
+        in_proj_qkv_gate_decay_beta: builder
+            .reserve_elements(&[in_proj_rows, hidden], size_of::<u16>()),
         norm_f32: builder.reserve_elements(&[value_dim], size_of::<f32>()),
         out_proj: builder.reserve_elements(&[hidden, value_width], size_of::<u16>()),
     }
@@ -79,15 +80,16 @@ fn plan_qsa(builder: &mut ArenaBuilder, dimensions: &Qwen4ModelDimensions) -> Pl
     let head_dim = dimensions.full_attention_head_dim.get();
     let idx_qk_width = dimensions.qsa_indexer_qk_width();
     let idx_dim = dimensions.indexer_head_dim.get();
+    let in_proj_rows = q_width
+        .saturating_mul(2)
+        .saturating_add(kv_width.saturating_mul(2))
+        .saturating_add(idx_qk_width);
 
     PlannedQsa {
-        q_proj: builder.reserve_elements(&[q_width.saturating_mul(2), hidden], size_of::<u16>()),
-        k_proj: builder.reserve_elements(&[kv_width, hidden], size_of::<u16>()),
-        v_proj: builder.reserve_elements(&[kv_width, hidden], size_of::<u16>()),
+        in_proj_qkv_indexer: builder.reserve_elements(&[in_proj_rows, hidden], size_of::<u16>()),
         o_proj: builder.reserve_elements(&[hidden, q_width], size_of::<u16>()),
         q_norm: builder.reserve_elements(&[head_dim], size_of::<u16>()),
         k_norm: builder.reserve_elements(&[head_dim], size_of::<u16>()),
-        indexer_qk_proj: builder.reserve_elements(&[idx_qk_width, hidden], size_of::<u16>()),
         indexer_q_norm: builder.reserve_elements(&[idx_dim], size_of::<u16>()),
         indexer_k_norm: builder.reserve_elements(&[idx_dim], size_of::<u16>()),
     }
@@ -98,11 +100,11 @@ fn plan_ple(builder: &mut ArenaBuilder, dimensions: &Qwen4ModelDimensions) -> Pl
     let ple_dim = dimensions.ple_embedding_dim.get();
     let hidden = dimensions.hidden_size.get();
     let conv_k = dimensions.ple_conv_kernel_size.get();
+    let kv_rows = hc_width.saturating_add(hidden);
 
     PlannedPle {
         conv1d: builder.reserve_elements(&[hc_width, conv_k], size_of::<u16>()),
-        key_proj: builder.reserve_elements(&[hc_width, ple_dim], size_of::<u16>()),
-        value_proj: builder.reserve_elements(&[hidden, ple_dim], size_of::<u16>()),
+        key_value_proj: builder.reserve_elements(&[kv_rows, ple_dim], size_of::<u16>()),
         norm_conv: builder.reserve_elements(&[hc_width], size_of::<u16>()),
         norm_key: builder.reserve_elements(&[hc_width], size_of::<u16>()),
         norm_query: builder.reserve_elements(&[hc_width], size_of::<u16>()),
@@ -126,9 +128,10 @@ fn plan_moe(
     let shared_inter = shared_expert_intermediate_size.get();
 
     let router_gate = builder.reserve_elements(&[experts, hidden], size_of::<u16>());
-    let shared_gate_proj = builder.reserve_elements(&[shared_inter, hidden], size_of::<u16>());
-    let shared_up_proj = builder.reserve_elements(&[shared_inter, hidden], size_of::<u16>());
-    let shared_down_proj = builder.reserve_elements(&[hidden, shared_inter], size_of::<u16>());
+    let shared_expert_gate_up_proj =
+        builder.reserve_elements(&[shared_inter.saturating_mul(2), hidden], size_of::<u16>());
+    let shared_expert_down_proj =
+        builder.reserve_elements(&[hidden, shared_inter], size_of::<u16>());
     let shared_expert_gate = builder.reserve_elements(&[1, hidden], size_of::<u16>());
 
     let routed_res = match precision {
@@ -184,9 +187,8 @@ fn plan_moe(
 
     routed_res.map(|routed| PlannedMoe {
         router_gate,
-        shared_gate_proj,
-        shared_up_proj,
-        shared_down_proj,
+        shared_expert_gate_up_proj,
+        shared_expert_down_proj,
         shared_expert_gate,
         routed,
     })
@@ -371,16 +373,17 @@ fn upload_gdn(
         decay_rates_f64,
         dt_biases_f64,
         conv1d_f32,
-        in_proj_qkv,
-        in_proj_z,
-        in_proj_a,
-        in_proj_b,
+        in_proj_qkv_gate_decay_beta,
         norm_f32,
         out_proj,
     }: &PlannedGdn,
     layer_prefix: &str,
 ) -> GdnLayerWeights {
     let prefix = format!("{layer_prefix}.linear_attn");
+    let qkv_name = format!("{prefix}.in_proj_qkv.weight");
+    let z_name = format!("{prefix}.in_proj_z.weight");
+    let a_name = format!("{prefix}.in_proj_a.weight");
+    let b_name = format!("{prefix}.in_proj_b.weight");
     GdnLayerWeights {
         decay_rates_f64: uploader.upload_bf16_to_f64(
             decay_rates_f64,
@@ -393,10 +396,10 @@ fn upload_gdn(
             |value| value,
         ),
         conv1d_f32: uploader.upload_bf16_to_f32(conv1d_f32, &format!("{prefix}.conv1d.weight")),
-        in_proj_qkv: uploader.upload_raw(in_proj_qkv, &format!("{prefix}.in_proj_qkv.weight")),
-        in_proj_z: uploader.upload_raw(in_proj_z, &format!("{prefix}.in_proj_z.weight")),
-        in_proj_a: uploader.upload_raw(in_proj_a, &format!("{prefix}.in_proj_a.weight")),
-        in_proj_b: uploader.upload_raw(in_proj_b, &format!("{prefix}.in_proj_b.weight")),
+        in_proj_qkv_gate_decay_beta: uploader.upload_concatenated_raw(
+            in_proj_qkv_gate_decay_beta,
+            &[&qkv_name, &z_name, &a_name, &b_name],
+        ),
         norm_f32: uploader.upload_bf16_to_f32(norm_f32, &format!("{prefix}.norm.weight")),
         out_proj: uploader.upload_raw(out_proj, &format!("{prefix}.out_proj.weight")),
     }
@@ -405,30 +408,26 @@ fn upload_gdn(
 fn upload_qsa(
     uploader: &mut WeightUploader<'_>,
     &PlannedQsa {
-        q_proj,
-        k_proj,
-        v_proj,
+        in_proj_qkv_indexer,
         o_proj,
         q_norm,
         k_norm,
-        indexer_qk_proj,
         indexer_q_norm,
         indexer_k_norm,
     }: &PlannedQsa,
     layer_prefix: &str,
 ) -> QsaLayerWeights {
     let prefix = format!("{layer_prefix}.self_attn");
+    let q_name = format!("{prefix}.q_proj.weight");
+    let k_name = format!("{prefix}.k_proj.weight");
+    let v_name = format!("{prefix}.v_proj.weight");
+    let idx_name = format!("{prefix}.indexer.index_qk_proj.weight");
     QsaLayerWeights {
-        q_proj: uploader.upload_raw(q_proj, &format!("{prefix}.q_proj.weight")),
-        k_proj: uploader.upload_raw(k_proj, &format!("{prefix}.k_proj.weight")),
-        v_proj: uploader.upload_raw(v_proj, &format!("{prefix}.v_proj.weight")),
+        in_proj_qkv_indexer: uploader
+            .upload_concatenated_raw(in_proj_qkv_indexer, &[&q_name, &k_name, &v_name, &idx_name]),
         o_proj: uploader.upload_raw(o_proj, &format!("{prefix}.o_proj.weight")),
         q_norm: uploader.upload_raw(q_norm, &format!("{prefix}.q_norm.weight")),
         k_norm: uploader.upload_raw(k_norm, &format!("{prefix}.k_norm.weight")),
-        indexer_qk_proj: uploader.upload_raw(
-            indexer_qk_proj,
-            &format!("{prefix}.indexer.index_qk_proj.weight"),
-        ),
         indexer_q_norm: uploader.upload_raw(
             indexer_q_norm,
             &format!("{prefix}.indexer.q_layernorm.weight"),
@@ -444,8 +443,7 @@ fn upload_ple(
     uploader: &mut WeightUploader<'_>,
     &PlannedPle {
         conv1d,
-        key_proj,
-        value_proj,
+        key_value_proj,
         norm_conv,
         norm_key,
         norm_query,
@@ -453,10 +451,11 @@ fn upload_ple(
     layer_prefix: &str,
 ) -> PleLayerWeights {
     let prefix = format!("{layer_prefix}.ple");
+    let key_name = format!("{prefix}.key_proj.weight");
+    let value_name = format!("{prefix}.value_proj.weight");
     PleLayerWeights {
         conv1d: uploader.upload_raw(conv1d, &format!("{prefix}.conv1d.weight")),
-        key_proj: uploader.upload_raw(key_proj, &format!("{prefix}.key_proj.weight")),
-        value_proj: uploader.upload_raw(value_proj, &format!("{prefix}.value_proj.weight")),
+        key_value_proj: uploader.upload_concatenated_raw(key_value_proj, &[&key_name, &value_name]),
         norm_conv: uploader.upload_raw(norm_conv, &format!("{prefix}.norm_conv.weight")),
         norm_key: uploader.upload_raw(norm_key, &format!("{prefix}.norm_key.weight")),
         norm_query: uploader.upload_raw(norm_query, &format!("{prefix}.norm_query.weight")),
@@ -761,9 +760,8 @@ fn upload_moe(
     }: &Qwen4ModelDimensions,
     &PlannedMoe {
         router_gate,
-        shared_gate_proj,
-        shared_up_proj,
-        shared_down_proj,
+        shared_expert_gate_up_proj,
+        shared_expert_down_proj,
         shared_expert_gate,
         routed,
     }: &PlannedMoe,
@@ -771,16 +769,14 @@ fn upload_moe(
 ) -> MoeLayerWeights {
     let mlp_prefix = format!("{layer_prefix}.mlp");
     let router_gate = uploader.upload_raw(router_gate, &format!("{mlp_prefix}.gate.weight"));
-    let shared_gate_proj = uploader.upload_raw(
-        shared_gate_proj,
-        &format!("{mlp_prefix}.shared_expert.gate_proj.weight"),
+    let shared_gate_name = format!("{mlp_prefix}.shared_expert.gate_proj.weight");
+    let shared_up_name = format!("{mlp_prefix}.shared_expert.up_proj.weight");
+    let shared_expert_gate_up_proj = uploader.upload_concatenated_raw(
+        shared_expert_gate_up_proj,
+        &[&shared_gate_name, &shared_up_name],
     );
-    let shared_up_proj = uploader.upload_raw(
-        shared_up_proj,
-        &format!("{mlp_prefix}.shared_expert.up_proj.weight"),
-    );
-    let shared_down_proj = uploader.upload_raw(
-        shared_down_proj,
+    let shared_expert_down_proj = uploader.upload_raw(
+        shared_expert_down_proj,
         &format!("{mlp_prefix}.shared_expert.down_proj.weight"),
     );
     let shared_expert_gate = uploader.upload_raw(
@@ -818,9 +814,8 @@ fn upload_moe(
 
     MoeLayerWeights {
         router_gate,
-        shared_gate_proj,
-        shared_up_proj,
-        shared_down_proj,
+        shared_expert_gate_up_proj,
+        shared_expert_down_proj,
         shared_expert_gate,
         routed,
     }
@@ -949,30 +944,31 @@ impl<'upload> WeightUploader<'upload> {
     }
 
     fn record_error(&mut self, error: Qwen4CudaBackendError) -> CudaDeviceRegion {
-        let _ = self.first_error.get_or_insert(error);
+        let _: &mut Qwen4CudaBackendError = self.first_error.get_or_insert(error);
         *self.arena
     }
 
-    fn record_result(
+    fn record_upload(
         &mut self,
-        result: Result<CudaDeviceRegion, Qwen4CudaBackendError>,
+        upload: impl FnOnce(&Self) -> Result<CudaDeviceRegion, Qwen4CudaBackendError>,
     ) -> CudaDeviceRegion {
-        match result {
+        match upload(self) {
             Ok(region) => region,
             Err(error) => self.record_error(error),
         }
     }
 
     fn upload_bf16_to_f32(&mut self, plan: ArenaSlicePlan, name: &str) -> CudaDeviceRegion {
-        let result = decode_bf16_values(self.checkpoint, name)
-            .map(|values| {
-                values
-                    .into_iter()
-                    .flat_map(f32::to_le_bytes)
-                    .collect::<Vec<u8>>()
-            })
-            .and_then(|bytes| self.upload_checked_bytes(plan, name, &bytes));
-        self.record_result(result)
+        self.record_upload(|uploader| {
+            decode_bf16_values(uploader.checkpoint, name)
+                .map(|values| {
+                    values
+                        .into_iter()
+                        .flat_map(f32::to_le_bytes)
+                        .collect::<Vec<u8>>()
+                })
+                .and_then(|bytes| uploader.upload_checked_bytes(plan, name, &bytes))
+        })
     }
 
     fn upload_bf16_to_f64(
@@ -981,15 +977,16 @@ impl<'upload> WeightUploader<'upload> {
         name: &str,
         transform: impl Fn(f64) -> f64,
     ) -> CudaDeviceRegion {
-        let result = decode_bf16_values(self.checkpoint, name)
-            .map(|values| {
-                values
-                    .into_iter()
-                    .flat_map(|value| transform(f64::from(value)).to_le_bytes())
-                    .collect::<Vec<u8>>()
-            })
-            .and_then(|bytes| self.upload_checked_bytes(plan, name, &bytes));
-        self.record_result(result)
+        self.record_upload(|uploader| {
+            decode_bf16_values(uploader.checkpoint, name)
+                .map(|values| {
+                    values
+                        .into_iter()
+                        .flat_map(|value| transform(f64::from(value)).to_le_bytes())
+                        .collect::<Vec<u8>>()
+                })
+                .and_then(|bytes| uploader.upload_checked_bytes(plan, name, &bytes))
+        })
     }
 
     fn upload_checked_bytes(
@@ -1014,10 +1011,33 @@ impl<'upload> WeightUploader<'upload> {
         })
     }
 
+    fn upload_concatenated_raw(
+        &mut self,
+        plan: ArenaSlicePlan,
+        names: &[&str],
+    ) -> CudaDeviceRegion {
+        let first_name = names.first().copied().unwrap_or_default();
+        self.record_upload(|uploader| {
+            names
+                .iter()
+                .try_fold(
+                    Vec::with_capacity(plan.byte_count),
+                    |mut combined, &name| {
+                        read_tensor_bytes(uploader.checkpoint, name).map(|bytes| {
+                            combined.extend_from_slice(&bytes);
+                            combined
+                        })
+                    },
+                )
+                .and_then(|combined| uploader.upload_checked_bytes(plan, first_name, &combined))
+        })
+    }
+
     fn upload_raw(&mut self, plan: ArenaSlicePlan, name: &str) -> CudaDeviceRegion {
-        let result = read_tensor_bytes(self.checkpoint, name)
-            .and_then(|bytes| self.upload_checked_bytes(plan, name, &bytes));
-        self.record_result(result)
+        self.record_upload(|uploader| {
+            read_tensor_bytes(uploader.checkpoint, name)
+                .and_then(|bytes| uploader.upload_checked_bytes(plan, name, &bytes))
+        })
     }
 }
 
@@ -1038,23 +1058,17 @@ struct PlannedGdn {
     decay_rates_f64: ArenaSlicePlan,
     dt_biases_f64: ArenaSlicePlan,
     conv1d_f32: ArenaSlicePlan,
-    in_proj_qkv: ArenaSlicePlan,
-    in_proj_z: ArenaSlicePlan,
-    in_proj_a: ArenaSlicePlan,
-    in_proj_b: ArenaSlicePlan,
+    in_proj_qkv_gate_decay_beta: ArenaSlicePlan,
     norm_f32: ArenaSlicePlan,
     out_proj: ArenaSlicePlan,
 }
 
 #[derive(Clone, Copy)]
 struct PlannedQsa {
-    q_proj: ArenaSlicePlan,
-    k_proj: ArenaSlicePlan,
-    v_proj: ArenaSlicePlan,
+    in_proj_qkv_indexer: ArenaSlicePlan,
     o_proj: ArenaSlicePlan,
     q_norm: ArenaSlicePlan,
     k_norm: ArenaSlicePlan,
-    indexer_qk_proj: ArenaSlicePlan,
     indexer_q_norm: ArenaSlicePlan,
     indexer_k_norm: ArenaSlicePlan,
 }
@@ -1062,8 +1076,7 @@ struct PlannedQsa {
 #[derive(Clone, Copy)]
 struct PlannedPle {
     conv1d: ArenaSlicePlan,
-    key_proj: ArenaSlicePlan,
-    value_proj: ArenaSlicePlan,
+    key_value_proj: ArenaSlicePlan,
     norm_conv: ArenaSlicePlan,
     norm_key: ArenaSlicePlan,
     norm_query: ArenaSlicePlan,
@@ -1092,9 +1105,8 @@ enum PlannedRouted {
 
 struct PlannedMoe {
     router_gate: ArenaSlicePlan,
-    shared_gate_proj: ArenaSlicePlan,
-    shared_up_proj: ArenaSlicePlan,
-    shared_down_proj: ArenaSlicePlan,
+    shared_expert_gate_up_proj: ArenaSlicePlan,
+    shared_expert_down_proj: ArenaSlicePlan,
     shared_expert_gate: ArenaSlicePlan,
     routed: PlannedRouted,
 }
@@ -1249,7 +1261,7 @@ impl Qwen4DeviceWeights {
                             layers,
                         }),
                         Err(error) => {
-                            let _ = device.free_memory(allocation);
+                            let _: Result<(), _> = device.free_memory(allocation);
                             Err(error)
                         }
                     }

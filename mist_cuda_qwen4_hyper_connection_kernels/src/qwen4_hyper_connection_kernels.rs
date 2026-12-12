@@ -10,14 +10,26 @@ use mist_cuda_driver_api::cuda_stream::CudaStream;
 
 use crate::expand_hyper_streams::ExpandHyperStreams;
 use crate::grouped_zero_centered_rms_norm_rows::GroupedZeroCenteredRmsNormRows;
+use crate::hyper_mix_down_silu::HyperMixDownSilu;
 use crate::hyper_stream_inject::HyperStreamInject;
 use crate::hyper_stream_mix::HyperStreamMix;
+use crate::hyper_stream_mix_from_logits::HyperStreamMixFromLogits;
 use crate::qwen4_hyper_connection_kernel::Qwen4HyperConnectionKernel;
 use crate::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
 use crate::qwen4_hyper_connection_launch::Qwen4HyperConnectionLaunch;
-use crate::scale_then_silu_rows::ScaleThenSiluRows;
+use crate::scale_silu_rows::ScaleSiluRows;
 
 const BLOCK_THREADS: u32 = 256;
+const WARP_THREADS: u32 = 32;
+const BF16_PER_UINT4: u32 = 8;
+const FUSED_INJECT_MAX_STREAMS: u32 = 4;
+const FUSED_INJECT_MIN_TOKENS: u32 = 8;
+const MIX_DOWN_BLOCK_THREADS: u32 = 32;
+const MIX_DOWN_ROWS_PER_BLOCK: u32 = 1;
+const MIX_DOWN_TOKENS_PER_BLOCK: u32 = 4;
+const MIX_UP_BLOCK_THREADS: u32 = 128;
+const MIX_UP_COLUMNS_PER_BLOCK: u32 = 16;
+const MIX_UP_TOKENS_PER_BLOCK: u32 = 4;
 
 #[derive(Debug)]
 pub struct Qwen4HyperConnectionKernels {
@@ -59,14 +71,19 @@ impl Qwen4HyperConnectionKernels {
                     arguments,
                     dependent_launch,
                 ),
+            Qwen4HyperConnectionLaunch::HyperMixDownSilu(arguments) => {
+                self.launch_hyper_mix_down_silu(device, stream, arguments, dependent_launch)
+            }
             Qwen4HyperConnectionLaunch::HyperStreamInject(arguments) => {
                 self.launch_hyper_stream_inject(device, stream, arguments, dependent_launch)
             }
             Qwen4HyperConnectionLaunch::HyperStreamMix(arguments) => {
                 self.launch_hyper_stream_mix(device, stream, arguments, dependent_launch)
             }
-            Qwen4HyperConnectionLaunch::ScaleThenSiluRows(arguments) => {
-                self.launch_scale_then_silu_rows(device, stream, arguments, dependent_launch)
+            Qwen4HyperConnectionLaunch::HyperStreamMixFromLogits(arguments) => self
+                .launch_hyper_stream_mix_from_logits(device, stream, arguments, dependent_launch),
+            Qwen4HyperConnectionLaunch::ScaleSiluRows(arguments) => {
+                self.launch_scale_silu_rows(device, stream, arguments, dependent_launch)
             }
         }
     }
@@ -173,6 +190,60 @@ impl Qwen4HyperConnectionKernels {
         )
     }
 
+    fn launch_hyper_mix_down_silu(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: HyperMixDownSilu,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), Qwen4HyperConnectionKernelsError> {
+        arguments.validate()?;
+        let HyperMixDownSilu {
+            normed_streams,
+            mix_down_weight,
+            mut pre_silu_scale,
+            flattened_stream_width,
+            low_rank,
+            token_count,
+            low_rank_output,
+        } = arguments;
+        let mut normed_pointer = normed_streams.device_pointer;
+        let mut weight_pointer = mix_down_weight.device_pointer;
+        let mut output_pointer = low_rank_output.device_pointer;
+        let mut counts = [
+            flattened_stream_width.get(),
+            low_rank.get(),
+            token_count.get(),
+        ];
+        let [input_column_count_arg, low_rank_arg, token_count_arg] = &mut counts;
+        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+
+        let shape = GridAndBlockDimensions {
+            block_count_x: token_count.get().div_ceil(MIX_DOWN_TOKENS_PER_BLOCK),
+            block_count_y: low_rank.get().div_ceil(MIX_DOWN_ROWS_PER_BLOCK),
+            threads_per_block: MIX_DOWN_BLOCK_THREADS,
+        };
+
+        self.launch_kernel_on_stream(
+            device,
+            stream,
+            PlannedKernelLaunch {
+                kernel: Qwen4HyperConnectionKernel::HyperMixDownSilu,
+                shape,
+            },
+            &mut [
+                (&raw mut normed_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut pre_silu_scale).cast(),
+                ptr::from_mut(input_column_count_arg).cast(),
+                ptr::from_mut(low_rank_arg).cast(),
+                ptr::from_mut(token_count_arg).cast(),
+                (&raw mut output_pointer).cast(),
+                (&raw mut dependent_launch_arg).cast(),
+            ],
+        )
+    }
+
     fn launch_hyper_stream_inject(
         &self,
         device: &CudaDevice,
@@ -183,20 +254,27 @@ impl Qwen4HyperConnectionKernels {
         arguments.validate()?;
         let HyperStreamInject {
             input_streams,
+            normed_streams,
+            block_inject_weight,
             block_output,
-            inject_logits,
             stream_count,
             hidden_size,
             token_count,
             output_streams,
         } = arguments;
         let mut input_streams_pointer = input_streams.device_pointer;
+        let mut normed_streams_pointer = normed_streams.device_pointer;
+        let mut block_inject_weight_pointer = block_inject_weight.device_pointer;
         let mut block_output_pointer = block_output.device_pointer;
-        let mut inject_logits_pointer = inject_logits.device_pointer;
         let mut output_streams_pointer = output_streams.device_pointer;
         let mut counts = [stream_count.get(), hidden_size.get(), token_count.get()];
         let [stream_count_arg, hidden_size_arg, token_count_arg] = &mut counts;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+
+        let fuse_streams = token_count.get() >= FUSED_INJECT_MIN_TOKENS
+            && stream_count.get() <= FUSED_INJECT_MAX_STREAMS
+            && hidden_size.get().is_multiple_of(BF16_PER_UINT4);
+        let block_count_y = if fuse_streams { 1 } else { stream_count.get() };
 
         self.launch_kernel_on_stream(
             device,
@@ -205,14 +283,15 @@ impl Qwen4HyperConnectionKernels {
                 kernel: Qwen4HyperConnectionKernel::HyperStreamInject,
                 shape: GridAndBlockDimensions {
                     block_count_x: token_count.get(),
-                    block_count_y: 1,
+                    block_count_y,
                     threads_per_block: BLOCK_THREADS,
                 },
             },
             &mut [
                 (&raw mut input_streams_pointer).cast(),
+                (&raw mut normed_streams_pointer).cast(),
+                (&raw mut block_inject_weight_pointer).cast(),
                 (&raw mut block_output_pointer).cast(),
-                (&raw mut inject_logits_pointer).cast(),
                 ptr::from_mut(stream_count_arg).cast(),
                 ptr::from_mut(hidden_size_arg).cast(),
                 ptr::from_mut(token_count_arg).cast(),
@@ -231,6 +310,69 @@ impl Qwen4HyperConnectionKernels {
     ) -> Result<(), Qwen4HyperConnectionKernelsError> {
         arguments.validate()?;
         let HyperStreamMix {
+            low_rank_rows,
+            mix_up_weight,
+            normed_streams,
+            stream_count,
+            hidden_size,
+            low_rank,
+            token_count,
+            mixed_output,
+        } = arguments;
+        let mut low_rank_rows_pointer = low_rank_rows.device_pointer;
+        let mut mix_up_weight_pointer = mix_up_weight.device_pointer;
+        let mut normed_streams_pointer = normed_streams.device_pointer;
+        let mut mixed_output_pointer = mixed_output.device_pointer;
+        let mut counts = [
+            stream_count.get(),
+            hidden_size.get(),
+            low_rank.get(),
+            token_count.get(),
+        ];
+        let [
+            stream_count_arg,
+            hidden_size_arg,
+            low_rank_arg,
+            token_count_arg,
+        ] = &mut counts;
+        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+
+        let shape = GridAndBlockDimensions {
+            block_count_x: hidden_size.get().div_ceil(MIX_UP_COLUMNS_PER_BLOCK),
+            block_count_y: token_count.get().div_ceil(MIX_UP_TOKENS_PER_BLOCK),
+            threads_per_block: MIX_UP_BLOCK_THREADS,
+        };
+
+        self.launch_kernel_on_stream(
+            device,
+            stream,
+            PlannedKernelLaunch {
+                kernel: Qwen4HyperConnectionKernel::HyperStreamMix,
+                shape,
+            },
+            &mut [
+                (&raw mut low_rank_rows_pointer).cast(),
+                (&raw mut mix_up_weight_pointer).cast(),
+                (&raw mut normed_streams_pointer).cast(),
+                ptr::from_mut(stream_count_arg).cast(),
+                ptr::from_mut(hidden_size_arg).cast(),
+                ptr::from_mut(low_rank_arg).cast(),
+                ptr::from_mut(token_count_arg).cast(),
+                (&raw mut mixed_output_pointer).cast(),
+                (&raw mut dependent_launch_arg).cast(),
+            ],
+        )
+    }
+
+    fn launch_hyper_stream_mix_from_logits(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: HyperStreamMixFromLogits,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), Qwen4HyperConnectionKernelsError> {
+        arguments.validate()?;
+        let HyperStreamMixFromLogits {
             mix_logits,
             normed_streams,
             stream_count,
@@ -249,7 +391,7 @@ impl Qwen4HyperConnectionKernels {
             device,
             stream,
             PlannedKernelLaunch {
-                kernel: Qwen4HyperConnectionKernel::HyperStreamMix,
+                kernel: Qwen4HyperConnectionKernel::HyperStreamMixFromLogits,
                 shape: GridAndBlockDimensions {
                     block_count_x: token_count.get(),
                     block_count_y: 1,
@@ -280,17 +422,17 @@ impl Qwen4HyperConnectionKernels {
             .map_err(Qwen4HyperConnectionKernelsError::KernelNotRun)
     }
 
-    fn launch_scale_then_silu_rows(
+    fn launch_scale_silu_rows(
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        arguments: ScaleThenSiluRows,
+        arguments: ScaleSiluRows,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4HyperConnectionKernelsError> {
         arguments.validate()?;
-        let ScaleThenSiluRows {
+        let ScaleSiluRows {
             input_rows,
-            mut scale_factor,
+            mut pre_silu_scale,
             column_count,
             token_count,
             output_rows,
@@ -301,20 +443,29 @@ impl Qwen4HyperConnectionKernels {
         let [column_count_arg, token_count_arg] = &mut counts;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
+        let threads_per_block = if column_count.get().is_multiple_of(BF16_PER_UINT4) {
+            (column_count.get() / BF16_PER_UINT4)
+                .min(BLOCK_THREADS)
+                .div_ceil(WARP_THREADS)
+                .saturating_mul(WARP_THREADS)
+        } else {
+            BLOCK_THREADS
+        };
+
         self.launch_kernel_on_stream(
             device,
             stream,
             PlannedKernelLaunch {
-                kernel: Qwen4HyperConnectionKernel::ScaleThenSiluRows,
+                kernel: Qwen4HyperConnectionKernel::ScaleSiluRows,
                 shape: GridAndBlockDimensions {
                     block_count_x: token_count.get(),
                     block_count_y: 1,
-                    threads_per_block: BLOCK_THREADS,
+                    threads_per_block,
                 },
             },
             &mut [
                 (&raw mut input_pointer).cast(),
-                (&raw mut scale_factor).cast(),
+                (&raw mut pre_silu_scale).cast(),
                 ptr::from_mut(column_count_arg).cast(),
                 ptr::from_mut(token_count_arg).cast(),
                 (&raw mut output_pointer).cast(),

@@ -32,15 +32,15 @@ use mist_cuda_normalization_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_normalization_kernels::normalization_launch::NormalizationLaunch;
 use mist_cuda_qwen4_hyper_connection_kernels::expand_hyper_streams::ExpandHyperStreams;
 use mist_cuda_qwen4_hyper_connection_kernels::grouped_zero_centered_rms_norm_rows::GroupedZeroCenteredRmsNormRows;
+use mist_cuda_qwen4_hyper_connection_kernels::hyper_mix_down_silu::HyperMixDownSilu;
 use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_inject::HyperStreamInject;
 use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_mix::HyperStreamMix;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_launch::Qwen4HyperConnectionLaunch;
-use mist_cuda_qwen4_hyper_connection_kernels::scale_then_silu_rows::ScaleThenSiluRows;
 use mist_cuda_qwen4_moe_kernels::add_gated_shared_expert::AddGatedSharedExpert;
 use mist_cuda_qwen4_moe_kernels::bf16_expert_linear_gathering_rows::Bf16ExpertLinearGatheringRows;
 use mist_cuda_qwen4_moe_kernels::bf16_expert_linear_grouped_rows::Bf16ExpertLinearGroupedRows;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_launch::Qwen4MoeLaunch;
-use mist_cuda_qwen4_moe_kernels::route_tokens::RouteTokens;
+use mist_cuda_qwen4_moe_kernels::route_tokens_with_shared_gate::RouteTokensWithSharedGate;
 use mist_cuda_qwen4_ple_kernels::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_launch::Qwen4PleLaunch;
 use mist_cuda_qwen4_ple_kernels::signed_sqrt_gate::SignedSqrtGate;
@@ -238,7 +238,7 @@ impl StreamingPass<'_> {
         let device = self.kernels.device();
         let dims = self.dims;
         let arenas = self.arenas;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             "model.language_model.embed_tokens.weight",
@@ -541,22 +541,13 @@ impl StreamingPass<'_> {
         let device = self.kernels.device();
         let dims = self.dims;
         let arenas = self.arenas;
-        let hc_w = NonZeroU32::new(dims.hyper_width()).unwrap_or(NonZeroU32::MIN);
 
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.block_inject_weight.weight"),
             &arenas.weights.hc_inject,
         )?;
-        self.enqueue_linear(LinearRows {
-            input_rows: arenas.ws.hyper_normed,
-            weight: arenas.weights.hc_inject,
-            row_count: self.meta.token_count,
-            input_column_count: hc_w,
-            output_column_count: dims.hyper_connection_stream_count,
-            output_rows: arenas.ws.ws_hc_inject_logits,
-        })?;
         self.kernels
             .qwen4_hyper_connection()
             .launch_on_stream(
@@ -564,8 +555,9 @@ impl StreamingPass<'_> {
                 self.stream,
                 &Qwen4HyperConnectionLaunch::HyperStreamInject(HyperStreamInject {
                     input_streams: arenas.ws.hyper_states,
+                    normed_streams: arenas.ws.hyper_normed,
+                    block_inject_weight: arenas.weights.hc_inject,
                     block_output: arenas.ws.block_output,
-                    inject_logits: arenas.ws.ws_hc_inject_logits,
                     token_count: self.meta.token_count,
                     stream_count: dims.hyper_connection_stream_count,
                     hidden_size: dims.hidden_size,
@@ -583,19 +575,19 @@ impl StreamingPass<'_> {
         let hc_w = NonZeroU32::new(dims.hyper_width()).unwrap_or(NonZeroU32::MIN);
         let stream_count_u16 = u16::try_from(dims.hyper_connection_stream_count.get()).unwrap_or(4);
 
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.hc_norm.weight"),
             &arenas.weights.hc_norm,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.input_mix_weight_down.weight"),
             &arenas.weights.hc_down,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.input_mix_weight_up.weight"),
@@ -607,48 +599,36 @@ impl StreamingPass<'_> {
             arenas.weights.hc_norm,
             arenas.ws.hyper_normed,
         )?;
-        self.enqueue_linear(LinearRows {
-            input_rows: arenas.ws.hyper_normed,
-            weight: arenas.weights.hc_down,
-            row_count: self.meta.token_count,
-            input_column_count: hc_w,
-            output_column_count: dims.hyper_connection_low_rank,
-            output_rows: arenas.ws.ws_hc_down,
-        })?;
         self.kernels
             .qwen4_hyper_connection()
             .launch_on_stream(
                 device,
                 self.stream,
-                &Qwen4HyperConnectionLaunch::ScaleThenSiluRows(ScaleThenSiluRows {
-                    input_rows: arenas.ws.ws_hc_down,
-                    scale_factor: 1.0_f32 / f32::from(stream_count_u16),
+                &Qwen4HyperConnectionLaunch::HyperMixDownSilu(HyperMixDownSilu {
+                    normed_streams: arenas.ws.hyper_normed,
+                    mix_down_weight: arenas.weights.hc_down,
+                    pre_silu_scale: 1.0_f32 / f32::from(stream_count_u16),
+                    flattened_stream_width: hc_w,
+                    low_rank: dims.hyper_connection_low_rank,
                     token_count: self.meta.token_count,
-                    column_count: dims.hyper_connection_low_rank,
-                    output_rows: arenas.ws.ws_hc_silu,
+                    low_rank_output: arenas.ws.ws_hc_silu,
                 }),
                 DependentLaunch::AtCompletion,
             )
             .map_err(Bf16ReferenceFixtureError::HyperConnectionKernel)?;
-        self.enqueue_linear(LinearRows {
-            input_rows: arenas.ws.ws_hc_silu,
-            weight: arenas.weights.hc_up,
-            row_count: self.meta.token_count,
-            input_column_count: dims.hyper_connection_low_rank,
-            output_column_count: hc_w,
-            output_rows: arenas.ws.ws_hc_up,
-        })?;
         self.kernels
             .qwen4_hyper_connection()
             .launch_on_stream(
                 device,
                 self.stream,
                 &Qwen4HyperConnectionLaunch::HyperStreamMix(HyperStreamMix {
-                    mix_logits: arenas.ws.ws_hc_up,
+                    low_rank_rows: arenas.ws.ws_hc_silu,
+                    mix_up_weight: arenas.weights.hc_up,
                     normed_streams: arenas.ws.hyper_normed,
                     token_count: self.meta.token_count,
                     stream_count: dims.hyper_connection_stream_count,
                     hidden_size: dims.hidden_size,
+                    low_rank: dims.hyper_connection_low_rank,
                     mixed_output: arenas.ws.block_input,
                 }),
                 DependentLaunch::AtCompletion,
@@ -844,7 +824,7 @@ impl StreamingPass<'_> {
                 &Qwen4MoeLaunch::AddGatedSharedExpert(AddGatedSharedExpert {
                     routed_output: arenas.ws.ws_moe_routed_combined,
                     shared_output: arenas.ws.ws_moe_shared_out,
-                    shared_expert_gate_scales: arenas.ws.ws_moe_shared_gate_weights,
+                    shared_expert_gate_scales: arenas.ws.ws_moe_shared_gate_scales,
                     token_count: self.meta.token_count,
                     hidden_size: dims.hidden_size,
                     combined_output: arenas.ws.block_output,
@@ -875,34 +855,21 @@ impl StreamingPass<'_> {
             )
             .map_err(Bf16ReferenceFixtureError::DenseProjectionKernel)?;
         self.kernels
-            .dense_projection()
-            .enqueue_on_stream(
-                device,
-                self.stream,
-                &DenseProjectionLaunch::RouterLogitRows(LinearRows {
-                    input_rows: arenas.ws.block_input,
-                    weight: arenas.weights.moe_shared_expert_gate,
-                    row_count: self.meta.token_count,
-                    input_column_count: dims.hidden_size,
-                    output_column_count: NonZeroU32::MIN,
-                    output_rows: arenas.ws.ws_moe_shared_gate_logits,
-                }),
-            )
-            .map_err(Bf16ReferenceFixtureError::DenseProjectionKernel)?;
-        self.kernels
             .qwen4_moe()
             .launch_on_stream(
                 device,
                 self.stream,
-                &Qwen4MoeLaunch::RouteTokens(RouteTokens {
+                &Qwen4MoeLaunch::RouteTokensWithSharedGate(RouteTokensWithSharedGate {
                     router_logits: arenas.ws.ws_moe_router_logits,
-                    shared_expert_gate_logits: arenas.ws.ws_moe_shared_gate_logits,
+                    token_input_rows: arenas.ws.block_input,
+                    shared_expert_gate_weight: arenas.weights.moe_shared_expert_gate,
+                    hidden_size: dims.hidden_size,
                     expert_count: dims.routed_expert_count,
                     experts_per_token: dims.active_expert_count,
                     token_count: self.meta.token_count,
                     token_experts: arenas.ws.ws_moe_token_experts,
                     token_expert_routing_weights: arenas.ws.ws_moe_routing_weights,
-                    shared_expert_gate_scales: arenas.ws.ws_moe_shared_gate_weights,
+                    shared_expert_gate_scales: arenas.ws.ws_moe_shared_gate_scales,
                 }),
                 DependentLaunch::AtCompletion,
             )
@@ -1224,7 +1191,7 @@ impl StreamingPass<'_> {
         let dims = self.dims;
         let arenas = self.arenas;
         self.run_hc_mix("model.language_model.hyper_connection_mixer")?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             "lm_head.weight",
@@ -1373,25 +1340,25 @@ impl StreamingPass<'_> {
             &format!("{prefix}.conv1d.weight"),
             &weights.gdn_conv1d_f32,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.in_proj_qkv.weight"),
             &weights.gdn_in_proj_qkv,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.in_proj_z.weight"),
             &weights.gdn_in_proj_z,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.in_proj_a.weight"),
             &weights.gdn_in_proj_a,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.in_proj_b.weight"),
@@ -1403,7 +1370,7 @@ impl StreamingPass<'_> {
             &format!("{prefix}.norm.weight"),
             &weights.gdn_norm_f32,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.out_proj.weight"),
@@ -1415,43 +1382,43 @@ impl StreamingPass<'_> {
         let device = self.kernels.device();
         let weights = &self.arenas.weights;
         let prefix = format!("{layer_prefix}.mlp");
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.gate.weight"),
             &weights.moe_router_gate,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.shared_expert.gate_proj.weight"),
             &weights.moe_shared_gate_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.shared_expert.up_proj.weight"),
             &weights.moe_shared_up_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.shared_expert.down_proj.weight"),
             &weights.moe_shared_down_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.shared_expert_gate.weight"),
             &weights.moe_shared_expert_gate,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.experts.gate_up_proj"),
             &weights.moe_experts_gate_up_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.experts.down_proj"),
@@ -1476,37 +1443,37 @@ impl StreamingPass<'_> {
             self.dims,
             sequences,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.conv1d.weight"),
             &weights.ple_conv1d,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.key_proj.weight"),
             &weights.ple_key_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.value_proj.weight"),
             &weights.ple_value_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.norm_conv.weight"),
             &weights.ple_norm_conv,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.norm_key.weight"),
             &weights.ple_norm_key,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.norm_query.weight"),
@@ -1521,55 +1488,55 @@ impl StreamingPass<'_> {
         device
             .zero_memory(&self.arenas.state.qsa_tail_states)
             .map_err(Bf16ReferenceFixtureError::CudaDriver)?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.q_proj.weight"),
             &weights.qsa_q_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.k_proj.weight"),
             &weights.qsa_k_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.v_proj.weight"),
             &weights.qsa_v_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.o_proj.weight"),
             &weights.qsa_o_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.q_norm.weight"),
             &weights.qsa_q_norm,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.k_norm.weight"),
             &weights.qsa_k_norm,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.indexer.index_qk_proj.weight"),
             &weights.qsa_indexer_qk_proj,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.indexer.q_layernorm.weight"),
             &weights.qsa_indexer_q_norm,
         )?;
-        StreamingLayerArenas::upload_raw_tensor(
+        StreamingLayerArenas::upload_tensor_bytes(
             device,
             self.checkpoint,
             &format!("{prefix}.indexer.k_layernorm.weight"),
@@ -1633,6 +1600,7 @@ impl<'eval> Bf16LayerStreamingEvaluator<'eval> {
             meta: &meta,
         };
         let result = pass.run_all_layers(sequences);
+        let _: Result<(), _> = stream.synchronize(device);
         let free_res = arenas.free(device);
         let stream_res = stream
             .destroy(device)

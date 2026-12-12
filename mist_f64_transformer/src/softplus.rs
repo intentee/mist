@@ -9,13 +9,12 @@ pub fn softplus(value: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use std::f64::consts::LN_2;
+
     use super::softplus;
 
     #[test]
     fn softplus_is_linear_above_the_pytorch_threshold() {
-        assert_eq!(
-            [softplus(30.0), softplus(0.0)],
-            [30.0, std::f64::consts::LN_2]
-        );
+        assert_eq!([softplus(30.0), softplus(0.0)], [30.0, LN_2]);
     }
 }

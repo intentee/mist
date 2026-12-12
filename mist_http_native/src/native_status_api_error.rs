@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -17,7 +19,7 @@ pub enum NativeStatusApiError<TBackend: Backend<Error: 'static>> {
 
 impl<TBackend: Backend<Error: 'static> + 'static> IntoResponse for NativeStatusApiError<TBackend>
 where
-    Self: std::error::Error + 'static,
+    Self: Error + 'static,
 {
     fn into_response(self) -> Response {
         NativeErrorResponse {

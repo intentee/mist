@@ -24,7 +24,6 @@ impl ProjectionLayout {
         let ProjectionShape {
             input_width,
             output_width,
-            ..
         } = self.shape;
         let output_width = u64::from(output_width.get());
 
@@ -46,13 +45,13 @@ impl ProjectionLayout {
                     columns: input_width.columns(),
                     block_element_count: Nvfp4RowBytes::block_element_count(),
                 }),
-            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                tensor_name, ..
-            }) => Ok(vec![TensorSchemaEntry::new(
-                tensor_name.clone(),
-                vec![output_width, u64::from(input_width.columns().get())],
-                unquantized_weight_dtype,
-            )]),
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights { tensor_name }) => {
+                Ok(vec![TensorSchemaEntry::new(
+                    tensor_name.clone(),
+                    vec![output_width, u64::from(input_width.columns().get())],
+                    unquantized_weight_dtype,
+                )])
+            }
         }
     }
 }

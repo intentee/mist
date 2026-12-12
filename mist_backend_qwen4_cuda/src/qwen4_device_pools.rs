@@ -29,6 +29,20 @@ use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 use crate::step_metadata_device_regions::StepMetadataDeviceRegions;
 use crate::step_workspace_regions::StepWorkspaceRegions;
 
+fn initialize_or_free_device_allocation<TValue>(
+    device: &CudaDevice,
+    allocation: CudaDeviceAllocation,
+    initialize: impl FnOnce(&CudaDeviceRegion) -> Result<TValue, Qwen4CudaBackendError>,
+) -> Result<InitializedDeviceAllocation<TValue>, Qwen4CudaBackendError> {
+    match initialize(&allocation.region) {
+        Ok(value) => Ok(InitializedDeviceAllocation { allocation, value }),
+        Err(error) => {
+            let _: Result<(), _> = device.free_memory(allocation);
+            Err(error)
+        }
+    }
+}
+
 fn plan_kv_pool(
     builder: &mut ArenaBuilder,
     dimensions: &Qwen4ModelDimensions,
@@ -225,11 +239,20 @@ fn plan_recurrent_pool(
             let frag_table_plan =
                 builder.reserve_elements(&[slots, fragments_per_slot.get()], size_of::<u64>());
 
+            let ple_slot_bytes = (dimensions.ple_conv_state_length() as usize)
+                .saturating_mul(dimensions.hyper_width() as usize)
+                .saturating_mul(size_of::<u16>());
+            let qsa_tail_slot_bytes = (tail_len as usize)
+                .saturating_mul(idx_dim as usize)
+                .saturating_mul(size_of::<u16>());
+
             RecurrentPoolPlan {
                 gdn_slots_plan,
                 ple_conv_plan,
                 qsa_tail_plans,
                 frag_table_plan,
+                ple_slot_bytes,
+                qsa_tail_slot_bytes,
             }
         })
 }
@@ -306,7 +329,6 @@ fn plan_workspace_attention(
     let hidden = dimensions.hidden_size.get();
     let hc_width = dimensions.hyper_width();
     let hc_low = dimensions.hyper_connection_low_rank.get();
-    let hc_streams = dimensions.hyper_connection_stream_count.get();
     let ple_dim = dimensions.ple_embedding_dim.get();
     let ple_head_dim = dimensions.ple_ngram_head_dim();
     let ple_heads = u32::try_from(PLE_NGRAM_HEAD_COUNT).unwrap_or(16);
@@ -330,10 +352,8 @@ fn plan_workspace_attention(
         embedded_rows: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
         hyper_states: builder.reserve_elements(&[tokens, hc_width], size_of::<u16>()),
         hyper_normed: builder.reserve_elements(&[tokens, hc_width], size_of::<u16>()),
-        hc_down: builder.reserve_elements(&[tokens, hc_low], size_of::<u16>()),
         hc_silu: builder.reserve_elements(&[tokens, hc_low], size_of::<u16>()),
         hc_up: builder.reserve_elements(&[tokens, hc_width], size_of::<u16>()),
-        hc_inject_logits: builder.reserve_elements(&[tokens, hc_streams], size_of::<u16>()),
         block_input: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
         block_output: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
         ple_fp8_staging: builder
@@ -422,12 +442,11 @@ fn plan_workspace_moe_and_readout(
             WorkspaceMoeAndReadoutPlan {
                 moe_router_logits: builder
                     .reserve_elements(&[tokens, routed_expert_count.get()], size_of::<f32>()),
-                moe_shared_gate_logits: builder.reserve_elements(&[tokens], size_of::<f32>()),
                 moe_token_experts: builder
                     .reserve_elements(&[max_assignments.get()], size_of::<u32>()),
                 moe_routing_weights: builder
                     .reserve_elements(&[max_assignments.get()], size_of::<f32>()),
-                moe_shared_gate_weights: builder.reserve_elements(&[tokens], size_of::<f32>()),
+                moe_shared_gate_scales: builder.reserve_elements(&[tokens], size_of::<f32>()),
                 moe_grouped_row_token_indices: builder
                     .reserve_elements(&[max_assignments.get()], size_of::<u32>()),
                 moe_assignment_grouped_row_indices: builder
@@ -483,64 +502,72 @@ fn plan_workspace_moe_and_readout(
 fn plan_all_pools(
     dimensions: &Qwen4ModelDimensions,
     capacity: &Qwen4BackendCapacity,
-    total_slots: NonZeroU32,
 ) -> Result<AllPoolsPlan, Qwen4CudaBackendError> {
-    let mut builder = ArenaBuilder::default();
-    plan_kv_pool(&mut builder, dimensions, capacity).and_then(|kv| {
-        plan_gdn_slot_layout(dimensions).and_then(|gdn_layout| {
-            plan_recurrent_pool(&mut builder, dimensions, total_slots, &gdn_layout).and_then(
-                |recurrent| {
-                    let metadata = plan_workspace_metadata(
-                        &mut builder,
-                        capacity,
-                        gdn_layout.fragments_per_slot,
-                    );
-                    let attention = plan_workspace_attention(&mut builder, dimensions, capacity);
-                    plan_workspace_moe_and_readout(&mut builder, dimensions, capacity).and_then(
-                        |moe_readout| {
-                            let workspace_byte_count = moe_readout
-                                .highest_logits
-                                .byte_offset
-                                .saturating_add(moe_readout.highest_logits.byte_count)
-                                .saturating_sub(metadata.token_ids.byte_offset);
-                            let readout_bytes = moe_readout
-                                .logits_f32
-                                .byte_count
-                                .max(moe_readout.highest_logits.byte_count);
-                            builder.total_bytes().and_then(|total_device_bytes| {
-                                metadata
-                                    .metadata_bytes
-                                    .checked_next_multiple_of(256)
-                                    .and_then(|offset| {
-                                        offset
-                                            .checked_add(readout_bytes)
-                                            .and_then(NonZeroUsize::new)
-                                            .map(|total| (offset, total))
+    capacity
+        .total_recurrent_slots()
+        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+        .and_then(|total_slots| {
+            let mut builder = ArenaBuilder::default();
+            plan_kv_pool(&mut builder, dimensions, capacity).and_then(|kv| {
+                plan_gdn_slot_layout(dimensions).and_then(|gdn_layout| {
+                    plan_recurrent_pool(&mut builder, dimensions, total_slots, &gdn_layout)
+                        .and_then(|recurrent| {
+                            let metadata = plan_workspace_metadata(
+                                &mut builder,
+                                capacity,
+                                gdn_layout.fragments_per_slot,
+                            );
+                            let attention =
+                                plan_workspace_attention(&mut builder, dimensions, capacity);
+                            plan_workspace_moe_and_readout(&mut builder, dimensions, capacity)
+                                .and_then(|moe_readout| {
+                                    let workspace_byte_count = moe_readout
+                                        .highest_logits
+                                        .byte_offset
+                                        .saturating_add(moe_readout.highest_logits.byte_count)
+                                        .saturating_sub(metadata.token_ids.byte_offset);
+                                    let readout_bytes = moe_readout
+                                        .logits_f32
+                                        .byte_count
+                                        .max(moe_readout.highest_logits.byte_count);
+                                    builder.total_bytes().and_then(|total_device_bytes| {
+                                        metadata
+                                            .metadata_bytes
+                                            .checked_next_multiple_of(256)
+                                            .and_then(|readout_offset| {
+                                                readout_offset
+                                                    .checked_add(readout_bytes)
+                                                    .and_then(NonZeroUsize::new)
+                                                    .map(|total| (readout_offset, total))
+                                            })
+                                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                            .map(
+                                                |(
+                                                    pinned_readout_offset_bytes,
+                                                    pinned_total_bytes,
+                                                )| {
+                                                    AllPoolsPlan {
+                                                        total_device_bytes,
+                                                        workspace_byte_count,
+                                                        pinned_readout_offset_bytes,
+                                                        pinned_total_bytes,
+                                                        kv,
+                                                        recurrent,
+                                                        gdn_layout,
+                                                        workspace: WorkspacePlan {
+                                                            metadata,
+                                                            attention,
+                                                            moe_readout,
+                                                        },
+                                                    }
+                                                },
+                                            )
                                     })
-                                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                    .map(|(pinned_readout_offset_bytes, pinned_total_bytes)| {
-                                        AllPoolsPlan {
-                                            total_device_bytes,
-                                            workspace_byte_count,
-                                            pinned_readout_offset_bytes,
-                                            pinned_total_bytes,
-                                            kv,
-                                            recurrent,
-                                            gdn_layout,
-                                            workspace: WorkspacePlan {
-                                                metadata,
-                                                attention,
-                                                moe_readout,
-                                            },
-                                        }
-                                    })
-                            })
-                        },
-                    )
-                },
-            )
+                                })
+                        })
+                })
+            })
         })
-    })
 }
 
 fn initialize_pools(
@@ -694,10 +721,8 @@ fn carve_workspace(
         embedded_rows: c.carve(attn.embedded_rows),
         hyper_states: c.carve(attn.hyper_states),
         hyper_normed: c.carve(attn.hyper_normed),
-        hc_down: c.carve(attn.hc_down),
         hc_silu: c.carve(attn.hc_silu),
         hc_up: c.carve(attn.hc_up),
-        hc_inject_logits: c.carve(attn.hc_inject_logits),
         block_input: c.carve(attn.block_input),
         block_output: c.carve(attn.block_output),
         ple_fp8_staging: c.carve(attn.ple_fp8_staging),
@@ -733,10 +758,9 @@ fn carve_workspace(
         qsa_selected_indices: c.carve(attn.qsa_selected_indices),
         qsa_attn_out: c.carve(attn.qsa_attn_out),
         moe_router_logits: c.carve(moe.moe_router_logits),
-        moe_shared_gate_logits: c.carve(moe.moe_shared_gate_logits),
         moe_token_experts: c.carve(moe.moe_token_experts),
         moe_routing_weights: c.carve(moe.moe_routing_weights),
-        moe_shared_gate_weights: c.carve(moe.moe_shared_gate_weights),
+        moe_shared_gate_scales: c.carve(moe.moe_shared_gate_scales),
         moe_grouped_row_token_indices: c.carve(moe.moe_grouped_row_token_indices),
         moe_assignment_grouped_row_indices: c.carve(moe.moe_assignment_grouped_row_indices),
         moe_tile_experts: c.carve(moe.moe_tile_experts),
@@ -762,6 +786,11 @@ fn carve_workspace(
     c.finish().map(|()| workspace)
 }
 
+struct InitializedDeviceAllocation<TValue> {
+    allocation: CudaDeviceAllocation,
+    value: TValue,
+}
+
 struct GdnSlotLayout {
     gdn_slot_bytes: usize,
     fragments_per_slot: NonZeroU32,
@@ -785,6 +814,8 @@ struct RecurrentPoolPlan {
     ple_conv_plan: ArenaSlicePlan,
     qsa_tail_plans: Vec<ArenaSlicePlan>,
     frag_table_plan: ArenaSlicePlan,
+    ple_slot_bytes: usize,
+    qsa_tail_slot_bytes: usize,
 }
 
 struct InitializedPools {
@@ -821,10 +852,8 @@ struct WorkspaceAttentionPlan {
     embedded_rows: ArenaSlicePlan,
     hyper_states: ArenaSlicePlan,
     hyper_normed: ArenaSlicePlan,
-    hc_down: ArenaSlicePlan,
     hc_silu: ArenaSlicePlan,
     hc_up: ArenaSlicePlan,
-    hc_inject_logits: ArenaSlicePlan,
     block_input: ArenaSlicePlan,
     block_output: ArenaSlicePlan,
     ple_fp8_staging: ArenaSlicePlan,
@@ -863,10 +892,9 @@ struct WorkspaceAttentionPlan {
 
 struct WorkspaceMoeAndReadoutPlan {
     moe_router_logits: ArenaSlicePlan,
-    moe_shared_gate_logits: ArenaSlicePlan,
     moe_token_experts: ArenaSlicePlan,
     moe_routing_weights: ArenaSlicePlan,
-    moe_shared_gate_weights: ArenaSlicePlan,
+    moe_shared_gate_scales: ArenaSlicePlan,
     moe_grouped_row_token_indices: ArenaSlicePlan,
     moe_assignment_grouped_row_indices: ArenaSlicePlan,
     moe_tile_experts: ArenaSlicePlan,
@@ -913,7 +941,8 @@ struct MetadataUploadSlice<'slice> {
     region: CudaDeviceRegion,
 }
 
-/// Static dual-pool device memory, pre-sized step workspace, and pinned host staging.
+/// Static dual-pool device memory, pre-sized step workspace, and pinned host staging
+/// for round metadata and logit readouts.
 #[derive(Debug)]
 pub struct Qwen4DevicePools {
     device_allocation: CudaDeviceAllocation,
@@ -927,7 +956,9 @@ pub struct Qwen4DevicePools {
     pub gdn_fragments_per_slot: NonZeroU32,
     pub gdn_layer_fragments: Vec<GdnLayerFragmentOffsets>,
     pub ple_conv_states: CudaDeviceRegion,
+    pub ple_slot_bytes: usize,
     pub qsa_tail_states: Vec<CudaDeviceRegion>,
+    pub qsa_tail_slot_bytes: usize,
     pub vocabulary_token_bits: CudaDeviceRegion,
     pub workspace: StepWorkspaceRegions,
     pub pinned_metadata_capacity_bytes: usize,
@@ -945,7 +976,7 @@ impl Qwen4DevicePools {
             .total_recurrent_slots()
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|total_slots| {
-                plan_all_pools(dimensions, capacity, total_slots).and_then(|plan| {
+                plan_all_pools(dimensions, capacity).and_then(|plan| {
                     CudaPinnedHostAllocation::new(device, plan.pinned_total_bytes)
                         .map_err(Qwen4CudaBackendError::CudaDriver)
                         .and_then(|pinned_host_staging| {
@@ -953,23 +984,33 @@ impl Qwen4DevicePools {
                                 .allocate_memory(plan.total_device_bytes)
                                 .map_err(Qwen4CudaBackendError::CudaDriver)
                                 .and_then(|device_allocation| {
-                                    initialize_pools(
+                                    initialize_or_free_device_allocation(
                                         device,
-                                        &device_allocation.region,
-                                        &plan,
-                                        total_slots,
-                                        vocabulary_token_ids,
-                                        dimensions.vocabulary_size.get(),
+                                        device_allocation,
+                                        |region| {
+                                            initialize_pools(
+                                                device,
+                                                region,
+                                                &plan,
+                                                total_slots,
+                                                vocabulary_token_ids,
+                                                dimensions.vocabulary_size.get(),
+                                            )
+                                        },
                                     )
                                     .map(
-                                        |InitializedPools {
-                                             kv_layers,
-                                             recurrent_slot_regions,
-                                             gdn_fragment_addresses,
-                                             ple_conv_states,
-                                             qsa_tail_states,
-                                             vocabulary_token_bits,
-                                             workspace,
+                                        |InitializedDeviceAllocation {
+                                             allocation: device_allocation,
+                                             value:
+                                                 InitializedPools {
+                                                     kv_layers,
+                                                     recurrent_slot_regions,
+                                                     gdn_fragment_addresses,
+                                                     ple_conv_states,
+                                                     qsa_tail_states,
+                                                     vocabulary_token_bits,
+                                                     workspace,
+                                                 },
                                          }| Self {
                                             device_allocation,
                                             workspace_byte_count: plan.workspace_byte_count,
@@ -986,7 +1027,9 @@ impl Qwen4DevicePools {
                                                 .fragments_per_slot,
                                             gdn_layer_fragments: plan.gdn_layout.layer_fragments,
                                             ple_conv_states,
+                                            ple_slot_bytes: plan.recurrent.ple_slot_bytes,
                                             qsa_tail_states,
+                                            qsa_tail_slot_bytes: plan.recurrent.qsa_tail_slot_bytes,
                                             vocabulary_token_bits,
                                             workspace,
                                             pinned_metadata_capacity_bytes: plan
@@ -1022,28 +1065,19 @@ impl Qwen4DevicePools {
     ) -> Result<u64, Qwen4CudaBackendError> {
         let dims = Qwen4ModelDimensions::qwen4_35b_a3b();
         let capacity = Qwen4BackendCapacity::for_qwen4_35b_a3b_active_slots(active_slots);
-        capacity
-            .total_recurrent_slots()
-            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-            .and_then(|total_slots| plan_all_pools(&dims, &capacity, total_slots))
-            .map(
-                |AllPoolsPlan {
-                     total_device_bytes, ..
-                 }| total_device_bytes as u64,
-            )
+        plan_all_pools(&dims, &capacity).map(
+            |AllPoolsPlan {
+                 total_device_bytes, ..
+             }| total_device_bytes as u64,
+        )
     }
 
-    pub const fn total_recurrent_slot_bytes(&self, dimensions: &Qwen4ModelDimensions) -> u64 {
-        let ple_bytes = (dimensions.ple_conv_state_length() as u64)
-            .saturating_mul(dimensions.hyper_width() as u64)
-            .saturating_mul(size_of::<u16>() as u64);
-        let qsa_tail_bytes = (dimensions.qsa_layer_count() as u64)
-            .saturating_mul(dimensions.indexer_compress_ratio.get().saturating_sub(1) as u64)
-            .saturating_mul(dimensions.indexer_head_dim.get() as u64)
-            .saturating_mul(size_of::<u16>() as u64);
+    pub const fn total_recurrent_slot_bytes(&self) -> u64 {
+        let qsa_tail_total =
+            (self.qsa_tail_states.len() as u64).saturating_mul(self.qsa_tail_slot_bytes as u64);
         (self.recurrent_slot_byte_count as u64)
-            .saturating_add(ple_bytes)
-            .saturating_add(qsa_tail_bytes)
+            .saturating_add(self.ple_slot_bytes as u64)
+            .saturating_add(qsa_tail_total)
     }
 
     /// Copies per-round `u32` metadata arrays into pinned host memory and queues async H2D copies on `stream`.
@@ -1206,5 +1240,28 @@ impl Qwen4DevicePools {
                 region: readout_row_indices_region,
             },
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mist_cuda_driver_api::cuda_device::CudaDevice;
+
+    use super::initialize_or_free_device_allocation;
+    use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+
+    #[test]
+    fn failed_pool_initialization_frees_device_allocation_without_leak() {
+        let device = CudaDevice::open_only_visible().unwrap();
+        let allocation = device.allocate_memory(256).unwrap();
+        let outcome = initialize_or_free_device_allocation::<()>(&device, allocation, |_| {
+            Err(Qwen4CudaBackendError::ByteSizeOverflow)
+        });
+        assert!(matches!(
+            outcome,
+            Err(Qwen4CudaBackendError::ByteSizeOverflow)
+        ));
+        device.close().unwrap();
+        assert!(CudaDevice::verify_only_visible_released().is_ok());
     }
 }

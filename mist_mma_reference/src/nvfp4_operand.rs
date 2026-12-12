@@ -1,3 +1,4 @@
+use std::iter;
 use std::num::NonZeroUsize;
 
 use mist_dtype::dtype::Dtype;
@@ -32,13 +33,13 @@ fn chained_sum(
                 .zip(weight_chunk)
                 .map(|(input, weight)| input.scaled_term_with(weight))
                 .chain(
-                    std::iter::repeat_n(
+                    iter::repeat_n(
                         FusedTerm::zero(BLOCK_SCALED_ZERO_TERM_ALIGNMENT_EXPONENT),
                         NVFP4_BLOCKS_PER_INSTRUCTION.saturating_sub(input_chunk.len()),
                     )
                     .map(Ok),
                 )
-                .chain(std::iter::once(FusedTerm::of_accumulator(
+                .chain(iter::once(FusedTerm::of_accumulator(
                     accumulator,
                     BLOCK_SCALED_ZERO_TERM_ALIGNMENT_EXPONENT,
                 )))

@@ -87,11 +87,10 @@ where
     }
 
     pub async fn until_ready(&mut self) -> EngineReadiness {
-        drop(
-            self.readiness
-                .wait_for(|readiness| *readiness != EngineReadiness::WarmingUp)
-                .await,
-        );
+        let _: Result<watch::Ref<'_, EngineReadiness>, watch::error::RecvError> = self
+            .readiness
+            .wait_for(|readiness| *readiness != EngineReadiness::WarmingUp)
+            .await;
 
         *self.readiness.borrow()
     }

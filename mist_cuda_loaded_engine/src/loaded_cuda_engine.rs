@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use mist_backend::backend::Backend;
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
+use mist_backend_qwen4_cuda::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_host_memory_probe::host_memory_info::HostMemoryInfo;
@@ -100,7 +101,7 @@ impl LoadedCudaEngine {
                             })
                         }
                         Err(error) => {
-                            drop(backend.unload());
+                            let _: Result<KernelFamilies, Qwen4CudaBackendError> = backend.unload();
                             Err(LoadedCudaEngineError::CapacityPlanRejected(error))
                         }
                     }

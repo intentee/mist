@@ -66,20 +66,25 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 request,
                 generation_sender,
                 reply,
-            } => self
-                .engine
-                .submit_generation(request)
-                .map_err(EngineThreadError::InferenceEngineFailed)
-                .map(|submission| {
-                    if let Ok(generation_id) = &submission {
-                        self.generation_senders
-                            .insert(*generation_id, generation_sender);
-                    }
+            } => {
+                if generation_sender.outcome.is_closed() {
+                    return Ok(());
+                }
 
-                    reply.send(submission).ok();
-                }),
+                self.engine
+                    .submit_generation(request)
+                    .map_err(EngineThreadError::InferenceEngineFailed)
+                    .map(|submission| {
+                        if let Ok(generation_id) = &submission {
+                            self.generation_senders
+                                .insert(*generation_id, generation_sender);
+                        }
+
+                        let _: Result<(), _> = reply.send(submission);
+                    })
+            }
             EngineCommand::ReportOccupancy { reply } => {
-                reply.send(self.engine.occupancy()).ok();
+                let _: Result<(), _> = reply.send(self.engine.occupancy());
 
                 Ok(())
             }
@@ -110,7 +115,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                              outcome: outcome_sender,
                              ..
                          }| {
-                            outcome_sender.send(outcome).ok();
+                            let _: Result<(), _> = outcome_sender.send(outcome);
                         },
                     ),
                 GenerationEvent::TokenGenerated {
@@ -121,7 +126,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .get(&generation_id)
                     .ok_or(EngineThreadError::EventOfUnsubmittedGeneration { generation_id })
                     .map(|GenerationSender { output_tokens, .. }| {
-                        output_tokens.send(output_token).ok();
+                        let _: Result<(), _> = output_tokens.send(output_token);
                     }),
             })
     }

@@ -8,15 +8,15 @@ use crate::qwen4_hyper_connection_buffer_argument::Qwen4HyperConnectionBufferArg
 use crate::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ScaleThenSiluRows {
+pub struct ScaleSiluRows {
     pub input_rows: CudaDeviceRegion,
-    pub scale_factor: f32,
+    pub pre_silu_scale: f32,
     pub column_count: NonZeroU32,
     pub token_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
 }
 
-impl ScaleThenSiluRows {
+impl ScaleSiluRows {
     pub(crate) fn validate(&self) -> Result<(), Qwen4HyperConnectionKernelsError> {
         let &Self {
             input_rows,
@@ -31,12 +31,12 @@ impl ScaleThenSiluRows {
 
         [
             BufferArgumentRequiredBytes {
-                argument: Qwen4HyperConnectionBufferArgument::ScaleThenSiluInputRows,
+                argument: Qwen4HyperConnectionBufferArgument::ScaleSiluInputRows,
                 allocation: input_rows,
                 required_byte_count: rows_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: Qwen4HyperConnectionBufferArgument::ScaleThenSiluOutputRows,
+                argument: Qwen4HyperConnectionBufferArgument::ScaleSiluOutputRows,
                 allocation: output_rows,
                 required_byte_count: rows_bytes,
             },

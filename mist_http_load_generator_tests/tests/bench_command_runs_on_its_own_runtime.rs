@@ -1,5 +1,7 @@
 use std::thread;
 
+use tokio::task;
+
 use mist_http_load_generator_tests::fixture_engine_reply::FixtureEngineReply;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -14,7 +16,7 @@ async fn bench_command_runs_on_its_own_runtime() {
     let running = thread::spawn(move || command.run());
 
     assert!(
-        tokio::task::spawn_blocking(move || running.join())
+        task::spawn_blocking(move || running.join())
             .await
             .unwrap()
             .unwrap()

@@ -2,6 +2,8 @@ use std::io;
 use std::time::Duration;
 
 use thiserror::Error;
+#[cfg(feature = "cuda")]
+use tokio::task::JoinError;
 
 #[cfg(feature = "cuda")]
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
@@ -90,7 +92,7 @@ pub enum ModelTrialsError {
     ServerTaskNotJoined {
         served_model_id: &'static str,
         #[source]
-        source: tokio::task::JoinError,
+        source: JoinError,
     },
     #[error("supported model {served_model_id} has no checkpoint trial")]
     SupportedModelWithoutCheckpointTrial { served_model_id: &'static str },

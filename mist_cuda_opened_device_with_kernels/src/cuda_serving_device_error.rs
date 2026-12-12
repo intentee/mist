@@ -1,3 +1,5 @@
+use std::num::TryFromIntError;
+
 use thiserror::Error;
 
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
@@ -23,7 +25,7 @@ pub enum CudaServingDeviceError {
         memory_budget_bytes: u64,
     },
     #[error("the memory the device reports does not fit 64 bits")]
-    DeviceMemoryExceedsU64(#[source] std::num::TryFromIntError),
+    DeviceMemoryExceedsU64(#[source] TryFromIntError),
     #[error("the device is not supported")]
     DeviceNotSupported(#[source] SupportedDevicesError),
     #[error(

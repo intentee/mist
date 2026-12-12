@@ -1,7 +1,7 @@
 use crate::logit_row_statistics::LogitRowStatistics;
 use crate::qwen4_fidelity_metrics_error::Qwen4FidelityMetricsError;
 use crate::token_fidelity_observation::TokenFidelityObservation;
-use crate::top_k_reference_entry::TopKReferenceEntry;
+use crate::top_k_log_probability_entry::TopKLogProbabilityEntry;
 
 const TAIL_PROBABILITY_FLOOR: f64 = 1e-30;
 
@@ -16,11 +16,11 @@ impl TopKLogProbabilityComparison {
     /// # Errors
     ///
     /// Returns [`Qwen4FidelityMetricsError`] if inputs are empty, non-finite, invalid, or reference out-of-vocabulary token IDs.
-    pub fn compute(
-        reference_top_k: &[TopKReferenceEntry],
+    pub fn compute_from_full_logits(
+        reference_top_k: &[TopKLogProbabilityEntry],
         served_logits: &[f64],
     ) -> Result<TokenFidelityObservation, Qwen4FidelityMetricsError> {
-        let Some(&TopKReferenceEntry {
+        let Some(&TopKLogProbabilityEntry {
             token_id: reference_top_one,
             ..
         }) = reference_top_k.first()
@@ -36,13 +36,13 @@ impl TopKLogProbabilityComparison {
         let LogitRowStatistics {
             top_one_token_id: served_top_one,
             log_normalizer: served_log_z,
-        } = LogitRowStatistics::of_logits(served_logits)?;
+        } = LogitRowStatistics::compute(served_logits)?;
 
         let mut reference_mass = 0.0_f64;
         let mut served_top_k_mass = 0.0_f64;
         let mut kl_divergence = 0.0_f64;
 
-        for &TopKReferenceEntry {
+        for &TopKLogProbabilityEntry {
             token_id,
             log_probability,
         } in reference_top_k
@@ -96,10 +96,10 @@ impl TopKLogProbabilityComparison {
     ///
     /// Returns [`Qwen4FidelityMetricsError`] if either slice is empty or contains invalid log-probabilities.
     pub fn compute_from_top_k(
-        reference_top_k: &[TopKReferenceEntry],
-        served_top_k: &[TopKReferenceEntry],
+        reference_top_k: &[TopKLogProbabilityEntry],
+        served_top_k: &[TopKLogProbabilityEntry],
     ) -> Result<TokenFidelityObservation, Qwen4FidelityMetricsError> {
-        let Some(&TopKReferenceEntry {
+        let Some(&TopKLogProbabilityEntry {
             token_id: reference_top_one,
             ..
         }) = reference_top_k.first()
@@ -108,7 +108,7 @@ impl TopKLogProbabilityComparison {
                 reason: "reference top-k entries must not be empty",
             });
         };
-        let Some(&TopKReferenceEntry {
+        let Some(&TopKLogProbabilityEntry {
             token_id: served_top_one,
             ..
         }) = served_top_k.first()
@@ -118,7 +118,7 @@ impl TopKLogProbabilityComparison {
 
         let mut served_total_mass = 0.0_f64;
         let mut min_served_p = 1.0_f64;
-        for &TopKReferenceEntry {
+        for &TopKLogProbabilityEntry {
             log_probability, ..
         } in served_top_k
         {
@@ -140,7 +140,7 @@ impl TopKLogProbabilityComparison {
         let mut served_matched_mass = 0.0_f64;
         let mut kl_divergence = 0.0_f64;
 
-        for &TopKReferenceEntry {
+        for &TopKLogProbabilityEntry {
             token_id,
             log_probability,
         } in reference_top_k
@@ -155,10 +155,10 @@ impl TopKLogProbabilityComparison {
 
             let served_log_p = served_top_k
                 .iter()
-                .find(|&&TopKReferenceEntry { token_id: sid, .. }| sid == token_id)
+                .find(|&&TopKLogProbabilityEntry { token_id: sid, .. }| sid == token_id)
                 .map_or(
                     served_missing_log_p,
-                    |&TopKReferenceEntry {
+                    |&TopKLogProbabilityEntry {
                          log_probability: served_lp,
                          ..
                      }| {
@@ -190,24 +190,24 @@ impl TopKLogProbabilityComparison {
 mod tests {
     use super::TopKLogProbabilityComparison;
     use crate::qwen4_fidelity_metrics_error::Qwen4FidelityMetricsError;
-    use crate::top_k_reference_entry::TopKReferenceEntry;
+    use crate::top_k_log_probability_entry::TopKLogProbabilityEntry;
 
     #[test]
     fn exact_top_k_and_tail_matches_zero_kld() {
         let logits = [2.0_f64, 1.0, 0.0, -1.0];
         let log_z = logits.iter().map(|&value| value.exp()).sum::<f64>().ln();
         let top_k = [
-            TopKReferenceEntry {
+            TopKLogProbabilityEntry {
                 token_id: 0,
                 log_probability: 2.0 - log_z,
             },
-            TopKReferenceEntry {
+            TopKLogProbabilityEntry {
                 token_id: 1,
                 log_probability: 1.0 - log_z,
             },
         ];
 
-        let obs = TopKLogProbabilityComparison::compute(&top_k, &logits).ok();
+        let obs = TopKLogProbabilityComparison::compute_from_full_logits(&top_k, &logits).ok();
         let Some(obs) = obs else {
             return;
         };
@@ -228,12 +228,12 @@ mod tests {
     #[test]
     fn rejects_invalid_top_k_inputs() {
         assert!(matches!(
-            TopKLogProbabilityComparison::compute(&[], &[1.0]),
+            TopKLogProbabilityComparison::compute_from_full_logits(&[], &[1.0]),
             Err(Qwen4FidelityMetricsError::InvalidTopKReference { .. })
         ));
         assert!(matches!(
-            TopKLogProbabilityComparison::compute(
-                &[TopKReferenceEntry {
+            TopKLogProbabilityComparison::compute_from_full_logits(
+                &[TopKLogProbabilityEntry {
                     token_id: 0,
                     log_probability: 0.5,
                 }],
@@ -242,8 +242,8 @@ mod tests {
             Err(Qwen4FidelityMetricsError::InvalidTopKReference { .. })
         ));
         assert_eq!(
-            TopKLogProbabilityComparison::compute(
-                &[TopKReferenceEntry {
+            TopKLogProbabilityComparison::compute_from_full_logits(
+                &[TopKLogProbabilityEntry {
                     token_id: 5,
                     log_probability: -0.1,
                 }],

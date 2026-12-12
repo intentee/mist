@@ -14,7 +14,7 @@ const KERNEL_NAMES: [&str; 5] = [
     "gated_rms_norm_rows",
     "rms_norm_rows",
 ];
-/// The most 16-byte vectors of 8 BF16 columns one thread of the kernels including `rms_norm_vectors.cuh` holds: the widest catalogued hidden row, `hidden_size` 5,120 of `mist_model_variant_qwen3_8_27b`, is 640 vectors, fewer than the `MAX_THREADS_PER_BLOCK` of 1,024.
+/// Maximum 16-byte vectors of 8 BF16 columns per thread in `rms_norm_vectors.cuh` (Qwen4-35B-A3B `hidden_size` 2,048 is 256 vectors, well within `MAX_THREADS_PER_BLOCK` = 1,024).
 const RMS_NORM_MAX_VECTORS_PER_THREAD: u32 = 1;
 
 pub struct NormalizationKernelCubins {

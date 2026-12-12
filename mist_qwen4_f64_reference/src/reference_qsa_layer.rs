@@ -1,11 +1,12 @@
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
-use crate::prepared_qsa_inputs::PreparedQsaInputs;
-use crate::prepared_query_and_gate::PreparedQueryAndGate;
+use crate::projected_qsa_inputs::ProjectedQsaInputs;
 use crate::qwen4_f64_reference_error::Qwen4F64ReferenceError;
 use crate::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
 use crate::qwen4_reference_math::Qwen4ReferenceMath;
 use crate::reference_matrix::ReferenceMatrix;
+use crate::reference_tensor_decoder::ReferenceTensorDecoder;
+use crate::split_query_and_gate::SplitQueryAndGate;
 
 /// Exact `f64` reference implementation of a Qwen4 QSA (`full_attention` with 4-token micro-block indexer) layer.
 pub struct ReferenceQsaLayer {
@@ -70,12 +71,12 @@ impl ReferenceQsaLayer {
                 hidden,
                 q_width,
             )?,
-            q_norm: ReferenceMatrix::decode_bf16_vector(
+            q_norm: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.q_norm.weight"),
                 head_dim,
             )?,
-            k_norm: ReferenceMatrix::decode_bf16_vector(
+            k_norm: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.k_norm.weight"),
                 head_dim,
@@ -86,12 +87,12 @@ impl ReferenceQsaLayer {
                 idx_qk_width,
                 hidden,
             )?,
-            indexer_q_norm: ReferenceMatrix::decode_bf16_vector(
+            indexer_q_norm: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.indexer.q_layernorm.weight"),
                 idx_dim,
             )?,
-            indexer_k_norm: ReferenceMatrix::decode_bf16_vector(
+            indexer_k_norm: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.indexer.k_layernorm.weight"),
                 idx_dim,
@@ -107,7 +108,7 @@ impl ReferenceQsaLayer {
         let heads_per_kv = q_heads.checked_div(kv_heads).unwrap_or(1).max(1);
         let attn_scale = 1.0 / f64::from(dims.qsa_head_dim.get()).sqrt();
 
-        let PreparedQsaInputs {
+        let ProjectedQsaInputs {
             queries: prepared_q,
             gates,
             keys: prepared_k,
@@ -232,7 +233,7 @@ impl ReferenceQsaLayer {
             rope_theta,
             ..
         }: &Qwen4ReferenceDimensions,
-    ) -> PreparedQueryAndGate {
+    ) -> SplitQueryAndGate {
         let mut token_q = Vec::with_capacity(q_heads);
         let mut token_gate = Vec::with_capacity(q_heads.saturating_mul(head_dim));
 
@@ -252,7 +253,7 @@ impl ReferenceQsaLayer {
             token_gate.extend_from_slice(g_raw);
         }
 
-        PreparedQueryAndGate {
+        SplitQueryAndGate {
             queries: token_q,
             gate: token_gate,
         }
@@ -262,7 +263,7 @@ impl ReferenceQsaLayer {
         &self,
         inputs: &[Vec<f64>],
         dims: &Qwen4ReferenceDimensions,
-    ) -> PreparedQsaInputs {
+    ) -> ProjectedQsaInputs {
         let q_heads = dims.qsa_query_head_count.get() as usize;
         let kv_heads = dims.qsa_kv_head_count.get() as usize;
         let head_dim = dims.qsa_head_dim.get() as usize;
@@ -284,7 +285,7 @@ impl ReferenceQsaLayer {
             let raw_v = self.v_proj.matvec(input_row);
             let idx_qk = self.indexer_qk_proj.matvec(input_row);
 
-            let PreparedQueryAndGate {
+            let SplitQueryAndGate {
                 queries: token_q,
                 gate: token_gate,
             } = Self::prepare_query_and_gate(
@@ -352,7 +353,7 @@ impl ReferenceQsaLayer {
             raw_index_keys.push(k_idx_raw.to_vec());
         }
 
-        PreparedQsaInputs {
+        ProjectedQsaInputs {
             queries,
             gates,
             keys,
@@ -373,7 +374,7 @@ impl ReferenceQsaLayer {
             .saturating_add(1)
             .checked_div(compress_ratio)
             .unwrap_or(0);
-        let group_budget = dims.qsa_group_budget();
+        let group_budget = dims.qsa_top_k_groups();
         let score_divisor = f64::from(dims.qsa_indexer_head_dim.get()).sqrt();
 
         let selected_groups: Vec<usize> = if complete_groups <= group_budget {

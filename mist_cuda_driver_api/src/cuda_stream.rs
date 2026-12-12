@@ -72,6 +72,7 @@ unsafe extern "C" {
 #[derive(Debug)]
 pub struct CudaStream {
     handle: *mut c_void,
+    context: *mut c_void,
 }
 
 unsafe impl Send for CudaStream {}
@@ -92,7 +93,10 @@ impl CudaStream {
                 unsafe { cu_stream_create(&raw mut handle, STREAM_NON_BLOCKING_FLAG) },
                 CudaDriverError::StreamNotCreated,
             )
-            .map(|()| Self { handle })
+            .map(|()| Self {
+                handle,
+                context: device.raw_context(),
+            })
         })
     }
 
@@ -270,7 +274,7 @@ impl CudaStream {
                 unsafe { cu_stream_end_capture(self.handle, &raw mut graph_handle) },
                 CudaDriverError::StreamCaptureNotEnded,
             )
-            .map(|()| CudaGraph::from_raw_handle(graph_handle))
+            .map(|()| CudaGraph::from_raw_handle(graph_handle, device.raw_context()))
         })
     }
 
@@ -370,6 +374,8 @@ impl CudaStream {
 
 impl Drop for CudaStream {
     fn drop(&mut self) {
-        unsafe { cu_stream_destroy(self.handle) };
+        CudaDevice::set_raw_context_current(self.context);
+        let _: c_uint = unsafe { cu_stream_synchronize(self.handle) };
+        let _: c_uint = unsafe { cu_stream_destroy(self.handle) };
     }
 }

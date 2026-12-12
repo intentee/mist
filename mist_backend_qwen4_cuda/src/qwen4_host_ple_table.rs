@@ -22,7 +22,8 @@ fn read_bf16_shards_into_pinned(
         .iter()
         .try_fold(table_slice, |remaining, tensor| {
             usize::try_from(tensor.byte_range.length)
-                .map_err(|_| Qwen4CudaBackendError::ByteSizeOverflow)
+                .ok()
+                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
                 .and_then(|shard_len| {
                     let (slice, rest) = remaining.split_at_mut(shard_len);
                     tensor
@@ -92,7 +93,8 @@ impl Bf16HostNgramTable {
                              ..
                          }| {
                             usize::try_from(byte_range.length)
-                                .map_err(|_| Qwen4CudaBackendError::ByteSizeOverflow)
+                                .ok()
+                                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
                                 .and_then(|shard_bytes| {
                                     (shard_bytes > 0
                                         && shard_bytes.is_multiple_of(row_byte_width.get()))

@@ -11,7 +11,7 @@ fn always_check_reports_the_release_not_verified_after_a_successful_use_of_a_dev
 
     assert!(matches!(
         device_release_verified_after(
-            Ok::<u8, UseOrReleaseCheckFailure>(7),
+            || Ok::<u8, UseOrReleaseCheckFailure>(7),
             UseOrReleaseCheckFailure::ReleaseNotVerified
         ),
         Err(UseOrReleaseCheckFailure::ReleaseNotVerified(

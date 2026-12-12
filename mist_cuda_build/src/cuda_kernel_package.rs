@@ -1,3 +1,4 @@
+use std::env;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -56,9 +57,7 @@ impl CudaKernelPackage {
 
                 compiled.and(temporary_directory_removed)
             })
-            .and_then(|()| {
-                std::env::current_dir().map_err(CudaBuildError::PackageDirectoryNotKnown)
-            })
+            .and_then(|()| env::current_dir().map_err(CudaBuildError::PackageDirectoryNotKnown))
             .and_then(|package_directory| {
                 serde_json::to_vec_pretty(
                     &compilations

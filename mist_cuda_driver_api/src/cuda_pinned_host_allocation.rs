@@ -28,6 +28,7 @@ unsafe extern "C" {
 pub struct CudaPinnedHostAllocation {
     pointer: *mut u8,
     byte_count: usize,
+    context: *mut c_void,
 }
 
 unsafe impl Send for CudaPinnedHostAllocation {}
@@ -65,6 +66,7 @@ impl CudaPinnedHostAllocation {
                 Self {
                     pointer: typed_pointer,
                     byte_count: byte_count.get(),
+                    context: device.raw_context(),
                 }
             })
         })
@@ -141,6 +143,7 @@ impl CudaPinnedHostAllocation {
 
 impl Drop for CudaPinnedHostAllocation {
     fn drop(&mut self) {
-        unsafe { cu_mem_free_host(self.pointer.cast()) };
+        CudaDevice::set_raw_context_current(self.context);
+        let _: c_uint = unsafe { cu_mem_free_host(self.pointer.cast()) };
     }
 }

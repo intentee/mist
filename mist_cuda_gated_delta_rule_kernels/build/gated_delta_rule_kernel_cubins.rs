@@ -18,13 +18,13 @@ const DELTA_RULE_TILE_COLUMNS: u32 = 16;
 const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = 4;
 /// Bytes of the largest copy the delta-rule kernels stage rows with: 16, the largest `cp.async` size (PTX ISA 9.2, "cp.async": cp-size 4, 8 or 16), whose source must start on a 16-byte boundary.
 const DELTA_RULE_LARGEST_STAGED_COPY_BYTES: u32 = 16;
-/// Value heads one query-key head of a delta rule may group, the chunk-coefficient kernels' staging slots: the catalogue's largest group, Qwen3.8-27B's 48 value heads over 16 query-key heads (`mist_model_variant_qwen3_8_27b`).
+/// Maximum value heads grouped per query-key head in the delta-rule chunk-coefficient kernels (Qwen4-35B-A3B uses 32 value heads / 16 QK heads = 2).
 const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = 3;
 /// The largest key dimension of a delta-rule head, the catalogue's largest: every staged key and query row holds this many keys, and the warps of a tile hold its state between them.
 const DELTA_RULE_MAX_KEY_DIMENSION: u32 = 128;
 /// Tokens of one convolution chunk: 32 and 64 measured equal and 128 slower, and 64 launches fewer empty blocks.
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
-/// The longest convolution kernel a channel thread holds in registers: the catalogue's longest, 4 taps, which every linear-attention variant declares (`mist_model_variant_qwen3_5_0_8b`, `mist_model_variant_qwen3_6_35b_a3b`, `mist_model_variant_qwen3_8_27b`, `mist_model_variant_clef_flash`).
+/// Longest convolution kernel a channel thread holds in registers (4 taps for Qwen4 linear-attention layers).
 const CONVOLUTION_MAX_KERNEL_SIZE: u32 = 4;
 const KERNEL_NAMES: [&str; 5] = [
     "convolve_channels_and_derive_token_gates",

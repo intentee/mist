@@ -10,8 +10,9 @@ use crate::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsErro
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HyperStreamInject {
     pub input_streams: CudaDeviceRegion,
+    pub normed_streams: CudaDeviceRegion,
+    pub block_inject_weight: CudaDeviceRegion,
     pub block_output: CudaDeviceRegion,
-    pub inject_logits: CudaDeviceRegion,
     pub stream_count: NonZeroU32,
     pub hidden_size: NonZeroU32,
     pub token_count: NonZeroU32,
@@ -22,8 +23,9 @@ impl HyperStreamInject {
     pub(crate) fn validate(&self) -> Result<(), Qwen4HyperConnectionKernelsError> {
         let &Self {
             input_streams,
+            normed_streams,
+            block_inject_weight,
             block_output,
-            inject_logits,
             stream_count,
             hidden_size,
             token_count,
@@ -34,10 +36,12 @@ impl HyperStreamInject {
             &[token_count.get(), stream_count.get(), hidden_size.get()],
             size_of::<u16>(),
         );
+        let weight_bytes = checked_region_byte_count(
+            &[stream_count.get(), stream_count.get(), hidden_size.get()],
+            size_of::<u16>(),
+        );
         let block_bytes =
             checked_region_byte_count(&[token_count.get(), hidden_size.get()], size_of::<u16>());
-        let inject_bytes =
-            checked_region_byte_count(&[token_count.get(), stream_count.get()], size_of::<u16>());
 
         [
             BufferArgumentRequiredBytes {
@@ -46,14 +50,19 @@ impl HyperStreamInject {
                 required_byte_count: streams_bytes,
             },
             BufferArgumentRequiredBytes {
+                argument: Qwen4HyperConnectionBufferArgument::StreamInjectNormedStreams,
+                allocation: normed_streams,
+                required_byte_count: streams_bytes,
+            },
+            BufferArgumentRequiredBytes {
+                argument: Qwen4HyperConnectionBufferArgument::StreamInjectWeight,
+                allocation: block_inject_weight,
+                required_byte_count: weight_bytes,
+            },
+            BufferArgumentRequiredBytes {
                 argument: Qwen4HyperConnectionBufferArgument::StreamInjectBlockOutput,
                 allocation: block_output,
                 required_byte_count: block_bytes,
-            },
-            BufferArgumentRequiredBytes {
-                argument: Qwen4HyperConnectionBufferArgument::StreamInjectLogits,
-                allocation: inject_logits,
-                required_byte_count: inject_bytes,
             },
             BufferArgumentRequiredBytes {
                 argument: Qwen4HyperConnectionBufferArgument::StreamInjectOutputStreams,

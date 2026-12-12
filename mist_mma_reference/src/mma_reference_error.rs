@@ -1,3 +1,5 @@
+use std::num::TryFromIntError;
+
 use thiserror::Error;
 
 #[derive(Clone, Debug, Error, PartialEq)]
@@ -46,7 +48,7 @@ pub enum MmaReferenceError {
     #[error("the UE4M3 block scale codes cannot be decoded")]
     Ue4m3BlockScaleCodesNotDecodable,
     #[error("the NVFP4 block element count does not fit usize")]
-    BlockElementCountExceedsUsize(#[source] std::num::TryFromIntError),
+    BlockElementCountExceedsUsize(#[source] TryFromIntError),
     #[error(
         "a term of {significand} units of 2^{ulp_exponent} cannot be aligned to {fraction_bits} fraction bits below 2^{maximum_exponent}"
     )]

@@ -14,6 +14,8 @@ mod token_byte_table;
 mod tokenizer;
 
 #[cfg(feature = "cuda")]
+use std::io;
+#[cfg(feature = "cuda")]
 use std::io::BufRead;
 #[cfg(feature = "cuda")]
 use std::io::BufReader;
@@ -25,6 +27,8 @@ use std::process::Stdio;
 
 #[cfg(feature = "cuda")]
 use serde_json::Value;
+#[cfg(feature = "cuda")]
+use tokio::runtime::Builder;
 
 #[cfg(feature = "cuda")]
 use mist_cli_machine_readable_status_lines::mist_command_announcement::MistCommandAnnouncement;
@@ -74,7 +78,7 @@ fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
     }
     .to_string();
     if loads_line.trim() != expected_loads {
-        let _ = child.kill();
+        let _: Result<(), io::Error> = child.kill();
         return Err(format!(
             "unexpected loads announcement: expected {expected_loads:?}, got {loads_line:?}"
         ));
@@ -87,7 +91,7 @@ fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
     let address = MistCommandAnnouncement::served_address(serves_line.trim(), SERVED_MODEL_ID)
         .map_err(|error| format!("invalid serves announcement {serves_line:?}: {error}"))?;
 
-    let health = tokio::runtime::Builder::new_current_thread()
+    let health = Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| format!("runtime error: {error}"))?
@@ -96,7 +100,7 @@ fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
     if !health.status.is_success()
         || health.field("/readiness") != Some(Value::String("ready".to_owned()))
     {
-        let _ = child.kill();
+        let _: Result<(), io::Error> = child.kill();
         return Err(format!("unexpected health response: {health:?}"));
     }
 
@@ -105,7 +109,7 @@ fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
         .status()
         .map_err(|error| format!("failed sending SIGTERM: {error}"))?;
     if !term_status.success() {
-        let _ = child.kill();
+        let _: Result<(), io::Error> = child.kill();
         return Err(format!("kill -TERM exited with {term_status}"));
     }
 

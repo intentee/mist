@@ -2,6 +2,7 @@ use std::error::Error;
 use std::fmt::Debug;
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::thread;
 
 use serde_json::json;
 
@@ -39,7 +40,7 @@ use mist_http_test_client::server_sent_data::ServerSentData;
 use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_qwen4_f64_reference::qwen4_reference_model::Qwen4ReferenceModel;
-use mist_qwen4_f64_reference::qwen4_reference_precision::Qwen4ReferencePrecision;
+use mist_qwen4_f64_reference::reference_weight_format::ReferenceWeightFormat;
 use mist_qwen4_fidelity_metrics::fidelity_summary::FidelitySummary;
 use mist_qwen4_fidelity_metrics::full_logit_comparison::FullLogitComparison;
 use mist_qwen4_fidelity_metrics::token_fidelity_observation::TokenFidelityObservation;
@@ -125,8 +126,8 @@ fn run_tier1_reference_parity_check(
     let dims = tiny_qwen4_dimensions();
     let synthetic = SyntheticQwen4Checkpoint::build(&dims, precision, seed)?;
     let reference_precision = match precision {
-        Qwen4CheckpointPrecision::Bf16Reference => Qwen4ReferencePrecision::Bf16,
-        Qwen4CheckpointPrecision::Nvfp4Mixed => Qwen4ReferencePrecision::Nvfp4RoutedExperts,
+        Qwen4CheckpointPrecision::Bf16Reference => ReferenceWeightFormat::Bf16,
+        Qwen4CheckpointPrecision::Nvfp4Mixed => ReferenceWeightFormat::Nvfp4RoutedExperts,
     };
     let reference_model = Qwen4ReferenceModel::load(
         &synthetic.checkpoint,
@@ -135,7 +136,7 @@ fn run_tier1_reference_parity_check(
     )?;
 
     let tokens: [u32; 10] = [1, 7, 13, 2, 19, 5, 11, 3, 23, 8];
-    let reference_logits = reference_model.forward_sequence(&tokens)?;
+    let reference_logits = reference_model.forward_sequence_logits(&tokens)?;
     let mut loaded = LoadedTinyQwen4Backend::load(precision, seed)?;
     let mut observations: Vec<TokenFidelityObservation> = Vec::with_capacity(tokens.len());
 
@@ -311,12 +312,62 @@ fn verify_bf16_argmax_and_nothing_steps(backend: &mut Qwen4CudaBackend) -> TestR
         "argmax readout must be finite",
     )?;
 
-    let nothing_step = backend.run_step(&BackendStep {
+    let argmax_replay = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Resident,
             first_new_token_position: 22,
             new_token_ids: vec![10],
+            readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+            recurrent_state_source: RecurrentStateSource::Resident,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let replay_hit = argmax_replay
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.first(),
+        )
+        .ok_or("missing replayed argmax readout")?;
+    ensure(
+        matches!(replay_hit, HighestLogit::Finite(_)),
+        "replayed argmax readout must be finite",
+    )?;
+
+    let large_prefill = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 3,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![4],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: (1..=16).collect(),
+            readout: SequenceReadout::LastNewTokenLogits,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let large_prefill_logits = large_prefill
+        .sequences
+        .first()
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing large prefill logits")?;
+    ensure(
+        large_prefill_logits.iter().all(|logit| logit.is_finite()),
+        "large prefill logits must be finite",
+    )?;
+
+    let nothing_step = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Resident,
+            first_new_token_position: 23,
+            new_token_ids: vec![11],
             readout: SequenceReadout::Nothing,
             recurrent_state_source: RecurrentStateSource::Resident,
             recurrent_state_snapshot_saves: Vec::new(),
@@ -744,9 +795,9 @@ fn empty_vocab_step_fails_cleanly() -> TestResult {
     ensure(
         matches!(
             mixed_full_first,
-            Err(Qwen4CudaBackendError::InvalidStep { .. })
+            Err(Qwen4CudaBackendError::InvalidLogits(_))
         ),
-        "empty vocab mixed step must return InvalidStep",
+        "empty vocab mixed step must return InvalidLogits",
     )?;
 
     LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
@@ -1082,8 +1133,8 @@ fn qwen4_bf16_cuda_logits_match_f64_reference_across_prefill_and_decode() -> Tes
         Qwen4CheckpointPrecision::Bf16Reference,
         0x71E1_BF16,
         1.0,
-        5e-4,
-        0.10,
+        5e-5,
+        0.07,
     )
 }
 
@@ -1092,8 +1143,8 @@ fn qwen4_nvfp4_cuda_logits_match_f64_reference_across_prefill_and_decode() -> Te
     run_tier1_reference_parity_check(
         Qwen4CheckpointPrecision::Nvfp4Mixed,
         0x71E1_F404,
-        0.7,
-        5e-3,
+        0.9,
+        2e-4,
         0.15,
     )
 }
@@ -1125,6 +1176,92 @@ fn loaded_cuda_engine_unloads_cleanly_when_capacity_plan_rejects_budget() -> Tes
         matches!(outcome, Err(LoadedCudaEngineError::CapacityPlanRejected(_))),
         "tiny device budget must be rejected by capacity planner",
     )?;
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn qwen4_35b_capacity_scales_readout_rows_across_memory_budgets() -> TestResult {
+    let tight = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(27_917_287_424)?;
+    ensure(
+        tight.recurrent_state_slot_count.get() < 64 && tight.logit_readout_row_capacity.get() == 64,
+        "tight budget must clamp logit readout capacity to 64",
+    )?;
+    let rtx_5090 = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(32_749_125_632)?;
+    ensure(
+        rtx_5090.recurrent_state_slot_count.get() > 64
+            && rtx_5090.logit_readout_row_capacity == rtx_5090.recurrent_state_slot_count,
+        "RTX 5090 budget must scale readout capacity to active slot count",
+    )?;
+    ensure(
+        Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(1_073_741_824).is_err(),
+        "1 GiB budget must be rejected",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn dropping_loaded_qwen4_backend_on_another_thread_without_unload_releases_gpu_cleanly()
+-> TestResult {
+    let loaded =
+        LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 0xD20B_5AFE)?;
+    let LoadedTinyQwen4Backend {
+        synthetic,
+        mut backend,
+        ..
+    } = loaded;
+    let step_output = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0],
+                recurrent_state_pages: Vec::new(),
+            },
+            first_new_token_position: 0,
+            new_token_ids: vec![1],
+            readout: SequenceReadout::LastNewTokenLogits,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    ensure_eq(&step_output.sequences.len(), &1, "one sequence readout")?;
+
+    thread::spawn(move || {
+        drop(backend);
+    })
+    .join()
+    .map_err(|_| "cross-thread drop panicked")?;
+    drop(synthetic);
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn backend_load_frees_weights_cleanly_when_pool_allocation_fails() -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let precision = Qwen4CheckpointPrecision::Bf16Reference;
+    let synthetic = SyntheticQwen4Checkpoint::build(&dims, precision, 0xA110_CF11)?;
+    let vocabulary_token_ids = Arc::new(AllowedTokenIdSet::every_token_id_below(
+        dims.vocabulary_size,
+    ));
+    let mut overflowing_capacity = LoadedTinyQwen4Backend::tiny_capacity();
+    overflowing_capacity.kv_page_count = NonZeroU32::MAX;
+    let outcome = Qwen4CudaBackend::load(
+        LoadedTinyQwen4Backend::open_kernels()?,
+        &synthetic.checkpoint,
+        dims,
+        precision,
+        overflowing_capacity,
+        vocabulary_token_ids,
+    );
+    ensure(
+        matches!(
+            outcome,
+            Err(Qwen4CudaBackendError::ByteSizeOverflow | Qwen4CudaBackendError::CudaDriver(_))
+        ),
+        "overflowing KV pool capacity must fail cleanly after loading weights",
+    )?;
+    drop(synthetic);
     CudaDevice::verify_only_visible_released()?;
     Ok(())
 }

@@ -7,8 +7,9 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use crate::qwen4_f64_reference_error::Qwen4F64ReferenceError;
 use crate::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
 use crate::qwen4_reference_math::Qwen4ReferenceMath;
-use crate::qwen4_reference_precision::Qwen4ReferencePrecision;
 use crate::reference_matrix::ReferenceMatrix;
+use crate::reference_tensor_decoder::ReferenceTensorDecoder;
+use crate::reference_weight_format::ReferenceWeightFormat;
 
 /// Exact `f64` reference implementation of Qwen4's Layer-1 PLE n-gram injection sublayer.
 pub struct ReferencePleLayer {
@@ -28,7 +29,7 @@ impl ReferencePleLayer {
         checkpoint: &ValidatedSafetensorsCheckpoint,
         layer_prefix: &str,
         dims: &Qwen4ReferenceDimensions,
-        precision: Qwen4ReferencePrecision,
+        precision: ReferenceWeightFormat,
     ) -> Result<Self, Qwen4F64ReferenceError> {
         let prefix = format!("{layer_prefix}.ple");
         let embed_prefix = format!("{prefix}.ple_embedding");
@@ -36,15 +37,15 @@ impl ReferencePleLayer {
         let ple_embed_dim = dims.ple_embed_dim.get() as usize;
         let ngram_row_width = ple_embed_dim / PLE_NGRAM_HEAD_COUNT;
 
-        let multipliers = ReferenceMatrix::decode_i64_vector(
+        let multipliers = ReferenceTensorDecoder::decode_i64_vector(
             checkpoint,
             &format!("{embed_prefix}.layer_multipliers"),
         )?;
-        let offsets = ReferenceMatrix::decode_i64_vector(
+        let offsets = ReferenceTensorDecoder::decode_i64_vector(
             checkpoint,
             &format!("{embed_prefix}.ngram_heads_offsets"),
         )?;
-        let vocab_sizes = ReferenceMatrix::decode_i64_vector(
+        let vocab_sizes = ReferenceTensorDecoder::decode_i64_vector(
             checkpoint,
             &format!("{embed_prefix}.ngram_heads_vocab_sizes"),
         )?;
@@ -91,22 +92,22 @@ impl ReferencePleLayer {
                 dims.hidden_size.get() as usize,
                 ple_embed_dim,
             )?,
-            norm_key: ReferenceMatrix::decode_bf16_vector(
+            norm_key: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.norm_key.weight"),
                 hyper_width,
             )?,
-            norm_query: ReferenceMatrix::decode_bf16_vector(
+            norm_query: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.norm_query.weight"),
                 hyper_width,
             )?,
-            norm_conv: ReferenceMatrix::decode_bf16_vector(
+            norm_conv: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.norm_conv.weight"),
                 hyper_width,
             )?,
-            conv1d_weight: ReferenceMatrix::decode_bf16_vector(
+            conv1d_weight: ReferenceTensorDecoder::decode_bf16_vector(
                 checkpoint,
                 &format!("{prefix}.conv1d.weight"),
                 conv_len,
@@ -263,13 +264,13 @@ impl ReferencePleLayer {
         &Qwen4ReferenceDimensions {
             ple_shard_count, ..
         }: &Qwen4ReferenceDimensions,
-        precision: Qwen4ReferencePrecision,
+        precision: ReferenceWeightFormat,
     ) -> Result<Vec<f64>, Qwen4F64ReferenceError> {
         let mut table = Vec::new();
         let fp8_scale = match precision {
-            Qwen4ReferencePrecision::Bf16 => None,
-            Qwen4ReferencePrecision::Nvfp4RoutedExperts => {
-                Some(ReferenceMatrix::decode_f32_scalar(
+            ReferenceWeightFormat::Bf16 => None,
+            ReferenceWeightFormat::Nvfp4RoutedExperts => {
+                Some(ReferenceTensorDecoder::decode_f32_scalar(
                     checkpoint,
                     &format!("{embed_prefix}.ngram_embedding.weight_scale"),
                 )?)
@@ -278,7 +279,7 @@ impl ReferencePleLayer {
 
         for shard_idx in 0..ple_shard_count.get() {
             let shard_name = format!("{embed_prefix}.ngram_embedding.shard_{shard_idx}.weight");
-            let raw = ReferenceMatrix::read_bytes(checkpoint, &shard_name)?;
+            let raw = ReferenceTensorDecoder::read_bytes(checkpoint, &shard_name)?;
 
             if let Some(scale) = fp8_scale {
                 for byte in raw {

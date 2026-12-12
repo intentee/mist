@@ -27,10 +27,9 @@ fn resolve_snapshot_slot(
     snapshot_kv_pages: &[u32],
     &Qwen4BackendCapacity {
         recurrent_state_snapshot_slot_count,
-        recurrent_state_slot_count,
         ..
     }: &Qwen4BackendCapacity,
-) -> Result<ResolvedSnapshotSlot, Qwen4CudaBackendError> {
+) -> Result<u32, Qwen4CudaBackendError> {
     snapshot_kv_pages
         .first()
         .copied()
@@ -42,16 +41,6 @@ fn resolve_snapshot_slot(
                 .then_some(snapshot_id)
                 .ok_or(Qwen4CudaBackendError::InvalidStep {
                     reason: "snapshot slot index exceeds recurrent_state_snapshot_slot_count",
-                })
-        })
-        .and_then(|snapshot_id| {
-            recurrent_state_slot_count
-                .get()
-                .checked_add(snapshot_id)
-                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                .map(|physical_slot| ResolvedSnapshotSlot {
-                    snapshot_index: snapshot_id as usize,
-                    physical_slot,
                 })
         })
 }
@@ -145,12 +134,9 @@ fn validate_and_prepare_slot(
                             RecurrentStateSource::Resident => Ok(None),
                             RecurrentStateSource::Snapshot { snapshot_kv_pages } => {
                                 resolve_snapshot_slot(snapshot_kv_pages, capacity).and_then(
-                                    |ResolvedSnapshotSlot {
-                                         snapshot_index,
-                                         physical_slot,
-                                     }| {
+                                    |snapshot_slot| {
                                         snapshot_prev_two
-                                            .get(snapshot_index)
+                                            .get(snapshot_slot as usize)
                                             .copied()
                                             .ok_or(Qwen4CudaBackendError::InvalidStep {
                                                 reason: "snapshot slot out of bounds",
@@ -159,7 +145,7 @@ fn validate_and_prepare_slot(
                                                 *prev_two_tokens = prev_two;
                                                 Some(SlotPreparation::CopyFromSnapshot {
                                                     destination_slot: *sequence_slot,
-                                                    snapshot_slot: physical_slot,
+                                                    snapshot_slot,
                                                 })
                                             })
                                     },
@@ -196,15 +182,13 @@ fn collect_snapshot_cuts(
                         reason: "snapshot save token_count out of sequence bounds",
                     })
                     .and_then(|cut| {
-                        resolve_snapshot_slot(snapshot_kv_pages, capacity).map(
-                            |ResolvedSnapshotSlot { physical_slot, .. }| {
-                                cut_points.insert(cut);
-                                CutSnapshotSave {
-                                    token_count: cut,
-                                    snapshot_slot: physical_slot,
-                                }
-                            },
-                        )
+                        resolve_snapshot_slot(snapshot_kv_pages, capacity).map(|snapshot_slot| {
+                            cut_points.insert(cut);
+                            CutSnapshotSave {
+                                token_count: cut,
+                                snapshot_slot,
+                            }
+                        })
                     })
             },
         )
@@ -330,10 +314,6 @@ fn append_segment_to_round(
     acc: &mut RoundAccumulators,
     local_seq_index: usize,
     segment: &SequenceSubSegment,
-    &Qwen4BackendCapacity {
-        recurrent_state_slot_count,
-        ..
-    }: &Qwen4BackendCapacity,
     ngram_hash: &Qwen4NgramHashParameters,
     slot_states: &mut [SlotResidentState],
     snapshot_prev_two: &mut [[u32; 2]],
@@ -389,11 +369,8 @@ fn append_segment_to_round(
                                     .snapshot_saves
                                     .iter()
                                     .try_for_each(|&snapshot_slot| {
-                                        let snap_idx = snapshot_slot
-                                            .saturating_sub(recurrent_state_slot_count.get())
-                                            as usize;
                                         snapshot_prev_two
-                                            .get_mut(snap_idx)
+                                            .get_mut(snapshot_slot as usize)
                                             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
                                             .map(|entry| {
                                                 *entry = *prev_two_tokens;
@@ -445,7 +422,11 @@ fn append_segment_to_round(
 
 fn build_prepared_round(
     segments: &[&SequenceSubSegment],
-    capacity: &Qwen4BackendCapacity,
+    &Qwen4BackendCapacity {
+        max_tokens_per_step,
+        logit_readout_row_capacity,
+        ..
+    }: &Qwen4BackendCapacity,
     ngram_hash: &Qwen4NgramHashParameters,
     slot_states: &mut [SlotResidentState],
     snapshot_prev_two: &mut [[u32; 2]],
@@ -460,16 +441,14 @@ fn build_prepared_round(
                 &mut acc,
                 local_seq_index,
                 segment,
-                capacity,
                 ngram_hash,
                 slot_states,
                 snapshot_prev_two,
             )
         })
         .and_then(|()| {
-            let within_budget = acc.token_ids.len() <= capacity.max_tokens_per_step.get() as usize
-                && acc.readout_row_indices.len()
-                    <= capacity.logit_readout_row_capacity.get() as usize;
+            let within_budget = acc.token_ids.len() <= max_tokens_per_step.get() as usize
+                && acc.readout_row_indices.len() <= logit_readout_row_capacity.get() as usize;
             within_budget
                 .then_some(())
                 .ok_or(Qwen4CudaBackendError::InvalidStep {
@@ -523,11 +502,6 @@ fn build_prepared_round(
                     },
                 )
         })
-}
-
-struct ResolvedSnapshotSlot {
-    snapshot_index: usize,
-    physical_slot: u32,
 }
 
 struct ValidatedSequenceSlot {

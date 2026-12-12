@@ -12,17 +12,21 @@ pub struct PrefixNode {
     pub state_snapshot: StateSnapshot,
     pub snapshot_superseded: bool,
     pub retain_count: usize,
+    pub snapshot_retain_count: usize,
     pub child_count: usize,
     pub last_use_tick: u64,
 }
 
 impl PrefixNode {
     pub const fn is_eviction_candidate(&self) -> bool {
-        self.retain_count == 0 && self.child_count == 0
+        self.retain_count == 0 && self.snapshot_retain_count == 0 && self.child_count == 0
     }
 
     pub const fn snapshot_eviction_candidate(&self) -> Option<SnapshotEvictionCandidate> {
-        if self.retain_count == 0 && self.state_snapshot.is_saved() {
+        if self.state_snapshot.is_saved()
+            && self.snapshot_retain_count == 0
+            && (self.retain_count == 0 || self.snapshot_superseded)
+        {
             Some(SnapshotEvictionCandidate {
                 priority: if self.snapshot_superseded {
                     SnapshotEvictionPriority::Superseded

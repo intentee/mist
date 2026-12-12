@@ -6,6 +6,7 @@ use futures_util::FutureExt;
 use tokio::net::TcpListener;
 use tokio::runtime::Builder;
 use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
 use tokio::time;
 
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
@@ -31,16 +32,16 @@ use crate::trial_outcome::TrialOutcome;
 /// Per-trial time limit for served inference trials (applied strictly after model load and warmup).
 const SERVED_TRIAL_TIME_LIMIT: Duration = Duration::from_secs(120);
 
-type ServerJoinHandle = tokio::task::JoinHandle<
+type ServerJoinHandle = JoinHandle<
     Result<Qwen4CudaBackend, MistServerError<Qwen4CudaBackend, LlguidanceTokenConstraintError>>,
 >;
 
-pub struct ServedTrialsRunner {
+pub struct ServedModelTrialRunner {
     pub checkpoint: ProvisionedCheckpoint,
     pub served_trials: Vec<NamedTrial<ServedTrialFn>>,
 }
 
-impl ServedTrialsRunner {
+impl ServedModelTrialRunner {
     pub fn run(self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
         let Self {
             checkpoint,
@@ -121,7 +122,7 @@ impl ServedTrialsRunner {
         let server_task = tokio::spawn(async move {
             mist_server
                 .serve(listener, || Ok(()), async move {
-                    let _ = shutdown_receiver.await;
+                    let _: Result<(), oneshot::error::RecvError> = shutdown_receiver.await;
                 })
                 .await
         });
@@ -139,7 +140,7 @@ impl ServedTrialsRunner {
             model_tokenizer,
         };
         let trials_result = Self::run_served_trials(&served_model, served_trials).await;
-        let _ = shutdown_sender.send(());
+        let _: Result<(), ()> = shutdown_sender.send(());
 
         Self::shutdown_and_release_device(served_model_id, server_task)
             .await

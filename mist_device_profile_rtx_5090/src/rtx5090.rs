@@ -13,6 +13,6 @@ impl DeviceProfile for Rtx5090 {
     }
 
     fn memory_budget_bytes(&self) -> u64 {
-        30_064_771_072
+        32_749_125_632
     }
 }

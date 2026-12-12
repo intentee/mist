@@ -114,6 +114,8 @@ impl HighestVocabularyLogitRow {
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+
     use super::HighestVocabularyLogitRow;
     use crate::constants::HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT_USIZE;
     use crate::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
@@ -121,7 +123,7 @@ mod tests {
     fn row_bytes(slices: &[[u32; 5]]) -> Vec<u8> {
         slices
             .iter()
-            .chain(std::iter::repeat_n(
+            .chain(iter::repeat_n(
                 &[0, 0, 0, 0, 0],
                 HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT_USIZE.saturating_sub(slices.len()),
             ))

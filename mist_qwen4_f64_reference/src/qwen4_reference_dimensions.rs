@@ -54,7 +54,7 @@ impl Qwen4ReferenceDimensions {
     }
 
     #[must_use]
-    pub const fn qsa_group_budget(&self) -> usize {
+    pub const fn qsa_top_k_groups(&self) -> usize {
         match self
             .qsa_indexer_budget_tokens
             .get()

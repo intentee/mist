@@ -3,13 +3,13 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use crate::mixed_hyper_streams::MixedHyperStreams;
 use crate::qwen4_f64_reference_error::Qwen4F64ReferenceError;
 use crate::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
-use crate::qwen4_reference_precision::Qwen4ReferencePrecision;
 use crate::reference_attention_layer::ReferenceAttentionLayer;
 use crate::reference_gdn_layer::ReferenceGdnLayer;
 use crate::reference_hyper_connection::ReferenceHyperConnection;
 use crate::reference_moe_layer::ReferenceMoeLayer;
 use crate::reference_ple_layer::ReferencePleLayer;
 use crate::reference_qsa_layer::ReferenceQsaLayer;
+use crate::reference_weight_format::ReferenceWeightFormat;
 
 /// One complete Qwen4 decoder layer (optional PLE + Attention HC + GDN/QSA + MLP HC + `MoE`).
 pub struct ReferenceDecoderLayer {
@@ -25,7 +25,7 @@ impl ReferenceDecoderLayer {
         checkpoint: &ValidatedSafetensorsCheckpoint,
         layer_index: u32,
         dims: &Qwen4ReferenceDimensions,
-        precision: Qwen4ReferencePrecision,
+        precision: ReferenceWeightFormat,
     ) -> Result<Self, Qwen4F64ReferenceError> {
         let layer_prefix = format!("model.language_model.layers.{layer_index}");
         let ple = if layer_index == dims.ple_layer_index {

@@ -26,7 +26,7 @@ impl ByteLevelSpecialToken {
         }
     }
 
-    /// The marker's text, spelled as the added token of Qwen3.5's published `tokenizer.json` (`Qwen/Qwen3.5-0.8B` at `2fc06364`).
+    /// The marker's text, spelled as the added token in the Qwen4 `tokenizer.json`.
     #[must_use]
     pub const fn token_text(self) -> &'static str {
         match self {

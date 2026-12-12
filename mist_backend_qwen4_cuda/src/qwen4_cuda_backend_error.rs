@@ -18,6 +18,7 @@ use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 use mist_qwen4_host_ngram_table::qwen4_host_ngram_table_error::Qwen4HostNgramTableError;
 use mist_qwen4_ngram_hash::qwen4_ngram_hash_error::Qwen4NgramHashError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
+use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 
 /// Error returned when loading, executing, or unloading the Qwen4 CUDA backend.
 #[derive(Debug, Error)]
@@ -42,6 +43,8 @@ pub enum Qwen4CudaBackendError {
     DenseProjectionKernel(#[source] DenseProjectionKernelsError),
     #[error("embedding lookup kernel failed")]
     EmbeddingLookupKernel(#[source] EmbeddingLookupKernelsError),
+    #[error("logit row is not finite or has no allowed token")]
+    InvalidLogits(#[source] FiniteLogitsError),
     #[error("gated delta-rule kernel failed")]
     GatedDeltaRuleKernel(#[source] GatedDeltaRuleKernelsError),
     #[error("highest-logit row decoding failed")]

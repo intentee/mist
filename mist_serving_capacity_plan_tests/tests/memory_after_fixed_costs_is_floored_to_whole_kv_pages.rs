@@ -23,7 +23,7 @@ fn memory_after_fixed_costs_is_floored_to_whole_kv_pages() {
             host_pinned_memory_budget_bytes: Rtx5090.host_pinned_memory_budget_bytes(),
             weights_and_workspace_bytes: profile.memory_footprint.weights_and_workspace_bytes,
             bytes_per_kv_page: 786_432,
-            kv_page_count: 34_267,
+            kv_page_count: 37_681,
             bytes_per_recurrent_state_slot: 0,
             recurrent_state_slot_count: 0,
             recurrent_state_snapshot_slot_count: 0,

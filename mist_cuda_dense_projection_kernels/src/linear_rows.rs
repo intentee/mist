@@ -113,7 +113,6 @@ impl LinearRows {
             input_rows_argument,
             weight_argument,
             output_rows_argument,
-            ..
         }: DenseProjectionKind,
         fixed_shape: FixedLaunchShape,
     ) -> Result<(), DenseProjectionKernelsError> {

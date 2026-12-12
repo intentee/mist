@@ -84,9 +84,11 @@ impl HostMemoryInfo {
                 let extra_token = tokens.next();
 
                 match (value_token, unit_token, extra_token) {
-                    (Some(value_text), Some("kB"), None) => value_text
-                        .parse::<u64>()
-                        .map_err(|_| HostMemoryProbeError::InvalidFieldValue { field }),
+                    (Some(value_text), Some("kB"), None) => {
+                        value_text.parse::<u64>().map_err(|source| {
+                            HostMemoryProbeError::InvalidFieldInteger { field, source }
+                        })
+                    }
                     _ => Err(HostMemoryProbeError::InvalidFieldValue { field }),
                 }
             })

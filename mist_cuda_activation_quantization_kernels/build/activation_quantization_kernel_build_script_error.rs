@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+use std::io;
+
 use thiserror::Error;
 
 #[cfg(target_os = "linux")]
@@ -9,7 +12,7 @@ pub enum ActivationQuantizationKernelBuildScriptError {
     #[error(
         "the FP8 E4M3 token quantization input vectors per thread cannot be written for the crate"
     )]
-    Fp8E4m3TokenQuantizationMaxInputVectorsPerThreadNotWritten(#[source] std::io::Error),
+    Fp8E4m3TokenQuantizationMaxInputVectorsPerThreadNotWritten(#[source] io::Error),
     #[cfg(target_os = "linux")]
     #[error("the activation quantization kernels cannot be built")]
     KernelPackageNotBuilt(#[source] CudaBuildError),

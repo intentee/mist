@@ -254,7 +254,6 @@ impl NormalizationKernels {
             heads_per_token,
             column_count,
             output_rows,
-            ..
         }: GatedRmsNormRows,
         planned: PlannedKernelLaunch<NormalizationKernel>,
         dependent_launch: DependentLaunch,

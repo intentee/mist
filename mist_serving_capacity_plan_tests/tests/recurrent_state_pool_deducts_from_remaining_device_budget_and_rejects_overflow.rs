@@ -30,7 +30,7 @@ fn recurrent_state_pool_deducts_from_remaining_device_budget_and_rejects_overflo
     )
     .unwrap();
 
-    assert_eq!(dual_pool_plan.kv_page_count, 34_167);
+    assert_eq!(dual_pool_plan.kv_page_count, 37_581);
     assert_eq!(
         dual_pool_plan.bytes_per_recurrent_state_slot,
         bytes_per_slot

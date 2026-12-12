@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::openai_chat_chunk_choice::OpenAiChatChunkChoice;
 use crate::openai_object::OpenAiObject;
-use crate::openai_token_usage::OpenAiTokenUsage;
+use crate::openai_stream_usage::OpenAiStreamUsage;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OpenAiChatCompletionChunk {
@@ -11,6 +11,6 @@ pub struct OpenAiChatCompletionChunk {
     pub created: u64,
     pub model: String,
     pub choices: Vec<OpenAiChatChunkChoice>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage: Option<OpenAiTokenUsage>,
+    #[serde(skip_serializing_if = "OpenAiStreamUsage::is_omitted")]
+    pub usage: OpenAiStreamUsage,
 }

@@ -7,6 +7,8 @@ mod arena_slice_plan;
 #[cfg(feature = "cuda")]
 mod attention_layer_weights;
 #[cfg(feature = "cuda")]
+mod decode_graph_cache;
+#[cfg(feature = "cuda")]
 mod decoder_layer_weights;
 #[cfg(feature = "cuda")]
 mod forward_context;

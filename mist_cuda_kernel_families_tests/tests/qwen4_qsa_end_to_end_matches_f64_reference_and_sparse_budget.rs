@@ -462,6 +462,59 @@ fn free_indexer_fixture(
     )
 }
 
+fn assert_head_dim_256_last_row_matches_f64(
+    actual: &[f64],
+    q_q: &[f64],
+    gate_q: &[f64],
+    k_q: &[f64],
+    v_q: &[f64],
+) {
+    let head_dim = 256_usize;
+    let last_start = 10_usize.saturating_mul(head_dim);
+    let last_end = 11_usize.saturating_mul(head_dim);
+    let q_row = q_q.get(last_start..last_end).unwrap_or_default();
+    let gate_row = gate_q.get(last_start..last_end).unwrap_or_default();
+    let scale = 1.0_f64 / 256.0_f64.sqrt();
+    let scores: Vec<f64> = (0_usize..11)
+        .map(|pos| {
+            let start = pos.saturating_mul(head_dim);
+            let end = start.saturating_add(head_dim);
+            let k_row = k_q.get(start..end).unwrap_or_default();
+            q_row
+                .iter()
+                .zip(k_row)
+                .map(|(&lhs, &rhs)| lhs * rhs)
+                .sum::<f64>()
+                * scale
+        })
+        .collect();
+    let max_score = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let weights: Vec<f64> = scores.iter().map(|&sc| (sc - max_score).exp()).collect();
+    let weight_sum: f64 = weights.iter().sum();
+
+    let mut max_diff = 0.0_f64;
+    for (col, (&act, &gate_val)) in actual
+        .get(last_start..last_end)
+        .unwrap_or_default()
+        .iter()
+        .zip(gate_row)
+        .enumerate()
+    {
+        let attended: f64 = weights
+            .iter()
+            .enumerate()
+            .map(|(pos, &wt)| {
+                let idx = pos.saturating_mul(head_dim).saturating_add(col);
+                wt * v_q.get(idx).copied().unwrap_or(0.0)
+            })
+            .sum::<f64>()
+            / weight_sum;
+        let expected = attended * (1.0_f64 / (1.0_f64 + (-gate_val).exp()));
+        max_diff = max_diff.max((act - expected).abs());
+    }
+    assert!(max_diff < 2e-2_f64, "head_dim=256 max_diff={max_diff}");
+}
+
 struct QkvHostInputs<'host> {
     q_gate: &'host [f32],
     keys: &'host [f32],
@@ -695,6 +748,109 @@ fn qsa_prep_qkv_and_sparse_attend_with_causal_tail_matches_f64_reference() {
     assert!(max_diff < 2e-2_f64, "max_diff={max_diff}");
 
     free_qkv_attend_buffers(device, bufs).unwrap();
+    stream.destroy(device).unwrap();
+    kernels.unload().unwrap().close().unwrap();
+    assert!(CudaDevice::verify_only_visible_released().is_ok());
+}
+
+#[test]
+fn qsa_sparse_attend_head_dim_256_fast_path_matches_f64_reference() {
+    let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
+    let device = kernels.device();
+    let stream = CudaStream::new(device).unwrap();
+    let mem = KernelCaseDeviceMemory { device };
+
+    let head_dim = 256_usize;
+    let tokens = 11_usize;
+    let q_host: Vec<f32> = (0_u32..u32::try_from(tokens * head_dim).unwrap())
+        .map(|idx| (f32::from(u16::try_from(idx % 17).unwrap()) - 8.0_f32) * 0.08_f32)
+        .collect();
+    let gate_host: Vec<f32> = (0_u32..u32::try_from(tokens * head_dim).unwrap())
+        .map(|idx| (f32::from(u16::try_from(idx % 13).unwrap()) - 6.0_f32) * 0.1_f32)
+        .collect();
+    let k_page_host: Vec<f32> = (0_u32..u32::try_from(16 * head_dim).unwrap())
+        .map(|idx| (f32::from(u16::try_from(idx % 19).unwrap()) - 9.0_f32) * 0.07_f32)
+        .collect();
+    let v_page_host: Vec<f32> = (0_u32..u32::try_from(16 * head_dim).unwrap())
+        .map(|idx| (f32::from(u16::try_from(idx % 11).unwrap()) - 5.0_f32) * 0.12_f32)
+        .collect();
+
+    let q_dev = mem.uploaded(&Bf16Dtype.encode_from_f32(&q_host)).unwrap();
+    let gate_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&gate_host))
+        .unwrap();
+    let k_pages = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&k_page_host))
+        .unwrap();
+    let v_pages = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&v_page_host))
+        .unwrap();
+    let page_tables = mem.uploaded(&encode_u32_bytes(&[0_u32])).unwrap();
+    let pt_offsets = mem.uploaded(&encode_u32_bytes(&[0_u32; 11])).unwrap();
+    let positions = mem
+        .uploaded(&encode_u32_bytes(&(0_u32..11).collect::<Vec<u32>>()))
+        .unwrap();
+    let selected_counts = mem
+        .uploaded(&encode_u32_bytes(&[0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1]))
+        .unwrap();
+    let selected_indices = mem.uploaded(&encode_u32_bytes(&[0_u32; 11])).unwrap();
+    let out_dev = mem.allocated(tokens * head_dim * 2).unwrap();
+
+    kernels
+        .qwen4_sparse_attention()
+        .launch_on_stream(
+            device,
+            &stream,
+            &Qwen4SparseAttentionLaunch::SparseAttendAndGate(SparseAttendAndGate {
+                prepared_queries: *q_dev,
+                attention_gate_rows: *gate_dev,
+                key_pages: *k_pages,
+                value_pages: *v_pages,
+                page_tables: *page_tables,
+                token_page_table_offsets: *pt_offsets,
+                token_positions: *positions,
+                selected_key_block_counts: *selected_counts,
+                selected_key_block_indices: *selected_indices,
+                query_head_count: NonZeroU32::MIN,
+                kv_head_count: NonZeroU32::MIN,
+                head_dim: NonZeroU32::new(256).unwrap(),
+                compress_ratio: NonZeroU32::new(8).unwrap(),
+                key_block_budget: NonZeroU32::MIN,
+                tokens_per_page: NonZeroU32::new(16).unwrap(),
+                page_count: NonZeroU32::MIN,
+                token_count: NonZeroU32::new(11).unwrap(),
+                attention_output: *out_dev,
+            }),
+            DependentLaunch::AtCompletion,
+        )
+        .unwrap();
+    stream.synchronize(device).unwrap();
+
+    let actual = mem.downloaded(&out_dev, &Bf16Dtype).unwrap();
+    assert_head_dim_256_last_row_matches_f64(
+        &actual,
+        &Bf16Rounding::rounded_values(&q_host).unwrap(),
+        &Bf16Rounding::rounded_values(&gate_host).unwrap(),
+        &Bf16Rounding::rounded_values(&k_page_host).unwrap(),
+        &Bf16Rounding::rounded_values(&v_page_host).unwrap(),
+    );
+
+    free_all(
+        device,
+        [
+            out_dev,
+            selected_indices,
+            selected_counts,
+            positions,
+            pt_offsets,
+            page_tables,
+            v_pages,
+            k_pages,
+            gate_dev,
+            q_dev,
+        ],
+    )
+    .unwrap();
     stream.destroy(device).unwrap();
     kernels.unload().unwrap().close().unwrap();
     assert!(CudaDevice::verify_only_visible_released().is_ok());

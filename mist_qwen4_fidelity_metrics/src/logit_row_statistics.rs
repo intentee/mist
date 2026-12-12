@@ -6,7 +6,7 @@ pub struct LogitRowStatistics {
 }
 
 impl LogitRowStatistics {
-    pub fn of_logits(logits: &[f64]) -> Result<Self, Qwen4FidelityMetricsError> {
+    pub fn compute(logits: &[f64]) -> Result<Self, Qwen4FidelityMetricsError> {
         let mut top_one_token_id = 0_u32;
         let mut max_logit = f64::NEG_INFINITY;
 

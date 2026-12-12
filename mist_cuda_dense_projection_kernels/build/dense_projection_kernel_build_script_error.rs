@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+use std::io;
+
 use thiserror::Error;
 
 #[cfg(target_os = "linux")]
@@ -12,7 +15,7 @@ pub enum DenseProjectionKernelBuildScriptError {
     #[error(
         "the output segment count of the segmented projection kernels cannot be written for the library"
     )]
-    SplitOutputSegmentCountNotWritten(#[source] std::io::Error),
+    SplitOutputSegmentCountNotWritten(#[source] io::Error),
     #[cfg(target_os = "linux")]
     #[error("cargo did not set OUT_DIR for the build script")]
     OutDirNotSet,

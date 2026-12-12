@@ -1,18 +1,25 @@
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 
+#include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
+#include <vector_types.h>
 
 #include "activations.cuh"
+#include "bf16_pairs.cuh"
 #include "dependent_launch.cuh"
 #include "kernel_arguments.cuh"
 #include "qwen4_moe_arguments.cuh"
 #include "reductions.cuh"
+#include "widening.cuh"
 
 namespace {
 
 constexpr std::uint32_t no_expert_sentinel = std::numeric_limits<std::uint32_t>::max();
+constexpr std::uint32_t bf16_per_uint4 = sizeof(uint4) / sizeof(__nv_bfloat16);
+constexpr std::size_t words_per_uint4 = sizeof(uint4) / sizeof(std::uint32_t);
 
 struct Qwen4ExpertCandidate {
     std::uint32_t expert;
@@ -20,6 +27,52 @@ struct Qwen4ExpertCandidate {
 };
 
 using LaneLogits = float[mist::qwen4_moe_route_slots_per_lane];
+
+__device__ inline float dot_uint4_bf16(const __nv_bfloat16* const lhs, const __nv_bfloat16* const rhs)
+{
+    uint4 lhs_raw {};
+    uint4 rhs_raw {};
+    std::memcpy(&lhs_raw, __builtin_assume_aligned(lhs, sizeof(uint4)), sizeof(lhs_raw));
+    std::memcpy(&rhs_raw, __builtin_assume_aligned(rhs, sizeof(uint4)), sizeof(rhs_raw));
+    const std::uint32_t lhs_words[words_per_uint4] {lhs_raw.x, lhs_raw.y, lhs_raw.z, lhs_raw.w};
+    const std::uint32_t rhs_words[words_per_uint4] {rhs_raw.x, rhs_raw.y, rhs_raw.z, rhs_raw.w};
+    float sum = 0.0F;
+
+#pragma unroll
+    for (std::size_t idx = 0U; idx < words_per_uint4; ++idx) {
+        sum = __fmaf_rn(mist::even_bf16_of_pair(lhs_words[idx]), mist::even_bf16_of_pair(rhs_words[idx]), sum);
+        sum = __fmaf_rn(mist::odd_bf16_of_pair(lhs_words[idx]), mist::odd_bf16_of_pair(rhs_words[idx]), sum);
+    }
+
+    return sum;
+}
+
+struct SharedGateDotContext {
+    const __nv_bfloat16* token_row;
+    const __nv_bfloat16* gate_weight;
+    std::uint32_t hidden_size;
+    std::uint32_t lane;
+};
+
+__device__ inline float shared_gate_logit_of_token(const SharedGateDotContext& ctx)
+{
+    float partial_dot = 0.0F;
+
+    if ((ctx.hidden_size % bf16_per_uint4) == 0U && mist::is_uint4_aligned(ctx.token_row) &&
+        mist::is_uint4_aligned(ctx.gate_weight)) {
+        const std::uint32_t vector_count = ctx.hidden_size / bf16_per_uint4;
+        for (std::uint32_t vec = ctx.lane; vec < vector_count; vec += mist::threads_per_warp) {
+            const std::uint64_t col = static_cast<std::uint64_t>(vec) * bf16_per_uint4;
+            partial_dot = __fadd_rn(partial_dot, dot_uint4_bf16(&ctx.token_row[col], &ctx.gate_weight[col]));
+        }
+    } else {
+        for (std::uint32_t col = ctx.lane; col < ctx.hidden_size; col += mist::threads_per_warp) {
+            partial_dot = __fmaf_rn(mist::widened(ctx.token_row[col]), mist::widened(ctx.gate_weight[col]), partial_dot);
+        }
+    }
+
+    return mist::warp_sum(partial_dot);
+}
 
 __device__ inline bool ranks_before(const Qwen4ExpertCandidate challenger, const Qwen4ExpertCandidate incumbent)
 {
@@ -64,13 +117,15 @@ __device__ inline Qwen4ExpertCandidate select_next_best(
 
 extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) qwen4_route_tokens(
     const mist::RouterLogits<const float> router_logits,
-    const mist::SharedExpertGateLogits<const float> shared_expert_gate_logits,
+    const mist::Qwen4RouterInputRows<const __nv_bfloat16> token_input_rows,
+    const mist::Qwen4SharedGateWeightVector<const __nv_bfloat16> shared_expert_gate_weight,
+    const mist::ColumnCount hidden_size,
     const mist::ExpertCount expert_count,
     const mist::ExpertsPerToken experts_per_token,
     const mist::TokenCount token_count,
     const mist::TokenExperts<std::uint32_t> token_experts,
     const mist::TokenExpertRoutingWeights<float> token_expert_routing_weights,
-    const mist::Qwen4SharedGateWeights<float> shared_expert_gate_weights,
+    const mist::Qwen4SharedGateScales<float> shared_expert_gate_scales,
     const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
@@ -82,8 +137,9 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) qwen4_route
     const std::uint32_t lane = threadIdx.x;
     const std::uint32_t token = blockIdx.x;
 
-    if (token >= token_count.value || expert_count.value == 0U || expert_count.value > mist::qwen4_moe_max_experts ||
-        experts_per_token.value == 0U || experts_per_token.value > mist::qwen4_moe_max_experts_per_token ||
+    if (token >= token_count.value || hidden_size.value == 0U || expert_count.value == 0U ||
+        expert_count.value > mist::qwen4_moe_max_experts || experts_per_token.value == 0U ||
+        experts_per_token.value > mist::qwen4_moe_max_experts_per_token ||
         experts_per_token.value > expert_count.value) {
         return;
     }
@@ -133,7 +189,13 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) qwen4_route
         token_expert_routing_weights.elements[out_base + lane] = __fdiv_rn(ordered[lane].logit, exp_sum);
     }
 
+    const float shared_gate_logit = shared_gate_logit_of_token(SharedGateDotContext {
+        &token_input_rows.elements[static_cast<std::uint64_t>(token) * hidden_size.value],
+        shared_expert_gate_weight.elements,
+        hidden_size.value,
+        lane,
+    });
     if (lane == 0U) {
-        shared_expert_gate_weights.elements[token] = mist::sigmoid(shared_expert_gate_logits.elements[token]);
+        shared_expert_gate_scales.elements[token] = mist::sigmoid(shared_gate_logit);
     }
 }

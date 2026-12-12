@@ -13,11 +13,13 @@ use crate::qwen4_moe_buffer_argument::Qwen4MoeBufferArgument;
 use crate::qwen4_moe_kernel::Qwen4MoeKernel;
 use crate::qwen4_moe_kernels_error::Qwen4MoeKernelsError;
 
-/// Arguments for `qwen4_route_tokens`: deterministic top-K softmax routing over routed experts plus `sigmoid(shared_expert_gate)`.
+/// Arguments for `qwen4_route_tokens`: deterministic top-K softmax routing over routed experts plus fused `sigmoid(dot(x, shared_expert_gate))`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RouteTokens {
+pub struct RouteTokensWithSharedGate {
     pub router_logits: CudaDeviceRegion,
-    pub shared_expert_gate_logits: CudaDeviceRegion,
+    pub token_input_rows: CudaDeviceRegion,
+    pub shared_expert_gate_weight: CudaDeviceRegion,
+    pub hidden_size: NonZeroU32,
     pub expert_count: NonZeroU32,
     pub experts_per_token: NonZeroU32,
     pub token_count: NonZeroU32,
@@ -26,7 +28,7 @@ pub struct RouteTokens {
     pub shared_expert_gate_scales: CudaDeviceRegion,
 }
 
-impl RouteTokens {
+impl RouteTokensWithSharedGate {
     pub(crate) const fn planned_launch(&self) -> PlannedKernelLaunch<Qwen4MoeKernel> {
         PlannedKernelLaunch {
             kernel: Qwen4MoeKernel::RouteTokens,
@@ -41,7 +43,9 @@ impl RouteTokens {
     pub(crate) fn validate(&self) -> Result<(), Qwen4MoeKernelsError> {
         let &Self {
             router_logits,
-            shared_expert_gate_logits,
+            token_input_rows,
+            shared_expert_gate_weight,
+            hidden_size,
             expert_count,
             experts_per_token,
             token_count,
@@ -69,11 +73,19 @@ impl RouteTokens {
                 ),
             },
             BufferArgumentRequiredBytes {
-                argument: Qwen4MoeBufferArgument::RouteSharedExpertGateLogits,
-                allocation: shared_expert_gate_logits,
+                argument: Qwen4MoeBufferArgument::RouteTokenInputRows,
+                allocation: token_input_rows,
                 required_byte_count: checked_region_byte_count(
-                    &[token_count.get()],
-                    size_of::<f32>(),
+                    &[token_count.get(), hidden_size.get()],
+                    size_of::<u16>(),
+                ),
+            },
+            BufferArgumentRequiredBytes {
+                argument: Qwen4MoeBufferArgument::RouteSharedExpertGateWeight,
+                allocation: shared_expert_gate_weight,
+                required_byte_count: checked_region_byte_count(
+                    &[hidden_size.get()],
+                    size_of::<u16>(),
                 ),
             },
             BufferArgumentRequiredBytes {

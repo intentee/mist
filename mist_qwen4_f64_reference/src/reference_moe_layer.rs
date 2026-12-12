@@ -3,9 +3,10 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use crate::qwen4_f64_reference_error::Qwen4F64ReferenceError;
 use crate::qwen4_reference_dimensions::Qwen4ReferenceDimensions;
 use crate::qwen4_reference_math::Qwen4ReferenceMath;
-use crate::qwen4_reference_precision::Qwen4ReferencePrecision;
 use crate::reference_expert_weights::ReferenceExpertWeights;
 use crate::reference_matrix::ReferenceMatrix;
+use crate::reference_tensor_decoder::ReferenceTensorDecoder;
+use crate::reference_weight_format::ReferenceWeightFormat;
 
 /// Exact `f64` reference implementation of Qwen4's routed + sigmoid-gated shared `MoE` sublayer.
 pub struct ReferenceMoeLayer {
@@ -26,7 +27,7 @@ impl ReferenceMoeLayer {
             shared_expert_intermediate_size,
             ..
         }: &Qwen4ReferenceDimensions,
-        precision: Qwen4ReferencePrecision,
+        precision: ReferenceWeightFormat,
     ) -> Result<Self, Qwen4F64ReferenceError> {
         let prefix = format!("{layer_prefix}.mlp");
         let hidden = hidden_size.get() as usize;
@@ -68,10 +69,10 @@ impl ReferenceMoeLayer {
         };
 
         let routed_experts = match precision {
-            Qwen4ReferencePrecision::Bf16 => {
+            ReferenceWeightFormat::Bf16 => {
                 Self::load_bf16_experts(checkpoint, &prefix, expert_count, moe_inter, hidden)?
             }
-            Qwen4ReferencePrecision::Nvfp4RoutedExperts => {
+            ReferenceWeightFormat::Nvfp4RoutedExperts => {
                 Self::load_nvfp4_experts(checkpoint, &prefix, expert_count, moe_inter, hidden)?
             }
         };
@@ -148,12 +149,12 @@ impl ReferenceMoeLayer {
         let gate_up_per_expert = moe_inter.saturating_mul(2).saturating_mul(hidden);
         let gate_elements = moe_inter.saturating_mul(hidden);
         let down_per_expert = hidden.saturating_mul(moe_inter);
-        let gate_up_all = ReferenceMatrix::decode_bf16_vector(
+        let gate_up_all = ReferenceTensorDecoder::decode_bf16_vector(
             checkpoint,
             &format!("{prefix}.experts.gate_up_proj"),
             expert_count.saturating_mul(gate_up_per_expert),
         )?;
-        let down_all = ReferenceMatrix::decode_bf16_vector(
+        let down_all = ReferenceTensorDecoder::decode_bf16_vector(
             checkpoint,
             &format!("{prefix}.experts.down_proj"),
             expert_count.saturating_mul(down_per_expert),

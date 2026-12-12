@@ -49,6 +49,26 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         }
     }
 
+    /// Admits as many queued requests at the front of the queue as currently fit in KV memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdmissionControllerError::QueuedRequestKvMemoryFailed`] when KV memory fails while reserving memory for a queued request.
+    pub fn admit_queued_requests(
+        &mut self,
+    ) -> Result<Vec<AdmittedRequest<TRequest>>, AdmissionControllerError> {
+        let mut admitted = Vec::new();
+
+        iter::from_fn(|| {
+            self.queued_requests.pop_front().map(|queued_request| {
+                self.admit_or_requeue_queued_request(queued_request, &mut admitted)
+            })
+        })
+        .find(|admission| !matches!(admission, Ok(QueuedRequestAdmission::Admitted)))
+        .map_or(Ok(()), |admission| admission.map(drop))
+        .map(|()| admitted)
+    }
+
     /// # Errors
     ///
     /// Returns [`AdmissionControllerError::QueuedRequestKvMemoryFailed`] when KV memory cannot reserve memory for a queued request unblocked by cancellation.
@@ -81,9 +101,14 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         &mut self,
         reservation: SequenceReservation,
         referenced_node_path: &[PrefixNodeId],
+        retained_resume_snapshot_node: Option<PrefixNodeId>,
     ) -> Result<Vec<AdmittedRequest<TRequest>>, AdmissionControllerError> {
         self.kv_memory
-            .release(reservation, referenced_node_path)
+            .release(
+                reservation,
+                referenced_node_path,
+                retained_resume_snapshot_node,
+            )
             .map_err(AdmissionControllerError::SequenceReleaseFailed)
             .and_then(|()| self.admit_queued_requests())
     }
@@ -98,6 +123,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         request: TRequest,
         reservation: SequenceReservation,
         referenced_node_path: &[PrefixNodeId],
+        retained_resume_snapshot_node: Option<PrefixNodeId>,
         current_token_count: u64,
     ) -> Result<(), AdmissionControllerError> {
         self.queue_reservations
@@ -105,7 +131,11 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             .map_err(AdmissionControllerError::RequestExceedsSequenceCapacity)
             .and_then(|demand| {
                 self.kv_memory
-                    .release(reservation, referenced_node_path)
+                    .release(
+                        reservation,
+                        referenced_node_path,
+                        retained_resume_snapshot_node,
+                    )
                     .map_err(AdmissionControllerError::SequenceReleaseFailed)
                     .map(|()| {
                         self.queued_requests.push_front(QueuedRequest {
@@ -182,21 +212,6 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                     QueuedRequestAdmission::RequeuedAtFront
                 }
             })
-    }
-
-    fn admit_queued_requests(
-        &mut self,
-    ) -> Result<Vec<AdmittedRequest<TRequest>>, AdmissionControllerError> {
-        let mut admitted = Vec::new();
-
-        iter::from_fn(|| {
-            self.queued_requests.pop_front().map(|queued_request| {
-                self.admit_or_requeue_queued_request(queued_request, &mut admitted)
-            })
-        })
-        .find(|admission| !matches!(admission, Ok(QueuedRequestAdmission::Admitted)))
-        .map_or(Ok(()), |admission| admission.map(drop))
-        .map(|()| admitted)
     }
 
     fn enqueue(
@@ -348,7 +363,7 @@ mod tests {
         let _third = controller.submit("third", 1, 1, 0).unwrap().unwrap();
 
         assert_eq!(
-            admitted_requests(controller.finish_sequence(first, &[]).unwrap()),
+            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
             ["second", "third"]
         );
     }
@@ -416,7 +431,7 @@ mod tests {
             ),
             Vec::<&str>::new()
         );
-        drop(controller.finish_sequence(first, &[]).unwrap());
+        drop(controller.finish_sequence(first, &[], None).unwrap());
     }
 
     #[test]
@@ -426,16 +441,18 @@ mod tests {
         let second = admitted_reservation(controller.submit("second", 6, 4, 0).unwrap().unwrap());
 
         controller
-            .preempt_sequence("second", second, &[], 4)
+            .preempt_sequence("second", second, &[], None, 4)
             .unwrap();
         assert_eq!(controller.queued_request_count(), 1);
         assert_eq!(
-            admitted_requests(controller.finish_sequence(first, &[]).unwrap()),
+            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
             ["second"]
         );
 
         let third = admitted_reservation(controller.submit("third", 6, 4, 0).unwrap().unwrap());
-        controller.preempt_sequence("third", third, &[], 4).unwrap();
+        controller
+            .preempt_sequence("third", third, &[], None, 4)
+            .unwrap();
         assert_eq!(
             admitted_requests(
                 controller
@@ -453,8 +470,9 @@ mod tests {
         let second = admitted_reservation(controller.submit("second", 2, 2, 0).unwrap().unwrap());
         let _third = controller.submit("third", 6, 6, 0).unwrap().unwrap();
         let _fourth = controller.submit("fourth", 2, 2, 0).unwrap().unwrap();
-        let after_first = admitted_requests(controller.finish_sequence(first, &[]).unwrap());
-        let after_second = admitted_requests(controller.finish_sequence(second, &[]).unwrap());
+        let after_first = admitted_requests(controller.finish_sequence(first, &[], None).unwrap());
+        let after_second =
+            admitted_requests(controller.finish_sequence(second, &[], None).unwrap());
 
         assert_eq!([after_first, after_second].concat(), ["third", "fourth"]);
     }

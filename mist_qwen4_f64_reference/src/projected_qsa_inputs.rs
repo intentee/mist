@@ -1,4 +1,4 @@
-pub struct PreparedQsaInputs {
+pub struct ProjectedQsaInputs {
     pub queries: Vec<Vec<Vec<f64>>>,
     pub gates: Vec<Vec<f64>>,
     pub keys: Vec<Vec<Vec<f64>>>,

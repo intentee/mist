@@ -8,15 +8,23 @@ pub enum Qwen4HyperConnectionBufferArgument {
     GroupedZeroCenteredRmsNormInputRows,
     GroupedZeroCenteredRmsNormOutputRows,
     GroupedZeroCenteredRmsNormUnitOffsetWeight,
-    ScaleThenSiluInputRows,
-    ScaleThenSiluOutputRows,
+    MixDownNormedStreams,
+    MixDownOutputRows,
+    MixDownWeight,
+    ScaleSiluInputRows,
+    ScaleSiluOutputRows,
     StreamInjectBlockOutput,
     StreamInjectInputStreams,
-    StreamInjectLogits,
+    StreamInjectNormedStreams,
     StreamInjectOutputStreams,
-    StreamMixLogits,
+    StreamInjectWeight,
+    StreamMixFromLogitsInputLogits,
+    StreamMixFromLogitsNormedStreams,
+    StreamMixFromLogitsOutputRows,
+    StreamMixLowRankRows,
     StreamMixNormedStreams,
     StreamMixOutputRows,
+    StreamMixUpWeight,
 }
 
 impl fmt::Display for Qwen4HyperConnectionBufferArgument {
@@ -29,15 +37,27 @@ impl fmt::Display for Qwen4HyperConnectionBufferArgument {
             Self::GroupedZeroCenteredRmsNormUnitOffsetWeight => {
                 "qwen4_grouped_rms_norm_rows.unit_offset_weight"
             }
-            Self::ScaleThenSiluInputRows => "qwen4_scale_silu_rows.input_rows",
-            Self::ScaleThenSiluOutputRows => "qwen4_scale_silu_rows.output_rows",
+            Self::MixDownNormedStreams => "qwen4_hyper_mix_down_silu.normed_streams",
+            Self::MixDownOutputRows => "qwen4_hyper_mix_down_silu.output_rows",
+            Self::MixDownWeight => "qwen4_hyper_mix_down_silu.mix_down_weight",
+            Self::ScaleSiluInputRows => "qwen4_scale_silu_rows.input_rows",
+            Self::ScaleSiluOutputRows => "qwen4_scale_silu_rows.output_rows",
             Self::StreamInjectBlockOutput => "qwen4_hyper_stream_inject.block_output",
             Self::StreamInjectInputStreams => "qwen4_hyper_stream_inject.input_streams",
-            Self::StreamInjectLogits => "qwen4_hyper_stream_inject.inject_logits",
+            Self::StreamInjectNormedStreams => "qwen4_hyper_stream_inject.normed_streams",
             Self::StreamInjectOutputStreams => "qwen4_hyper_stream_inject.output_streams",
-            Self::StreamMixLogits => "qwen4_hyper_stream_mix.mix_logits",
+            Self::StreamInjectWeight => "qwen4_hyper_stream_inject.block_inject_weight",
+            Self::StreamMixFromLogitsInputLogits => "qwen4_hyper_stream_mix_from_logits.mix_logits",
+            Self::StreamMixFromLogitsNormedStreams => {
+                "qwen4_hyper_stream_mix_from_logits.normed_streams"
+            }
+            Self::StreamMixFromLogitsOutputRows => {
+                "qwen4_hyper_stream_mix_from_logits.mixed_output"
+            }
+            Self::StreamMixLowRankRows => "qwen4_hyper_stream_mix.low_rank_rows",
             Self::StreamMixNormedStreams => "qwen4_hyper_stream_mix.normed_streams",
             Self::StreamMixOutputRows => "qwen4_hyper_stream_mix.mixed_output",
+            Self::StreamMixUpWeight => "qwen4_hyper_stream_mix.mix_up_weight",
         })
     }
 }

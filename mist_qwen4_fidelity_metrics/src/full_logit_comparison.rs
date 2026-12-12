@@ -33,11 +33,11 @@ impl FullLogitComparison {
         let LogitRowStatistics {
             top_one_token_id: reference_top_one,
             log_normalizer: reference_log_z,
-        } = LogitRowStatistics::of_logits(reference_logits)?;
+        } = LogitRowStatistics::compute(reference_logits)?;
         let LogitRowStatistics {
             top_one_token_id: served_top_one,
             log_normalizer: served_log_z,
-        } = LogitRowStatistics::of_logits(served_logits)?;
+        } = LogitRowStatistics::compute(served_logits)?;
 
         let mut kl_divergence = 0.0_f64;
         let mut max_absolute_logit_error = 0.0_f64;

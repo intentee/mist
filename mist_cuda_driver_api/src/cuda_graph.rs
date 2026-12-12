@@ -26,6 +26,7 @@ unsafe extern "C" {
 #[derive(Debug)]
 pub struct CudaGraph {
     handle: *mut c_void,
+    context: *mut c_void,
 }
 
 unsafe impl Send for CudaGraph {}
@@ -33,8 +34,8 @@ unsafe impl Send for CudaGraph {}
 unsafe impl Sync for CudaGraph {}
 
 impl CudaGraph {
-    pub(crate) const fn from_raw_handle(handle: *mut c_void) -> Self {
-        Self { handle }
+    pub(crate) const fn from_raw_handle(handle: *mut c_void, context: *mut c_void) -> Self {
+        Self { handle, context }
     }
 
     /// Destroys the captured graph on its owning `device` and returns any driver error.
@@ -66,13 +67,14 @@ impl CudaGraph {
                 unsafe { cu_graph_instantiate_with_flags(&raw mut exec_handle, self.handle, 0) },
                 CudaDriverError::GraphNotInstantiated,
             )
-            .map(|()| CudaExecutableGraph::from_raw_handle(exec_handle))
+            .map(|()| CudaExecutableGraph::from_raw_handle(exec_handle, device.raw_context()))
         })
     }
 }
 
 impl Drop for CudaGraph {
     fn drop(&mut self) {
-        unsafe { cu_graph_destroy(self.handle) };
+        CudaDevice::set_raw_context_current(self.context);
+        let _: c_uint = unsafe { cu_graph_destroy(self.handle) };
     }
 }

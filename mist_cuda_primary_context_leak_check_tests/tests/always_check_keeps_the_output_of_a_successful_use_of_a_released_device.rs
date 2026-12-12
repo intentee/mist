@@ -9,7 +9,7 @@ fn always_check_keeps_the_output_of_a_successful_use_of_a_released_device() {
 
     assert!(matches!(
         device_release_verified_after(
-            Ok::<u8, UseOrReleaseCheckFailure>(7),
+            || Ok::<u8, UseOrReleaseCheckFailure>(7),
             UseOrReleaseCheckFailure::ReleaseNotVerified
         ),
         Ok(7)

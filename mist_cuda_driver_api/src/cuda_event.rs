@@ -26,6 +26,7 @@ unsafe extern "C" {
 #[derive(Debug)]
 pub struct CudaEvent {
     handle: *mut c_void,
+    context: *mut c_void,
 }
 
 unsafe impl Send for CudaEvent {}
@@ -46,7 +47,10 @@ impl CudaEvent {
                 unsafe { cu_event_create(&raw mut handle, EVENT_DISABLE_TIMING_FLAG) },
                 CudaDriverError::EventNotCreated,
             )
-            .map(|()| Self { handle })
+            .map(|()| Self {
+                handle,
+                context: device.raw_context(),
+            })
         })
     }
 
@@ -87,6 +91,7 @@ impl CudaEvent {
 
 impl Drop for CudaEvent {
     fn drop(&mut self) {
-        unsafe { cu_event_destroy(self.handle) };
+        CudaDevice::set_raw_context_current(self.context);
+        let _: c_uint = unsafe { cu_event_destroy(self.handle) };
     }
 }

@@ -8,9 +8,10 @@ use crate::cuda_device_release_check_error::CudaDeviceReleaseCheckError;
 ///
 /// Returns the use's own failure when the only visible device is verified released after it, or the failure `release_not_verified` builds from [`CudaDeviceReleaseCheckError::UseSucceededAndReleaseNotVerified`] or [`CudaDeviceReleaseCheckError::UseFailedAndReleaseNotVerified`] when a handle still holds the device or its state cannot be read.
 pub fn device_release_verified_after<TOutput, TUseError: Error + 'static>(
-    use_outcome: Result<TOutput, TUseError>,
+    use_device: impl FnOnce() -> Result<TOutput, TUseError>,
     release_not_verified: impl FnOnce(CudaDeviceReleaseCheckError<TUseError>) -> TUseError,
 ) -> Result<TOutput, TUseError> {
+    let use_outcome = use_device();
     let release_check = CudaDevice::verify_only_visible_released();
 
     match use_outcome {

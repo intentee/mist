@@ -1,4 +1,5 @@
 use serde_json::json;
+use tokio::task;
 
 use mist_http_openai_tests::scripted_byte_level_openai_api_router::scripted_byte_level_openai_api_router;
 use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
@@ -31,7 +32,7 @@ async fn dropped_http_chat_completion_cancels_engine_generation() {
 
     assert_eq!(status.as_u16(), 200);
 
-    tokio::task::yield_now().await;
+    task::yield_now().await;
 
     let occupancy = engine_client.occupancy().await.unwrap();
 

@@ -31,29 +31,33 @@ impl Qwen4NgramHashParameters {
         eos_token_id: u32,
         total_row_count: u64,
     ) -> Result<Self, Qwen4NgramHashError> {
-        let multipliers: [i64; 3] = ngram_token_multipliers.try_into().map_err(|_| {
-            Qwen4NgramHashError::BufferLengthMismatch {
+        let multipliers: [i64; 3] = ngram_token_multipliers
+            .first_chunk::<3>()
+            .filter(|_| ngram_token_multipliers.len() == 3)
+            .copied()
+            .ok_or(Qwen4NgramHashError::BufferLengthMismatch {
                 name: "layer_multipliers",
                 expected: 3,
                 actual: ngram_token_multipliers.len(),
-            }
-        })?;
-        let offsets: [i64; PLE_NGRAM_HEAD_COUNT] =
-            head_offsets
-                .try_into()
-                .map_err(|_| Qwen4NgramHashError::BufferLengthMismatch {
-                    name: "ngram_heads_offsets",
-                    expected: PLE_NGRAM_HEAD_COUNT,
-                    actual: head_offsets.len(),
-                })?;
-        let vocab_sizes: [i64; PLE_NGRAM_HEAD_COUNT] =
-            head_vocab_sizes
-                .try_into()
-                .map_err(|_| Qwen4NgramHashError::BufferLengthMismatch {
-                    name: "ngram_heads_vocab_sizes",
-                    expected: PLE_NGRAM_HEAD_COUNT,
-                    actual: head_vocab_sizes.len(),
-                })?;
+            })?;
+        let offsets: [i64; PLE_NGRAM_HEAD_COUNT] = head_offsets
+            .first_chunk::<PLE_NGRAM_HEAD_COUNT>()
+            .filter(|_| head_offsets.len() == PLE_NGRAM_HEAD_COUNT)
+            .copied()
+            .ok_or(Qwen4NgramHashError::BufferLengthMismatch {
+                name: "ngram_heads_offsets",
+                expected: PLE_NGRAM_HEAD_COUNT,
+                actual: head_offsets.len(),
+            })?;
+        let vocab_sizes: [i64; PLE_NGRAM_HEAD_COUNT] = head_vocab_sizes
+            .first_chunk::<PLE_NGRAM_HEAD_COUNT>()
+            .filter(|_| head_vocab_sizes.len() == PLE_NGRAM_HEAD_COUNT)
+            .copied()
+            .ok_or(Qwen4NgramHashError::BufferLengthMismatch {
+                name: "ngram_heads_vocab_sizes",
+                expected: PLE_NGRAM_HEAD_COUNT,
+                actual: head_vocab_sizes.len(),
+            })?;
 
         for (multiplier_index, &multiplier) in multipliers.iter().enumerate() {
             if multiplier <= 0 {

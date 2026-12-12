@@ -27,7 +27,17 @@ struct Qwen4SharedOutputRows {
 };
 
 template <typename Element>
-struct Qwen4SharedGateWeights {
+struct Qwen4SharedGateScales {
+    Element* elements;
+};
+
+template <typename Element>
+struct Qwen4SharedGateWeightVector {
+    Element* elements;
+};
+
+template <typename Element>
+struct Qwen4RouterInputRows {
     Element* elements;
 };
 

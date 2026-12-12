@@ -11,7 +11,7 @@
 
 namespace mist {
 
-/// The default threshold of PyTorch's `softplus(input, beta=1, threshold=20)`, which the published Qwen3.5 gated delta net calls with its defaults (transformers `modeling_qwen3_5.py`: `F.softplus(a.float() + self.dt_bias)`).
+/// Default threshold of PyTorch's `softplus(input, beta=1, threshold=20)` used by Qwen4 gated delta net (`F.softplus(a.float() + self.dt_bias)`).
 constexpr double pytorch_softplus_threshold = 20.0;
 
 __device__ inline double softplus(const double value)

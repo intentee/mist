@@ -157,17 +157,16 @@ impl SafetensorsShardWriter {
                                         tensors,
                                     };
 
-                                    Self::map_shard_write_error(
-                                        &writer.path,
-                                        writer.file.write_all_at(&header, 0),
-                                    )
-                                    .and_then(|()| {
-                                        Self::map_shard_write_error(
-                                            &writer.path,
-                                            writer.file.set_len(shard_byte_count),
-                                        )
-                                    })
-                                    .map(|()| writer)
+                                    writer
+                                        .file
+                                        .write_all_at(&header, 0)
+                                        .map_err(Self::shard_write_error_mapper(&writer.path))
+                                        .and_then(|()| {
+                                            writer.file.set_len(shard_byte_count).map_err(
+                                                Self::shard_write_error_mapper(&writer.path),
+                                            )
+                                        })
+                                        .map(|()| writer)
                                 },
                             )
                     })
@@ -187,7 +186,9 @@ impl SafetensorsShardWriter {
             .collect();
 
         if unwritten_names.is_empty() {
-            Self::map_shard_write_error(&self.path, self.file.sync_all())
+            self.file
+                .sync_all()
+                .map_err(Self::shard_write_error_mapper(&self.path))
         } else {
             Err(SafetensorsShardWriterError::TensorsNotWritten {
                 path: self.path,
@@ -218,14 +219,13 @@ impl SafetensorsShardWriter {
         self.write_encoded(name, |dtype| Cow::Owned(dtype.encode_from_f32(values)))
     }
 
-    fn map_shard_write_error(
+    fn shard_write_error_mapper(
         path: &Path,
-        result: io::Result<()>,
-    ) -> Result<(), SafetensorsShardWriterError> {
-        result.map_err(|source| SafetensorsShardWriterError::ShardNotWritten {
+    ) -> impl FnOnce(io::Error) -> SafetensorsShardWriterError + '_ {
+        move |source| SafetensorsShardWriterError::ShardNotWritten {
             path: path.to_path_buf(),
             source,
-        })
+        }
     }
 
     fn unwritten_planned_tensor<'tensors>(
@@ -289,13 +289,11 @@ impl SafetensorsShardWriter {
             );
         }
 
-        Self::map_shard_write_error(
-            path,
-            file.write_all_at(bytes, data_section_offset.saturating_add(*data_offset)),
-        )
-        .map(|()| {
-            *written = true;
-        })
+        file.write_all_at(bytes, data_section_offset.saturating_add(*data_offset))
+            .map_err(Self::shard_write_error_mapper(path))
+            .map(|()| {
+                *written = true;
+            })
     }
 }
 

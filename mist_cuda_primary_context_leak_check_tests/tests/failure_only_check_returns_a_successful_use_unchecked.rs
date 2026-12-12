@@ -9,7 +9,7 @@ fn failure_only_check_returns_a_successful_use_unchecked() {
 
     assert!(matches!(
         device_release_verified_after_failure(
-            Ok::<u8, UseOrReleaseCheckFailure>(7),
+            || Ok::<u8, UseOrReleaseCheckFailure>(7),
             UseOrReleaseCheckFailure::ReleaseNotVerified
         ),
         Ok(7)

@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+mod client_tcp_disconnect_cancels_in_flight_generation;
 mod server_answers_both_apis_until_its_shutdown;
 mod server_reports_an_engine_that_failed_when_it_shuts_down;
 mod server_that_cannot_announce_it_serves_reports_the_failure_of_its_engine_too;

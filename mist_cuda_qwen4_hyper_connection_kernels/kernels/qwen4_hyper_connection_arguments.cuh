@@ -21,8 +21,17 @@ struct HyperGroupSize {
     std::uint32_t value;
 };
 
+struct HyperLowRank {
+    std::uint32_t value;
+};
+
 struct HyperScaleFactor {
     float value;
+};
+
+template <typename Element>
+struct HyperLowRankRows {
+    Element* elements;
 };
 
 template <typename Element>
@@ -36,7 +45,17 @@ struct HyperNormedStreams {
 };
 
 template <typename Element>
-struct HyperInjectLogits {
+struct HyperMixDownWeight {
+    Element* elements;
+};
+
+template <typename Element>
+struct HyperMixUpWeight {
+    Element* elements;
+};
+
+template <typename Element>
+struct HyperBlockInjectWeight {
     Element* elements;
 };
 

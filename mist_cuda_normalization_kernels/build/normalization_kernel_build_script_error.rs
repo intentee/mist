@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+use std::io;
+
 use thiserror::Error;
 
 #[cfg(target_os = "linux")]
@@ -13,5 +16,5 @@ pub enum NormalizationKernelBuildScriptError {
     OutDirNotSet,
     #[cfg(target_os = "linux")]
     #[error("the RMS norm vectors per thread cannot be written for the crate")]
-    RmsNormMaxVectorsPerThreadNotWritten(#[source] std::io::Error),
+    RmsNormMaxVectorsPerThreadNotWritten(#[source] io::Error),
 }
