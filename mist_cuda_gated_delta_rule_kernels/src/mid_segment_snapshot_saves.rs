@@ -1,6 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -73,19 +72,5 @@ impl MidSegmentSnapshotSaves {
         .into_iter()
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
         .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
-    }
-}
-
-impl WithoutBuffers for MidSegmentSnapshotSaves {
-    fn without_buffers(self) -> Self {
-        Self {
-            sequence_snapshot_starts: self.sequence_snapshot_starts.without_buffers(),
-            sequence_snapshot_counts: self.sequence_snapshot_counts.without_buffers(),
-            snapshot_token_counts_in_segment: self
-                .snapshot_token_counts_in_segment
-                .without_buffers(),
-            fragment_addresses: self.fragment_addresses.without_buffers(),
-            ..self
-        }
     }
 }

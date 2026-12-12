@@ -1,24 +1,33 @@
 use serde_json::Value;
 use serde_json::json;
 
-use mist_http_openai_tests::tiny_byte_level_openai_api_router::tiny_byte_level_openai_api_router;
+use mist_http_openai_tests::scripted_byte_level_openai_api_router::scripted_byte_level_openai_api_router;
 use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::event_stream_response::EventStreamResponse;
 use mist_http_test_client::server_sent_data::ServerSentData;
 
 #[tokio::test]
 async fn streamed_chat_completion_streams_its_tool_call() {
+    let mut scripted_token_ids = vec![260_u32];
+    scripted_token_ids.extend(
+        b"\n<function=w>\n<parameter=d>\n3\n</parameter>\n</function>\n"
+            .iter()
+            .copied()
+            .map(u32::from),
+    );
+    scripted_token_ids.extend([261, 257]);
+
     let response = EventStreamResponse::post(
-        tiny_byte_level_openai_api_router().await.unwrap().router,
+        scripted_byte_level_openai_api_router(scripted_token_ids)
+            .await
+            .unwrap()
+            .router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Weather?"}],
             "max_completion_tokens": 96,
-            "temperature": 2.0,
-            "top_p": 1.0,
-            "top_k": 272,
-            "seed": 110,
+            "temperature": 0.0,
             "stream": true,
             "thinking": "disabled",
             "tools": [{

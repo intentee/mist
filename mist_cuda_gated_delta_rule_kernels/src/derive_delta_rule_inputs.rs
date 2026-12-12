@@ -1,13 +1,10 @@
 use std::ffi::c_uint;
-use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::MAX_GRID_BLOCK_COUNT_Y;
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
@@ -20,26 +17,10 @@ use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DeriveDeltaRuleInputs<TCount = NonZeroU32> {
-    pub convolution_and_token_gates: ConvolveChannelsAndDeriveTokenGates<TCount>,
+pub struct DeriveDeltaRuleInputs {
+    pub convolution_and_token_gates: ConvolveChannelsAndDeriveTokenGates,
     pub head_normalization_and_chunk_coefficients:
-        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount>,
-}
-
-impl<TCount: CountExpression> DeriveDeltaRuleInputs<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> DeriveDeltaRuleInputs {
-        let Self {
-            convolution_and_token_gates,
-            head_normalization_and_chunk_coefficients,
-        } = self;
-
-        DeriveDeltaRuleInputs {
-            convolution_and_token_gates: convolution_and_token_gates.resolve(counts),
-            head_normalization_and_chunk_coefficients: head_normalization_and_chunk_coefficients
-                .resolve(counts),
-        }
-    }
+        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
 }
 
 impl DeriveDeltaRuleInputs {
@@ -283,16 +264,5 @@ impl DeriveDeltaRuleInputs {
                     .saturating_mul(key_dimension.get())
                     .saturating_mul(2),
             )
-    }
-}
-
-impl<TCount> WithoutBuffers for DeriveDeltaRuleInputs<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            convolution_and_token_gates: self.convolution_and_token_gates.without_buffers(),
-            head_normalization_and_chunk_coefficients: self
-                .head_normalization_and_chunk_coefficients
-                .without_buffers(),
-        }
     }
 }

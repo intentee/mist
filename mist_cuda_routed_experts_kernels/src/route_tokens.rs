@@ -1,7 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -12,36 +10,13 @@ use crate::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
 use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RouteTokens<TCount = NonZeroU32> {
+pub struct RouteTokens {
     pub router_logits: TokenRowColumns,
     pub shared_expert_gate_logits: TokenRowColumns,
     pub routing: ExpertRouting,
-    pub token_count: TCount,
+    pub token_count: NonZeroU32,
     pub token_experts: CudaDeviceRegion,
     pub token_expert_routing_weights: CudaDeviceRegion,
-}
-
-impl<TCount: CountExpression> RouteTokens<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> RouteTokens {
-        let Self {
-            router_logits,
-            shared_expert_gate_logits,
-            routing,
-            token_count,
-            token_experts,
-            token_expert_routing_weights,
-        } = self;
-
-        RouteTokens {
-            router_logits,
-            shared_expert_gate_logits,
-            routing,
-            token_count: token_count.resolve(counts),
-            token_experts,
-            token_expert_routing_weights,
-        }
-    }
 }
 
 impl RouteTokens {
@@ -105,17 +80,5 @@ impl RouteTokens {
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
                 .map_err(RoutedExpertsKernelsError::BufferArgumentRejected)
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for RouteTokens<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            router_logits: self.router_logits.without_buffers(),
-            shared_expert_gate_logits: self.shared_expert_gate_logits.without_buffers(),
-            token_experts: self.token_experts.without_buffers(),
-            token_expert_routing_weights: self.token_expert_routing_weights.without_buffers(),
-            ..self
-        }
     }
 }

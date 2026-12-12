@@ -1,6 +1,6 @@
-use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_routed_experts_kernels::expert_tiles::ExpertTiles;

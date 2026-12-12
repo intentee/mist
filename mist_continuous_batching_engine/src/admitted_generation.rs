@@ -2,7 +2,6 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::num::NonZeroUsize;
-use std::num::TryFromIntError;
 use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
@@ -34,6 +33,10 @@ use crate::log_probability_request::LogProbabilityRequest;
 use crate::model_logits::ModelLogits;
 use crate::output_constraint::OutputConstraint;
 use crate::output_token::OutputToken;
+use crate::pending_sequence::PendingSequence;
+use crate::preempted_generation::PreemptedGeneration;
+use crate::preempted_sequence::PreemptedSequence;
+use crate::releasable_sequence_memory::ReleasableSequenceMemory;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
@@ -56,6 +59,38 @@ pub struct AdmittedGeneration<TTokenConstraint> {
 }
 
 impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
+    pub fn from_preempted(
+        PreemptedGeneration {
+            generation_id,
+            known_token_ids,
+            prompt_token_count,
+            max_generated_token_count,
+            stop_token_ids,
+            sampler,
+            output_constraint,
+            log_probability_request,
+            vocabulary_token_ids,
+            reported_grammar_capture_count,
+            sampling_readout,
+        }: PreemptedGeneration<TTokenConstraint>,
+        sequence_memory: SequenceMemory,
+    ) -> Self {
+        Self {
+            generation_id,
+            admitted_sequence_memory: AdmittedSequenceMemory::new(sequence_memory),
+            known_token_ids,
+            prompt_token_count,
+            max_generated_token_count,
+            stop_token_ids,
+            sampler,
+            output_constraint,
+            log_probability_request,
+            vocabulary_token_ids,
+            reported_grammar_capture_count,
+            sampling_readout,
+        }
+    }
+
     pub fn new(
         generation_id: GenerationId,
         GenerationRequest {
@@ -128,12 +163,47 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             })
     }
 
-    pub fn plan_step(
+    pub const fn allocated_kv_page_count(&self) -> usize {
+        self.admitted_sequence_memory.allocated_kv_page_count()
+    }
+
+    pub fn append_kv_page(&mut self, kv_page: u32) {
+        self.admitted_sequence_memory.append_kv_page(kv_page);
+    }
+
+    pub fn into_preempted(self) -> PreemptedSequence<TTokenConstraint> {
+        let current_token_count = self.known_token_ids.len();
+        let releasable_memory = self.admitted_sequence_memory.end();
+
+        PreemptedSequence {
+            pending_sequence: PendingSequence::Preempted(PreemptedGeneration {
+                generation_id: self.generation_id,
+                known_token_ids: self.known_token_ids,
+                prompt_token_count: self.prompt_token_count,
+                max_generated_token_count: self.max_generated_token_count,
+                stop_token_ids: self.stop_token_ids,
+                sampler: self.sampler,
+                output_constraint: self.output_constraint,
+                log_probability_request: self.log_probability_request,
+                vocabulary_token_ids: self.vocabulary_token_ids,
+                reported_grammar_capture_count: self.reported_grammar_capture_count,
+                sampling_readout: self.sampling_readout,
+            }),
+            releasable_memory,
+            current_token_count,
+        }
+    }
+
+    pub fn into_releasable_sequence_memory(self) -> ReleasableSequenceMemory {
+        self.admitted_sequence_memory.end()
+    }
+
+    pub fn plan_step<TBackendError: Error + 'static>(
         &self,
         token_count: usize,
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
-    ) -> Result<SequenceStepPlan, TryFromIntError> {
+    ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
         let token_span = self.admitted_sequence_memory.step_token_span(token_count);
 
         self.admitted_sequence_memory.plan_step(
@@ -151,6 +221,17 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             state_snapshot_interval_tokens,
             kv_memory,
         )
+    }
+
+    pub const fn required_kv_page_count_after(
+        &self,
+        token_count: usize,
+        tokens_per_kv_page: NonZeroUsize,
+    ) -> usize {
+        self.admitted_sequence_memory
+            .step_token_span(token_count)
+            .next_cached_token_count
+            .div_ceil(tokens_per_kv_page.get())
     }
 
     pub const fn token_counts(&self) -> SequenceTokenCounts {
@@ -186,7 +267,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             return SequenceAdvance::Continuing(self);
         };
 
-        match self.sample_token_id(model_logits, next_token_position) {
+        match self.sample_next_token(model_logits, next_token_position) {
             TokenSamplingOutcome::Failed(failure) => {
                 generation_events.push(GenerationEvent::Ended {
                     generation_id,
@@ -260,7 +341,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         }
     }
 
-    fn sample_token_id(
+    fn sample_next_token(
         &mut self,
         model_logits: Result<ModelLogits, FiniteLogitsError>,
         sampled_token_position: u32,

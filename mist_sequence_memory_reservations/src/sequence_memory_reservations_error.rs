@@ -8,6 +8,8 @@ pub enum SequenceMemoryReservationsError {
     KvPageCountExceedsU32(#[source] TryFromIntError),
     #[error("the batch row capacity does not fit the 32-bit sequence slot indices")]
     BatchRowCapacityExceedsU32(#[source] TryFromIntError),
+    #[error("the recurrent snapshot slot count does not fit the 32-bit snapshot slot indices")]
+    RecurrentStateSnapshotSlotCountExceedsU32(#[source] TryFromIntError),
     #[error(
         "the worst case of the sequence needs {worst_case_kv_pages} KV pages, above the {max_kv_pages_per_sequence} KV pages of one sequence"
     )]

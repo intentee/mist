@@ -1,7 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
-
 use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
 use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
@@ -53,14 +51,5 @@ impl DeltaRuleStates {
         self.fragments
             .validate(self.value_head_count.get(), value_head_argument)
             .and_then(|()| self.validate_chunk_fragments([open_chunk_argument, chunk_key_argument]))
-    }
-}
-
-impl WithoutBuffers for DeltaRuleStates {
-    fn without_buffers(self) -> Self {
-        Self {
-            fragments: self.fragments.without_buffers(),
-            ..self
-        }
     }
 }

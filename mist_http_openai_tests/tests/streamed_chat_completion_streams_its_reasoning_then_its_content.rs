@@ -1,23 +1,27 @@
 use serde_json::json;
 
-use mist_http_openai_tests::tiny_long_context_openai_api_router::tiny_long_context_openai_api_router;
+use mist_http_openai_tests::scripted_byte_level_openai_api_router::scripted_byte_level_openai_api_router;
 use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::event_stream_response::EventStreamResponse;
 use mist_http_test_client::server_sent_data::ServerSentData;
 
 #[tokio::test]
 async fn streamed_chat_completion_streams_its_reasoning_then_its_content() {
+    let mut scripted_token_ids: Vec<u32> = b"plan".iter().copied().map(u32::from).collect();
+    scripted_token_ids.push(259);
+    scripted_token_ids.extend(b"ok!".iter().copied().map(u32::from));
+
     let response = EventStreamResponse::post(
-        tiny_long_context_openai_api_router().await.unwrap().router,
+        scripted_byte_level_openai_api_router(scripted_token_ids)
+            .await
+            .unwrap()
+            .router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 50.0,
-            "top_p": 1.0,
-            "top_k": 32,
-            "seed": 2,
+            "temperature": 0.0,
             "stream": true,
             "thinking": "enabled"
         }),
@@ -40,10 +44,10 @@ async fn streamed_chat_completion_streams_its_reasoning_then_its_content() {
         [
             Some(json!("chat.completion.chunk")),
             Some(json!("assistant")),
-            Some(json!("\"")),
-            Some(json!("u")),
-            Some(json!("\"")),
-            Some(json!(":")),
+            Some(json!("p")),
+            Some(json!("n")),
+            Some(json!("o")),
+            Some(json!("!")),
             Some(json!("length")),
             Some(json!(true)),
             Some(json!(10)),

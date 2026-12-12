@@ -4,14 +4,10 @@ members = [
   "mist_admission_controller",
   "mist_allowed_token_id_set",
   "mist_argmax_slice_reduction",
-  "mist_attention_query_tile",
   "mist_backend",
-  "mist_backend_cuda",
-  "mist_backend_cuda_tests",
   "mist_backend_qwen4_cuda",
   "mist_backend_qwen4_cuda_tests",
   "mist_backend_reference",
-  "mist_batch_dimension_expressions",
   "mist_chat_output_splitter",
   "mist_chat_prompt",
   "mist_chat_prompt_qwen",
@@ -20,28 +16,24 @@ members = [
   "mist_cli_machine_readable_status_lines",
   "mist_continuous_batching_engine",
   "mist_cuda_activation_quantization_kernels",
-  "mist_cuda_arena_layout",
-  "mist_cuda_arena_layout_tests",
   "mist_cuda_build",
   "mist_cuda_compilation_database_printer",
   "mist_cuda_cubin_kernel_launcher",
   "mist_cuda_cubin_kernel_launcher_tests",
   "mist_cuda_dense_projection_kernels",
+  "mist_cuda_dependent_launch",
   "mist_cuda_device_region",
   "mist_cuda_driver_api",
   "mist_cuda_embedding_lookup_kernels",
-  "mist_cuda_forward_pass_builder",
   "mist_cuda_gated_delta_rule_kernels",
   "mist_cuda_generation_http_server",
   "mist_cuda_kernel_buffer_argument_checks",
   "mist_cuda_kernel_families",
   "mist_cuda_kernel_families_tests",
-  "mist_cuda_launch_list",
   "mist_cuda_loaded_engine",
   "mist_cuda_logit_argmax_kernels",
   "mist_cuda_normalization_kernels",
   "mist_cuda_opened_device_with_kernels",
-  "mist_cuda_paged_attention_kernels",
   "mist_cuda_primary_context_leak_check",
   "mist_cuda_primary_context_leak_check_tests",
   "mist_cuda_projection_tile_headers",
@@ -52,10 +44,8 @@ members = [
   "mist_cuda_qwen4_ple_kernels",
   "mist_cuda_qwen4_sparse_attention_kernels",
   "mist_cuda_routed_experts_kernels",
-  "mist_cuda_step_metadata_builder",
   "mist_cuda_swiglu_kernels",
   "mist_cuda_warmed_up_engine_thread",
-  "mist_cuda_whole_vocabulary_argmax_per_token_chunk",
   "mist_decoder_layout_fixtures",
   "mist_delta_rule_token_gate",
   "mist_device_profile",
@@ -135,8 +125,6 @@ members = [
   "mist_tool_call",
   "mist_tool_call_format_qwen_xml",
   "mist_transformer_decoder_tensor_inventory",
-  "mist_weight_upload_encoder",
-  "mist_weight_upload_encoder_tests",
 ]
 
 [workspace.package]
@@ -159,37 +147,31 @@ llguidance = { version = "1.9", default-features = false, features = ["lark", "r
 mist_admission_controller = { path = "mist_admission_controller" }
 mist_allowed_token_id_set = { path = "mist_allowed_token_id_set" }
 mist_argmax_slice_reduction = { path = "mist_argmax_slice_reduction" }
-mist_attention_query_tile = { path = "mist_attention_query_tile" }
 mist_backend = { path = "mist_backend" }
-mist_backend_cuda = { path = "mist_backend_cuda" }
 mist_backend_qwen4_cuda = { path = "mist_backend_qwen4_cuda" }
 mist_backend_reference = { path = "mist_backend_reference" }
-mist_batch_dimension_expressions = { path = "mist_batch_dimension_expressions" }
 mist_chat_output_splitter = { path = "mist_chat_output_splitter" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
 mist_chat_prompt_qwen = { path = "mist_chat_prompt_qwen" }
 mist_checkpoint_location = { path = "mist_checkpoint_location" }
 mist_continuous_batching_engine = { path = "mist_continuous_batching_engine" }
 mist_cuda_activation_quantization_kernels = { path = "mist_cuda_activation_quantization_kernels" }
-mist_cuda_arena_layout = { path = "mist_cuda_arena_layout" }
 mist_cuda_build = { path = "mist_cuda_build" }
 mist_cuda_cubin_kernel_launcher = { path = "mist_cuda_cubin_kernel_launcher" }
 mist_cuda_cubin_kernel_launcher_tests = { path = "mist_cuda_cubin_kernel_launcher_tests" }
 mist_cuda_dense_projection_kernels = { path = "mist_cuda_dense_projection_kernels" }
+mist_cuda_dependent_launch = { path = "mist_cuda_dependent_launch" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }
 mist_cuda_embedding_lookup_kernels = { path = "mist_cuda_embedding_lookup_kernels" }
-mist_cuda_forward_pass_builder = { path = "mist_cuda_forward_pass_builder" }
 mist_cuda_gated_delta_rule_kernels = { path = "mist_cuda_gated_delta_rule_kernels" }
 mist_cuda_generation_http_server = { path = "mist_cuda_generation_http_server" }
 mist_cuda_kernel_buffer_argument_checks = { path = "mist_cuda_kernel_buffer_argument_checks" }
 mist_cuda_kernel_families = { path = "mist_cuda_kernel_families" }
-mist_cuda_launch_list = { path = "mist_cuda_launch_list" }
 mist_cuda_loaded_engine = { path = "mist_cuda_loaded_engine" }
 mist_cuda_logit_argmax_kernels = { path = "mist_cuda_logit_argmax_kernels" }
 mist_cuda_normalization_kernels = { path = "mist_cuda_normalization_kernels" }
 mist_cuda_opened_device_with_kernels = { path = "mist_cuda_opened_device_with_kernels" }
-mist_cuda_paged_attention_kernels = { path = "mist_cuda_paged_attention_kernels" }
 mist_cuda_primary_context_leak_check = { path = "mist_cuda_primary_context_leak_check" }
 mist_cuda_projection_tile_headers = { path = "mist_cuda_projection_tile_headers" }
 mist_cuda_projection_tile_shapes = { path = "mist_cuda_projection_tile_shapes" }
@@ -199,10 +181,8 @@ mist_cuda_qwen4_moe_kernels = { path = "mist_cuda_qwen4_moe_kernels" }
 mist_cuda_qwen4_ple_kernels = { path = "mist_cuda_qwen4_ple_kernels" }
 mist_cuda_qwen4_sparse_attention_kernels = { path = "mist_cuda_qwen4_sparse_attention_kernels" }
 mist_cuda_routed_experts_kernels = { path = "mist_cuda_routed_experts_kernels" }
-mist_cuda_step_metadata_builder = { path = "mist_cuda_step_metadata_builder" }
 mist_cuda_swiglu_kernels = { path = "mist_cuda_swiglu_kernels" }
 mist_cuda_warmed_up_engine_thread = { path = "mist_cuda_warmed_up_engine_thread" }
-mist_cuda_whole_vocabulary_argmax_per_token_chunk = { path = "mist_cuda_whole_vocabulary_argmax_per_token_chunk" }
 mist_decoder_layout_fixtures = { path = "mist_decoder_layout_fixtures" }
 mist_delta_rule_token_gate = { path = "mist_delta_rule_token_gate" }
 mist_device_profile = { path = "mist_device_profile" }
@@ -279,7 +259,6 @@ mist_token_sampler_top_k_top_p = { path = "mist_token_sampler_top_k_top_p" }
 mist_tool_call = { path = "mist_tool_call" }
 mist_tool_call_format_qwen_xml = { path = "mist_tool_call_format_qwen_xml" }
 mist_transformer_decoder_tensor_inventory = { path = "mist_transformer_decoder_tensor_inventory" }
-mist_weight_upload_encoder = { path = "mist_weight_upload_encoder" }
 proc-macro2 = "1.0"
 quote = "1.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -328,10 +307,8 @@ unwrap_used = "deny"
 
 [workspace.metadata.heisenberg]
 test_crates = [
-  "mist_backend_cuda_tests",
   "mist_backend_qwen4_cuda_tests",
   "mist_backend_reference",
-  "mist_cuda_arena_layout_tests",
   "mist_cuda_compilation_database_printer",
   "mist_cuda_cubin_kernel_launcher_tests",
   "mist_cuda_kernel_families_tests",
@@ -355,7 +332,7 @@ test_crates = [
   "mist_temporary_file_fixture",
   "mist_token_constraint_llguidance_tests",
   "mist_tokenizer_fixtures",
-  "mist_weight_upload_encoder_tests",
+  "mist_transformer_decoder_tensor_inventory",
 ]
 
 [workspace.metadata.heisenberg.confined_packages]

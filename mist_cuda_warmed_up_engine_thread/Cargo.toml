@@ -12,7 +12,7 @@ doctest = false
 cuda = [
   "dep:futures-util",
   "dep:mist_backend",
-  "dep:mist_backend_cuda",
+  "dep:mist_backend_qwen4_cuda",
   "dep:mist_continuous_batching_engine",
   "dep:mist_cuda_loaded_engine",
   "dep:mist_engine_thread",
@@ -20,14 +20,14 @@ cuda = [
   "dep:mist_token_byte_table",
   "dep:mist_token_constraint_llguidance",
   "dep:thiserror",
-  "mist_backend_cuda/cuda",
+  "mist_backend_qwen4_cuda/cuda",
   "mist_cuda_loaded_engine/cuda",
 ]
 
 [dependencies]
 futures-util = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
-mist_backend_cuda = { workspace = true, optional = true }
+mist_backend_qwen4_cuda = { workspace = true, optional = true }
 mist_continuous_batching_engine = { workspace = true, optional = true }
 mist_cuda_loaded_engine = { workspace = true, optional = true }
 mist_engine_thread = { workspace = true, optional = true }

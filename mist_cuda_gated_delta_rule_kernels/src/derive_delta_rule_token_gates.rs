@@ -1,7 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -13,33 +11,12 @@ use crate::gated_delta_rule_buffer_argument::GatedDeltaRuleBufferArgument;
 use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DeriveDeltaRuleTokenGates<TCount = NonZeroU32> {
+pub struct DeriveDeltaRuleTokenGates {
     pub gate_inputs: DeltaRuleTokenGateInputs,
     pub decay_parameters: DeltaRuleDecayParameters,
-    pub token_count: TCount,
+    pub token_count: NonZeroU32,
     pub value_head_count: NonZeroU32,
     pub token_gates: CudaDeviceRegion,
-}
-
-impl<TCount: CountExpression> DeriveDeltaRuleTokenGates<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> DeriveDeltaRuleTokenGates {
-        let Self {
-            gate_inputs,
-            decay_parameters,
-            token_count,
-            value_head_count,
-            token_gates,
-        } = self;
-
-        DeriveDeltaRuleTokenGates {
-            gate_inputs,
-            decay_parameters,
-            token_count: token_count.resolve(counts),
-            value_head_count,
-            token_gates,
-        }
-    }
 }
 
 impl DeriveDeltaRuleTokenGates {
@@ -123,16 +100,5 @@ impl DeriveDeltaRuleTokenGates {
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
                 .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for DeriveDeltaRuleTokenGates<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            gate_inputs: self.gate_inputs.without_buffers(),
-            decay_parameters: self.decay_parameters.without_buffers(),
-            token_gates: self.token_gates.without_buffers(),
-            ..self
-        }
     }
 }

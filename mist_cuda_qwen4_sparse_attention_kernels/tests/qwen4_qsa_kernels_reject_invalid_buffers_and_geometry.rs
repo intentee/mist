@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
+use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;

@@ -1,28 +1,13 @@
-use std::num::NonZeroU32;
-
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_delta_rule_kernel::GatedDeltaRuleKernel;
 use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GatedDeltaRuleLaunch<TCount = NonZeroU32> {
-    GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
-}
-
-impl<TCount: CountExpression> GatedDeltaRuleLaunch<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> GatedDeltaRuleLaunch {
-        match self {
-            Self::GatedDeltaRuleHeads(arguments) => {
-                GatedDeltaRuleLaunch::GatedDeltaRuleHeads(arguments.resolve(counts))
-            }
-        }
-    }
+pub enum GatedDeltaRuleLaunch {
+    GatedDeltaRuleHeads(GatedDeltaRuleHeads),
 }
 
 impl GatedDeltaRuleLaunch {
@@ -50,16 +35,6 @@ impl GatedDeltaRuleLaunch {
     pub fn validate(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         match self {
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
-        }
-    }
-}
-
-impl<TCount> WithoutBuffers for GatedDeltaRuleLaunch<TCount> {
-    fn without_buffers(self) -> Self {
-        match self {
-            Self::GatedDeltaRuleHeads(arguments) => {
-                Self::GatedDeltaRuleHeads(arguments.without_buffers())
-            }
         }
     }
 }

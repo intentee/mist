@@ -6,6 +6,7 @@ use serde::Deserialize;
 use crate::openai_chat_message::OpenAiChatMessage;
 use crate::openai_reasoning_effort::OpenAiReasoningEffort;
 use crate::openai_response_format::OpenAiResponseFormat;
+use crate::openai_stream_options::OpenAiStreamOptions;
 use crate::openai_thinking::OpenAiThinking;
 use crate::openai_tool::OpenAiTool;
 
@@ -20,6 +21,7 @@ pub struct OpenAiChatCompletionRequest {
     pub top_k: Option<NonZeroU32>,
     pub seed: Option<u64>,
     pub stream: Option<bool>,
+    pub stream_options: Option<OpenAiStreamOptions>,
     pub logprobs: Option<bool>,
     pub top_logprobs: Option<usize>,
     pub response_format: Option<OpenAiResponseFormat>,

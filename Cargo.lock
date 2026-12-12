@@ -1886,84 +1886,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_attention_query_tile"
-version = "0.1.0"
-
-[[package]]
 name = "mist_backend"
 version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",
  "mist_token_sampler",
-]
-
-[[package]]
-name = "mist_backend_cuda"
-version = "0.1.0"
-dependencies = [
- "mist_allowed_token_id_set",
- "mist_argmax_slice_reduction",
- "mist_backend",
- "mist_batch_dimension_expressions",
- "mist_cuda_arena_layout",
- "mist_cuda_dense_projection_kernels",
- "mist_cuda_device_region",
- "mist_cuda_driver_api",
- "mist_cuda_embedding_lookup_kernels",
- "mist_cuda_forward_pass_builder",
- "mist_cuda_gated_delta_rule_kernels",
- "mist_cuda_kernel_families",
- "mist_cuda_launch_list",
- "mist_cuda_paged_attention_kernels",
- "mist_cuda_step_metadata_builder",
- "mist_cuda_whole_vocabulary_argmax_per_token_chunk",
- "mist_device_profile",
- "mist_dtype",
- "mist_dtype_f32",
- "mist_safetensors_checkpoint",
- "mist_serving_capacity_plan",
- "mist_token_sampler",
- "mist_transformer_decoder_tensor_inventory",
- "mist_weight_upload_encoder",
- "thiserror",
-]
-
-[[package]]
-name = "mist_backend_cuda_tests"
-version = "0.1.0"
-dependencies = [
- "mist_allowed_token_id_set",
- "mist_backend",
- "mist_backend_cuda",
- "mist_cuda_arena_layout",
- "mist_cuda_driver_api",
- "mist_cuda_generation_http_server",
- "mist_cuda_kernel_families",
- "mist_cuda_opened_device_with_kernels",
- "mist_cuda_step_metadata_builder",
- "mist_decoder_layout_fixtures",
- "mist_device_profile",
- "mist_device_profile_rtx_5090",
- "mist_dtype",
- "mist_dtype_bf16",
- "mist_dtype_f32",
- "mist_http_node_lifecycle",
- "mist_http_test_client",
- "mist_nvfp4_activation_quantization",
- "mist_safetensors_checkpoint",
- "mist_safetensors_checkpoint_tests",
- "mist_serving_capacity_plan",
- "mist_supported_devices",
- "mist_synthetic_safetensors_shard",
- "mist_token_constraint_llguidance",
- "mist_token_sampler",
- "mist_tokenizer",
- "mist_tokenizer_fixtures",
- "mist_transformer_decoder_tensor_inventory",
- "mist_weight_upload_encoder",
- "serde_json",
- "thiserror",
- "tokio",
 ]
 
 [[package]]
@@ -1973,9 +1900,9 @@ dependencies = [
  "mist_allowed_token_id_set",
  "mist_argmax_slice_reduction",
  "mist_backend",
- "mist_batch_dimension_expressions",
  "mist_cuda_activation_quantization_kernels",
  "mist_cuda_dense_projection_kernels",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_embedding_lookup_kernels",
@@ -2012,21 +1939,31 @@ dependencies = [
  "mist_backend",
  "mist_backend_qwen4_cuda",
  "mist_cuda_driver_api",
+ "mist_cuda_generation_http_server",
  "mist_cuda_kernel_families",
+ "mist_cuda_loaded_engine",
+ "mist_cuda_opened_device_with_kernels",
+ "mist_device_profile",
  "mist_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_dtype_f8_e4m3",
  "mist_dtype_i64",
  "mist_dtype_u8",
+ "mist_http_test_client",
  "mist_qwen4_checkpoint_schema",
  "mist_safetensors_checkpoint",
  "mist_safetensors_shard_writer",
  "mist_split_mix64",
+ "mist_supported_devices",
  "mist_tensor_schema",
  "mist_token_sampler",
+ "mist_tokenizer",
+ "mist_tokenizer_fixtures",
+ "serde_json",
  "tempfile",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -2043,13 +1980,6 @@ dependencies = [
  "mist_synthetic_safetensors_shard",
  "mist_token_sampler",
  "mist_transformer_decoder_tensor_inventory",
- "thiserror",
-]
-
-[[package]]
-name = "mist_batch_dimension_expressions"
-version = "0.1.0"
-dependencies = [
  "thiserror",
 ]
 
@@ -2160,9 +2090,9 @@ dependencies = [
 name = "mist_cuda_activation_quantization_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
@@ -2170,33 +2100,6 @@ dependencies = [
  "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
  "thiserror",
-]
-
-[[package]]
-name = "mist_cuda_arena_layout"
-version = "0.1.0"
-dependencies = [
- "mist_argmax_slice_reduction",
- "mist_attention_query_tile",
- "mist_cuda_device_region",
- "mist_delta_rule_token_gate",
- "mist_dtype",
- "mist_nvfp4_activation_quantization",
- "mist_nvfp4_row_bytes",
- "mist_segment_chunk",
- "mist_transformer_decoder_tensor_inventory",
- "thiserror",
-]
-
-[[package]]
-name = "mist_cuda_arena_layout_tests"
-version = "0.1.0"
-dependencies = [
- "mist_cuda_arena_layout",
- "mist_cuda_device_region",
- "mist_decoder_layout_fixtures",
- "mist_dtype",
- "mist_transformer_decoder_tensor_inventory",
 ]
 
 [[package]]
@@ -2224,7 +2127,6 @@ dependencies = [
  "mist_cuda_gated_delta_rule_kernels",
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
- "mist_cuda_paged_attention_kernels",
  "mist_cuda_qwen4_hyper_connection_kernels",
  "mist_cuda_qwen4_moe_kernels",
  "mist_cuda_qwen4_ple_kernels",
@@ -2238,7 +2140,6 @@ dependencies = [
 name = "mist_cuda_cubin_kernel_launcher"
 version = "0.1.0"
 dependencies = [
- "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "thiserror",
 ]
@@ -2257,7 +2158,6 @@ dependencies = [
 name = "mist_cuda_dense_projection_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_device_region",
@@ -2269,6 +2169,10 @@ dependencies = [
  "mist_nvfp4_row_bytes",
  "thiserror",
 ]
+
+[[package]]
+name = "mist_cuda_dependent_launch"
+version = "0.1.0"
 
 [[package]]
 name = "mist_cuda_device_region"
@@ -2291,7 +2195,6 @@ dependencies = [
 name = "mist_cuda_embedding_lookup_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_device_region",
@@ -2301,33 +2204,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_cuda_forward_pass_builder"
-version = "0.1.0"
-dependencies = [
- "mist_batch_dimension_expressions",
- "mist_cuda_activation_quantization_kernels",
- "mist_cuda_arena_layout",
- "mist_cuda_dense_projection_kernels",
- "mist_cuda_device_region",
- "mist_cuda_embedding_lookup_kernels",
- "mist_cuda_gated_delta_rule_kernels",
- "mist_cuda_kernel_buffer_argument_checks",
- "mist_cuda_launch_list",
- "mist_cuda_normalization_kernels",
- "mist_cuda_paged_attention_kernels",
- "mist_cuda_quantized_activation_row_formats",
- "mist_cuda_routed_experts_kernels",
- "mist_cuda_swiglu_kernels",
- "mist_nvfp4_row_bytes",
- "mist_transformer_decoder_tensor_inventory",
- "thiserror",
-]
-
-[[package]]
 name = "mist_cuda_gated_delta_rule_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_device_region",
@@ -2343,12 +2222,11 @@ name = "mist_cuda_generation_http_server"
 version = "0.1.0"
 dependencies = [
  "futures-util",
- "mist_backend_cuda",
+ "mist_backend_qwen4_cuda",
  "mist_chat_output_splitter",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen",
  "mist_continuous_batching_engine",
- "mist_cuda_arena_layout",
  "mist_cuda_kernel_families",
  "mist_cuda_loaded_engine",
  "mist_cuda_warmed_up_engine_thread",
@@ -2360,11 +2238,12 @@ dependencies = [
  "mist_http_node_lifecycle",
  "mist_http_openai",
  "mist_json_object_constraint",
+ "mist_qwen4_checkpoint_schema",
  "mist_safetensors_checkpoint",
+ "mist_tensor_schema",
  "mist_token_constraint_llguidance",
  "mist_token_sampler_greedy",
  "mist_tokenizer",
- "mist_transformer_decoder_tensor_inventory",
  "thiserror",
 ]
 
@@ -2372,7 +2251,6 @@ dependencies = [
 name = "mist_cuda_kernel_buffer_argument_checks"
 version = "0.1.0"
 dependencies = [
- "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_device_region",
  "thiserror",
 ]
@@ -2388,7 +2266,6 @@ dependencies = [
  "mist_cuda_gated_delta_rule_kernels",
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
- "mist_cuda_paged_attention_kernels",
  "mist_cuda_qwen4_hyper_connection_kernels",
  "mist_cuda_qwen4_moe_kernels",
  "mist_cuda_qwen4_ple_kernels",
@@ -2404,20 +2281,17 @@ version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",
  "mist_argmax_slice_reduction",
- "mist_attention_query_tile",
- "mist_batch_dimension_expressions",
  "mist_cuda_activation_quantization_kernels",
  "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_dense_projection_kernels",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_gated_delta_rule_kernels",
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_cuda_kernel_families",
- "mist_cuda_launch_list",
  "mist_cuda_logit_argmax_kernels",
  "mist_cuda_normalization_kernels",
- "mist_cuda_paged_attention_kernels",
  "mist_cuda_projection_tile_shapes",
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_qwen4_hyper_connection_kernels",
@@ -2438,7 +2312,6 @@ dependencies = [
  "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
  "mist_nvfp4_seeded_operand_fixtures",
- "mist_rotary_inverse_frequencies",
  "mist_segment_chunk",
  "mist_split_mix64",
  "mist_synthetic_safetensors_shard",
@@ -2448,38 +2321,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_cuda_launch_list"
-version = "0.1.0"
-dependencies = [
- "mist_batch_dimension_expressions",
- "mist_cuda_activation_quantization_kernels",
- "mist_cuda_cubin_kernel_launcher",
- "mist_cuda_dense_projection_kernels",
- "mist_cuda_device_region",
- "mist_cuda_driver_api",
- "mist_cuda_embedding_lookup_kernels",
- "mist_cuda_gated_delta_rule_kernels",
- "mist_cuda_kernel_buffer_argument_checks",
- "mist_cuda_kernel_families",
- "mist_cuda_normalization_kernels",
- "mist_cuda_paged_attention_kernels",
- "mist_cuda_routed_experts_kernels",
- "mist_cuda_swiglu_kernels",
- "thiserror",
-]
-
-[[package]]
 name = "mist_cuda_loaded_engine"
 version = "0.1.0"
 dependencies = [
- "mist_backend_cuda",
- "mist_cuda_arena_layout",
+ "mist_backend",
+ "mist_backend_qwen4_cuda",
  "mist_cuda_kernel_families",
  "mist_device_profile",
+ "mist_host_memory_probe",
+ "mist_qwen4_checkpoint_schema",
+ "mist_safetensors_checkpoint",
  "mist_serving_capacity_plan",
  "mist_token_byte_table",
  "mist_tokenizer_json_file",
- "mist_weight_upload_encoder",
  "thiserror",
 ]
 
@@ -2500,9 +2354,9 @@ dependencies = [
 name = "mist_cuda_normalization_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
@@ -2523,20 +2377,6 @@ dependencies = [
  "mist_device_profile",
  "mist_host_memory_probe",
  "mist_supported_devices",
- "thiserror",
-]
-
-[[package]]
-name = "mist_cuda_paged_attention_kernels"
-version = "0.1.0"
-dependencies = [
- "mist_attention_query_tile",
- "mist_batch_dimension_expressions",
- "mist_cuda_build",
- "mist_cuda_cubin_kernel_launcher",
- "mist_cuda_device_region",
- "mist_cuda_driver_api",
- "mist_cuda_kernel_buffer_argument_checks",
  "thiserror",
 ]
 
@@ -2580,7 +2420,6 @@ dependencies = [
 name = "mist_cuda_quantized_activation_row_formats"
 version = "0.1.0"
 dependencies = [
- "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_device_region",
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_nvfp4_row_bytes",
@@ -2591,9 +2430,9 @@ dependencies = [
 name = "mist_cuda_qwen4_hyper_connection_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
@@ -2604,9 +2443,9 @@ dependencies = [
 name = "mist_cuda_qwen4_moe_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
@@ -2618,9 +2457,9 @@ dependencies = [
 name = "mist_cuda_qwen4_ple_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
@@ -2631,9 +2470,9 @@ dependencies = [
 name = "mist_cuda_qwen4_sparse_attention_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
@@ -2644,7 +2483,6 @@ dependencies = [
 name = "mist_cuda_routed_experts_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
  "mist_cuda_device_region",
@@ -2659,26 +2497,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_cuda_step_metadata_builder"
-version = "0.1.0"
-dependencies = [
- "mist_attention_query_tile",
- "mist_backend",
- "mist_cuda_arena_layout",
- "mist_cuda_device_region",
- "mist_cuda_gated_delta_rule_kernels",
- "mist_cuda_paged_attention_kernels",
- "mist_segment_chunk",
- "thiserror",
-]
-
-[[package]]
 name = "mist_cuda_swiglu_kernels"
 version = "0.1.0"
 dependencies = [
- "mist_batch_dimension_expressions",
  "mist_cuda_build",
  "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
@@ -2694,27 +2518,13 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "mist_backend",
- "mist_backend_cuda",
+ "mist_backend_qwen4_cuda",
  "mist_continuous_batching_engine",
  "mist_cuda_loaded_engine",
  "mist_engine_thread",
  "mist_serving_capacity_plan",
  "mist_token_byte_table",
  "mist_token_constraint_llguidance",
- "thiserror",
-]
-
-[[package]]
-name = "mist_cuda_whole_vocabulary_argmax_per_token_chunk"
-version = "0.1.0"
-dependencies = [
- "mist_argmax_slice_reduction",
- "mist_cuda_cubin_kernel_launcher",
- "mist_cuda_dense_projection_kernels",
- "mist_cuda_device_region",
- "mist_cuda_driver_api",
- "mist_cuda_kernel_families",
- "mist_cuda_logit_argmax_kernels",
  "thiserror",
 ]
 
@@ -2920,6 +2730,7 @@ dependencies = [
 name = "mist_generation_over_engine_client_fixtures"
 version = "0.1.0"
 dependencies = [
+ "mist_backend",
  "mist_backend_reference",
  "mist_end_of_generation_token_ids",
  "mist_engine_client",
@@ -3089,10 +2900,13 @@ dependencies = [
 name = "mist_http_openai_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_allowed_token_id_set",
+ "mist_backend",
  "mist_backend_reference",
  "mist_chat_output_splitter",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen",
+ "mist_continuous_batching_engine",
  "mist_engine_thread",
  "mist_engine_thread_tests",
  "mist_generation_over_engine_client",
@@ -3101,6 +2915,7 @@ dependencies = [
  "mist_http_test_client",
  "mist_serving_capacity_plan_tests",
  "mist_token_constraint_llguidance",
+ "mist_token_sampler",
  "mist_tokenizer",
  "mist_tokenizer_fixtures",
  "serde_json",
@@ -3550,39 +3365,6 @@ dependencies = [
  "mist_dtype_u8",
  "mist_nvfp4_row_bytes",
  "mist_tensor_schema",
- "thiserror",
-]
-
-[[package]]
-name = "mist_weight_upload_encoder"
-version = "0.1.0"
-dependencies = [
- "mist_cuda_arena_layout",
- "mist_dtype",
- "mist_dtype_f32",
- "mist_nvfp4_activation_quantization",
- "mist_rotary_inverse_frequencies",
- "mist_safetensors_checkpoint",
- "mist_transformer_decoder_tensor_inventory",
- "thiserror",
-]
-
-[[package]]
-name = "mist_weight_upload_encoder_tests"
-version = "0.1.0"
-dependencies = [
- "mist_cuda_arena_layout",
- "mist_dtype",
- "mist_dtype_bf16",
- "mist_dtype_f32",
- "mist_dtype_u8",
- "mist_rotary_inverse_frequencies",
- "mist_safetensors_checkpoint",
- "mist_synthetic_safetensors_shard",
- "mist_tensor_schema",
- "mist_transformer_decoder_tensor_inventory",
- "mist_weight_upload_encoder",
- "tempfile",
  "thiserror",
 ]
 

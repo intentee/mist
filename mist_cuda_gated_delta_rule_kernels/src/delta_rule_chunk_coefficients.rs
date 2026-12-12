@@ -1,6 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -73,16 +72,5 @@ impl DeltaRuleChunkCoefficients {
                 ),
             },
         ]
-    }
-}
-
-impl WithoutBuffers for DeltaRuleChunkCoefficients {
-    fn without_buffers(self) -> Self {
-        Self {
-            residual_weights: self.residual_weights.without_buffers(),
-            query_coefficients: self.query_coefficients.without_buffers(),
-            decays_to_chunk_end: self.decays_to_chunk_end.without_buffers(),
-            decays_since_chunk_start: self.decays_since_chunk_start.without_buffers(),
-        }
     }
 }

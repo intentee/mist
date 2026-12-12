@@ -1,0 +1,145 @@
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::sync::Arc;
+
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+use mist_backend::backend::Backend;
+use mist_backend::backend_profile::BackendProfile;
+use mist_backend::backend_step::BackendStep;
+use mist_backend::backend_step_output::BackendStepOutput;
+use mist_backend::scheduled_sequence::ScheduledSequence;
+use mist_backend::sequence_readout::SequenceReadout;
+use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_serving_capacity_plan_tests::tiny_byte_level_backend_profile::tiny_byte_level_backend_profile;
+use mist_token_sampler::highest_logit::HighestLogit;
+use mist_token_sampler::token_logit::TokenLogit;
+
+const EMBEDDING_ROW_COUNT: u32 = 272;
+const END_OF_TURN_TOKEN_ID: u32 = 257;
+
+#[derive(Debug)]
+pub struct ScriptedByteLevelBackend {
+    scripted_token_ids: Vec<u32>,
+    vocabulary_token_ids: Arc<AllowedTokenIdSet>,
+    next_output_index_by_slot: BTreeMap<u32, usize>,
+}
+
+impl ScriptedByteLevelBackend {
+    #[must_use]
+    pub const fn new(
+        scripted_token_ids: Vec<u32>,
+        vocabulary_token_ids: Arc<AllowedTokenIdSet>,
+    ) -> Self {
+        Self {
+            scripted_token_ids,
+            vocabulary_token_ids,
+            next_output_index_by_slot: BTreeMap::new(),
+        }
+    }
+
+    fn next_scripted_token_id(&mut self, sequence_slot: u32) -> u32 {
+        let next_index = self
+            .next_output_index_by_slot
+            .entry(sequence_slot)
+            .or_insert(0);
+        let token_id = self
+            .scripted_token_ids
+            .get(*next_index)
+            .copied()
+            .unwrap_or(END_OF_TURN_TOKEN_ID);
+
+        *next_index = next_index.saturating_add(1);
+        token_id
+    }
+}
+
+impl Backend for ScriptedByteLevelBackend {
+    type Error = Infallible;
+
+    fn embedding_row_count(&self) -> u32 {
+        EMBEDDING_ROW_COUNT
+    }
+
+    fn profile(&self) -> BackendProfile {
+        tiny_byte_level_backend_profile()
+    }
+
+    fn run_step(
+        &mut self,
+        BackendStep { sequences }: &BackendStep,
+    ) -> Result<BackendStepOutput, Infallible> {
+        let sequences = sequences
+            .iter()
+            .map(
+                |ScheduledSequence {
+                     sequence_slot,
+                     first_new_token_position,
+                     new_token_ids,
+                     readout,
+                     ..
+                 }| {
+                    if *first_new_token_position == 0 {
+                        self.next_output_index_by_slot.insert(*sequence_slot, 0);
+                    }
+
+                    match readout {
+                        SequenceReadout::Nothing => SequenceReadoutOutput {
+                            vectors: Vec::new(),
+                            highest_vocabulary_logits: Vec::new(),
+                        },
+                        SequenceReadout::LastNewTokenHighestVocabularyLogit => {
+                            let token_id = self.next_scripted_token_id(*sequence_slot);
+
+                            SequenceReadoutOutput {
+                                vectors: Vec::new(),
+                                highest_vocabulary_logits: vec![HighestLogit::Finite(TokenLogit {
+                                    token_id,
+                                    logit: 10.0,
+                                })],
+                            }
+                        }
+                        SequenceReadout::LastNewTokenLogits
+                        | SequenceReadout::EveryNewTokenLogits => {
+                            let vector_count =
+                                if matches!(readout, SequenceReadout::EveryNewTokenLogits) {
+                                    new_token_ids.len()
+                                } else {
+                                    1
+                                };
+                            let vectors = (0..vector_count)
+                                .map(|_| {
+                                    let token_id = self.next_scripted_token_id(*sequence_slot);
+                                    let mut logits = vec![
+                                        0.0_f64;
+                                        usize::try_from(EMBEDDING_ROW_COUNT)
+                                            .unwrap_or(0)
+                                    ];
+
+                                    if let Some(target_logit) = usize::try_from(token_id)
+                                        .ok()
+                                        .and_then(|index| logits.get_mut(index))
+                                    {
+                                        *target_logit = 10.0;
+                                    }
+
+                                    logits
+                                })
+                                .collect();
+
+                            SequenceReadoutOutput {
+                                vectors,
+                                highest_vocabulary_logits: Vec::new(),
+                            }
+                        }
+                    }
+                },
+            )
+            .collect();
+
+        Ok(BackendStepOutput { sequences })
+    }
+
+    fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {
+        &self.vocabulary_token_ids
+    }
+}

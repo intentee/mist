@@ -9,7 +9,7 @@ pub struct SequenceTokenCounts {
 
 impl SequenceTokenCounts {
     pub(crate) const fn is_decoding(&self) -> bool {
-        self.cached >= self.prompt
+        self.cached >= self.prompt && self.known.saturating_sub(self.cached) <= 1
     }
 
     pub(crate) fn schedulable_token_count(

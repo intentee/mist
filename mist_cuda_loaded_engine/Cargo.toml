@@ -10,28 +10,32 @@ doctest = false
 
 [features]
 cuda = [
-  "dep:mist_backend_cuda",
-  "dep:mist_cuda_arena_layout",
+  "dep:mist_backend",
+  "dep:mist_backend_qwen4_cuda",
   "dep:mist_cuda_kernel_families",
   "dep:mist_device_profile",
+  "dep:mist_host_memory_probe",
+  "dep:mist_qwen4_checkpoint_schema",
+  "dep:mist_safetensors_checkpoint",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_byte_table",
   "dep:mist_tokenizer_json_file",
-  "dep:mist_weight_upload_encoder",
   "dep:thiserror",
-  "mist_backend_cuda/cuda",
+  "mist_backend_qwen4_cuda/cuda",
   "mist_cuda_kernel_families/cuda",
 ]
 
 [dependencies]
-mist_backend_cuda = { workspace = true, optional = true }
-mist_cuda_arena_layout = { workspace = true, optional = true }
+mist_backend = { workspace = true, optional = true }
+mist_backend_qwen4_cuda = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
+mist_host_memory_probe = { workspace = true, optional = true }
+mist_qwen4_checkpoint_schema = { workspace = true, optional = true }
+mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_byte_table = { workspace = true, optional = true }
 mist_tokenizer_json_file = { workspace = true, optional = true }
-mist_weight_upload_encoder = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [lints]

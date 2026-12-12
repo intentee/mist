@@ -1,9 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::MAX_THREADS_PER_BLOCK;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -16,30 +14,11 @@ use crate::activation_quantization_kernels_error::ActivationQuantizationKernelsE
 use crate::constants::FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct QuantizeFp8E4m3TokenRows<TCount = NonZeroU32> {
+pub struct QuantizeFp8E4m3TokenRows {
     pub input_rows: CudaDeviceRegion,
-    pub token_count: TCount,
+    pub token_count: NonZeroU32,
     pub column_count: NonZeroU32,
     pub quantized_rows: Fp8E4m3ActivationRowsAndRowScales,
-}
-
-impl<TCount: CountExpression> QuantizeFp8E4m3TokenRows<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> QuantizeFp8E4m3TokenRows {
-        let Self {
-            input_rows,
-            token_count,
-            column_count,
-            quantized_rows,
-        } = self;
-
-        QuantizeFp8E4m3TokenRows {
-            input_rows,
-            token_count: token_count.resolve(counts),
-            column_count,
-            quantized_rows,
-        }
-    }
 }
 
 impl QuantizeFp8E4m3TokenRows {
@@ -159,15 +138,5 @@ impl QuantizeFp8E4m3TokenRows {
                         )
                     })
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for QuantizeFp8E4m3TokenRows<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            input_rows: self.input_rows.without_buffers(),
-            quantized_rows: self.quantized_rows.without_buffers(),
-            ..self
-        }
     }
 }

@@ -95,7 +95,7 @@ fn weather_tool_declaration() -> ToolDeclaration {
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn consecutive_tool_calls_are_separated_by_a_newline(
+fn consecutive_tool_calls_are_rendered_in_order(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -120,12 +120,12 @@ fn consecutive_tool_calls_are_separated_by_a_newline(
         ],
         &[],
         ThinkingMode::Disabled,
-        "<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=get_weather>\n<parameter=city>\nRome\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><tool_call>\n<function=get_weather>\n<parameter=city>\nRome\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>assistant\n<think></think>",
     );
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn consecutive_tool_responses_share_one_user_turn(
+fn consecutive_tool_responses_render_as_separate_tool_turns(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -147,7 +147,7 @@ fn consecutive_tool_responses_share_one_user_turn(
         ],
         &[],
         ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
-        "<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think>\nAsk both tools.\n</think>\n\n<|im_end|>\n<|im_start|>user\n<tool_response>\nSunny\n</tool_response>\n<tool_response>\nWarm\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\nBoth answered.\n</think>\n\nSunny and warm.<|im_end|>\n<|im_start|>user\n<tool_response>\nLogged\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think>Ask both tools.</think><|im_end|>\n<|im_start|>tool\nSunny\n<|im_end|>\n<|im_start|>tool\nWarm\n<|im_end|>\n<|im_start|>assistant\n<think>Both answered.</think>Sunny and warm.<|im_end|>\n<|im_start|>tool\nLogged\n<|im_end|>\n<|im_start|>assistant\n<think>",
     );
 }
 
@@ -167,7 +167,7 @@ fn enabled_thinking_leaves_the_think_block_open(
         &[user("Hello")],
         &[],
         ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
-        "<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>",
     );
 }
 
@@ -187,12 +187,12 @@ fn message_text_is_rendered_verbatim(
         &[user(" Hello \n")],
         &[],
         ThinkingMode::Disabled,
-        "<|im_start|>user\n Hello \n<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\n Hello \n<|im_end|>\n<|im_start|>assistant\n<think></think>",
     );
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn reasoning_before_the_last_user_message_is_dropped(
+fn reasoning_in_earlier_assistant_turns_is_preserved(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -207,12 +207,12 @@ fn reasoning_before_the_last_user_message_is_dropped(
         &[user("2+2?"), assistant("4", "Add."), user("3+3?")],
         &[],
         ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
-        "<|im_start|>user\n2+2?<|im_end|>\n<|im_start|>assistant\n4<|im_end|>\n<|im_start|>user\n3+3?<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\n2+2?<|im_end|>\n<|im_start|>assistant\n<think>Add.</think>4<|im_end|>\n<|im_start|>user\n3+3?<|im_end|>\n<|im_start|>assistant\n<think>",
     );
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn system_message_opens_the_prompt(
+fn system_message_follows_the_control_system_message(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -227,7 +227,7 @@ fn system_message_opens_the_prompt(
         &[system("Be brief."), user("Hello")],
         &[],
         ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
-        "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>",
     );
 }
 
@@ -258,12 +258,12 @@ fn tool_calls_follow_the_assistant_content(
         ],
         &[],
         ThinkingMode::Disabled,
-        "<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nChecking.\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\n3\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think></think>Checking.<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\n3\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>assistant\n<think></think>",
     );
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn tools_are_declared_before_the_system_message_content(
+fn tools_are_declared_in_the_control_system_message(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -279,9 +279,9 @@ fn tools_are_declared_before_the_system_message_content(
         &[weather_tool_declaration()],
         ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
         concat!(
-            "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n",
+            "<|im_start|>system\nReasoning effort is set to high.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n",
             r#"{"type":"function","function":{"name":"get_weather","description":"Weather of a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}"#,
-            "\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n"
+            "\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
         ),
     );
 }
@@ -303,15 +303,15 @@ fn xhigh_reasoning_effort_instruction_precedes_the_tools(
         &[weather_tool_declaration()],
         ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Xhigh)),
         concat!(
-            "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n",
+            "<|im_start|>system\nReasoning effort is set to xhigh.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n",
             r#"{"type":"function","function":{"name":"get_weather","description":"Weather of a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}"#,
-            "\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n"
+            "\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
         ),
     );
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn low_reasoning_effort_without_a_system_message_is_its_own_system_message(
+fn low_reasoning_effort_sets_the_low_header(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -326,12 +326,12 @@ fn low_reasoning_effort_without_a_system_message_is_its_own_system_message(
         &[user("Hello")],
         &[],
         ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)),
-        "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>",
     );
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn medium_reasoning_effort_adds_no_instruction(
+fn high_reasoning_effort_matches_the_default_enabled_header(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -345,7 +345,7 @@ fn medium_reasoning_effort_adds_no_instruction(
         tokenizer,
         &[user("Hello")],
         &[],
-        ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Medium)),
-        "<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+        ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::High)),
+        "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>",
     );
 }

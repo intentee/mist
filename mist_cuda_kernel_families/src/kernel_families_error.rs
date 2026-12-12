@@ -2,12 +2,10 @@ use thiserror::Error;
 
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
 use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DenseProjectionKernelsError;
-use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
-use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels_error::Qwen4MoeKernelsError;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels_error::Qwen4PleKernelsError;
@@ -17,8 +15,6 @@ use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 
 #[derive(Debug, Error)]
 pub enum KernelFamiliesError {
-    #[error("the primary context of the device cannot be made current")]
-    ContextNotMadeCurrent(#[source] CudaDriverError),
     #[error("the embedding lookup kernels cannot be loaded")]
     EmbeddingLookupKernelsNotLoaded(#[source] EmbeddingLookupKernelsError),
     #[error("the embedding lookup kernels cannot be unloaded")]
@@ -39,10 +35,6 @@ pub enum KernelFamiliesError {
     GatedDeltaRuleKernelsNotLoaded(#[source] GatedDeltaRuleKernelsError),
     #[error("the gated delta rule kernels cannot be unloaded")]
     GatedDeltaRuleKernelsNotUnloaded(#[source] GatedDeltaRuleKernelsError),
-    #[error("the paged attention kernels cannot be loaded")]
-    PagedAttentionKernelsNotLoaded(#[source] PagedAttentionKernelsError),
-    #[error("the paged attention kernels cannot be unloaded")]
-    PagedAttentionKernelsNotUnloaded(#[source] PagedAttentionKernelsError),
     #[error("the logit argmax kernels cannot be loaded")]
     LogitArgmaxKernelsNotLoaded(#[source] LogitArgmaxKernelsError),
     #[error("the logit argmax kernels cannot be unloaded")]
@@ -71,6 +63,4 @@ pub enum KernelFamiliesError {
     Qwen4SparseAttentionKernelsNotLoaded(#[source] Qwen4SparseAttentionKernelsError),
     #[error("the Qwen4 sparse attention kernels cannot be unloaded")]
     Qwen4SparseAttentionKernelsNotUnloaded(#[source] Qwen4SparseAttentionKernelsError),
-    #[error("the queued kernels did not complete")]
-    QueuedKernelsNotCompleted { source: CudaDriverError },
 }

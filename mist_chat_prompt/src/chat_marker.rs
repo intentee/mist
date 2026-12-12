@@ -6,8 +6,6 @@ pub enum ChatMarker {
     ThinkEnd,
     ToolCallStart,
     ToolCallEnd,
-    ToolResponseStart,
-    ToolResponseEnd,
 }
 
 impl ChatMarker {
@@ -20,8 +18,6 @@ impl ChatMarker {
             Self::ThinkEnd => "</think>",
             Self::ToolCallStart => "<tool_call>",
             Self::ToolCallEnd => "</tool_call>",
-            Self::ToolResponseStart => "<tool_response>",
-            Self::ToolResponseEnd => "</tool_response>",
         }
     }
 }

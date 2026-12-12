@@ -1,10 +1,8 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
 
@@ -25,21 +23,9 @@ use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::tensor_map_layout::TensorMapLayout;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PairedFp8E4m3AndBf16Projections<TCount = NonZeroU32> {
-    pub fp8_e4m3: Fp8E4m3SplitOutputLinearRows<TCount>,
+pub struct PairedFp8E4m3AndBf16Projections {
+    pub fp8_e4m3: Fp8E4m3SplitOutputLinearRows,
     pub bf16: PairedBf16Projection,
-}
-
-impl<TCount: CountExpression> PairedFp8E4m3AndBf16Projections<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> PairedFp8E4m3AndBf16Projections {
-        let Self { fp8_e4m3, bf16 } = self;
-
-        PairedFp8E4m3AndBf16Projections {
-            fp8_e4m3: fp8_e4m3.resolve(counts),
-            bf16,
-        }
-    }
 }
 
 impl PairedFp8E4m3AndBf16Projections {
@@ -166,15 +152,6 @@ impl PairedFp8E4m3AndBf16Projections {
         ) {
             (row_tiling @ RowTiling::Available { .. }, RowTiling::Available { .. }) => row_tiling,
             (RowTiling::Unavailable, _) | (_, RowTiling::Unavailable) => RowTiling::Unavailable,
-        }
-    }
-}
-
-impl<TCount> WithoutBuffers for PairedFp8E4m3AndBf16Projections<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            fp8_e4m3: self.fp8_e4m3.without_buffers(),
-            bf16: self.bf16.without_buffers(),
         }
     }
 }

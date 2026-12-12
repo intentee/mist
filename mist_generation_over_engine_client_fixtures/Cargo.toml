@@ -10,6 +10,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_backend = { workspace = true }
 mist_backend_reference = { workspace = true }
 mist_end_of_generation_token_ids = { workspace = true }
 mist_engine_client = { workspace = true }

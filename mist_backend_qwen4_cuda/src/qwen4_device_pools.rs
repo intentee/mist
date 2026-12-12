@@ -422,7 +422,7 @@ fn plan_workspace_moe_and_readout(
             WorkspaceMoeAndReadoutPlan {
                 moe_router_logits: builder
                     .reserve_elements(&[tokens, routed_expert_count.get()], size_of::<f32>()),
-                moe_shared_gate_logits: builder.reserve_elements(&[tokens], size_of::<u16>()),
+                moe_shared_gate_logits: builder.reserve_elements(&[tokens], size_of::<f32>()),
                 moe_token_experts: builder
                     .reserve_elements(&[max_assignments.get()], size_of::<u32>()),
                 moe_routing_weights: builder

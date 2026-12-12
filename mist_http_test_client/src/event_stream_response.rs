@@ -56,4 +56,16 @@ impl EventStreamResponse {
                 ServerSentData::Json { value } => value.pointer(pointer).cloned(),
             })
     }
+
+    /// # Errors
+    ///
+    /// Returns the [`HttpTestClientError`] of a request that cannot be built or dispatched.
+    pub async fn start_and_drop(
+        router: Router,
+        path: &str,
+        body: &Value,
+    ) -> Result<StatusCode, HttpTestClientError> {
+        ResponseBytes::start_and_drop_body(router, Method::POST, path, Body::from(body.to_string()))
+            .await
+    }
 }

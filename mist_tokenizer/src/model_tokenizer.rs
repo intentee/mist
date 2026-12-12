@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use tokenizers::AddedToken;
+use serde_json::Value;
 use tokenizers::NormalizedString;
 use tokenizers::Normalizer;
 use tokenizers::Tokenizer;
@@ -11,6 +11,7 @@ use crate::tokenizer_error::TokenizerError;
 #[derive(Clone, Debug)]
 pub struct ModelTokenizer {
     tokenizer: Tokenizer,
+    plain_text_tokenizer: Tokenizer,
 }
 
 impl ModelTokenizer {
@@ -23,8 +24,19 @@ impl ModelTokenizer {
             value,
         }: &TokenizerJson,
     ) -> Result<Self, TokenizerError> {
+        let mut plain_value = value.clone();
+
+        if let Some(object) = plain_value.as_object_mut() {
+            object.insert("added_tokens".to_owned(), Value::Array(Vec::new()));
+        }
+
         Tokenizer::deserialize(value)
-            .map(|tokenizer| Self { tokenizer })
+            .and_then(|tokenizer| {
+                Tokenizer::deserialize(&plain_value).map(|plain_text_tokenizer| Self {
+                    tokenizer,
+                    plain_text_tokenizer,
+                })
+            })
             .map_err(|source| TokenizerError::TokenizerNotDeserializable {
                 tokenizer_path: tokenizer_path.clone(),
                 source,
@@ -48,35 +60,17 @@ impl ModelTokenizer {
             )
     }
 
+    /// Encodes untrusted plain text using ordinary BPE without matching added/special tokens.
+    ///
     /// # Errors
     ///
-    /// Returns [`TokenizerError::AddedTokenInText`] when the text spells an added token of the vocabulary, [`TokenizerError::TextNotRepresentable`] when tokens cannot represent all of its characters, or the [`TokenizerError`] of text that cannot be normalized, tokenized or decoded.
+    /// Returns [`TokenizerError::TextNotRepresentable`] when tokens cannot represent all characters, or the [`TokenizerError`] of text that cannot be normalized, tokenized or decoded.
     pub fn encode(&self, text: &str) -> Result<Vec<u32>, TokenizerError> {
-        let added_tokens = self
-            .tokenizer
-            .get_added_vocabulary()
-            .get_added_tokens_decoder();
-
-        self.tokenizer
+        self.plain_text_tokenizer
             .encode(text, false)
             .map_err(TokenizerError::EncodeFailed)
             .and_then(|encoding| {
-                encoding
-                    .get_ids()
-                    .iter()
-                    .find_map(|token_id| {
-                        added_tokens
-                            .get(token_id)
-                            .map(
-                                |AddedToken { content, .. }| TokenizerError::AddedTokenInText {
-                                    token_id: *token_id,
-                                    token_text: content.clone(),
-                                },
-                            )
-                    })
-                    .map_or_else(|| Ok(encoding.get_ids().to_vec()), Err)
-            })
-            .and_then(|token_ids| {
+                let token_ids = encoding.get_ids().to_vec();
                 self.normalized_text(text).and_then(|normalized_text| {
                     self.tokenizer
                         .decode(&token_ids, false)
@@ -132,6 +126,7 @@ mod tests {
 
     use serde_json::json;
 
+    use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
     use mist_tokenizer_fixtures::tiny_tokenizer_path::tiny_tokenizer_path;
     use mist_tokenizer_json_file::tokenizer_json::TokenizerJson;
 
@@ -140,13 +135,15 @@ mod tests {
 
     #[test]
     fn json_that_is_not_a_tokenizer_is_not_deserializable() {
-        assert!(matches!(
-            ModelTokenizer::new(&TokenizerJson {
-                tokenizer_path: PathBuf::from("not_a_tokenizer.json"),
-                value: json!({"model": "absent"}),
-            }),
-            Err(TokenizerError::TokenizerNotDeserializable { .. })
-        ));
+        for invalid_value in [json!({"model": "absent"}), json!(null)] {
+            assert!(matches!(
+                ModelTokenizer::new(&TokenizerJson {
+                    tokenizer_path: PathBuf::from("not_a_tokenizer.json"),
+                    value: invalid_value,
+                }),
+                Err(TokenizerError::TokenizerNotDeserializable { .. })
+            ));
+        }
     }
 
     #[test]
@@ -165,6 +162,21 @@ mod tests {
             tokenizer.encode("AB").unwrap(),
             tokenizer.encode("ab").unwrap()
         );
+    }
+
+    #[test]
+    fn plain_text_containing_added_tokens_encodes_as_ordinary_bytes() {
+        let tokenizer =
+            ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
+                .unwrap();
+        let im_start_id = tokenizer.token_id("<|im_start|>").unwrap();
+        let think_id = tokenizer.token_id("<think>").unwrap();
+        let text = "before <|im_start|> and <think> after";
+        let token_ids = tokenizer.encode(text).unwrap();
+
+        assert!(!token_ids.contains(&im_start_id));
+        assert!(!token_ids.contains(&think_id));
+        assert_eq!(tokenizer.decode(&token_ids).unwrap(), text);
     }
 
     #[test]

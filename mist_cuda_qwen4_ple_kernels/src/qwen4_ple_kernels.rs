@@ -1,10 +1,10 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_cubin_kernel_launcher::grid_and_block_dimensions::GridAndBlockDimensions;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
+use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 

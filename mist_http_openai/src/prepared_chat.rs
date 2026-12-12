@@ -9,4 +9,5 @@ pub struct PreparedChat {
     pub thinking_mode: ThinkingMode,
     pub chat_output_splitter: ChatOutputSplitter,
     pub tool_calling: ToolCalling,
+    pub include_stream_usage: bool,
 }

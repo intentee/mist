@@ -1,28 +1,13 @@
-use std::num::NonZeroU32;
-
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::embedding_lookup_kernel::EmbeddingLookupKernel;
 use crate::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EmbeddingLookupLaunch<TCount = NonZeroU32> {
-    GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
-}
-
-impl<TCount: CountExpression> EmbeddingLookupLaunch<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> EmbeddingLookupLaunch {
-        match self {
-            Self::GatherEmbeddingRows(arguments) => {
-                EmbeddingLookupLaunch::GatherEmbeddingRows(arguments.resolve(counts))
-            }
-        }
-    }
+pub enum EmbeddingLookupLaunch {
+    GatherEmbeddingRows(GatherEmbeddingRows),
 }
 
 impl EmbeddingLookupLaunch {
@@ -61,16 +46,6 @@ impl EmbeddingLookupLaunch {
     pub(crate) const fn arguments(&self) -> GatherEmbeddingRows {
         match self {
             Self::GatherEmbeddingRows(arguments) => *arguments,
-        }
-    }
-}
-
-impl<TCount> WithoutBuffers for EmbeddingLookupLaunch<TCount> {
-    fn without_buffers(self) -> Self {
-        match self {
-            Self::GatherEmbeddingRows(arguments) => {
-                Self::GatherEmbeddingRows(arguments.without_buffers())
-            }
         }
     }
 }

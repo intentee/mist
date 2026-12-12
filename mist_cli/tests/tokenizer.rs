@@ -50,7 +50,7 @@ fn id_outside_the_vocabulary_is_rejected(
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn non_special_added_token_text_is_rejected(
+fn non_special_added_token_text_encodes_as_plain_bytes(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -60,13 +60,13 @@ fn non_special_added_token_text_is_rejected(
         ..
     }: &ProvisionedCheckpoint,
 ) {
-    assert!(matches!(
-        tokenizer.encode("before <think> after"),
-        Err(TokenizerError::AddedTokenInText {
-            token_id: 248_068,
-            ..
-        })
-    ));
+    let text = "before <think> after";
+    let encoded = tokenizer.encode(text);
+
+    assert!(
+        matches!(&encoded, Ok(token_ids) if !token_ids.contains(&248_068) && matches!(tokenizer.decode(token_ids), Ok(decoded) if decoded == text)),
+        "{encoded:?}"
+    );
 }
 
 #[model_trial(fixture = Checkpoint)]
@@ -103,7 +103,7 @@ fn special_token_resolves_to_its_single_id(
 }
 
 #[model_trial(fixture = Checkpoint)]
-fn special_token_text_is_rejected(
+fn special_token_text_encodes_as_plain_bytes(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {
@@ -113,13 +113,13 @@ fn special_token_text_is_rejected(
         ..
     }: &ProvisionedCheckpoint,
 ) {
-    assert!(matches!(
-        tokenizer.encode("before <|im_start|> after"),
-        Err(TokenizerError::AddedTokenInText {
-            token_id: 248_045,
-            ..
-        })
-    ));
+    let text = "before <|im_start|> after";
+    let encoded = tokenizer.encode(text);
+
+    assert!(
+        matches!(&encoded, Ok(token_ids) if !token_ids.contains(&248_045) && matches!(tokenizer.decode(token_ids), Ok(decoded) if decoded == text)),
+        "{encoded:?}"
+    );
 }
 
 #[model_trial(fixture = Checkpoint)]

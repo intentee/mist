@@ -8,8 +8,8 @@ pub enum KvMemoryError {
     EvictablePagesNotReclaimed(#[source] PrefixCacheError),
     #[error("the prefix cache cannot cache a filled KV page")]
     FilledKvPageNotCached(#[source] PrefixCacheError),
-    #[error("the prefix cache cannot release the pages a finished sequence referenced")]
-    FinishedSequencePagesNotReleased(#[source] PrefixCacheError),
+    #[error("the prefix cache cannot release the pages a sequence referenced")]
+    SequencePagesNotReleased(#[source] PrefixCacheError),
     #[error("the prefix cache cannot look up the longest resumable prefix of a prompt")]
     ResumablePrefixLookupFailed(#[source] PrefixCacheError),
     #[error("the prefix cache cannot release a resumable prefix the reservation does not take")]

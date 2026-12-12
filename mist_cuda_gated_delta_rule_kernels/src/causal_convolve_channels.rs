@@ -1,9 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::MAX_GRID_BLOCK_COUNT_Y;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -20,42 +18,15 @@ use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CausalConvolveChannels<TCount = NonZeroU32> {
+pub struct CausalConvolveChannels {
     pub inputs: CudaDeviceRegion,
     pub channel_kernels: CudaDeviceRegion,
-    pub token_count: TCount,
-    pub sequences: SlottedSequences<TCount>,
-    pub token_chunks: SegmentChunks<TCount>,
+    pub token_count: NonZeroU32,
+    pub sequences: SlottedSequences,
+    pub token_chunks: SegmentChunks,
     pub states: ConvolutionStates,
     pub mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
     pub outputs: CudaDeviceRegion,
-}
-
-impl<TCount: CountExpression> CausalConvolveChannels<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> CausalConvolveChannels {
-        let Self {
-            inputs,
-            channel_kernels,
-            token_count,
-            sequences,
-            token_chunks,
-            states,
-            mid_segment_snapshot_saves,
-            outputs,
-        } = self;
-
-        CausalConvolveChannels {
-            inputs,
-            channel_kernels,
-            token_count: token_count.resolve(counts),
-            sequences: sequences.resolve(counts),
-            token_chunks: token_chunks.resolve(counts),
-            states,
-            mid_segment_snapshot_saves,
-            outputs,
-        }
-    }
 }
 
 impl CausalConvolveChannels {
@@ -204,20 +175,5 @@ impl CausalConvolveChannels {
                     },
                 )
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for CausalConvolveChannels<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            inputs: self.inputs.without_buffers(),
-            channel_kernels: self.channel_kernels.without_buffers(),
-            sequences: self.sequences.without_buffers(),
-            token_chunks: self.token_chunks.without_buffers(),
-            states: self.states.without_buffers(),
-            mid_segment_snapshot_saves: self.mid_segment_snapshot_saves.without_buffers(),
-            outputs: self.outputs.without_buffers(),
-            ..self
-        }
     }
 }

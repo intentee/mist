@@ -43,6 +43,8 @@ pub enum OpenAiApiError<
     ControlTokenInCompletion { token_id: u32 },
     #[error("the creation time is before the Unix epoch")]
     CreationTimeBeforeUnixEpoch(#[source] SystemTimeError),
+    #[error("messages[{message_index}].content array must not be empty")]
+    EmptyMessageContentParts { message_index: usize },
     #[error("the generation cannot be served")]
     Generation(#[source] GenerationGatewayError<TBackend, TCompilerError, TConstraintError>),
     #[error("the generated tool call cannot be parsed from the captures of its grammar")]
@@ -76,6 +78,8 @@ pub enum OpenAiApiError<
         SamplingParameter::request_field_names(parameters)
     )]
     SamplingParametersWithGreedyDecoding { parameters: Vec<SamplingParameter> },
+    #[error("stream_options requires stream set to true")]
+    StreamOptionsWithoutStream,
     #[error("the model called a tool, but the request declares no tools")]
     GeneratedToolCallWithoutDeclaredTools,
     #[error(
@@ -117,7 +121,7 @@ where
                 } else {
                     "server_error"
                 },
-                "param": null,
+                "param": self.param(),
                 "code": self.kind(),
             }
         })
@@ -137,6 +141,7 @@ where
             Self::ChatPromptNotRenderable(_) => "chat_prompt_not_renderable",
             Self::ControlTokenInCompletion { .. } => "control_token_in_completion",
             Self::CreationTimeBeforeUnixEpoch(_) => "creation_time_before_unix_epoch",
+            Self::EmptyMessageContentParts { .. } => "empty_message_content_parts",
             Self::Generation(generation_gateway_error) => generation_gateway_error.kind(),
             Self::GeneratedToolCallNotParsable(_) => "generated_tool_call_not_parsable",
             Self::GeneratedToolCallRejected(_) => "generated_tool_call_rejected",
@@ -152,6 +157,7 @@ where
             Self::SamplingParametersWithGreedyDecoding { .. } => {
                 "sampling_parameter_with_greedy_decoding"
             }
+            Self::StreamOptionsWithoutStream => "stream_options_without_stream",
             Self::GeneratedToolCallWithoutDeclaredTools => {
                 "generated_tool_call_without_declared_tools"
             }
@@ -165,6 +171,19 @@ where
             }
             Self::TopLogprobsWithoutLogprobs { .. } => "top_logprobs_without_logprobs",
             Self::ToolsWithResponseFormat => "tools_with_response_format",
+        }
+    }
+
+    fn param(&self) -> Option<String> {
+        match self {
+            Self::ChatPromptNotEncodable(ChatPromptError::TextNotTokenizable {
+                location, ..
+            }) => location.request_param(),
+            Self::EmptyMessageContentParts { message_index } => {
+                Some(format!("messages[{message_index}].content"))
+            }
+            Self::StreamOptionsWithoutStream => Some("stream_options".to_owned()),
+            _ => None,
         }
     }
 
@@ -186,12 +205,14 @@ where
             | Self::AssistantToolCallArgumentsNotJson(_)
             | Self::ChatPromptNotEncodable(_)
             | Self::ChatPromptNotRenderable(_)
+            | Self::EmptyMessageContentParts { .. }
             | Self::JsonSchemaStrictFlagFalse
             | Self::ReasoningEffortWithThinkingDisabled
             | Self::RequestBodyRejected(_)
             | Self::ResponseFormatWithThinking
             | Self::SamplingParametersMissing { .. }
             | Self::SamplingParametersWithGreedyDecoding { .. }
+            | Self::StreamOptionsWithoutStream
             | Self::ToolCallsNotAnswered { .. }
             | Self::ToolDeclarationsRejected(_)
             | Self::ToolMessageAnswersAnotherToolCall { .. }
@@ -223,7 +244,10 @@ mod tests {
     use serde_json::json;
 
     use mist_backend_reference::reference_backend::ReferenceBackend;
+    use mist_chat_prompt::chat_prompt_error::ChatPromptError;
+    use mist_chat_prompt::chat_text_location::ChatTextLocation;
     use mist_token_byte_table::token_byte_table::TokenByteTable;
+    use mist_tokenizer::tokenizer_error::TokenizerError;
     use mist_tool_call::tool_error::ToolError;
     use mist_tool_call_format_qwen_xml::qwen_xml_tool_call_error::QwenXmlToolCallError;
 
@@ -290,6 +314,30 @@ mod tests {
                 "creation_time_before_unix_epoch",
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Some(json!("server_error"))
+            )
+        );
+    }
+
+    #[test]
+    fn attributed_chat_prompt_encoding_error_reports_request_param() {
+        let error =
+            TinyOpenAiApiError::ChatPromptNotEncodable(ChatPromptError::TextNotTokenizable {
+                location: ChatTextLocation::MessageContent { message_index: 1 },
+                source: TokenizerError::TextNotRepresentable {
+                    text: "x".to_owned(),
+                },
+            });
+
+        assert_eq!(
+            (
+                error.status_code(),
+                error.error_body().pointer("/error/param").cloned(),
+                error.error_body().pointer("/error/code").cloned(),
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                Some(json!("messages[1].content")),
+                Some(json!("chat_prompt_not_encodable")),
             )
         );
     }

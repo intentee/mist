@@ -5,8 +5,8 @@ use mist_sequence_memory_reservations::sequence_memory_reservations_error::Seque
 
 #[derive(Debug, Error)]
 pub enum AdmissionControllerError {
-    #[error("the KV memory cannot release a finished sequence")]
-    FinishedSequenceReleaseFailed(#[source] KvMemoryError),
+    #[error("the KV memory cannot release a sequence")]
+    SequenceReleaseFailed(#[source] KvMemoryError),
     #[error(
         "the queue holds a device's worth of KV pages: the request needs {required}, the queue has {queue_unreserved} left"
     )]
@@ -18,8 +18,8 @@ pub enum AdmissionControllerError {
     QueueOverCapacityBatchRows,
     #[error("the KV memory cannot reserve memory for a queued request")]
     QueuedRequestKvMemoryFailed(#[source] KvMemoryError),
-    #[error("the request can never start on this device")]
-    RequestCanNeverStart(#[source] SequenceMemoryReservationsError),
+    #[error("the request exceeds single-sequence capacity on this device")]
+    RequestExceedsSequenceCapacity(#[source] SequenceMemoryReservationsError),
     #[error("the KV memory cannot reserve memory for a submitted request")]
     SubmittedRequestKvMemoryFailed(#[source] KvMemoryError),
 }

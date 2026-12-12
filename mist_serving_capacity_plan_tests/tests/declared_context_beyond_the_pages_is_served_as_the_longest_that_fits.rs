@@ -43,6 +43,7 @@ fn declared_context_beyond_the_pages_is_served_as_the_longest_that_fits() {
             kv_page_count: 1_000,
             bytes_per_recurrent_state_slot: 0,
             recurrent_state_slot_count: 0,
+            recurrent_state_snapshot_slot_count: 0,
             step_token_budget: planning_profile.step_token_budget.get(),
             batch_row_capacity: 256,
             kv_pages_per_recurrent_state: 26,

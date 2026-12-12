@@ -2,7 +2,7 @@ use futures_util::TryFutureExt;
 use futures_util::future;
 
 use mist_backend::backend::Backend;
-use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
 use mist_continuous_batching_engine::inference_engine::InferenceEngine;
 use mist_continuous_batching_engine::inference_engine_plan::InferenceEnginePlan;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
@@ -15,7 +15,7 @@ use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTok
 use crate::ready_cuda_engine_error::ReadyCudaEngineError;
 
 pub struct ReadyCudaEngine {
-    pub engine_thread: EngineThread<CudaBackend, LlguidanceTokenConstraint>,
+    pub engine_thread: EngineThread<Qwen4CudaBackend, LlguidanceTokenConstraint>,
     pub capacity_plan: CapacityPlan,
     pub token_byte_table: TokenByteTable,
 }

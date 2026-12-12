@@ -11,7 +11,7 @@ pub enum Qwen4HostNgramTableError {
     CheckpointTensorUnreadable {
         name: String,
         #[source]
-        source: SafetensorsCheckpointError,
+        source: Box<SafetensorsCheckpointError>,
     },
     #[error("CUDA driver operation for PLE host n-gram table failed")]
     CudaDriver(#[source] CudaDriverError),

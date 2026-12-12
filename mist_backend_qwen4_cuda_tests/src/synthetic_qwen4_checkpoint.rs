@@ -774,6 +774,7 @@ struct NamedTensorBytes {
 pub struct SyntheticQwen4Checkpoint {
     _directory: TempDir,
     pub shard_path: PathBuf,
+    pub tensor_schemas: ConsumedAndIgnoredTensorSchemas,
     pub checkpoint: ValidatedSafetensorsCheckpoint,
 }
 
@@ -854,6 +855,7 @@ impl SyntheticQwen4Checkpoint {
         Ok(Self {
             _directory: directory,
             shard_path,
+            tensor_schemas: schemas,
             checkpoint,
         })
     }

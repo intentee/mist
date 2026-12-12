@@ -47,12 +47,10 @@ pub enum InferenceEngineError<TBackendError> {
     },
     #[error("the prompt token id {token_id} is logit padding the vocabulary assigns no token to")]
     PromptTokenIdUnassigned { token_id: u32 },
-    #[error("the KV memory cannot cache the filled KV pages of a sequence")]
-    FilledKvPageCachingFailed(#[source] KvMemoryError),
-    #[error(
-        "admission control cannot release a finished sequence or reserve memory for a queued request"
-    )]
-    FinishedSequenceReleaseFailed(#[source] AdmissionControllerError),
+    #[error("a KV memory operation for a sequence failed")]
+    KvMemoryOperationFailed(#[source] KvMemoryError),
+    #[error("admission control cannot release a sequence or reserve memory for a queued request")]
+    SequenceReleaseFailed(#[source] AdmissionControllerError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]
     SequencePositionExceedsU32(#[source] TryFromIntError),
     #[error("the sequence memory reservations cannot be created from the capacity plan")]

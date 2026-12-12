@@ -1,5 +1,7 @@
 use crate::prefix_node_id::PrefixNodeId;
 use crate::prefix_node_key::PrefixNodeKey;
+use crate::snapshot_eviction_candidate::SnapshotEvictionCandidate;
+use crate::snapshot_eviction_priority::SnapshotEvictionPriority;
 use crate::state_snapshot::StateSnapshot;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -8,17 +10,30 @@ pub struct PrefixNode {
     pub key: PrefixNodeKey,
     pub kv_page: u32,
     pub state_snapshot: StateSnapshot,
+    pub snapshot_superseded: bool,
     pub retain_count: usize,
     pub child_count: usize,
     pub last_use_tick: u64,
 }
 
 impl PrefixNode {
-    pub const fn checked_owned_page_count(&self) -> Option<u64> {
-        self.state_snapshot.page_count().checked_add(1)
-    }
-
     pub const fn is_eviction_candidate(&self) -> bool {
         self.retain_count == 0 && self.child_count == 0
+    }
+
+    pub const fn snapshot_eviction_candidate(&self) -> Option<SnapshotEvictionCandidate> {
+        if self.retain_count == 0 && self.state_snapshot.is_saved() {
+            Some(SnapshotEvictionCandidate {
+                priority: if self.snapshot_superseded {
+                    SnapshotEvictionPriority::Superseded
+                } else {
+                    SnapshotEvictionPriority::Tip
+                },
+                last_use_tick: self.last_use_tick,
+                node_id: self.node_id,
+            })
+        } else {
+            None
+        }
     }
 }

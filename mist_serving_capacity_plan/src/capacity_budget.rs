@@ -26,6 +26,7 @@ impl CapacityBudget {
             host_pinned_memory_bytes,
             bytes_per_recurrent_state_slot,
             recurrent_state_slot_count,
+            recurrent_state_snapshot_slot_count,
             ..
         } = memory_footprint;
 
@@ -48,8 +49,12 @@ impl CapacityBudget {
                     })
             })
             .and_then(|remaining_device_bytes| {
-                bytes_per_recurrent_state_slot
-                    .checked_mul(recurrent_state_slot_count)
+                let total_recurrent_slot_count =
+                    recurrent_state_slot_count.checked_add(recurrent_state_snapshot_slot_count);
+                let reported_slot_count = total_recurrent_slot_count.unwrap_or(u64::MAX);
+
+                total_recurrent_slot_count
+                    .and_then(|slot_count| bytes_per_recurrent_state_slot.checked_mul(slot_count))
                     .and_then(|recurrent_pool_bytes| {
                         remaining_device_bytes.checked_sub(recurrent_pool_bytes)
                     })
@@ -58,7 +63,7 @@ impl CapacityBudget {
                             served_model_id,
                             remaining_device_bytes,
                             bytes_per_recurrent_state_slot,
-                            recurrent_state_slot_count,
+                            recurrent_state_slot_count: reported_slot_count,
                         },
                     )
                     .map(|remaining_kv_pool_bytes| Self {

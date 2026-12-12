@@ -1,3 +1,4 @@
+mod chat_stream_metadata;
 mod declared_tools;
 mod included_token_log_probabilities;
 pub mod openai_api;
@@ -22,10 +23,13 @@ pub mod openai_finish_reason;
 pub mod openai_function_call;
 pub mod openai_function_declaration;
 pub mod openai_json_schema_format;
+pub mod openai_message_content;
 pub mod openai_object;
 pub mod openai_reasoning_effort;
 pub mod openai_response_format;
 pub mod openai_sampling;
+pub mod openai_stream_options;
+pub mod openai_text_content_part;
 pub mod openai_thinking;
 pub mod openai_token_log_probability;
 pub mod openai_token_usage;

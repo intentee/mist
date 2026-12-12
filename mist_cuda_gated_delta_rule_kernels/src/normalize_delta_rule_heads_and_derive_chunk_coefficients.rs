@@ -1,12 +1,10 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::MAX_GRID_BLOCK_COUNT_Y;
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -40,57 +38,19 @@ const fn delta_rule_chunk_warps_fixed_launch_shape(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount = NonZeroU32> {
+pub struct NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
     pub query_columns: TokenRowColumns,
     pub first_key_column: u32,
     pub token_gates: CudaDeviceRegion,
     pub token_positions: CudaDeviceRegion,
-    pub token_count: TCount,
-    pub sequences: SlottedSequences<TCount>,
-    pub chunks: SegmentChunks<TCount>,
+    pub token_count: NonZeroU32,
+    pub sequences: SlottedSequences,
+    pub chunks: SegmentChunks,
     pub states: DeltaRuleStates,
     pub normalization: DeltaRuleHeadNormalization,
     pub normalized_queries: CudaDeviceRegion,
     pub normalized_keys: CudaDeviceRegion,
     pub chunk_coefficients: DeltaRuleChunkCoefficients,
-}
-
-impl<TCount: CountExpression> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount> {
-    #[must_use]
-    pub fn resolve(
-        self,
-        counts: &TCount::RoundCounts,
-    ) -> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
-        let Self {
-            query_columns,
-            first_key_column,
-            token_gates,
-            token_positions,
-            token_count,
-            sequences,
-            chunks,
-            states,
-            normalization,
-            normalized_queries,
-            normalized_keys,
-            chunk_coefficients,
-        } = self;
-
-        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
-            query_columns,
-            first_key_column,
-            token_gates,
-            token_positions,
-            token_count: token_count.resolve(counts),
-            sequences: sequences.resolve(counts),
-            chunks: chunks.resolve(counts),
-            states,
-            normalization,
-            normalized_queries,
-            normalized_keys,
-            chunk_coefficients,
-        }
-    }
 }
 
 impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
@@ -343,22 +303,5 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                 .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
 .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            query_columns: self.query_columns.without_buffers(),
-            token_gates: self.token_gates.without_buffers(),
-            token_positions: self.token_positions.without_buffers(),
-            sequences: self.sequences.without_buffers(),
-            chunks: self.chunks.without_buffers(),
-            states: self.states.without_buffers(),
-            normalized_queries: self.normalized_queries.without_buffers(),
-            normalized_keys: self.normalized_keys.without_buffers(),
-            chunk_coefficients: self.chunk_coefficients.without_buffers(),
-            ..self
-        }
     }
 }

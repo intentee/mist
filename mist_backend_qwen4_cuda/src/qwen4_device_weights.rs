@@ -269,7 +269,7 @@ fn read_tensor_bytes(
         .and_then(LocatedTensor::read_bytes)
         .map_err(|source| Qwen4CudaBackendError::CheckpointTensorUnreadable {
             name: name.to_owned(),
-            source,
+            source: Box::new(source),
         })
 }
 

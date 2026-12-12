@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 mod dropped_engine_thread_stops_its_engine;
+mod dropped_generation_receiver_cancels_in_flight_generation;
 mod engine_thread_awaited_until_ready_is_ready;
 mod engine_thread_awaited_until_ready_returns_its_warmup_failure;
 mod engine_thread_becomes_ready_after_its_warmup;

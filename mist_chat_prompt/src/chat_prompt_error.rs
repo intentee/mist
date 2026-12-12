@@ -5,6 +5,7 @@ use thiserror::Error;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
 use crate::chat_marker::ChatMarker;
+use crate::chat_text_location::ChatTextLocation;
 
 #[derive(Debug, Error)]
 pub enum ChatPromptError {
@@ -14,6 +15,10 @@ pub enum ChatPromptError {
     FixedTextNotTokenizable(#[source] Arc<TokenizerError>),
     #[error("the chat marker {marker:?} is not one token of the vocabulary")]
     MarkerNotInVocabulary { marker: ChatMarker },
-    #[error("a text segment of the chat prompt cannot be tokenized")]
-    TextNotTokenizable(#[source] TokenizerError),
+    #[error("text at {location} cannot be tokenized")]
+    TextNotTokenizable {
+        location: ChatTextLocation,
+        #[source]
+        source: TokenizerError,
+    },
 }

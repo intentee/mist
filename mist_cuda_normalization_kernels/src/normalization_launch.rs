@@ -1,9 +1,5 @@
-use std::num::NonZeroU32;
-
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
 
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
@@ -15,29 +11,11 @@ use crate::normalization_kernels_error::NormalizationKernelsError;
 use crate::rms_norm_rows::RmsNormRows;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum NormalizationLaunch<TCount = NonZeroU32> {
-    AddRmsNormAndQuantize(AddRmsNormAndQuantizeRows<TCount>),
-    AddRmsNorm(AddRmsNormRows<TCount>),
-    GatedRmsNorm(GatedRmsNormRows<TCount>),
-    RmsNorm(RmsNormRows<TCount>),
-}
-
-impl<TCount: CountExpression> NormalizationLaunch<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> NormalizationLaunch {
-        match self {
-            Self::AddRmsNormAndQuantize(arguments) => {
-                NormalizationLaunch::AddRmsNormAndQuantize(arguments.resolve(counts))
-            }
-            Self::AddRmsNorm(arguments) => {
-                NormalizationLaunch::AddRmsNorm(arguments.resolve(counts))
-            }
-            Self::GatedRmsNorm(arguments) => {
-                NormalizationLaunch::GatedRmsNorm(arguments.resolve(counts))
-            }
-            Self::RmsNorm(arguments) => NormalizationLaunch::RmsNorm(arguments.resolve(counts)),
-        }
-    }
+pub enum NormalizationLaunch {
+    AddRmsNormAndQuantize(AddRmsNormAndQuantizeRows),
+    AddRmsNorm(AddRmsNormRows),
+    GatedRmsNorm(GatedRmsNormRows),
+    RmsNorm(RmsNormRows),
 }
 
 impl NormalizationLaunch {
@@ -100,19 +78,6 @@ impl NormalizationLaunch {
             }
             Self::GatedRmsNorm(arguments) => arguments.validate(),
             Self::RmsNorm(arguments) => arguments.validate(),
-        }
-    }
-}
-
-impl<TCount> WithoutBuffers for NormalizationLaunch<TCount> {
-    fn without_buffers(self) -> Self {
-        match self {
-            Self::AddRmsNormAndQuantize(arguments) => {
-                Self::AddRmsNormAndQuantize(arguments.without_buffers())
-            }
-            Self::AddRmsNorm(arguments) => Self::AddRmsNorm(arguments.without_buffers()),
-            Self::GatedRmsNorm(arguments) => Self::GatedRmsNorm(arguments.without_buffers()),
-            Self::RmsNorm(arguments) => Self::RmsNorm(arguments.without_buffers()),
         }
     }
 }

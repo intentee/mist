@@ -1,8 +1,8 @@
-use crate::finished_sequence_memory::FinishedSequenceMemory;
+use crate::releasable_sequence_memory::ReleasableSequenceMemory;
 
 pub enum SequenceAdvance<TSequence> {
     Continuing(TSequence),
-    Ended(FinishedSequenceMemory),
+    Ended(ReleasableSequenceMemory),
 }
 
 impl<TSequence> SequenceAdvance<TSequence> {

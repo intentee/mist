@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use mist_backend_reference::reference_backend::ReferenceBackend;
+use mist_backend::backend::Backend;
 use mist_engine_client::engine_client::EngineClient;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
@@ -14,12 +14,15 @@ use crate::tiny_generation_gateway_error::TinyGenerationGatewayError;
 /// # Errors
 ///
 /// Returns the [`TinyGenerationGatewayError`] of a vocabulary, grammar compiler or JSON-object output format that cannot be created.
-pub async fn tiny_byte_level_generation_gateway(
-    engine_client: EngineClient<ReferenceBackend, LlguidanceTokenConstraint>,
+pub async fn tiny_byte_level_generation_gateway<TBackend>(
+    engine_client: EngineClient<TBackend, LlguidanceTokenConstraint>,
 ) -> Result<
-    Arc<GenerationGateway<ReferenceBackend, LlguidanceTokenConstraintFactory>>,
+    Arc<GenerationGateway<TBackend, LlguidanceTokenConstraintFactory>>,
     TinyGenerationGatewayError,
-> {
+>
+where
+    TBackend: Backend<Error: Send + Sync + 'static> + Send + 'static,
+{
     let token_byte_table = tiny_byte_level_token_byte_table()
         .map_err(TinyGenerationGatewayError::TokenByteTableNotLoadable)?;
 

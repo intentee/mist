@@ -1,13 +1,11 @@
 use std::iter;
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::constants::WARP_SCHEDULERS_PER_MULTIPROCESSOR;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -42,42 +40,15 @@ const fn thread_per_expert_tile_nvfp4_block_fixed_launch_shape(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SwigluAndQuantizeNvfp4GroupedRows<TCount = NonZeroU32> {
+pub struct SwigluAndQuantizeNvfp4GroupedRows {
     pub gate: TokenRowColumns,
     pub up: TokenRowColumns,
     pub row_bytes: Nvfp4RowBytes,
     pub expert_down_input_global_scales: CudaDeviceRegion,
     pub routing: ExpertRouting,
     pub expert_tiles: ExpertTiles,
-    pub assignment_count: TCount,
+    pub assignment_count: NonZeroU32,
     pub quantized_rows: Nvfp4ActivationRowsAndBlockScales,
-}
-
-impl<TCount: CountExpression> SwigluAndQuantizeNvfp4GroupedRows<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> SwigluAndQuantizeNvfp4GroupedRows {
-        let Self {
-            gate,
-            up,
-            row_bytes,
-            expert_down_input_global_scales,
-            routing,
-            expert_tiles,
-            assignment_count,
-            quantized_rows,
-        } = self;
-
-        SwigluAndQuantizeNvfp4GroupedRows {
-            gate,
-            up,
-            row_bytes,
-            expert_down_input_global_scales,
-            routing,
-            expert_tiles,
-            assignment_count: assignment_count.resolve(counts),
-            quantized_rows,
-        }
-    }
 }
 
 impl SwigluAndQuantizeNvfp4GroupedRows {
@@ -200,18 +171,5 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                     },
                 )
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for SwigluAndQuantizeNvfp4GroupedRows<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            gate: self.gate.without_buffers(),
-            up: self.up.without_buffers(),
-            expert_down_input_global_scales: self.expert_down_input_global_scales.without_buffers(),
-            expert_tiles: self.expert_tiles.without_buffers(),
-            quantized_rows: self.quantized_rows.without_buffers(),
-            ..self
-        }
     }
 }

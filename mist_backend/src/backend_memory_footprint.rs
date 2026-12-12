@@ -13,6 +13,8 @@ pub struct BackendMemoryFootprint {
     pub bytes_per_kv_page: NonZeroU64,
     /// Device VRAM bytes per contiguous recurrent-state slot (`0` when recurrent state shares KV pages).
     pub bytes_per_recurrent_state_slot: u64,
-    /// Total number of dedicated recurrent-state slots reserved in device VRAM.
+    /// Active dedicated recurrent-state slots reserved in device VRAM.
     pub recurrent_state_slot_count: u64,
+    /// Cached prefix-snapshot recurrent-state slots reserved in device VRAM.
+    pub recurrent_state_snapshot_slot_count: u64,
 }

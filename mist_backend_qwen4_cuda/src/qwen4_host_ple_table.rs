@@ -29,7 +29,7 @@ fn read_bf16_shards_into_pinned(
                         .read_exact_into(slice)
                         .map_err(|source| Qwen4CudaBackendError::CheckpointTensorUnreadable {
                             name: tensor.schema_entry.name.clone(),
-                            source,
+                            source: Box::new(source),
                         })
                         .map(|()| rest)
                 })
@@ -75,7 +75,7 @@ impl Bf16HostNgramTable {
                 checkpoint.tensor(name).map_err(|source| {
                     Qwen4CudaBackendError::CheckpointTensorUnreadable {
                         name: name.clone(),
-                        source,
+                        source: Box::new(source),
                     }
                 })
             })

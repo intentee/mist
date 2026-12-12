@@ -1,6 +1,5 @@
 use std::ffi::c_void;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::loaded_cuda_kernel_family::LoadedCudaKernelFamily;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
@@ -11,7 +10,6 @@ use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_
 use crate::dense_projection_kernel::DenseProjectionKernel;
 use crate::dense_projection_kernels_error::DenseProjectionKernelsError;
 use crate::dense_projection_launch::DenseProjectionLaunch;
-use crate::dense_projection_recorded_launch::DenseProjectionRecordedLaunch;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
@@ -120,99 +118,6 @@ impl DenseProjectionKernels {
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
         self.launch_on_optional_stream(device, None, launch, planned)
-    }
-
-    /// Queues a recorded launch for a round on the device's default stream, its row counts resolved by `round_counts`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the [`DenseProjectionKernelsError`] of tensor maps a TMA-staged launch was recorded without or of a kernel that cannot be launched.
-    pub fn launch_recorded<TCountExpression: CountExpression>(
-        &self,
-        device: &CudaDevice,
-        recorded: &DenseProjectionRecordedLaunch<TCountExpression>,
-        round_counts: &TCountExpression::RoundCounts,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        match recorded {
-            DenseProjectionRecordedLaunch::Fp8E4m3LinearRows {
-                arguments,
-                tensor_maps,
-            } => self.launch_fp8_e4m3_linear_rows(
-                device,
-                None,
-                arguments.resolve(round_counts),
-                tensor_maps,
-                planned,
-            ),
-            DenseProjectionRecordedLaunch::Fp8E4m3SplitOutputLinearRows {
-                arguments,
-                tensor_maps,
-            } => self.launch_fp8_e4m3_split_output_linear_rows(
-                device,
-                None,
-                arguments.resolve(round_counts),
-                tensor_maps,
-                planned,
-            ),
-            DenseProjectionRecordedLaunch::LinearRows {
-                arguments,
-                tensor_maps,
-            } => self.launch_linear_rows(
-                device,
-                None,
-                arguments.resolve(round_counts),
-                tensor_maps.as_deref(),
-                planned,
-            ),
-            DenseProjectionRecordedLaunch::Nvfp4LinearRows {
-                arguments,
-                tensor_maps,
-            } => self.launch_nvfp4_linear_rows(
-                device,
-                None,
-                arguments.resolve(round_counts),
-                tensor_maps.as_deref(),
-                planned,
-            ),
-            DenseProjectionRecordedLaunch::PairedFp8E4m3AndBf16Projections {
-                arguments,
-                tensor_maps,
-            } => self.launch_paired_fp8_e4m3_and_bf16_projections(
-                device,
-                None,
-                arguments.resolve(round_counts),
-                tensor_maps,
-                planned,
-            ),
-            DenseProjectionRecordedLaunch::WithoutTensorMaps(launch) => {
-                self.launch(device, &launch.resolve(round_counts), planned)
-            }
-            DenseProjectionRecordedLaunch::SplitOutputLinearRows {
-                arguments,
-                tensor_maps,
-            } => self.launch_split_output_linear_rows(
-                device,
-                None,
-                arguments.resolve(round_counts),
-                tensor_maps.as_deref(),
-                planned,
-            ),
-        }
-    }
-
-    /// Queues one launch of a vocabulary logit projection on the device's default stream.
-    ///
-    /// # Errors
-    ///
-    /// Returns the [`DenseProjectionKernelsError`] of a kernel that cannot be launched.
-    pub fn launch_vocabulary_logit_projection(
-        &self,
-        device: &CudaDevice,
-        &VocabularyLogitProjection { rows, .. }: &VocabularyLogitProjection,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
-        self.launch_projection(device, None, rows, planned)
     }
 
     /// # Errors

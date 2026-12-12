@@ -1,7 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
-
 use crate::constants::SPLIT_OUTPUT_SEGMENT_COUNT;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
@@ -102,14 +100,5 @@ impl ProjectionOutputSegments {
                  ..
              }| output_column_count.saturating_add(segment_column_count.get()),
         )
-    }
-}
-
-impl WithoutBuffers for ProjectionOutputSegments {
-    fn without_buffers(self) -> Self {
-        match self {
-            Self::Two(segments) => Self::Two(segments.without_buffers()),
-            Self::Four(segments) => Self::Four(segments.without_buffers()),
-        }
     }
 }

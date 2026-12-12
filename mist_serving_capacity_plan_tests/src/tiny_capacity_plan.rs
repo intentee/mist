@@ -10,6 +10,7 @@ pub const fn tiny_capacity_plan() -> CapacityPlan {
         kv_page_count: 6,
         bytes_per_recurrent_state_slot: 0,
         recurrent_state_slot_count: 0,
+        recurrent_state_snapshot_slot_count: 0,
         step_token_budget: 2,
         batch_row_capacity: 2,
         kv_pages_per_recurrent_state: 1,

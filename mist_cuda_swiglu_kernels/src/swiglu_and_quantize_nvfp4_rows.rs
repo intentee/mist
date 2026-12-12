@@ -1,9 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::buffer_start_sixteen_byte_alignment_check::BufferStartSixteenByteAlignmentCheck;
@@ -18,36 +16,13 @@ use crate::swiglu_kernel::SwigluKernel;
 use crate::swiglu_kernels_error::SwigluKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SwigluAndQuantizeNvfp4Rows<TCount = NonZeroU32> {
+pub struct SwigluAndQuantizeNvfp4Rows {
     pub gate: TokenRowColumns,
     pub up: TokenRowColumns,
-    pub token_count: TCount,
+    pub token_count: NonZeroU32,
     pub row_bytes: Nvfp4RowBytes,
     pub input_global_scale: CudaDeviceRegion,
     pub quantized_rows: Nvfp4ActivationRowsAndBlockScales,
-}
-
-impl<TCount: CountExpression> SwigluAndQuantizeNvfp4Rows<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> SwigluAndQuantizeNvfp4Rows {
-        let Self {
-            gate,
-            up,
-            token_count,
-            row_bytes,
-            input_global_scale,
-            quantized_rows,
-        } = self;
-
-        SwigluAndQuantizeNvfp4Rows {
-            gate,
-            up,
-            token_count: token_count.resolve(counts),
-            row_bytes,
-            input_global_scale,
-            quantized_rows,
-        }
-    }
 }
 
 impl SwigluAndQuantizeNvfp4Rows {
@@ -153,17 +128,5 @@ impl SwigluAndQuantizeNvfp4Rows {
                     },
                 )
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for SwigluAndQuantizeNvfp4Rows<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            gate: self.gate.without_buffers(),
-            up: self.up.without_buffers(),
-            input_global_scale: self.input_global_scale.without_buffers(),
-            quantized_rows: self.quantized_rows.without_buffers(),
-            ..self
-        }
     }
 }

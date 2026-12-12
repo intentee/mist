@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
+use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_qwen4_moe_kernels::add_gated_shared_expert::AddGatedSharedExpert;

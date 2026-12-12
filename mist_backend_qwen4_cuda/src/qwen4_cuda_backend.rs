@@ -44,7 +44,7 @@ fn read_i64_tensor(
         .and_then(LocatedTensor::read_bytes)
         .map_err(|source| Qwen4CudaBackendError::CheckpointTensorUnreadable {
             name: name.to_owned(),
-            source,
+            source: Box::new(source),
         })
         .and_then(|raw| {
             let (chunks, remainder) = raw.as_chunks::<8>();
@@ -86,7 +86,7 @@ fn load_ngram_hash_parameters(
                                 .map_err(|source| {
                                     Qwen4CudaBackendError::CheckpointTensorUnreadable {
                                         name: first_shard_name.clone(),
-                                        source,
+                                        source: Box::new(source),
                                     }
                                 })
                                 .and_then(|LocatedTensor { schema_entry, .. }| {
@@ -127,6 +127,7 @@ fn build_backend_profile(
         max_kv_pages_per_sequence,
         max_sequences_per_step,
         recurrent_state_slot_count,
+        recurrent_state_snapshot_slot_count,
         ..
     }: &Qwen4BackendCapacity,
     weights: &Qwen4DeviceWeights,
@@ -153,6 +154,7 @@ fn build_backend_profile(
             bytes_per_kv_page: pools.bytes_per_kv_page,
             bytes_per_recurrent_state_slot: pools.total_recurrent_slot_bytes(dimensions),
             recurrent_state_slot_count: u64::from(recurrent_state_slot_count.get()),
+            recurrent_state_snapshot_slot_count: u64::from(recurrent_state_snapshot_slot_count),
         },
     }
 }
@@ -180,15 +182,18 @@ impl StreamBundle {
 }
 
 /// Single-model Qwen4 CUDA inference backend with dual-pool device memory and host-pinned PLE n-gram streaming.
+///
+/// Field declaration order matters for `Drop`: `pools`, `host_ple_table`, `ple_ready_event`,
+/// `transfer_stream`, and `compute_stream` must drop before `kernels` (which owns `CudaDevice`
+/// and releases the primary context).
 #[derive(Debug)]
 pub struct Qwen4CudaBackend {
-    kernels: KernelFamilies,
-    compute_stream: CudaStream,
-    transfer_stream: CudaStream,
-    ple_ready_event: CudaEvent,
-    weights: Qwen4DeviceWeights,
-    host_ple_table: Qwen4HostPleTable,
     pools: Qwen4DevicePools,
+    host_ple_table: Qwen4HostPleTable,
+    weights: Qwen4DeviceWeights,
+    ple_ready_event: CudaEvent,
+    transfer_stream: CudaStream,
+    compute_stream: CudaStream,
     ngram_hash: Qwen4NgramHashParameters,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     slot_states: Vec<SlotResidentState>,
@@ -196,6 +201,7 @@ pub struct Qwen4CudaBackend {
     dimensions: Qwen4ModelDimensions,
     capacity: Qwen4BackendCapacity,
     profile: BackendProfile,
+    kernels: KernelFamilies,
 }
 
 impl Qwen4CudaBackend {
@@ -519,6 +525,11 @@ impl Qwen4CudaBackend {
             })
             .and_then(|()| self.enqueue_snapshot_saves(&round.snapshot_saves))
             .and_then(|()| self.read_round_outputs(round, outputs))
+            .inspect_err(|_| {
+                let device = self.kernels.device();
+                drop(self.compute_stream.synchronize(device));
+                drop(self.transfer_stream.synchronize(device));
+            })
     }
 
     fn read_full_logit_outputs(

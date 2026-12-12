@@ -13,7 +13,6 @@ use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTo
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
-use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
@@ -201,43 +200,6 @@ impl GatedDeltaRuleKernels {
         planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
     ) -> Result<(), GatedDeltaRuleKernelsError> {
         self.launch_on_optional_stream(device, None, launch, planned)
-    }
-
-    /// Queues the round's delta-rule inputs: the convolution with its gate derivation and then the chunk coefficients, or the one launch that derives all of them for one new token per sequence.
-    ///
-    /// # Errors
-    ///
-    /// Returns the [`GatedDeltaRuleKernelsError`] of a kernel that cannot be launched.
-    pub fn launch_delta_rule_inputs(
-        &self,
-        device: &CudaDevice,
-        arguments: &DeriveDeltaRuleInputs,
-        planned_launches: DeltaRuleInputPlannedLaunches,
-    ) -> Result<(), GatedDeltaRuleKernelsError> {
-        match planned_launches {
-            DeltaRuleInputPlannedLaunches::ConvolutionThenChunkCoefficients {
-                convolution_and_token_gates,
-                head_normalization_and_chunk_coefficients,
-            } => self
-                .launch_convolve_channels_and_derive_token_gates(
-                    device,
-                    None,
-                    &arguments.convolution_and_token_gates,
-                    convolution_and_token_gates,
-                )
-                .and_then(|()| {
-                    self.launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
-                        device,
-                        None,
-                        &arguments.head_normalization_and_chunk_coefficients,
-                        head_normalization_and_chunk_coefficients,
-                    )
-                }),
-            DeltaRuleInputPlannedLaunches::OneNewTokenPerSequence(planned) => self
-                .launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
-                    device, None, arguments, planned,
-                ),
-        }
     }
 
     /// # Errors

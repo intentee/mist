@@ -19,5 +19,3 @@ pub mod loaded_cuda_kernel_family_error;
 pub mod planned_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod row_tiling;
-#[cfg(feature = "cuda")]
-pub mod without_buffers;

@@ -3,6 +3,8 @@ use std::fmt::Debug;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+use serde_json::json;
+
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
@@ -20,10 +22,53 @@ use mist_backend_qwen4_cuda_tests::synthetic_qwen4_checkpoint::SyntheticQwen4Che
 use mist_backend_qwen4_cuda_tests::synthetic_tensor_mutation::SyntheticTensorMutation;
 use mist_backend_qwen4_cuda_tests::tiny_qwen4_dimensions::tiny_qwen4_dimensions;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_generation_http_server::cuda_generation_server_specification::CudaGenerationServerSpecification;
+use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
+use mist_cuda_loaded_engine::loaded_cuda_engine_error::LoadedCudaEngineError;
+use mist_cuda_loaded_engine::loaded_cuda_engine_specification::LoadedCudaEngineSpecification;
+use mist_cuda_opened_device_with_kernels::cuda_serving_device::CudaServingDevice;
+use mist_device_profile::device_profile::DeviceProfile;
+use mist_dtype::dtype::Dtype;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_dtype_u8::u8_dtype::U8Dtype;
+use mist_http_test_client::event_stream_response::EventStreamResponse;
+use mist_http_test_client::json_response::JsonResponse;
+use mist_http_test_client::server_sent_data::ServerSentData;
+use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
+use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_token_sampler::highest_logit::HighestLogit;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
+use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+
+fn build_ascii_synthetic_checkpoint(
+    dims: &Qwen4ModelDimensions,
+    precision: Qwen4CheckpointPrecision,
+    seed: u64,
+) -> Result<SyntheticQwen4Checkpoint, Box<dyn Error>> {
+    let hidden = dims.hidden_size.get() as usize;
+    let vocab = dims.vocabulary_size.get() as usize;
+    let mut lm_head_f32 = vec![0.0_f32; vocab.saturating_mul(hidden)];
+    for value in lm_head_f32
+        .iter_mut()
+        .skip(97_usize.saturating_mul(hidden))
+        .take(hidden)
+    {
+        *value = 1.0;
+    }
+    Ok(SyntheticQwen4Checkpoint::build_with_mutation(
+        dims,
+        precision,
+        seed,
+        Some(&SyntheticTensorMutation::Replace {
+            name: "lm_head.weight",
+            shape: vec![vocab as u64, hidden as u64],
+            dtype: &Bf16Dtype,
+            bytes: Bf16Dtype.encode_from_f32(&lm_head_f32),
+        }),
+    )?)
+}
 
 fn ensure(condition: bool, message: &str) -> TestResult {
     if condition {
@@ -203,6 +248,23 @@ fn assert_load_fails_without_leak(
 }
 
 type TestResult = Result<(), Box<dyn Error>>;
+
+#[derive(Debug)]
+struct TinyDeviceBudget;
+
+impl DeviceProfile for TinyDeviceBudget {
+    fn device_name(&self) -> &'static str {
+        "tiny"
+    }
+
+    fn host_pinned_memory_budget_bytes(&self) -> u64 {
+        1
+    }
+
+    fn memory_budget_bytes(&self) -> u64 {
+        1
+    }
+}
 
 #[test]
 fn canonical_qwen4_35b_a3b_dimensions_are_valid() {
@@ -771,5 +833,163 @@ fn corrupt_weight_checkpoints_fail_cleanly_and_release_all_gpu_memory() -> TestR
     for (precision, mutation, label) in &cases {
         assert_load_fails_without_leak(*precision, mutation, label)?;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn qwen4_cuda_generation_http_server_serves_openai_and_releases_all_gpu_memory() -> TestResult
+{
+    let mut dims = tiny_qwen4_dimensions();
+    dims.vocabulary_size = NonZeroU32::MIN.saturating_add(271);
+    dims.eos_token_id = 257;
+    let precision = Qwen4CheckpointPrecision::Nvfp4Mixed;
+    let synthetic = build_ascii_synthetic_checkpoint(&dims, precision, 0xABCD_1234)?;
+    let tokenizer = OpenedTokenizer::open(&tiny_byte_level_tokenizer_path())?;
+    let supported_devices = SupportedDevices::default();
+    let CudaServingDevice {
+        kernels,
+        device_profile,
+    } = CudaServingDevice::open(&supported_devices)?;
+    let mut capacity = LoadedTinyQwen4Backend::tiny_capacity();
+    capacity.max_tokens_per_step = NonZeroU32::MIN.saturating_add(63);
+    capacity.max_kv_pages_per_sequence = NonZeroU32::MIN.saturating_add(7);
+    capacity.logit_readout_row_capacity = NonZeroU32::MIN.saturating_add(63);
+
+    let mist_server = Box::pin(
+        CudaGenerationServerSpecification {
+            served_model_id: SERVED_MODEL_ID,
+            max_context_tokens: 128,
+            primary_end_of_generation_token_text: "<|im_end|>",
+            further_end_of_generation_token_texts: &["<|endoftext|>"],
+            warmup_token_text: "a",
+            dimensions: dims,
+            precision,
+            capacity,
+            tensor_schemas: synthetic.tensor_schemas,
+            device_profile,
+            weight_shard_paths: vec![synthetic.shard_path],
+            tokenizer,
+        }
+        .start(kernels),
+    )
+    .await?;
+
+    let completion = JsonResponse::post(
+        mist_server.model_api_router.clone(),
+        "/v1/completions",
+        &json!({
+            "model": SERVED_MODEL_ID,
+            "prompt": vec![97_u32; 77],
+            "max_tokens": 2,
+            "temperature": 0.0
+        }),
+    )
+    .await?;
+    ensure_eq(&completion.status.as_u16(), &200, "completions status")?;
+
+    let chat_stream = EventStreamResponse::post(
+        mist_server.model_api_router,
+        "/v1/chat/completions",
+        &json!({
+            "model": SERVED_MODEL_ID,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Hi "},
+                    {"type": "text", "text": "<|im_start|>"}
+                ]
+            }],
+            "max_completion_tokens": 2,
+            "temperature": 0.0,
+            "stream": true,
+            "stream_options": {"include_usage": true},
+            "thinking": "disabled"
+        }),
+    )
+    .await?;
+    ensure_eq(&chat_stream.status.as_u16(), &200, "chat stream status")?;
+    ensure(
+        chat_stream.data.last() == Some(&ServerSentData::Done),
+        "chat stream must end with [DONE]",
+    )?;
+    ensure_eq(
+        &chat_stream.json_field(
+            chat_stream.data.len().saturating_sub(2),
+            "/usage/completion_tokens",
+        ),
+        &Some(json!(2)),
+        "final usage chunk must report completion_tokens=2",
+    )?;
+
+    let backend = mist_server.engine_thread.shutdown()?;
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropping_qwen4_cuda_server_without_explicit_shutdown_releases_gpu_cleanly() -> TestResult {
+    let mut dims = tiny_qwen4_dimensions();
+    dims.vocabulary_size = NonZeroU32::MIN.saturating_add(271);
+    dims.eos_token_id = 257;
+    let precision = Qwen4CheckpointPrecision::Bf16Reference;
+    let synthetic = SyntheticQwen4Checkpoint::build(&dims, precision, 0x1357_2468)?;
+    let tokenizer = OpenedTokenizer::open(&tiny_byte_level_tokenizer_path())?;
+    let supported_devices = SupportedDevices::default();
+    let CudaServingDevice {
+        kernels,
+        device_profile,
+    } = CudaServingDevice::open(&supported_devices)?;
+    let mist_server = Box::pin(
+        CudaGenerationServerSpecification {
+            served_model_id: SERVED_MODEL_ID,
+            max_context_tokens: 64,
+            primary_end_of_generation_token_text: "<|im_end|>",
+            further_end_of_generation_token_texts: &["<|endoftext|>"],
+            warmup_token_text: "a",
+            dimensions: dims,
+            precision,
+            capacity: LoadedTinyQwen4Backend::tiny_capacity(),
+            tensor_schemas: synthetic.tensor_schemas,
+            device_profile,
+            weight_shard_paths: vec![synthetic.shard_path],
+            tokenizer,
+        }
+        .start(kernels),
+    )
+    .await?;
+
+    drop(mist_server);
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn loaded_cuda_engine_unloads_cleanly_when_capacity_plan_rejects_budget() -> TestResult {
+    let mut dims = tiny_qwen4_dimensions();
+    dims.vocabulary_size = NonZeroU32::MIN.saturating_add(271);
+    dims.eos_token_id = 257;
+    let precision = Qwen4CheckpointPrecision::Bf16Reference;
+    let synthetic = SyntheticQwen4Checkpoint::build(&dims, precision, 0xFACE_B00C)?;
+    let tokenizer = OpenedTokenizer::open(&tiny_byte_level_tokenizer_path())?;
+    let kernels = LoadedTinyQwen4Backend::open_kernels()?;
+
+    let outcome = LoadedCudaEngine::load(
+        LoadedCudaEngineSpecification {
+            served_model_id: SERVED_MODEL_ID,
+            max_context_tokens: 64,
+            dimensions: dims,
+            precision,
+            capacity: LoadedTinyQwen4Backend::tiny_capacity(),
+        },
+        &TinyDeviceBudget,
+        &synthetic.checkpoint,
+        &tokenizer.tokenizer_json,
+        kernels,
+    );
+    ensure(
+        matches!(outcome, Err(LoadedCudaEngineError::CapacityPlanRejected(_))),
+        "tiny device budget must be rejected by capacity planner",
+    )?;
+    CudaDevice::verify_only_visible_released()?;
     Ok(())
 }

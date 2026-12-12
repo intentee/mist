@@ -1,11 +1,11 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::dependent_launch::DependentLaunch;
 use mist_cuda_activation_quantization_kernels::activation_quantization_launch::ActivationQuantizationLaunch;
 use mist_cuda_activation_quantization_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjectionLaunch;
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_dense_projection_kernels::vocabulary_logit_projection::VocabularyLogitProjection;
+use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_event::CudaEvent;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
@@ -157,7 +157,7 @@ impl ForwardContext<'_> {
                             stream_count: dims.hyper_connection_stream_count,
                             output_rows: ws.hyper_states,
                         }),
-                        DependentLaunch::AtCompletion,
+                        DependentLaunch::for_round_token_count(self.round.token_count),
                     )
                     .map_err(Qwen4CudaBackendError::HyperConnectionKernel)
             })
@@ -498,7 +498,7 @@ impl ForwardContext<'_> {
                                     column_count: dims.linear_attention_value_head_dim,
                                     output_rows: ws.gdn_gated_out,
                                 }),
-                                DependentLaunch::AtCompletion,
+                                DependentLaunch::for_round_token_count(self.round.token_count),
                             )
                             .map_err(Qwen4CudaBackendError::NormalizationKernel)
                     })
@@ -594,7 +594,7 @@ impl ForwardContext<'_> {
                         output_rows,
                     },
                 ),
-                DependentLaunch::AtCompletion,
+                DependentLaunch::for_round_token_count(self.round.token_count),
             )
             .map_err(Qwen4CudaBackendError::HyperConnectionKernel)
     }
@@ -634,7 +634,7 @@ impl ForwardContext<'_> {
                             hidden_size: dims.hidden_size,
                             output_streams: ws.hyper_states,
                         }),
-                        DependentLaunch::AtCompletion,
+                        DependentLaunch::for_round_token_count(self.round.token_count),
                     )
                     .map_err(Qwen4CudaBackendError::HyperConnectionKernel)
             })
@@ -683,7 +683,7 @@ impl ForwardContext<'_> {
                                     column_count: dims.hyper_connection_low_rank,
                                     output_rows: ws.hc_silu,
                                 }),
-                                DependentLaunch::AtCompletion,
+                                DependentLaunch::for_round_token_count(self.round.token_count),
                             )
                             .map_err(Qwen4CudaBackendError::HyperConnectionKernel)
                     })
@@ -711,7 +711,7 @@ impl ForwardContext<'_> {
                                     hidden_size: dims.hidden_size,
                                     mixed_output: output_rows,
                                 }),
-                                DependentLaunch::AtCompletion,
+                                DependentLaunch::for_round_token_count(self.round.token_count),
                             )
                             .map_err(Qwen4CudaBackendError::HyperConnectionKernel)
                     })
@@ -855,14 +855,21 @@ impl ForwardContext<'_> {
             )
             .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
             .and_then(|()| {
-                self.enqueue_linear(
-                    ws.block_input,
-                    shared_expert_gate,
-                    tokens,
-                    dims.hidden_size,
-                    NonZeroU32::MIN,
-                    ws.moe_shared_gate_logits,
-                )
+                self.kernels
+                    .dense_projection()
+                    .enqueue_on_stream(
+                        device,
+                        self.stream,
+                        &DenseProjectionLaunch::RouterLogitRows(LinearRows {
+                            input_rows: ws.block_input,
+                            weight: shared_expert_gate,
+                            row_count: tokens,
+                            input_column_count: dims.hidden_size,
+                            output_column_count: NonZeroU32::MIN,
+                            output_rows: ws.moe_shared_gate_logits,
+                        }),
+                    )
+                    .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
             })
             .and_then(|()| {
                 self.kernels
@@ -880,7 +887,7 @@ impl ForwardContext<'_> {
                             token_expert_routing_weights: ws.moe_routing_weights,
                             shared_expert_gate_scales: ws.moe_shared_gate_weights,
                         }),
-                        DependentLaunch::AtCompletion,
+                        DependentLaunch::for_round_token_count(self.round.token_count),
                     )
                     .map_err(Qwen4CudaBackendError::MoeKernel)
             })
@@ -929,7 +936,7 @@ impl ForwardContext<'_> {
                     hidden_size: dims.hidden_size,
                     gated_value_output: ws.ple_gated_values,
                 }),
-                DependentLaunch::AtCompletion,
+                DependentLaunch::for_round_token_count(self.round.token_count),
             )
             .map_err(Qwen4CudaBackendError::PleKernel)
             .and_then(|()| {
@@ -957,7 +964,7 @@ impl ForwardContext<'_> {
                             total_token_count: tokens,
                             residual_hidden_states: ws.hyper_states,
                         }),
-                        DependentLaunch::AtCompletion,
+                        DependentLaunch::for_round_token_count(self.round.token_count),
                     )
                     .map_err(Qwen4CudaBackendError::PleKernel)
             })
@@ -1002,7 +1009,7 @@ impl ForwardContext<'_> {
                                             output_rows: ws.ple_embeddings,
                                         },
                                     ),
-                                    DependentLaunch::AtCompletion,
+                                    DependentLaunch::for_round_token_count(self.round.token_count),
                                 )
                                 .map_err(Qwen4CudaBackendError::PleKernel)
                         })
@@ -1080,7 +1087,7 @@ impl ForwardContext<'_> {
                     token_count: tokens,
                     prepared_indexer_queries: ws.qsa_index_q,
                 }),
-                DependentLaunch::AtCompletion,
+                DependentLaunch::for_round_token_count(self.round.token_count),
             )
             .map_err(Qwen4CudaBackendError::SparseAttentionKernel)
             .and_then(|()| {
@@ -1112,7 +1119,7 @@ impl ForwardContext<'_> {
                             sequence_count: self.round.sequence_count,
                             total_token_count: tokens,
                         }),
-                        DependentLaunch::AtCompletion,
+                        DependentLaunch::for_round_token_count(self.round.token_count),
                     )
                     .map_err(Qwen4CudaBackendError::SparseAttentionKernel)
             })
@@ -1140,7 +1147,7 @@ impl ForwardContext<'_> {
                                 selected_key_block_indices: ws.qsa_selected_indices,
                             },
                         ),
-                        DependentLaunch::AtCompletion,
+                        DependentLaunch::for_round_token_count(self.round.token_count),
                     )
                     .map_err(Qwen4CudaBackendError::SparseAttentionKernel)
             })
@@ -1227,7 +1234,7 @@ impl ForwardContext<'_> {
                     key_pages: keys,
                     value_pages: values,
                 }),
-                DependentLaunch::AtCompletion,
+                DependentLaunch::for_round_token_count(self.round.token_count),
             )
             .map_err(Qwen4CudaBackendError::SparseAttentionKernel)
     }
@@ -1325,7 +1332,7 @@ impl ForwardContext<'_> {
                     token_count: self.round.token_count,
                     attention_output: ws.qsa_attn_out,
                 }),
-                DependentLaunch::AtCompletion,
+                DependentLaunch::for_round_token_count(self.round.token_count),
             )
             .map_err(Qwen4CudaBackendError::SparseAttentionKernel)
     }
@@ -1364,7 +1371,7 @@ impl ForwardContext<'_> {
                                 output_rows: ws.moe_routed_gate_up,
                             },
                         ),
-                        DependentLaunch::AtCompletion,
+                        DependentLaunch::for_round_token_count(self.round.token_count),
                     )
                     .map_err(Qwen4CudaBackendError::MoeKernel)
                     .and_then(|()| {
@@ -1388,7 +1395,7 @@ impl ForwardContext<'_> {
                                     column_count: dims.routed_expert_intermediate_size,
                                     output_rows: ws.moe_routed_swiglu_bf16,
                                 }),
-                                DependentLaunch::AtCompletion,
+                                DependentLaunch::for_round_token_count(self.round.token_count),
                             )
                             .map_err(Qwen4CudaBackendError::SwigluKernel)
                     })
@@ -1410,7 +1417,7 @@ impl ForwardContext<'_> {
                                         output_rows: ws.moe_routed_down,
                                     },
                                 ),
-                                DependentLaunch::AtCompletion,
+                                DependentLaunch::for_round_token_count(self.round.token_count),
                             )
                             .map_err(Qwen4CudaBackendError::MoeKernel)
                     })
@@ -1455,7 +1462,7 @@ impl ForwardContext<'_> {
                                 quantized_rows: quantized_input,
                             },
                         ),
-                        DependentLaunch::AtCompletion,
+                        DependentLaunch::for_round_token_count(self.round.token_count),
                     )
                     .map_err(Qwen4CudaBackendError::ActivationQuantizationKernel)
                     .and_then(|()| {
@@ -1641,7 +1648,7 @@ impl ForwardContext<'_> {
                         column_count: dims.shared_expert_intermediate_size,
                         output_rows: ws.moe_shared_swiglu,
                     }),
-                    DependentLaunch::AtCompletion,
+                    DependentLaunch::for_round_token_count(self.round.token_count),
                 )
                 .map_err(Qwen4CudaBackendError::SwigluKernel)
         })
@@ -1669,7 +1676,7 @@ impl ForwardContext<'_> {
                         hidden_size: dims.hidden_size,
                         combined_output: ws.block_output,
                     }),
-                    DependentLaunch::AtCompletion,
+                    DependentLaunch::for_round_token_count(self.round.token_count),
                 )
                 .map_err(Qwen4CudaBackendError::MoeKernel)
         })

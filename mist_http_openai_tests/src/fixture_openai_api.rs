@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use mist_backend_reference::reference_backend::ReferenceBackend;
+use mist_backend::backend::Backend;
 use mist_chat_output_splitter::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
@@ -20,14 +20,17 @@ use crate::tiny_served_model_id::tiny_served_model_id;
 /// # Errors
 ///
 /// Returns the [`TinyOpenAiApiRouterError`] of a tokenizer fixture that cannot be read or opened.
-pub fn fixture_openai_api(
-    generation_gateway: Arc<GenerationGateway<ReferenceBackend, LlguidanceTokenConstraintFactory>>,
+pub fn fixture_openai_api<TBackend>(
+    generation_gateway: Arc<GenerationGateway<TBackend, LlguidanceTokenConstraintFactory>>,
     tokenizer_path: &Path,
     end_of_generation_token_ids: BTreeSet<u32>,
 ) -> Result<
-    OpenAiApi<ReferenceBackend, LlguidanceTokenConstraintFactory, QwenChatPromptRenderer>,
+    OpenAiApi<TBackend, LlguidanceTokenConstraintFactory, QwenChatPromptRenderer>,
     TinyOpenAiApiRouterError,
-> {
+>
+where
+    TBackend: Backend<Error: Send + Sync + 'static> + Send + 'static,
+{
     OpenedTokenizer::open(tokenizer_path)
         .map(
             |OpenedTokenizer {

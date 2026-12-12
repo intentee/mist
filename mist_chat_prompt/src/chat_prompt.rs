@@ -4,6 +4,7 @@ use crate::chat_marker::ChatMarker;
 use crate::chat_marker_token_ids::ChatMarkerTokenIds;
 use crate::chat_prompt_error::ChatPromptError;
 use crate::chat_segment::ChatSegment;
+use crate::chat_text_location::ChatTextLocation;
 use crate::fixed_text_token_ids::FixedTextTokenIds;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -30,9 +31,14 @@ impl ChatPrompt {
                 ChatSegment::Marker(marker) => marker_token_ids
                     .token_id_of(*marker)
                     .map(|token_id| vec![token_id]),
-                ChatSegment::Text(text) => tokenizer
-                    .encode(text)
-                    .map_err(ChatPromptError::TextNotTokenizable),
+                ChatSegment::Text { text, location } => {
+                    tokenizer
+                        .encode(text)
+                        .map_err(|source| ChatPromptError::TextNotTokenizable {
+                            location: *location,
+                            source,
+                        })
+                }
             })
             .collect::<Result<Vec<Vec<u32>>, ChatPromptError>>()
             .map(|token_ids| token_ids.concat())
@@ -40,17 +46,51 @@ impl ChatPrompt {
 
     pub fn push_fixed_text(&mut self, fixed_text: &'static str) {
         match self.segments.pop() {
-            Some(ChatSegment::Text(mut previous)) => {
-                previous.push_str(fixed_text);
-                self.segments.push(ChatSegment::Text(previous));
+            Some(ChatSegment::Text { mut text, location }) => {
+                text.push_str(fixed_text);
+                self.segments.push(ChatSegment::Text { text, location });
             }
             Some(ChatSegment::FixedText(previous)) => {
-                self.segments
-                    .push(ChatSegment::Text([previous, fixed_text].concat()));
+                self.segments.push(ChatSegment::Text {
+                    text: [previous, fixed_text].concat(),
+                    location: ChatTextLocation::Unattributed,
+                });
             }
             marker_or_nothing => {
                 self.segments.extend(marker_or_nothing);
                 self.segments.push(ChatSegment::FixedText(fixed_text));
+            }
+        }
+    }
+
+    pub fn push_located_text(&mut self, text: &str, location: ChatTextLocation) {
+        match self.segments.pop() {
+            Some(ChatSegment::Text {
+                text: mut previous,
+                location: previous_location,
+            }) => {
+                previous.push_str(text);
+                let combined_location = match previous_location {
+                    ChatTextLocation::Unattributed => location,
+                    attributed => attributed,
+                };
+                self.segments.push(ChatSegment::Text {
+                    text: previous,
+                    location: combined_location,
+                });
+            }
+            Some(ChatSegment::FixedText(previous)) => {
+                self.segments.push(ChatSegment::Text {
+                    text: [previous, text].concat(),
+                    location,
+                });
+            }
+            marker_or_nothing => {
+                self.segments.extend(marker_or_nothing);
+                self.segments.push(ChatSegment::Text {
+                    text: text.to_owned(),
+                    location,
+                });
             }
         }
     }
@@ -60,20 +100,7 @@ impl ChatPrompt {
     }
 
     pub fn push_text(&mut self, text: &str) {
-        match self.segments.pop() {
-            Some(ChatSegment::Text(mut previous)) => {
-                previous.push_str(text);
-                self.segments.push(ChatSegment::Text(previous));
-            }
-            Some(ChatSegment::FixedText(previous)) => {
-                self.segments
-                    .push(ChatSegment::Text([previous, text].concat()));
-            }
-            marker_or_nothing => {
-                self.segments.extend(marker_or_nothing);
-                self.segments.push(ChatSegment::Text(text.to_owned()));
-            }
-        }
+        self.push_located_text(text, ChatTextLocation::Unattributed);
     }
 }
 
@@ -85,8 +112,10 @@ mod tests {
 
     use super::ChatPrompt;
     use crate::chat_marker::ChatMarker;
+    use crate::chat_marker_lookup::ChatMarkerLookup;
     use crate::chat_marker_token_ids::ChatMarkerTokenIds;
     use crate::chat_prompt_error::ChatPromptError;
+    use crate::chat_text_location::ChatTextLocation;
     use crate::fixed_text_token_ids::FixedTextTokenIds;
 
     #[test]
@@ -96,7 +125,37 @@ mod tests {
             .model_tokenizer;
         let mut prompt = ChatPrompt::default();
 
-        prompt.push_marker(ChatMarker::ToolResponseStart);
+        prompt.push_marker(ChatMarker::ToolCallStart);
+
+        let marker_token_ids = ChatMarkerTokenIds {
+            tool_call_start: ChatMarkerLookup::NotInVocabulary,
+            ..ChatMarkerTokenIds::new(&mut MemoizingTokenizer::new(&tokenizer))
+        };
+
+        assert!(matches!(
+            prompt.encode(
+                &tokenizer,
+                &marker_token_ids,
+                &FixedTextTokenIds::new(&[], &mut MemoizingTokenizer::new(&tokenizer))
+            ),
+            Err(ChatPromptError::MarkerNotInVocabulary {
+                marker: ChatMarker::ToolCallStart
+            })
+        ));
+    }
+
+    #[test]
+    fn text_merging_preserves_attributed_location_on_tokenization_error() {
+        let tokenizer = OpenedTokenizer::open(&tiny_tokenizer_path())
+            .unwrap()
+            .model_tokenizer;
+        let mut prompt = ChatPrompt::default();
+
+        prompt.push_fixed_text("a");
+        prompt.push_fixed_text("b");
+        prompt.push_text("c");
+        prompt.push_located_text("<", ChatTextLocation::MessageContent { message_index: 2 });
+        prompt.push_located_text("d", ChatTextLocation::MessageContent { message_index: 3 });
 
         assert!(matches!(
             prompt.encode(
@@ -104,8 +163,9 @@ mod tests {
                 &ChatMarkerTokenIds::new(&mut MemoizingTokenizer::new(&tokenizer)),
                 &FixedTextTokenIds::new(&[], &mut MemoizingTokenizer::new(&tokenizer))
             ),
-            Err(ChatPromptError::MarkerNotInVocabulary {
-                marker: ChatMarker::ToolResponseStart
+            Err(ChatPromptError::TextNotTokenizable {
+                location: ChatTextLocation::MessageContent { message_index: 2 },
+                ..
             })
         ));
     }

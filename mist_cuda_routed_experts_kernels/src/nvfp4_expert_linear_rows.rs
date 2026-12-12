@@ -1,11 +1,9 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -39,42 +37,15 @@ const fn nvfp4_expert_tile_fixed_launch_shape(output_column_count: NonZeroU32) -
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Nvfp4ExpertLinearRows<TCount = NonZeroU32> {
-    pub input_rows: Nvfp4ExpertInputRows<TCount>,
+pub struct Nvfp4ExpertLinearRows {
+    pub input_rows: Nvfp4ExpertInputRows,
     pub weights: Nvfp4ExpertWeights,
     pub routing: ExpertRouting,
     pub expert_tiles: ExpertTiles,
-    pub assignment_count: TCount,
+    pub assignment_count: NonZeroU32,
     pub input_row_bytes: Nvfp4RowBytes,
     pub output_column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
-}
-
-impl<TCount: CountExpression> Nvfp4ExpertLinearRows<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> Nvfp4ExpertLinearRows {
-        let Self {
-            input_rows,
-            weights,
-            routing,
-            expert_tiles,
-            assignment_count,
-            input_row_bytes,
-            output_column_count,
-            output_rows,
-        } = self;
-
-        Nvfp4ExpertLinearRows {
-            input_rows: input_rows.resolve(counts),
-            weights,
-            routing,
-            expert_tiles,
-            assignment_count: assignment_count.resolve(counts),
-            input_row_bytes,
-            output_column_count,
-            output_rows,
-        }
-    }
 }
 
 impl Nvfp4ExpertLinearRows {
@@ -299,17 +270,5 @@ impl Nvfp4ExpertLinearRows {
             self.weights.packed_rows,
             self.weights.block_scale_rows,
         ]
-    }
-}
-
-impl<TCount> WithoutBuffers for Nvfp4ExpertLinearRows<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            input_rows: self.input_rows.without_buffers(),
-            weights: self.weights.without_buffers(),
-            expert_tiles: self.expert_tiles.without_buffers(),
-            output_rows: self.output_rows.without_buffers(),
-            ..self
-        }
     }
 }

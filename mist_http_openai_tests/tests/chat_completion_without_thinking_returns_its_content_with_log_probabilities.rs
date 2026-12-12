@@ -1,24 +1,24 @@
 use serde_json::json;
 
-use mist_http_openai_tests::tiny_long_context_openai_api_router::tiny_long_context_openai_api_router;
+use mist_http_openai_tests::scripted_byte_level_openai_api_router::scripted_byte_level_openai_api_router;
 use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::json_response::JsonResponse;
 
 #[tokio::test]
 async fn chat_completion_without_thinking_returns_its_content_with_log_probabilities() {
     let response = JsonResponse::post(
-        tiny_long_context_openai_api_router().await.unwrap().router,
+        scripted_byte_level_openai_api_router(vec![u32::from(b'}'), u32::from(b'd'), 257])
+            .await
+            .unwrap()
+            .router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 1.0,
-            "top_p": 1.0,
-            "top_k": 32,
-            "seed": 30,
+            "temperature": 0.0,
             "logprobs": true,
-            "top_logprobs": 32,
+            "top_logprobs": 272,
             "thinking": "disabled"
         }),
     )
@@ -56,7 +56,7 @@ async fn chat_completion_without_thinking_returns_its_content_with_log_probabili
             Some(json!([125])),
             Some(json!("d")),
             None,
-            Some(json!(1)),
+            Some(json!(7)),
         ]
     );
 }

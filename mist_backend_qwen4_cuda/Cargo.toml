@@ -16,7 +16,7 @@ cuda = [
   "dep:mist_allowed_token_id_set",
   "dep:mist_argmax_slice_reduction",
   "dep:mist_backend",
-  "dep:mist_batch_dimension_expressions",
+  "dep:mist_cuda_dependent_launch",
   "dep:mist_cuda_activation_quantization_kernels",
   "dep:mist_cuda_dense_projection_kernels",
   "dep:mist_cuda_device_region",
@@ -67,7 +67,7 @@ cuda = [
 mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_argmax_slice_reduction = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
-mist_batch_dimension_expressions = { workspace = true, optional = true }
+mist_cuda_dependent_launch = { workspace = true, optional = true }
 mist_cuda_activation_quantization_kernels = { workspace = true, optional = true }
 mist_cuda_dense_projection_kernels = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }

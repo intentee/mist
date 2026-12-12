@@ -7,10 +7,8 @@ use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_e
 use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DenseProjectionKernelsError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
-use mist_cuda_launch_list::launch_list_error::LaunchListError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
-use mist_cuda_paged_attention_kernels::paged_attention_kernels_error::PagedAttentionKernelsError;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
@@ -71,16 +69,12 @@ pub enum KernelFamiliesTestsError {
     DeviceMemoryNotRead(#[source] CudaDriverError),
     #[error("device memory of a kernel case cannot be written")]
     DeviceMemoryNotWritten(#[source] CudaDriverError),
-    #[error("the launch list of a kernel case cannot be run")]
-    LaunchListNotRun(#[source] LaunchListError),
     #[error("a routed-experts launch of a kernel case cannot be run")]
     RoutedExpertsKernelNotRun(#[source] RoutedExpertsKernelsError),
     #[error("a dense projection launch of a kernel case cannot be run")]
     DenseProjectionKernelNotRun(#[source] DenseProjectionKernelsError),
     #[error("a gated delta rule launch of a kernel case cannot be run")]
     GatedDeltaRuleKernelNotRun(#[source] GatedDeltaRuleKernelsError),
-    #[error("a paged attention launch of a kernel case cannot be run")]
-    PagedAttentionKernelNotRun(#[source] PagedAttentionKernelsError),
     #[error("a logit argmax of a kernel case cannot be run")]
     LogitArgmaxKernelNotRun(#[source] LogitArgmaxKernelsError),
     #[error("a SwiGLU of a kernel case cannot be run")]

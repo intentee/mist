@@ -130,6 +130,18 @@ mod tests {
     }
 
     #[test]
+    fn row_byte_count_matches_one_encoded_row() {
+        assert_eq!(
+            HighestVocabularyLogitRow::row_byte_count(),
+            row_bytes(&[]).len()
+        );
+        assert_eq!(
+            HighestVocabularyLogitRow::slice_count().get() as usize,
+            HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT_USIZE
+        );
+    }
+
+    #[test]
     fn rows_decode_to_the_outcome_of_their_slices() {
         assert_eq!(
             HighestVocabularyLogitRow::decoded_rows(

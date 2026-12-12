@@ -1,7 +1,5 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -13,42 +11,15 @@ use crate::rms_norm_vector_layout::RmsNormVectorLayout;
 use crate::rms_norm_vector_operand::RmsNormVectorOperand;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct AddRmsNormRows<TCount = NonZeroU32> {
+pub struct AddRmsNormRows {
     pub residual_rows: CudaDeviceRegion,
     pub branch_rows: CudaDeviceRegion,
     pub sum_rows: CudaDeviceRegion,
     pub scale: CudaDeviceRegion,
     pub epsilon: f64,
-    pub token_count: TCount,
+    pub token_count: NonZeroU32,
     pub column_count: NonZeroU32,
     pub normalized_rows: CudaDeviceRegion,
-}
-
-impl<TCount: CountExpression> AddRmsNormRows<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> AddRmsNormRows {
-        let Self {
-            residual_rows,
-            branch_rows,
-            sum_rows,
-            scale,
-            epsilon,
-            token_count,
-            column_count,
-            normalized_rows,
-        } = self;
-
-        AddRmsNormRows {
-            residual_rows,
-            branch_rows,
-            sum_rows,
-            scale,
-            epsilon,
-            token_count: token_count.resolve(counts),
-            column_count,
-            normalized_rows,
-        }
-    }
 }
 
 impl AddRmsNormRows {
@@ -134,18 +105,5 @@ impl AddRmsNormRows {
             .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
             .map_err(NormalizationKernelsError::BufferArgumentRejected)
         })
-    }
-}
-
-impl<TCount> WithoutBuffers for AddRmsNormRows<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            residual_rows: self.residual_rows.without_buffers(),
-            branch_rows: self.branch_rows.without_buffers(),
-            sum_rows: self.sum_rows.without_buffers(),
-            scale: self.scale.without_buffers(),
-            normalized_rows: self.normalized_rows.without_buffers(),
-            ..self
-        }
     }
 }

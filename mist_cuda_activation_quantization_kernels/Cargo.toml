@@ -12,7 +12,7 @@ doctest = false
 
 [features]
 cuda = [
-  "dep:mist_batch_dimension_expressions",
+  "dep:mist_cuda_dependent_launch",
   "dep:mist_cuda_cubin_kernel_launcher",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
@@ -21,14 +21,14 @@ cuda = [
   "dep:mist_nvfp4_activation_quantization",
   "dep:mist_nvfp4_row_bytes",
   "dep:thiserror",
-  "mist_batch_dimension_expressions/cuda",
+  "mist_cuda_dependent_launch/cuda",
   "mist_cuda_cubin_kernel_launcher/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_quantized_activation_row_formats/cuda",
 ]
 
 [dependencies]
-mist_batch_dimension_expressions = { workspace = true, optional = true }
+mist_cuda_dependent_launch = { workspace = true, optional = true }
 mist_cuda_cubin_kernel_launcher = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }

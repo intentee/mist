@@ -1,24 +1,20 @@
 use thiserror::Error;
 
-use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_qwen4_cuda::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+use mist_host_memory_probe::host_memory_probe_error::HostMemoryProbeError;
+use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 
 #[derive(Debug, Error)]
 pub enum LoadedCudaEngineError {
-    #[error("the CUDA backend's capacity cannot be planned in its reserved device memory")]
-    BackendCapacityNotPlanned(#[source] CudaBackendError),
-    #[error("the CUDA backend cannot reserve its device memory")]
-    BackendMemoryNotReserved(#[source] CudaBackendError),
-    #[error("the CUDA backend cannot load the model")]
-    BackendNotLoadable(#[source] CudaBackendError),
-    #[error("the KV cache capacity cannot be derived from the capacity plan")]
-    CacheCapacityNotDerived(#[source] CudaBackendError),
-    #[error("the model's embedding row count {row_count} does not fit usize")]
-    EmbeddingRowCountExceedsUsize { row_count: u32 },
-    #[error(
-        "the step capacity of the CUDA backend cannot be derived from the model's declared context"
-    )]
-    StepCapacityNotDerived(#[source] CudaBackendError),
+    #[error("the Qwen4 CUDA backend cannot load the model")]
+    BackendNotLoadable(#[source] Qwen4CudaBackendError),
+    #[error("the serving capacity plan cannot fit within the device and host memory budgets")]
+    CapacityPlanRejected(#[source] CapacityPlanError),
+    #[error("the model's vocabulary size {vocabulary_size} does not fit usize")]
+    VocabularySizeExceedsUsize { vocabulary_size: u32 },
+    #[error("host RAM cannot be probed from /proc/meminfo")]
+    HostMemoryProbeFailed(#[source] HostMemoryProbeError),
     #[error("the tokenizer does not give a token byte table for the model's logits")]
-    TokenByteTableNotReadable(#[source] TokenByteTableError),
+    TokenByteTableNotBuildable(#[source] TokenByteTableError),
 }

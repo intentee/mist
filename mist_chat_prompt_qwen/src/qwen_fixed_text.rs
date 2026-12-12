@@ -1,21 +1,21 @@
-/// Constant texts of Qwen's chat template.
+/// Constant texts of Qwen4's official `chat_template.jinja`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QwenFixedText {
     AssistantRoleAndLineEnd,
     FunctionClosingTagLine,
     LineEnd,
     LineEndAndParameterClosingTagLine,
-    LowReasoningInstructions,
     ParagraphBreak,
-    SystemRole,
+    SystemEffortHighHeader,
+    SystemEffortLowHeader,
+    SystemEffortOffHeader,
+    SystemEffortXhighHeader,
     SystemRoleAndLineEnd,
     ToolCallExample,
-    ToolCallReminderClosing,
-    ToolCallReminderOpening,
+    ToolRoleAndLineEnd,
     ToolsEndAndCallFormat,
     ToolsHeading,
-    UserRole,
-    XhighReasoningInstructions,
+    UserRoleAndLineEnd,
 }
 
 impl QwenFixedText {
@@ -27,30 +27,22 @@ impl QwenFixedText {
             Self::LineEnd => "\n",
             Self::LineEndAndParameterClosingTagLine => "\n</parameter>\n",
             Self::ParagraphBreak => "\n\n",
-            Self::LowReasoningInstructions => {
-                "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
-            }
-            Self::XhighReasoningInstructions => {
-                "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
-            }
-            Self::SystemRole => "system",
+            Self::SystemEffortHighHeader => "system\nReasoning effort is set to high.",
+            Self::SystemEffortLowHeader => "system\nReasoning effort is set to low.",
+            Self::SystemEffortOffHeader => "system\nReasoning effort is set to off.",
+            Self::SystemEffortXhighHeader => "system\nReasoning effort is set to xhigh.",
             Self::SystemRoleAndLineEnd => "system\n",
             Self::ToolCallExample => {
-                "\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n"
+                "\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n"
             }
-            Self::ToolCallReminderClosing => {
-                " XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>"
-            }
-            Self::ToolCallReminderOpening => {
-                "\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within "
-            }
+            Self::ToolRoleAndLineEnd => "tool\n",
             Self::ToolsEndAndCallFormat => {
-                "\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n"
+                "</tools>\n\nIf you choose to call a function, use exactly this format:\n"
             }
             Self::ToolsHeading => {
-                "# Tools\n\nYou have access to the following functions:\n\n<tools>"
+                "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n"
             }
-            Self::UserRole => "user",
+            Self::UserRoleAndLineEnd => "user\n",
         }
     }
 }

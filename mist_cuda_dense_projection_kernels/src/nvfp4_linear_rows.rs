@@ -1,10 +1,8 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
@@ -31,42 +29,15 @@ use crate::tensor_map_global_rows::TensorMapGlobalRows;
 use crate::tensor_map_layout::TensorMapLayout;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
+pub struct Nvfp4LinearRows {
     pub input_rows: Nvfp4ActivationRowsAndBlockScales,
     pub weight: Nvfp4Weight,
     pub accumulator_scales: CudaDeviceRegion,
     pub output_columns_per_accumulator_scale: NonZeroU32,
-    pub row_count: TCount,
+    pub row_count: NonZeroU32,
     pub input_row_bytes: Nvfp4RowBytes,
     pub output_column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
-}
-
-impl<TCount: CountExpression> Nvfp4LinearRows<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> Nvfp4LinearRows {
-        let Self {
-            input_rows,
-            weight,
-            accumulator_scales,
-            output_columns_per_accumulator_scale,
-            row_count,
-            input_row_bytes,
-            output_column_count,
-            output_rows,
-        } = self;
-
-        Nvfp4LinearRows {
-            input_rows,
-            weight,
-            accumulator_scales,
-            output_columns_per_accumulator_scale,
-            row_count: row_count.resolve(counts),
-            input_row_bytes,
-            output_column_count,
-            output_rows,
-        }
-    }
 }
 
 impl Nvfp4LinearRows {
@@ -314,17 +285,5 @@ impl Nvfp4LinearRows {
                 .block_scale_byte_count()
                 .get()
                 .is_multiple_of(TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES.get())
-    }
-}
-
-impl<TCount> WithoutBuffers for Nvfp4LinearRows<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            input_rows: self.input_rows.without_buffers(),
-            weight: self.weight.without_buffers(),
-            accumulator_scales: self.accumulator_scales.without_buffers(),
-            output_rows: self.output_rows.without_buffers(),
-            ..self
-        }
     }
 }

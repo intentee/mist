@@ -11,5 +11,5 @@ pub enum QwenChatPromptRendererError {
     #[error(
         "the tool response at position {index} starts a run of tool responses that does not directly follow an assistant message"
     )]
-    ToolResponseNotDirectlyAfterAssistant { index: usize },
+    ToolResponseRunNotAfterAssistant { index: usize },
 }

@@ -11,10 +11,13 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_allowed_token_id_set = { workspace = true }
+mist_backend = { workspace = true }
 mist_backend_reference = { workspace = true }
 mist_chat_output_splitter = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen = { workspace = true }
+mist_continuous_batching_engine = { workspace = true }
 mist_engine_thread = { workspace = true }
 mist_engine_thread_tests = { workspace = true }
 mist_generation_over_engine_client = { workspace = true }
@@ -23,6 +26,7 @@ mist_http_openai = { workspace = true }
 mist_http_test_client = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
+mist_token_sampler = { workspace = true }
 mist_tokenizer = { workspace = true }
 mist_tokenizer_fixtures = { workspace = true }
 thiserror = { workspace = true }

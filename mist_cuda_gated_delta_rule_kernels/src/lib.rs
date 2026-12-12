@@ -13,10 +13,6 @@ pub mod delta_rule_decay_parameters;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_head_normalization;
 #[cfg(feature = "cuda")]
-pub mod delta_rule_input_geometry;
-#[cfg(feature = "cuda")]
-pub mod delta_rule_input_planned_launches;
-#[cfg(feature = "cuda")]
 pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_token_gate_inputs;

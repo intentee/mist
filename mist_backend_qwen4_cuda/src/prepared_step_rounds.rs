@@ -129,12 +129,12 @@ fn validate_and_prepare_slot(
                     .and_then(|(total_tokens, last_pos)| {
                         let required_pages = last_pos.div_ceil(capacity.tokens_per_kv_page.get());
                         ((required_pages as usize) <= slot_kv_pages.len())
-                            .then_some(total_tokens)
+                            .then_some((total_tokens, last_pos))
                             .ok_or(Qwen4CudaBackendError::InvalidStep {
                                 reason: "assigned KV pages do not cover all token positions",
                             })
                     })
-                    .and_then(|total_tokens| {
+                    .and_then(|(total_tokens, last_position)| {
                         let prep_res = match recurrent_state_source {
                             RecurrentStateSource::Zeroed => {
                                 *prev_two_tokens = [eos_token_id, eos_token_id];
@@ -168,6 +168,7 @@ fn validate_and_prepare_slot(
                         };
                         prep_res.map(|preparation| ValidatedSequenceSlot {
                             total_tokens,
+                            last_position,
                             preparation,
                         })
                     })
@@ -177,7 +178,8 @@ fn validate_and_prepare_slot(
 
 fn collect_snapshot_cuts(
     saves: &[RecurrentStateSnapshotSave],
-    total_tokens: u32,
+    first_new_token_position: u32,
+    last_position: u32,
     capacity: &Qwen4BackendCapacity,
     cut_points: &mut BTreeSet<u32>,
 ) -> Result<Vec<CutSnapshotSave>, Qwen4CudaBackendError> {
@@ -188,8 +190,8 @@ fn collect_snapshot_cuts(
                  token_count,
                  snapshot_kv_pages,
              }| {
-                (*token_count > 0 && *token_count <= total_tokens)
-                    .then_some(*token_count)
+                (*token_count > first_new_token_position && *token_count <= last_position)
+                    .then(|| token_count.saturating_sub(first_new_token_position))
                     .ok_or(Qwen4CudaBackendError::InvalidStep {
                         reason: "snapshot save token_count out of sequence bounds",
                     })
@@ -246,12 +248,14 @@ fn split_sequence(
     .and_then(
         |ValidatedSequenceSlot {
              total_tokens,
+             last_position,
              preparation,
          }| {
             let mut cut_points = BTreeSet::from([total_tokens]);
             collect_snapshot_cuts(
                 &sequence.recurrent_state_snapshot_saves,
-                total_tokens,
+                sequence.first_new_token_position,
+                last_position,
                 capacity,
                 &mut cut_points,
             )
@@ -528,6 +532,7 @@ struct ResolvedSnapshotSlot {
 
 struct ValidatedSequenceSlot {
     total_tokens: u32,
+    last_position: u32,
     preparation: Option<SlotPreparation>,
 }
 

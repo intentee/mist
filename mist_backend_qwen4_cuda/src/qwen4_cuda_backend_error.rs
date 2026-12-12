@@ -32,7 +32,7 @@ pub enum Qwen4CudaBackendError {
     CheckpointTensorUnreadable {
         name: String,
         #[source]
-        source: SafetensorsCheckpointError,
+        source: Box<SafetensorsCheckpointError>,
     },
     #[error("CUDA device region carving failed")]
     CudaDeviceRegion(#[source] CudaDeviceRegionError),

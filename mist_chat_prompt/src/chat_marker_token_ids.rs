@@ -12,8 +12,6 @@ pub struct ChatMarkerTokenIds {
     pub think_end: ChatMarkerLookup,
     pub tool_call_start: ChatMarkerLookup,
     pub tool_call_end: ChatMarkerLookup,
-    pub tool_response_start: ChatMarkerLookup,
-    pub tool_response_end: ChatMarkerLookup,
 }
 
 impl ChatMarkerTokenIds {
@@ -26,11 +24,6 @@ impl ChatMarkerTokenIds {
             think_end: ChatMarkerLookup::of_marker(ChatMarker::ThinkEnd, tokenizer),
             tool_call_start: ChatMarkerLookup::of_marker(ChatMarker::ToolCallStart, tokenizer),
             tool_call_end: ChatMarkerLookup::of_marker(ChatMarker::ToolCallEnd, tokenizer),
-            tool_response_start: ChatMarkerLookup::of_marker(
-                ChatMarker::ToolResponseStart,
-                tokenizer,
-            ),
-            tool_response_end: ChatMarkerLookup::of_marker(ChatMarker::ToolResponseEnd, tokenizer),
         }
     }
 
@@ -54,8 +47,6 @@ impl ChatMarkerTokenIds {
             ChatMarker::ThinkEnd => self.think_end,
             ChatMarker::ToolCallStart => self.tool_call_start,
             ChatMarker::ToolCallEnd => self.tool_call_end,
-            ChatMarker::ToolResponseStart => self.tool_response_start,
-            ChatMarker::ToolResponseEnd => self.tool_response_end,
         }
     }
 }

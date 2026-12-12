@@ -7,7 +7,6 @@ use mist_cuda_embedding_lookup_kernels::constants::EMBEDDING_LOOKUP_KERNEL_CLANG
 use mist_cuda_gated_delta_rule_kernels::constants::GATED_DELTA_RULE_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_logit_argmax_kernels::constants::LOGIT_ARGMAX_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_normalization_kernels::constants::NORMALIZATION_KERNEL_CLANG_COMPILATION_DATABASE;
-use mist_cuda_paged_attention_kernels::constants::PAGED_ATTENTION_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_qwen4_hyper_connection_kernels::constants::QWEN4_HYPER_CONNECTION_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_qwen4_moe_kernels::constants::QWEN4_MOE_KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_qwen4_ple_kernels::constants::QWEN4_PLE_KERNEL_CLANG_COMPILATION_DATABASE;
@@ -19,7 +18,6 @@ fn main() -> Result<(), serde_json::Error> {
     [
         DENSE_PROJECTION_KERNEL_CLANG_COMPILATION_DATABASE,
         GATED_DELTA_RULE_KERNEL_CLANG_COMPILATION_DATABASE,
-        PAGED_ATTENTION_KERNEL_CLANG_COMPILATION_DATABASE,
         QWEN4_HYPER_CONNECTION_KERNEL_CLANG_COMPILATION_DATABASE,
         QWEN4_MOE_KERNEL_CLANG_COMPILATION_DATABASE,
         QWEN4_PLE_KERNEL_CLANG_COMPILATION_DATABASE,

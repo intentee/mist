@@ -290,7 +290,7 @@ impl Nvfp4ExpertProjectionCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &KernelFamilies,
         grouped: &GroupedExpertAssignments,
-        input_rows: Nvfp4ExpertInputRows<NonZeroU32>,
+        input_rows: Nvfp4ExpertInputRows,
         expert_input_global_scales: &[Nvfp4InputGlobalScale],
         emulated_input_rows: &HostNvfp4QuantizedRows,
     ) -> Result<KernelAndEmulatedOutputs, KernelFamiliesTestsError> {

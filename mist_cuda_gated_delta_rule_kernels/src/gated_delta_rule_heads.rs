@@ -1,11 +1,7 @@
-use std::num::NonZeroU32;
-
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::MAX_GRID_BLOCK_COUNT_Y;
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -28,36 +24,13 @@ use crate::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use crate::slotted_sequences::SlottedSequences;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
-    pub token_inputs: DeltaRuleTokenInputs<TCount>,
+pub struct GatedDeltaRuleHeads {
+    pub token_inputs: DeltaRuleTokenInputs,
     pub chunk_coefficients: DeltaRuleChunkCoefficients,
-    pub sequences: SlottedSequences<TCount>,
+    pub sequences: SlottedSequences,
     pub states: DeltaRuleStates,
     pub mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
     pub outputs: CudaDeviceRegion,
-}
-
-impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> GatedDeltaRuleHeads {
-        let Self {
-            token_inputs,
-            chunk_coefficients,
-            sequences,
-            states,
-            mid_segment_snapshot_saves,
-            outputs,
-        } = self;
-
-        GatedDeltaRuleHeads {
-            token_inputs: token_inputs.resolve(counts),
-            chunk_coefficients,
-            sequences: sequences.resolve(counts),
-            states,
-            mid_segment_snapshot_saves,
-            outputs,
-        }
-    }
 }
 
 impl GatedDeltaRuleHeads {
@@ -405,18 +378,5 @@ impl GatedDeltaRuleHeads {
                         },
                     )
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for GatedDeltaRuleHeads<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            token_inputs: self.token_inputs.without_buffers(),
-            chunk_coefficients: self.chunk_coefficients.without_buffers(),
-            sequences: self.sequences.without_buffers(),
-            states: self.states.without_buffers(),
-            mid_segment_snapshot_saves: self.mid_segment_snapshot_saves.without_buffers(),
-            outputs: self.outputs.without_buffers(),
-        }
     }
 }

@@ -1,12 +1,10 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::THREADS_PER_WARP;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::constants::CONVOLUTION_CHANNEL_BLOCK_THREADS;
@@ -37,24 +35,9 @@ const fn convolution_channel_blocks_fixed_launch_shape(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ConvolveChannelsAndDeriveTokenGates<TCount = NonZeroU32> {
-    pub convolution: CausalConvolveChannels<TCount>,
-    pub token_gates: DeriveDeltaRuleTokenGates<TCount>,
-}
-
-impl<TCount: CountExpression> ConvolveChannelsAndDeriveTokenGates<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> ConvolveChannelsAndDeriveTokenGates {
-        let Self {
-            convolution,
-            token_gates,
-        } = self;
-
-        ConvolveChannelsAndDeriveTokenGates {
-            convolution: convolution.resolve(counts),
-            token_gates: token_gates.resolve(counts),
-        }
-    }
+pub struct ConvolveChannelsAndDeriveTokenGates {
+    pub convolution: CausalConvolveChannels,
+    pub token_gates: DeriveDeltaRuleTokenGates,
 }
 
 impl ConvolveChannelsAndDeriveTokenGates {
@@ -100,14 +83,5 @@ impl ConvolveChannelsAndDeriveTokenGates {
                 .div_ceil(threads_per_block)
                 .div_ceil(block_count_y),
         )
-    }
-}
-
-impl<TCount> WithoutBuffers for ConvolveChannelsAndDeriveTokenGates<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            convolution: self.convolution.without_buffers(),
-            token_gates: self.token_gates.without_buffers(),
-        }
     }
 }

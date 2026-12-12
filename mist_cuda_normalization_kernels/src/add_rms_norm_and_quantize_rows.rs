@@ -1,7 +1,3 @@
-use std::num::NonZeroU32;
-
-use mist_batch_dimension_expressions::count_expression::CountExpression;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 use mist_cuda_kernel_buffer_argument_checks::constants::BF16_ELEMENTS_PER_VECTOR_ACCESS;
@@ -16,21 +12,9 @@ use crate::normalization_kernels_error::NormalizationKernelsError;
 use crate::normalized_rows_quantization::NormalizedRowsQuantization;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct AddRmsNormAndQuantizeRows<TCount = NonZeroU32> {
-    pub norm: AddRmsNormRows<TCount>,
+pub struct AddRmsNormAndQuantizeRows {
+    pub norm: AddRmsNormRows,
     pub quantization: NormalizedRowsQuantization,
-}
-
-impl<TCount: CountExpression> AddRmsNormAndQuantizeRows<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> AddRmsNormAndQuantizeRows {
-        let Self { norm, quantization } = self;
-
-        AddRmsNormAndQuantizeRows {
-            norm: norm.resolve(counts),
-            quantization,
-        }
-    }
 }
 
 impl AddRmsNormAndQuantizeRows {
@@ -135,14 +119,5 @@ impl AddRmsNormAndQuantizeRows {
                         })
                 }
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for AddRmsNormAndQuantizeRows<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            norm: self.norm.without_buffers(),
-            quantization: self.quantization.without_buffers(),
-        }
     }
 }

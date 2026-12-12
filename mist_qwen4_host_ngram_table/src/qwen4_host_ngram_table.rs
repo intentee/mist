@@ -261,7 +261,7 @@ impl Qwen4HostNgramTable {
                 checkpoint.tensor(name).map_err(|source| {
                     Qwen4HostNgramTableError::CheckpointTensorUnreadable {
                         name: name.clone(),
-                        source,
+                        source: Box::new(source),
                     }
                 })
             })
@@ -335,13 +335,13 @@ impl Qwen4HostNgramTable {
             .map_err(
                 |source| Qwen4HostNgramTableError::CheckpointTensorUnreadable {
                     name: weight_scale_tensor_name.to_owned(),
-                    source,
+                    source: Box::new(source),
                 },
             )?;
         let raw_bytes = tensor.read_bytes().map_err(|source| {
             Qwen4HostNgramTableError::CheckpointTensorUnreadable {
                 name: weight_scale_tensor_name.to_owned(),
-                source,
+                source: Box::new(source),
             }
         })?;
         let scalar_bytes: [u8; 4] =
@@ -372,7 +372,7 @@ impl Qwen4HostNgramTable {
             tensor.read_exact_into(shard_slice).map_err(|source| {
                 Qwen4HostNgramTableError::CheckpointTensorUnreadable {
                     name: tensor.schema_entry.name.clone(),
-                    source,
+                    source: Box::new(source),
                 }
             })?;
 

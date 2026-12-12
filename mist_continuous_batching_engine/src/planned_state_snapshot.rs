@@ -1,4 +1,4 @@
 pub struct PlannedStateSnapshot {
     pub prefix_token_count: usize,
-    pub snapshot_kv_pages: Vec<u32>,
+    pub snapshot_pages: Vec<u32>,
 }

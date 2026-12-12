@@ -1,7 +1,6 @@
 use std::fmt::Debug;
 use std::num::NonZeroU32;
 
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
@@ -74,14 +73,5 @@ impl TokenRowColumns {
                 }
                 .ensure_satisfied()
             })
-    }
-}
-
-impl WithoutBuffers for TokenRowColumns {
-    fn without_buffers(self) -> Self {
-        Self {
-            rows: self.rows.without_buffers(),
-            ..self
-        }
     }
 }

@@ -1,6 +1,5 @@
 use std::ffi::c_uint;
 
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -56,16 +55,5 @@ impl ExpertTiles {
                 required_byte_count: Some(size_of::<u32>()),
             },
         ]
-    }
-}
-
-impl WithoutBuffers for ExpertTiles {
-    fn without_buffers(self) -> Self {
-        Self {
-            experts: self.experts.without_buffers(),
-            first_rows: self.first_rows.without_buffers(),
-            row_counts: self.row_counts.without_buffers(),
-            count: self.count.without_buffers(),
-        }
     }
 }

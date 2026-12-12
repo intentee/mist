@@ -18,6 +18,7 @@ pub const fn tiny_backend_profile() -> BackendProfile {
             bytes_per_kv_page: NonZeroU64::MIN,
             bytes_per_recurrent_state_slot: 0,
             recurrent_state_slot_count: 0,
+            recurrent_state_snapshot_slot_count: 0,
         },
     }
 }

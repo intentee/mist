@@ -34,7 +34,10 @@ cuda = [
   "dep:thiserror",
   "mist_backend_qwen4_cuda/cuda",
   "mist_cuda_driver_api/cuda",
+  "mist_cuda_generation_http_server/cuda",
   "mist_cuda_kernel_families/cuda",
+  "mist_cuda_loaded_engine/cuda",
+  "mist_cuda_opened_device_with_kernels/cuda",
 ]
 
 [dependencies]
@@ -58,7 +61,17 @@ thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 mist_backend = { workspace = true }
+mist_cuda_generation_http_server = { workspace = true }
+mist_cuda_loaded_engine = { workspace = true }
+mist_cuda_opened_device_with_kernels = { workspace = true }
+mist_device_profile = { workspace = true }
+mist_http_test_client = { workspace = true }
+mist_supported_devices = { workspace = true }
 mist_token_sampler = { workspace = true }
+mist_tokenizer = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [[test]]
 name = "qwen4_cuda_backend"

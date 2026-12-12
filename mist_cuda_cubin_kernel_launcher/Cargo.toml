@@ -11,14 +11,12 @@ doctest = false
 
 [features]
 cuda = [
-  "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
   "dep:thiserror",
   "mist_cuda_driver_api/cuda",
 ]
 
 [dependencies]
-mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

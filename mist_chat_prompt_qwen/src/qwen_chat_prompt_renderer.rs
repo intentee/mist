@@ -5,6 +5,7 @@ use mist_chat_prompt::chat_marker::ChatMarker;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt::ChatPrompt;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::chat_text_location::ChatTextLocation;
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
@@ -31,52 +32,32 @@ impl ChatPromptRenderer for QwenChatPromptRenderer {
         tool_declarations: &[ToolDeclaration],
         thinking_mode: ThinkingMode,
     ) -> Result<ChatPrompt, QwenChatPromptRendererError> {
-        let reasoning_effort_instruction = Self::reasoning_effort_instruction(thinking_mode);
-        let mut prompt = ChatPrompt::default();
-        let system_content = match messages.first() {
-            None => return Err(QwenChatPromptRendererError::NoMessages),
-            Some(ChatMessage::System { content }) => Some(content.as_str()),
-            Some(_) => None,
-        };
-
-        if tool_declarations.is_empty() {
-            Self::push_system_message(&mut prompt, reasoning_effort_instruction, system_content);
-        } else {
-            Self::push_tools_system_message(
-                &mut prompt,
-                reasoning_effort_instruction,
-                tool_declarations,
-                system_content,
-            );
+        if messages.is_empty() {
+            return Err(QwenChatPromptRendererError::NoMessages);
+        }
+        if !messages
+            .iter()
+            .any(|message| matches!(message, ChatMessage::User { .. }))
+        {
+            return Err(QwenChatPromptRendererError::NoUserMessage);
         }
 
-        let last_user_message_index = messages
-            .iter()
-            .rposition(|message| matches!(message, ChatMessage::User { .. }))
-            .ok_or(QwenChatPromptRendererError::NoUserMessage)?;
+        let mut prompt = ChatPrompt::default();
+        Self::push_control_system_message(&mut prompt, thinking_mode, tool_declarations);
 
         messages
             .iter()
             .enumerate()
             .try_for_each(|(index, message)| {
-                Self::push_message(
-                    &mut prompt,
-                    messages,
-                    index,
-                    message,
-                    last_user_message_index,
-                )
+                Self::push_message(&mut prompt, messages, index, message)
             })?;
 
         prompt.push_marker(ChatMarker::MessageStart);
         prompt.push_fixed_text(QwenFixedText::AssistantRoleAndLineEnd.text());
         prompt.push_marker(ChatMarker::ThinkStart);
-        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
 
         if thinking_mode == ThinkingMode::Disabled {
-            prompt.push_fixed_text(QwenFixedText::LineEnd.text());
             prompt.push_marker(ChatMarker::ThinkEnd);
-            prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
         }
 
         Ok(prompt)
@@ -84,21 +65,77 @@ impl ChatPromptRenderer for QwenChatPromptRenderer {
 }
 
 impl QwenChatPromptRenderer {
+    fn push_control_system_message(
+        prompt: &mut ChatPrompt,
+        thinking_mode: ThinkingMode,
+        tool_declarations: &[ToolDeclaration],
+    ) {
+        prompt.push_marker(ChatMarker::MessageStart);
+        prompt.push_fixed_text(Self::system_effort_header(thinking_mode).text());
+
+        if !tool_declarations.is_empty() {
+            prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
+            prompt.push_fixed_text(QwenFixedText::ToolsHeading.text());
+
+            for (
+                tool_index,
+                ToolDeclaration {
+                    name,
+                    description,
+                    parameters_schema,
+                },
+            ) in tool_declarations.iter().enumerate()
+            {
+                let mut function = Map::new();
+
+                function.insert("name".to_owned(), Value::String(name.clone()));
+
+                if let Some(description) = description {
+                    function.insert("description".to_owned(), Value::String(description.clone()));
+                }
+
+                function.insert("parameters".to_owned(), parameters_schema.clone());
+                prompt.push_located_text(
+                    &Value::Object(Map::from_iter([
+                        ("type".to_owned(), Value::String("function".to_owned())),
+                        ("function".to_owned(), Value::Object(function)),
+                    ]))
+                    .to_string(),
+                    ChatTextLocation::ToolDeclaration { tool_index },
+                );
+                prompt.push_fixed_text(QwenFixedText::LineEnd.text());
+            }
+
+            prompt.push_fixed_text(QwenFixedText::ToolsEndAndCallFormat.text());
+            prompt.push_marker(ChatMarker::ToolCallStart);
+            prompt.push_fixed_text(QwenFixedText::ToolCallExample.text());
+            prompt.push_marker(ChatMarker::ToolCallEnd);
+        }
+
+        prompt.push_marker(ChatMarker::MessageEnd);
+        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
+    }
+
     fn push_message(
         prompt: &mut ChatPrompt,
         messages: &[ChatMessage],
         index: usize,
         message: &ChatMessage,
-        last_user_message_index: usize,
     ) -> Result<(), QwenChatPromptRendererError> {
         match message {
-            ChatMessage::System { .. } => {
+            ChatMessage::System { content } => {
                 if index != 0 {
                     return Err(QwenChatPromptRendererError::SystemMessageNotFirst { index });
                 }
+                Self::push_role_message(
+                    prompt,
+                    QwenFixedText::SystemRoleAndLineEnd,
+                    content,
+                    index,
+                );
             }
             ChatMessage::User { content } => {
-                Self::push_message_of_role(prompt, QwenFixedText::UserRole, content);
+                Self::push_role_message(prompt, QwenFixedText::UserRoleAndLineEnd, content, index);
             }
             ChatMessage::Assistant {
                 content,
@@ -107,26 +144,32 @@ impl QwenChatPromptRenderer {
             } => {
                 prompt.push_marker(ChatMarker::MessageStart);
                 prompt.push_fixed_text(QwenFixedText::AssistantRoleAndLineEnd.text());
+                prompt.push_marker(ChatMarker::ThinkStart);
 
-                if index > last_user_message_index {
-                    prompt.push_marker(ChatMarker::ThinkStart);
-                    prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-                    prompt.push_text(reasoning);
-                    prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-                    prompt.push_marker(ChatMarker::ThinkEnd);
-                    prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
+                let trimmed_reasoning = reasoning.trim();
+                if !trimmed_reasoning.is_empty() {
+                    prompt.push_located_text(
+                        trimmed_reasoning,
+                        ChatTextLocation::MessageReasoningContent {
+                            message_index: index,
+                        },
+                    );
                 }
 
-                prompt.push_text(content);
+                prompt.push_marker(ChatMarker::ThinkEnd);
+
+                let trimmed_content = content.trim();
+                if !trimmed_content.is_empty() {
+                    prompt.push_located_text(
+                        trimmed_content,
+                        ChatTextLocation::MessageContent {
+                            message_index: index,
+                        },
+                    );
+                }
 
                 for (tool_call_index, tool_call) in tool_calls.iter().enumerate() {
-                    if tool_call_index > 0 {
-                        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-                    } else if !content.is_empty() {
-                        prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
-                    }
-
-                    Self::push_tool_call(prompt, tool_call);
+                    Self::push_tool_call(prompt, tool_call, index, tool_call_index);
                 }
 
                 prompt.push_marker(ChatMarker::MessageEnd);
@@ -137,82 +180,66 @@ impl QwenChatPromptRenderer {
                     .checked_sub(1)
                     .and_then(|previous_index| messages.get(previous_index))
                 {
-                    Some(ChatMessage::ToolResponse { .. }) => {}
-                    Some(ChatMessage::Assistant { .. }) => {
-                        prompt.push_marker(ChatMarker::MessageStart);
-                        prompt.push_fixed_text(QwenFixedText::UserRole.text());
-                    }
+                    Some(ChatMessage::Assistant { .. } | ChatMessage::ToolResponse { .. }) => {}
                     None | Some(ChatMessage::System { .. } | ChatMessage::User { .. }) => {
                         return Err(
-                            QwenChatPromptRendererError::ToolResponseNotDirectlyAfterAssistant {
-                                index,
-                            },
+                            QwenChatPromptRendererError::ToolResponseRunNotAfterAssistant { index },
                         );
                     }
                 }
 
+                prompt.push_marker(ChatMarker::MessageStart);
+                prompt.push_fixed_text(QwenFixedText::ToolRoleAndLineEnd.text());
+                prompt.push_located_text(
+                    content,
+                    ChatTextLocation::MessageContent {
+                        message_index: index,
+                    },
+                );
                 prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-                prompt.push_marker(ChatMarker::ToolResponseStart);
+                prompt.push_marker(ChatMarker::MessageEnd);
                 prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-                prompt.push_text(content);
-                prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-                prompt.push_marker(ChatMarker::ToolResponseEnd);
-
-                if !matches!(
-                    messages.get(index.saturating_add(1)),
-                    Some(ChatMessage::ToolResponse { .. })
-                ) {
-                    prompt.push_marker(ChatMarker::MessageEnd);
-                    prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-                }
             }
         }
 
         Ok(())
     }
 
-    fn push_message_of_role(prompt: &mut ChatPrompt, role: QwenFixedText, content: &str) {
+    fn push_role_message(
+        prompt: &mut ChatPrompt,
+        role_and_line_end: QwenFixedText,
+        content: &str,
+        message_index: usize,
+    ) {
         prompt.push_marker(ChatMarker::MessageStart);
-        prompt.push_fixed_text(role.text());
-        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-        prompt.push_text(content);
+        prompt.push_fixed_text(role_and_line_end.text());
+        prompt.push_located_text(content, ChatTextLocation::MessageContent { message_index });
         prompt.push_marker(ChatMarker::MessageEnd);
         prompt.push_fixed_text(QwenFixedText::LineEnd.text());
     }
 
-    fn push_system_message(
+    fn push_tool_call(
         prompt: &mut ChatPrompt,
-        reasoning_effort_instruction: Option<QwenFixedText>,
-        system_content: Option<&str>,
+        ToolCall { name, arguments }: &ToolCall,
+        message_index: usize,
+        tool_call_index: usize,
     ) {
-        let rendered_content = system_content.filter(|content| !content.is_empty());
-        let parts = reasoning_effort_instruction
-            .map(QwenFixedText::text)
-            .into_iter()
-            .chain(rendered_content)
-            .collect::<Vec<&str>>();
-
-        if parts.is_empty() {
-            return;
-        }
-
-        Self::push_message_of_role(
-            prompt,
-            QwenFixedText::SystemRole,
-            &parts.join(QwenFixedText::ParagraphBreak.text()),
-        );
-    }
-
-    fn push_tool_call(prompt: &mut ChatPrompt, ToolCall { name, arguments }: &ToolCall) {
+        let location = ChatTextLocation::ToolCall {
+            message_index,
+            tool_call_index,
+        };
         prompt.push_marker(ChatMarker::ToolCallStart);
-        prompt.push_text(&format!("\n<function={name}>\n"));
+        prompt.push_located_text(&format!("\n<function={name}>\n"), location);
 
         for (parameter_name, value) in arguments {
-            prompt.push_text(&format!("<parameter={parameter_name}>\n"));
-            prompt.push_text(&match value {
-                Value::String(text) => text.clone(),
-                other_value => other_value.to_string(),
-            });
+            prompt.push_located_text(&format!("<parameter={parameter_name}>\n"), location);
+            prompt.push_located_text(
+                &match value {
+                    Value::String(text) => text.clone(),
+                    other_value => other_value.to_string(),
+                },
+                location,
+            );
             prompt.push_fixed_text(QwenFixedText::LineEndAndParameterClosingTagLine.text());
         }
 
@@ -220,77 +247,18 @@ impl QwenChatPromptRenderer {
         prompt.push_marker(ChatMarker::ToolCallEnd);
     }
 
-    fn push_tools_system_message(
-        prompt: &mut ChatPrompt,
-        reasoning_effort_instruction: Option<QwenFixedText>,
-        tool_declarations: &[ToolDeclaration],
-        system_content: Option<&str>,
-    ) {
-        prompt.push_marker(ChatMarker::MessageStart);
-        prompt.push_fixed_text(QwenFixedText::SystemRoleAndLineEnd.text());
-
-        if let Some(instructions) = reasoning_effort_instruction {
-            prompt.push_fixed_text(instructions.text());
-            prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
-        }
-
-        prompt.push_fixed_text(QwenFixedText::ToolsHeading.text());
-
-        for ToolDeclaration {
-            name,
-            description,
-            parameters_schema,
-        } in tool_declarations
-        {
-            let mut function = Map::new();
-
-            function.insert("name".to_owned(), Value::String(name.clone()));
-
-            if let Some(description) = description {
-                function.insert("description".to_owned(), Value::String(description.clone()));
-            }
-
-            function.insert("parameters".to_owned(), parameters_schema.clone());
-            prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-            prompt.push_text(
-                &Value::Object(Map::from_iter([
-                    ("type".to_owned(), Value::String("function".to_owned())),
-                    ("function".to_owned(), Value::Object(function)),
-                ]))
-                .to_string(),
-            );
-        }
-
-        prompt.push_fixed_text(QwenFixedText::ToolsEndAndCallFormat.text());
-        prompt.push_marker(ChatMarker::ToolCallStart);
-        prompt.push_fixed_text(QwenFixedText::ToolCallExample.text());
-        prompt.push_marker(ChatMarker::ToolCallEnd);
-        prompt.push_fixed_text(QwenFixedText::ToolCallReminderOpening.text());
-        prompt.push_marker(ChatMarker::ToolCallStart);
-        prompt.push_marker(ChatMarker::ToolCallEnd);
-        prompt.push_fixed_text(QwenFixedText::ToolCallReminderClosing.text());
-
-        if let Some(content) = system_content {
-            prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
-            prompt.push_text(content);
-        }
-
-        prompt.push_marker(ChatMarker::MessageEnd);
-        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
-    }
-
-    const fn reasoning_effort_instruction(thinking_mode: ThinkingMode) -> Option<QwenFixedText> {
+    const fn system_effort_header(thinking_mode: ThinkingMode) -> QwenFixedText {
         match thinking_mode {
-            ThinkingMode::Disabled
-            | ThinkingMode::Enabled(
+            ThinkingMode::Disabled => QwenFixedText::SystemEffortOffHeader,
+            ThinkingMode::Enabled(
                 ReasoningEffortRequest::NotRequested
-                | ReasoningEffortRequest::Requested(ReasoningEffort::Medium),
-            ) => None,
+                | ReasoningEffortRequest::Requested(ReasoningEffort::High),
+            ) => QwenFixedText::SystemEffortHighHeader,
             ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)) => {
-                Some(QwenFixedText::LowReasoningInstructions)
+                QwenFixedText::SystemEffortLowHeader
             }
             ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Xhigh)) => {
-                Some(QwenFixedText::XhighReasoningInstructions)
+                QwenFixedText::SystemEffortXhighHeader
             }
         }
     }
@@ -334,27 +302,46 @@ mod tests {
     }
 
     #[test]
-    fn reasoning_effort_instructions_are_rendered_in_the_system_message() {
+    fn reasoning_effort_headers_differ_across_modes() {
+        let user_only = [ChatMessage::User {
+            content: "Hello".to_owned(),
+        }];
+        let off = QwenChatPromptRenderer
+            .render_with_generation_prompt(&user_only, &[], ThinkingMode::Disabled)
+            .unwrap();
         let low = QwenChatPromptRenderer
             .render_with_generation_prompt(
-                &[ChatMessage::User {
-                    content: "Hello".to_owned(),
-                }],
+                &user_only,
                 &[],
                 ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)),
             )
             .unwrap();
+        let high = QwenChatPromptRenderer
+            .render_with_generation_prompt(
+                &user_only,
+                &[],
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::High)),
+            )
+            .unwrap();
+        let default_enabled = QwenChatPromptRenderer
+            .render_with_generation_prompt(
+                &user_only,
+                &[],
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
+            )
+            .unwrap();
         let xhigh = QwenChatPromptRenderer
             .render_with_generation_prompt(
-                &[ChatMessage::User {
-                    content: "Hello".to_owned(),
-                }],
+                &user_only,
                 &[],
                 ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Xhigh)),
             )
             .unwrap();
 
-        assert_ne!(low, xhigh);
+        assert_eq!(high, default_enabled);
+        assert_ne!(off, low);
+        assert_ne!(low, high);
+        assert_ne!(high, xhigh);
     }
 
     #[test]
@@ -391,7 +378,7 @@ mod tests {
                 &[],
                 ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
             ),
-            Err(QwenChatPromptRendererError::ToolResponseNotDirectlyAfterAssistant { index: 1 })
+            Err(QwenChatPromptRendererError::ToolResponseRunNotAfterAssistant { index: 1 })
         ));
     }
 }

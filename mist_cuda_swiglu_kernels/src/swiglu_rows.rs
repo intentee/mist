@@ -1,9 +1,7 @@
 use std::num::NonZeroU32;
 
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::constants::MAX_GRID_BLOCK_COUNT_Y;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
@@ -15,44 +13,21 @@ use crate::swiglu_buffer_argument::SwigluBufferArgument;
 use crate::swiglu_kernels_error::SwigluKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SwigluRows<TCount = NonZeroU32> {
+pub struct SwigluRows {
     pub gate: TokenRowColumns,
     pub up: TokenRowColumns,
-    pub token_count: TCount,
+    pub token_count: NonZeroU32,
     pub column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
 }
 
-impl<TCount: CountExpression> SwigluRows<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> SwigluRows {
-        let Self {
-            gate,
-            up,
-            token_count,
-            column_count,
-            output_rows,
-        } = self;
-
-        SwigluRows {
-            gate,
-            up,
-            token_count: token_count.resolve(counts),
-            column_count,
-            output_rows,
-        }
-    }
-}
-
-impl<TCount> SwigluRows<TCount> {
+impl SwigluRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
         FixedLaunchShape::blocks_of_one_warp_per_scheduler(
             self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_ACCESS),
         )
     }
-}
 
-impl SwigluRows {
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), SwigluKernelsError> {
         let FixedLaunchShape {
             block_count_y: column_block_count,
@@ -155,16 +130,5 @@ impl SwigluRows {
                     argument_not_vector_aligned(SwigluBufferArgument::SwigluRowsOutputRows)
                 })
             })
-    }
-}
-
-impl<TCount> WithoutBuffers for SwigluRows<TCount> {
-    fn without_buffers(self) -> Self {
-        Self {
-            gate: self.gate.without_buffers(),
-            up: self.up.without_buffers(),
-            output_rows: self.output_rows.without_buffers(),
-            ..self
-        }
     }
 }

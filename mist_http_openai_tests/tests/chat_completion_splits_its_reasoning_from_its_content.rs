@@ -1,22 +1,26 @@
 use serde_json::json;
 
-use mist_http_openai_tests::tiny_long_context_openai_api_router::tiny_long_context_openai_api_router;
+use mist_http_openai_tests::scripted_byte_level_openai_api_router::scripted_byte_level_openai_api_router;
 use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::json_response::JsonResponse;
 
 #[tokio::test]
 async fn chat_completion_splits_its_reasoning_from_its_content() {
+    let mut scripted_token_ids: Vec<u32> = b"plan".iter().copied().map(u32::from).collect();
+    scripted_token_ids.push(259);
+    scripted_token_ids.extend(b"ok!".iter().copied().map(u32::from));
+
     let response = JsonResponse::post(
-        tiny_long_context_openai_api_router().await.unwrap().router,
+        scripted_byte_level_openai_api_router(scripted_token_ids)
+            .await
+            .unwrap()
+            .router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 50.0,
-            "top_p": 1.0,
-            "top_k": 32,
-            "seed": 2,
+            "temperature": 0.0,
             "thinking": "enabled"
         }),
     )
@@ -35,8 +39,8 @@ async fn chat_completion_splits_its_reasoning_from_its_content() {
         [
             Some(json!("chat.completion")),
             Some(json!("assistant")),
-            Some(json!("\"dnu")),
-            Some(json!("\"b:")),
+            Some(json!("plan")),
+            Some(json!("ok!")),
             Some(json!("length")),
             Some(json!(8)),
         ]

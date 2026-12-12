@@ -70,15 +70,6 @@ impl FixedLaunchShape {
     }
 
     #[must_use]
-    pub const fn grid(block_count_y: NonZeroU32, threads_per_block: NonZeroU32) -> Self {
-        Self {
-            block_count_y: block_count_y.get(),
-            threads_per_block: threads_per_block.get(),
-            row_tiling: RowTiling::Unavailable,
-        }
-    }
-
-    #[must_use]
     pub const fn single_warp_blocks() -> Self {
         Self {
             block_count_y: 1,
@@ -103,15 +94,6 @@ impl FixedLaunchShape {
         } else {
             MAX_THREADS_PER_BLOCK
         }
-    }
-
-    #[must_use]
-    pub const fn planned_elementwise_launch<TKernel>(
-        self,
-        kernel: TKernel,
-        element_count: NonZeroU32,
-    ) -> PlannedKernelLaunch<TKernel> {
-        self.planned_launch(kernel, element_count.get().div_ceil(self.threads_per_block))
     }
 
     #[must_use]

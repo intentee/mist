@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::num::NonZeroUsize;
-use std::num::TryFromIntError;
 
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
@@ -17,9 +16,9 @@ use mist_sequence_memory_reservations::kv_pages_reservation_outcome::KvPagesRese
 use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
 
 use crate::admitted_sequence_memory_step::AdmittedSequenceMemoryStep;
-use crate::finished_sequence_memory::FinishedSequenceMemory;
 use crate::inference_engine_error::InferenceEngineError;
 use crate::planned_state_snapshot::PlannedStateSnapshot;
+use crate::releasable_sequence_memory::ReleasableSequenceMemory;
 use crate::sequence_pages_residency::SequencePagesResidency;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
@@ -52,7 +51,7 @@ impl AdmittedSequenceMemory {
                     token_count,
                     node_path,
                     kv_page_table,
-                    resume_snapshot_kv_pages,
+                    resume_snapshot_pages,
                 },
         }: SequenceMemory,
     ) -> Self {
@@ -68,7 +67,7 @@ impl AdmittedSequenceMemory {
                 RecurrentStateSource::Zeroed
             } else {
                 RecurrentStateSource::Snapshot {
-                    snapshot_kv_pages: resume_snapshot_kv_pages,
+                    snapshot_kv_pages: resume_snapshot_pages,
                 }
             },
             cached_token_count: token_count,
@@ -96,12 +95,22 @@ impl AdmittedSequenceMemory {
         )
     }
 
+    pub const fn allocated_kv_page_count(&self) -> usize {
+        self.kv_page_table.len()
+    }
+
+    pub fn append_kv_page(&mut self, kv_page: u32) {
+        self.kv_page_table.push(kv_page);
+        self.unshared_kv_pages.insert(kv_page);
+        self.sequence_pages_residency = SequencePagesResidency::NotResident;
+    }
+
     pub const fn cached_token_count(&self) -> usize {
         self.cached_token_count
     }
 
-    pub fn end(self) -> FinishedSequenceMemory {
-        FinishedSequenceMemory {
+    pub fn end(self) -> ReleasableSequenceMemory {
+        ReleasableSequenceMemory {
             private_reservation: SequenceReservation {
                 sequence_slot: self.sequence_slot,
                 kv_pages: self.unshared_kv_pages.into_iter().collect(),
@@ -112,7 +121,7 @@ impl AdmittedSequenceMemory {
         }
     }
 
-    pub fn plan_step(
+    pub fn plan_step<TBackendError: Error + 'static>(
         &self,
         known_token_ids: &[u32],
         AdmittedSequenceMemoryStep {
@@ -128,82 +137,89 @@ impl AdmittedSequenceMemory {
         }: AdmittedSequenceMemoryStep,
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
-    ) -> Result<SequenceStepPlan, TryFromIntError> {
-        let planned_state_snapshots: Vec<PlannedStateSnapshot> = (first_new_token_index
+    ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
+        (first_new_token_index
             .saturating_add(1)
             .next_multiple_of(state_snapshot_interval_tokens.get())
             ..=next_cached_token_count.min(cacheable_token_count))
             .step_by(state_snapshot_interval_tokens.get())
-            .map_while(
-                |snapshot_token_count| match kv_memory.try_reserve_state_snapshot_pages() {
-                    KvPagesReservationOutcome::Reserved { kv_pages } => {
-                        Some(PlannedStateSnapshot {
-                            prefix_token_count: snapshot_token_count,
-                            snapshot_kv_pages: kv_pages,
+            .last()
+            .map_or(Ok(Vec::new()), |prefix_token_count| {
+                kv_memory
+                    .try_reserve_state_snapshot_storage()
+                    .map_err(InferenceEngineError::KvMemoryOperationFailed)
+                    .map(|reservation_outcome| match reservation_outcome {
+                        KvPagesReservationOutcome::Reserved { kv_pages } => {
+                            vec![PlannedStateSnapshot {
+                                prefix_token_count,
+                                snapshot_pages: kv_pages,
+                            }]
+                        }
+                        KvPagesReservationOutcome::NotEnoughUnreservedKvPages { .. } => Vec::new(),
+                    })
+            })
+            .and_then(|planned_state_snapshots| {
+                planned_state_snapshots
+                    .iter()
+                    .map(
+                        |PlannedStateSnapshot {
+                             prefix_token_count,
+                             snapshot_pages,
+                         }| {
+                            u32::try_from(*prefix_token_count).map(|token_count| {
+                                RecurrentStateSnapshotSave {
+                                    token_count,
+                                    snapshot_kv_pages: snapshot_pages.clone(),
+                                }
+                            })
+                        },
+                    )
+                    .collect::<Result<Vec<RecurrentStateSnapshotSave>, _>>()
+                    .and_then(|cache_snapshot_saves| {
+                        u32::try_from(first_new_token_index).and_then(|first_new_token_position| {
+                            u32::try_from(next_cached_token_count).map(|next_token_position| {
+                                SequenceStepPlan {
+                                    scheduled_sequence: ScheduledSequence {
+                                        sequence_slot: self.sequence_slot,
+                                        pages_source: match self.sequence_pages_residency {
+                                            SequencePagesResidency::NotResident => {
+                                                SequencePagesSource::Assigned {
+                                                    kv_pages: self.kv_page_table.clone(),
+                                                    recurrent_state_pages: self
+                                                        .recurrent_state_pages
+                                                        .clone(),
+                                                }
+                                            }
+                                            SequencePagesResidency::Resident => {
+                                                SequencePagesSource::Resident
+                                            }
+                                        },
+                                        first_new_token_position,
+                                        new_token_ids: known_token_ids
+                                            .iter()
+                                            .skip(first_new_token_index)
+                                            .take(new_token_count)
+                                            .copied()
+                                            .collect(),
+                                        readout,
+                                        recurrent_state_source: self
+                                            .next_recurrent_state_source
+                                            .clone(),
+                                        recurrent_state_snapshot_saves: cache_snapshot_saves
+                                            .into_iter()
+                                            .chain(fork_snapshot_saves)
+                                            .collect(),
+                                    },
+                                    commit: SequenceStepCommit {
+                                        next_cached_token_count,
+                                        next_token_position,
+                                        planned_state_snapshots,
+                                    },
+                                }
+                            })
                         })
-                    }
-                    KvPagesReservationOutcome::NotEnoughUnreservedKvPages { .. } => None,
-                },
-            )
-            .collect();
-
-        planned_state_snapshots
-            .iter()
-            .map(
-                |PlannedStateSnapshot {
-                     prefix_token_count,
-                     snapshot_kv_pages,
-                 }| {
-                    u32::try_from(*prefix_token_count).map(|token_count| {
-                        RecurrentStateSnapshotSave {
-                            token_count,
-                            snapshot_kv_pages: snapshot_kv_pages.clone(),
-                        }
                     })
-                },
-            )
-            .collect::<Result<Vec<RecurrentStateSnapshotSave>, TryFromIntError>>()
-            .and_then(|cache_snapshot_saves| {
-                u32::try_from(first_new_token_index).and_then(|first_new_token_position| {
-                    u32::try_from(next_cached_token_count).map(|next_token_position| {
-                        SequenceStepPlan {
-                            scheduled_sequence: ScheduledSequence {
-                                sequence_slot: self.sequence_slot,
-                                pages_source: match self.sequence_pages_residency {
-                                    SequencePagesResidency::NotResident => {
-                                        SequencePagesSource::Assigned {
-                                            kv_pages: self.kv_page_table.clone(),
-                                            recurrent_state_pages: self
-                                                .recurrent_state_pages
-                                                .clone(),
-                                        }
-                                    }
-                                    SequencePagesResidency::Resident => {
-                                        SequencePagesSource::Resident
-                                    }
-                                },
-                                first_new_token_position,
-                                new_token_ids: known_token_ids
-                                    .iter()
-                                    .skip(first_new_token_index)
-                                    .take(new_token_count)
-                                    .copied()
-                                    .collect(),
-                                readout,
-                                recurrent_state_source: self.next_recurrent_state_source.clone(),
-                                recurrent_state_snapshot_saves: cache_snapshot_saves
-                                    .into_iter()
-                                    .chain(fork_snapshot_saves)
-                                    .collect(),
-                            },
-                            commit: SequenceStepCommit {
-                                next_cached_token_count,
-                                next_token_position,
-                                planned_state_snapshots,
-                            },
-                        }
-                    })
-                })
+                    .map_err(InferenceEngineError::SequencePositionExceedsU32)
             })
     }
 
@@ -272,13 +288,13 @@ impl AdmittedSequenceMemory {
                                         .saturating_mul(page_token_count)
                             },
                         ) {
-                            Some(PlannedStateSnapshot {
-                                snapshot_kv_pages, ..
-                            }) => kv_memory.cache_state_snapshot(node_id, snapshot_kv_pages),
+                            Some(PlannedStateSnapshot { snapshot_pages, .. }) => {
+                                kv_memory.cache_state_snapshot(node_id, snapshot_pages)
+                            }
                             None => Ok(()),
                         }
                     })
             })
-            .map_err(InferenceEngineError::FilledKvPageCachingFailed)
+            .map_err(InferenceEngineError::KvMemoryOperationFailed)
     }
 }

@@ -16,6 +16,6 @@ pub struct LoadedGenerationServer {
     pub fixed_text_token_ids: FixedTextTokenIds,
     pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
     pub warmup_token_id: u32,
-    pub token_constraint_compiler_with_json_object_format:
+    pub token_constraint_compiler:
         TokenConstraintCompilerWithJsonObjectFormat<LlguidanceTokenConstraintFactory>,
 }

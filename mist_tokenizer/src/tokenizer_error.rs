@@ -7,10 +7,6 @@ use mist_tokenizer_json_file::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum TokenizerError {
-    #[error(
-        "the text contains {token_text} (token id {token_id}), an added token that text may not produce"
-    )]
-    AddedTokenInText { token_id: u32, token_text: String },
     #[error("the token ids cannot be decoded")]
     DecodeFailed(#[source] Box<dyn StdError + Send + Sync>),
     #[error("the text cannot be encoded")]

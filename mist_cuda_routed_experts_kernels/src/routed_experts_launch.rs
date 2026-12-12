@@ -1,9 +1,5 @@
-use std::num::NonZeroU32;
-
-use mist_batch_dimension_expressions::count_expression::CountExpression;
 use mist_cuda_cubin_kernel_launcher::fixed_launch_shape::FixedLaunchShape;
 use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::group_expert_assignments::GroupExpertAssignments;
@@ -14,35 +10,12 @@ use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RoutedExpertsLaunch<TCount = NonZeroU32> {
-    CombineExpertOutputs(CombineExpertOutputs<TCount>),
-    GroupExpertAssignments(GroupExpertAssignments<TCount>),
-    Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows<TCount>),
-    RouteTokens(RouteTokens<TCount>),
-    SwigluAndQuantizeNvfp4GroupedRows(SwigluAndQuantizeNvfp4GroupedRows<TCount>),
-}
-
-impl<TCount: CountExpression> RoutedExpertsLaunch<TCount> {
-    #[must_use]
-    pub fn resolve(self, counts: &TCount::RoundCounts) -> RoutedExpertsLaunch {
-        match self {
-            Self::CombineExpertOutputs(arguments) => {
-                RoutedExpertsLaunch::CombineExpertOutputs(arguments.resolve(counts))
-            }
-            Self::GroupExpertAssignments(arguments) => {
-                RoutedExpertsLaunch::GroupExpertAssignments(arguments.resolve(counts))
-            }
-            Self::Nvfp4ExpertLinearRows(arguments) => {
-                RoutedExpertsLaunch::Nvfp4ExpertLinearRows(arguments.resolve(counts))
-            }
-            Self::RouteTokens(arguments) => {
-                RoutedExpertsLaunch::RouteTokens(arguments.resolve(counts))
-            }
-            Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
-                RoutedExpertsLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments.resolve(counts))
-            }
-        }
-    }
+pub enum RoutedExpertsLaunch {
+    CombineExpertOutputs(CombineExpertOutputs),
+    GroupExpertAssignments(GroupExpertAssignments),
+    Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows),
+    RouteTokens(RouteTokens),
+    SwigluAndQuantizeNvfp4GroupedRows(SwigluAndQuantizeNvfp4GroupedRows),
 }
 
 impl RoutedExpertsLaunch {
@@ -90,26 +63,6 @@ impl RoutedExpertsLaunch {
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::RouteTokens(arguments) => arguments.validate(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
-        }
-    }
-}
-
-impl<TCount> WithoutBuffers for RoutedExpertsLaunch<TCount> {
-    fn without_buffers(self) -> Self {
-        match self {
-            Self::CombineExpertOutputs(arguments) => {
-                Self::CombineExpertOutputs(arguments.without_buffers())
-            }
-            Self::GroupExpertAssignments(arguments) => {
-                Self::GroupExpertAssignments(arguments.without_buffers())
-            }
-            Self::Nvfp4ExpertLinearRows(arguments) => {
-                Self::Nvfp4ExpertLinearRows(arguments.without_buffers())
-            }
-            Self::RouteTokens(arguments) => Self::RouteTokens(arguments.without_buffers()),
-            Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
-                Self::SwigluAndQuantizeNvfp4GroupedRows(arguments.without_buffers())
-            }
         }
     }
 }

@@ -1,6 +1,4 @@
 #[cfg(feature = "cuda")]
-mod cached_tensor_map;
-#[cfg(feature = "cuda")]
 pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod dense_projection_buffer_argument;
@@ -16,8 +14,6 @@ pub mod dense_projection_kernels_error;
 mod dense_projection_kind;
 #[cfg(feature = "cuda")]
 pub mod dense_projection_launch;
-#[cfg(feature = "cuda")]
-pub mod dense_projection_recorded_launch;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows;
 #[cfg(feature = "cuda")]
@@ -62,8 +58,6 @@ mod row_grid_operand_tensor_maps;
 pub mod split_output_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod tensor_map_box;
-#[cfg(feature = "cuda")]
-pub mod tensor_map_cache;
 #[cfg(feature = "cuda")]
 pub mod tensor_map_global_rows;
 #[cfg(feature = "cuda")]

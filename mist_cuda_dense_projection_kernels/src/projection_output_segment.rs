@@ -1,19 +1,9 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_cubin_kernel_launcher::without_buffers::WithoutBuffers;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProjectionOutputSegment {
     pub output_column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
-}
-
-impl WithoutBuffers for ProjectionOutputSegment {
-    fn without_buffers(self) -> Self {
-        Self {
-            output_rows: self.output_rows.without_buffers(),
-            ..self
-        }
-    }
 }

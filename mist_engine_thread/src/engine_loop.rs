@@ -43,6 +43,20 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         outcome.map(|()| self.engine.into_backend())
     }
 
+    fn cancel_abandoned_generations(
+        &mut self,
+    ) -> Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>> {
+        self.generation_senders
+            .extract_if(.., |_, GenerationSender { outcome, .. }| {
+                outcome.is_closed()
+            })
+            .try_for_each(|(generation_id, _)| {
+                self.engine
+                    .cancel_generation(generation_id)
+                    .map_err(EngineThreadError::InferenceEngineFailed)
+            })
+    }
+
     fn handle_command(
         &mut self,
         command: EngineCommand<TBackend, TTokenConstraint>,
@@ -115,17 +129,20 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     fn run_next_iteration(
         &mut self,
     ) -> Option<Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>>> {
-        match self.commands.try_recv() {
-            Ok(command) => Some(self.handle_command(command)),
-            Err(TryRecvError::Empty | TryRecvError::Disconnected) if self.engine.has_work() => {
-                Some(self.step_and_route_events())
-            }
-            Err(TryRecvError::Empty) => self
-                .commands
-                .blocking_recv()
-                .map(|command| self.handle_command(command)),
-            Err(TryRecvError::Disconnected) => None,
-        }
+        self.cancel_abandoned_generations()
+            .map(|()| match self.commands.try_recv() {
+                Ok(command) => Some(self.handle_command(command)),
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) if self.engine.has_work() => {
+                    Some(self.step_and_route_events())
+                }
+                Err(TryRecvError::Empty) => self
+                    .commands
+                    .blocking_recv()
+                    .map(|command| self.handle_command(command)),
+                Err(TryRecvError::Disconnected) => None,
+            })
+            .transpose()
+            .map(|outcome| outcome.and_then(convert::identity))
     }
 
     fn serve_commands(

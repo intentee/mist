@@ -5,7 +5,6 @@ use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLooku
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels::GatedDeltaRuleKernels;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels::LogitArgmaxKernels;
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
-use mist_cuda_paged_attention_kernels::paged_attention_kernels::PagedAttentionKernels;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels::Qwen4HyperConnectionKernels;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels::Qwen4MoeKernels;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels::Qwen4PleKernels;
@@ -35,7 +34,6 @@ pub struct KernelFamilies {
     gated_delta_rule: GatedDeltaRuleKernels,
     logit_argmax: LogitArgmaxKernels,
     normalization: NormalizationKernels,
-    paged_attention: PagedAttentionKernels,
     qwen4_hyper_connection: Qwen4HyperConnectionKernels,
     qwen4_moe: Qwen4MoeKernels,
     qwen4_ple: Qwen4PleKernels,
@@ -59,7 +57,6 @@ impl KernelFamilies {
                 gated_delta_rule,
                 logit_argmax,
                 normalization,
-                paged_attention,
                 qwen4_hyper_connection,
                 qwen4_moe,
                 qwen4_ple,
@@ -74,7 +71,6 @@ impl KernelFamilies {
                 normalization: NormalizationKernels => KernelFamiliesError::NormalizationKernelsNotLoaded,
                 swiglu: SwigluKernels => KernelFamiliesError::SwigluKernelsNotLoaded,
                 logit_argmax: LogitArgmaxKernels => KernelFamiliesError::LogitArgmaxKernelsNotLoaded,
-                paged_attention: PagedAttentionKernels => KernelFamiliesError::PagedAttentionKernelsNotLoaded,
                 gated_delta_rule: GatedDeltaRuleKernels => KernelFamiliesError::GatedDeltaRuleKernelsNotLoaded,
                 routed_experts: RoutedExpertsKernels => KernelFamiliesError::RoutedExpertsKernelsNotLoaded,
                 qwen4_hyper_connection: Qwen4HyperConnectionKernels => KernelFamiliesError::Qwen4HyperConnectionKernelsNotLoaded,
@@ -88,20 +84,6 @@ impl KernelFamilies {
     #[must_use]
     pub const fn activation_quantization(&self) -> &ActivationQuantizationKernels {
         &self.activation_quantization
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`KernelFamiliesError`] of a context that cannot be made current or of a queued kernel that did not complete.
-    pub fn await_queued_kernels(&self) -> Result<(), KernelFamiliesError> {
-        self.device
-            .make_current()
-            .map_err(KernelFamiliesError::ContextNotMadeCurrent)
-            .and_then(|()| {
-                self.device
-                    .synchronize()
-                    .map_err(|source| KernelFamiliesError::QueuedKernelsNotCompleted { source })
-            })
     }
 
     #[must_use]
@@ -132,11 +114,6 @@ impl KernelFamilies {
     #[must_use]
     pub const fn normalization(&self) -> &NormalizationKernels {
         &self.normalization
-    }
-
-    #[must_use]
-    pub const fn paged_attention(&self) -> &PagedAttentionKernels {
-        &self.paged_attention
     }
 
     #[must_use]
@@ -181,7 +158,6 @@ impl KernelFamilies {
             gated_delta_rule,
             logit_argmax,
             normalization,
-            paged_attention,
             qwen4_hyper_connection,
             qwen4_moe,
             qwen4_ple,
@@ -210,9 +186,6 @@ impl KernelFamilies {
             logit_argmax
                 .unload(&device)
                 .map_err(KernelFamiliesError::LogitArgmaxKernelsNotUnloaded),
-            paged_attention
-                .unload(&device)
-                .map_err(KernelFamiliesError::PagedAttentionKernelsNotUnloaded),
             gated_delta_rule
                 .unload(&device)
                 .map_err(KernelFamiliesError::GatedDeltaRuleKernelsNotUnloaded),
