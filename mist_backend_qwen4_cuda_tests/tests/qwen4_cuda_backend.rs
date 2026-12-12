@@ -1324,7 +1324,7 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
         sequences: vec![scheduled_filtered_sequence(
             0,
             0,
-            SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+            SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                 disallowed_token_ids: Arc::clone(&disallowed),
             },
         )],
@@ -1344,7 +1344,7 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
         sequences: vec![scheduled_filtered_sequence(
             0,
             0,
-            SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+            SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                 disallowed_token_ids: Arc::new(BTreeSet::from([top_token_id.wrapping_add(1)])),
             },
         )],
@@ -1366,7 +1366,7 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
             scheduled_filtered_sequence(
                 1,
                 1,
-                SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                     disallowed_token_ids: disallowed,
                 },
             ),

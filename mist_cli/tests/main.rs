@@ -2,13 +2,13 @@ mod chat_prompt;
 mod llguidance_token_constraint;
 mod main_exits_with_failure_when_fetching_from_a_hub_nothing_listens_on;
 mod mist_fetch;
+#[cfg(feature = "cuda")]
+mod qwen4_benchmark_accuracy;
+#[cfg(feature = "cuda")]
+mod qwen4_bf16_reference_logit_fidelity;
 mod qwen4_checkpoint_schema;
 #[cfg(feature = "cuda")]
-mod qwen4_served_regressions;
-#[cfg(feature = "cuda")]
-mod qwen4_tier2_fidelity;
-#[cfg(feature = "cuda")]
-mod qwen4_tier3_benchmarks;
+mod qwen4_served_endpoints;
 mod qwen_chat_prompt_renderer;
 mod token_byte_table;
 mod tokenizer;

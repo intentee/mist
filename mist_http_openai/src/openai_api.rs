@@ -39,7 +39,7 @@ use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
-use mist_continuous_batching_engine::constants::MAX_TOP_LOG_PROBABILITY_COUNT;
+use mist_continuous_batching_engine::constants::MAX_OPENAI_TOP_LOG_PROBABILITY_COUNT;
 use mist_continuous_batching_engine::finish_reason::FinishReason;
 use mist_continuous_batching_engine::generated_token::GeneratedToken;
 use mist_continuous_batching_engine::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
@@ -71,7 +71,9 @@ use mist_tool_call::validated_tool_declarations::ValidatedToolDeclarations;
 use mist_tool_call_format_qwen_xml::qwen_xml_tool_call_format::QwenXmlToolCallFormat;
 use mist_tool_call_format_qwen_xml::tool_call_format_options::ToolCallFormatOptions;
 
+use crate::buffered_chat_output::BufferedChatOutput;
 use crate::chat_control_token_mask::ChatControlTokenMask;
+use crate::chat_stream_step::ChatStreamStep;
 use crate::chat_token_restrictions::ChatTokenRestrictions;
 use crate::declared_tools::DeclaredTools;
 use crate::openai_api_error::OpenAiApiError;
@@ -99,6 +101,7 @@ use crate::openai_message_content::OpenAiMessageContent;
 use crate::openai_model::OpenAiModel;
 use crate::openai_model_list::OpenAiModelList;
 use crate::openai_named_function_choice::OpenAiNamedFunctionChoice;
+use crate::openai_named_tool_choice::OpenAiNamedToolChoice;
 use crate::openai_object::OpenAiObject;
 use crate::openai_reasoning_effort::OpenAiReasoningEffort;
 use crate::openai_response_format::OpenAiResponseFormat;
@@ -178,19 +181,91 @@ where
             .with_state(Arc::new(self))
     }
 
-    const fn bounded_top_logprobs(
-        field_name: &'static str,
-        top_count: usize,
-    ) -> Result<usize, ApiError<TBackend, TCompiler, TRenderer>> {
-        if top_count > MAX_TOP_LOG_PROBABILITY_COUNT {
-            Err(OpenAiApiError::TopLogprobsExceedsMaximum {
-                field_name,
-                requested: top_count,
-                maximum: MAX_TOP_LOG_PROBABILITY_COUNT,
-            })
-        } else {
-            Ok(top_count)
+    fn append_trailing_section_text(
+        section: ChatOutputSection,
+        trailing_text: Option<String>,
+        reasoning: &mut String,
+        content: &mut String,
+    ) {
+        if let Some(trailing_text) = trailing_text {
+            match section {
+                ChatOutputSection::Content => content.push_str(&trailing_text),
+                ChatOutputSection::Reasoning => reasoning.push_str(&trailing_text),
+                ChatOutputSection::ToolCall => {}
+            }
         }
+    }
+
+    fn build_chat_completion_response(
+        &self,
+        BufferedChatOutput {
+            generation_id_text,
+            thinking_mode,
+            reasoning,
+            content,
+            content_tokens,
+            tool_calling,
+            tool_call_count,
+            grammar_captures,
+            content_json_validator,
+            log_probability_request,
+            finish_reason,
+            prompt_token_count,
+            completion_token_count,
+        }: BufferedChatOutput,
+    ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
+        if let Some(validator) = &content_json_validator {
+            validator
+                .validate(&content)
+                .map_err(OpenAiApiError::ContentViolatesJsonSchema)?;
+        }
+
+        Self::whole_tool_calls(&tool_calling, tool_call_count, &grammar_captures).and_then(
+            |tool_calls| {
+                self.chat_log_probabilities(log_probability_request, &content_tokens)
+                    .and_then(|logprobs| {
+                        Self::creation_time().map(|created| {
+                            Json(OpenAiChatCompletion {
+                                id: format!("chatcmpl-{generation_id_text}"),
+                                object: OpenAiObject::ChatCompletion,
+                                created,
+                                model: self.served_model_id.clone(),
+                                choices: vec![OpenAiChatChoice {
+                                    index: 0,
+                                    message: OpenAiAssistantMessage {
+                                        role: OpenAiAssistantRole::Assistant,
+                                        content,
+                                        reasoning_content: match thinking_mode {
+                                            ThinkingMode::Disabled => None,
+                                            ThinkingMode::Enabled(_) => Some(reasoning),
+                                        },
+                                        tool_calls: tool_calls
+                                            .into_iter()
+                                            .enumerate()
+                                            .map(|(index, tool_call)| {
+                                                Self::openai_tool_call(
+                                                    tool_call,
+                                                    &generation_id_text,
+                                                    index,
+                                                )
+                                            })
+                                            .collect(),
+                                    },
+                                    logprobs,
+                                    finish_reason,
+                                }],
+                                usage: OpenAiTokenUsage {
+                                    prompt: prompt_token_count,
+                                    completion: completion_token_count,
+                                    total: prompt_token_count
+                                        .saturating_add(completion_token_count),
+                                },
+                            })
+                            .into_response()
+                        })
+                    })
+            },
+        )
     }
 
     fn chat_chunk(
@@ -320,39 +395,25 @@ where
                             .push(decoded_token)
                             .map_err(OpenAiApiError::ChatOutputNotSplittable)
                             .and_then(|chat_output_piece| {
-                                let piece = match chat_output_piece {
-                                    ChatOutputPiece::Content { text } => {
-                                        match stop_matcher.push(&text) {
-                                            StopSequenceMatch::Continue { emitted_text } => {
-                                                ChatOutputPiece::Content { text: emitted_text }
-                                            }
-                                            StopSequenceMatch::Stopped { prefix_before_stop } => {
-                                                return Ok(Err(prefix_before_stop));
-                                            }
-                                        }
-                                    }
-                                    other_piece => other_piece,
-                                };
-
-                                self.chat_chunk_choice(
-                                    piece,
+                                self.next_chat_stream_choice(
+                                    chat_output_piece,
                                     &generated_token,
                                     metadata.log_probability_request,
+                                    &mut stop_matcher,
                                     &mut tool_call_stream,
                                     &generation_id_text,
                                 )
-                                .map(Ok)
                             })
                     },
                 )?;
 
             match next_piece {
-                Ok(Some(chunk_choice)) => {
+                ChatStreamStep::Emit(chunk_choice) => {
                     self.send_chat_delta(&chat_completion_id, metadata, chunk_choice, event_sender)
                         .await;
                 }
-                Ok(None) => {}
-                Err(prefix_before_stop) => {
+                ChatStreamStep::Skip => {}
+                ChatStreamStep::Stop { prefix_before_stop } => {
                     drop(generation_stream);
                     self.send_chat_stop_chunks(
                         chat_completion_id,
@@ -439,7 +500,7 @@ where
         top_logprobs: Option<usize>,
     ) -> Result<LogProbabilityRequest, ApiError<TBackend, TCompiler, TRenderer>> {
         if logprobs == Some(true) {
-            Self::bounded_top_logprobs("top_logprobs", top_logprobs.unwrap_or_default())
+            Self::validated_top_logprobs_count("top_logprobs", top_logprobs.unwrap_or_default())
                 .map(|top_count| LogProbabilityRequest::Included { top_count })
         } else {
             top_logprobs.map_or(Ok(LogProbabilityRequest::Omitted), |top_count| {
@@ -577,6 +638,7 @@ where
         );
         let mut text_offset = 0;
         let mut emitted_token_count = 0_usize;
+        let has_stop_sequences = !stop_sequences.is_empty();
         let mut stop_matcher = StopSequenceMatcher::new(stop_sequences);
 
         while let Some(streamed_token) = generation_stream
@@ -599,6 +661,9 @@ where
 
             match stop_matcher.push(&text_piece) {
                 StopSequenceMatch::Continue { emitted_text } => {
+                    if has_stop_sequences && emitted_text.is_empty() {
+                        continue;
+                    }
                     let logprobs = OpenAiCompletionLogProbabilities::if_requested(
                         log_probability_request,
                         slice::from_ref(&generated_token),
@@ -738,7 +803,7 @@ where
             log_probability_request: logprobs.map_or(
                 Ok(LogProbabilityRequest::Omitted),
                 |top_count| {
-                    Self::bounded_top_logprobs("logprobs", top_count)
+                    Self::validated_top_logprobs_count("logprobs", top_count)
                         .map(|top_count| LogProbabilityRequest::Included { top_count })
                 },
             )?,
@@ -754,7 +819,7 @@ where
             .await
         } else {
             openai_api
-                .whole_completion(specification, &stop_sequences)
+                .whole_completion(specification, stop_sequences)
                 .await
         }
     }
@@ -788,7 +853,7 @@ where
         let remaining_context_tokens = self
             .generation_gateway
             .engine_client
-            .served_context_tokens()
+            .max_context_tokens()
             .saturating_sub(prompt_token_count);
         let default_tokens = remaining_context_tokens.min(DEFAULT_MAX_COMPLETION_TOKENS.get());
 
@@ -957,6 +1022,56 @@ where
         }))
     }
 
+    fn next_chat_stream_choice(
+        &self,
+        chat_output_piece: ChatOutputPiece,
+        generated_token: &GeneratedToken,
+        log_probability_request: LogProbabilityRequest,
+        stop_matcher: &mut StopSequenceMatcher,
+        tool_call_stream: &mut ToolCallStream,
+        generation_id_text: &str,
+    ) -> Result<ChatStreamStep, ApiError<TBackend, TCompiler, TRenderer>> {
+        let piece = match chat_output_piece {
+            ChatOutputPiece::Content { text } => match stop_matcher.push(&text) {
+                StopSequenceMatch::Continue { emitted_text } => {
+                    if stop_matcher.has_stop_sequences() && emitted_text.is_empty() {
+                        return Ok(ChatStreamStep::Skip);
+                    }
+                    ChatOutputPiece::Content { text: emitted_text }
+                }
+                StopSequenceMatch::Stopped { prefix_before_stop } => {
+                    return Ok(ChatStreamStep::Stop { prefix_before_stop });
+                }
+            },
+            ChatOutputPiece::ToolCallStart => {
+                let flushed = stop_matcher.flush_pending();
+                if flushed.is_empty() {
+                    ChatOutputPiece::ToolCallStart
+                } else {
+                    return Ok(ChatStreamStep::Emit(OpenAiChatChunkChoice {
+                        index: 0,
+                        delta: OpenAiChatDelta {
+                            content: Some(flushed),
+                            ..OpenAiChatDelta::default()
+                        },
+                        logprobs: None,
+                        finish_reason: None,
+                    }));
+                }
+            }
+            other_piece => other_piece,
+        };
+
+        self.chat_chunk_choice(
+            piece,
+            generated_token,
+            log_probability_request,
+            tool_call_stream,
+            generation_id_text,
+        )
+        .map(|choice| choice.map_or(ChatStreamStep::Skip, ChatStreamStep::Emit))
+    }
+
     fn openai_tool_call(
         ToolCall { name, arguments }: ToolCall,
         generation_id_text: &str,
@@ -972,8 +1087,10 @@ where
     }
 
     fn output_format(
+        &self,
         response_format: Option<OpenAiResponseFormat>,
         thinking_mode: ThinkingMode,
+        is_streamed: bool,
     ) -> Result<StructuredOutputPlan, ApiError<TBackend, TCompiler, TRenderer>> {
         match response_format {
             None | Some(OpenAiResponseFormat::Text) => Ok(StructuredOutputPlan {
@@ -985,9 +1102,11 @@ where
                     output_format: OutputFormat::JsonObject,
                     content_json_validator: None,
                 }),
-                ThinkingMode::Enabled(_) => {
-                    Self::thinking_json_output_plan(&json!({"type": "object"}))
-                }
+                ThinkingMode::Enabled(_) => Ok(StructuredOutputPlan {
+                    output_format: Self::thinking_json_output_format(&json!({"type": "object"})),
+                    content_json_validator: (!is_streamed)
+                        .then(|| self.generation_gateway.json_object_validator().clone()),
+                }),
             },
             Some(OpenAiResponseFormat::JsonSchema {
                 json_schema:
@@ -1003,7 +1122,7 @@ where
                     },
                     content_json_validator: None,
                 }),
-                ThinkingMode::Enabled(_) => Self::thinking_json_output_plan(&schema),
+                ThinkingMode::Enabled(_) => Self::thinking_json_output_plan(&schema, is_streamed),
             },
             Some(OpenAiResponseFormat::JsonSchema {
                 json_schema: OpenAiJsonSchemaFormat { strict: false, .. },
@@ -1014,11 +1133,16 @@ where
     fn parsed_tool_calls(
         DeclaredTools { tool_call_format }: &DeclaredTools,
         grammar_captures: &[GrammarCapture],
+        max_tool_calls: Option<usize>,
     ) -> Result<Vec<ToolCall>, ApiError<TBackend, TCompiler, TRenderer>> {
         tool_call_format
             .tool_calls(grammar_captures)
             .map_err(OpenAiApiError::GeneratedToolCallNotParsable)
-            .and_then(|generated_tool_calls| {
+            .and_then(|mut generated_tool_calls| {
+                if let Some(limit) = max_tool_calls {
+                    generated_tool_calls.truncate(limit);
+                }
+
                 generated_tool_calls
                     .into_iter()
                     .map(GeneratedToolCall::validate)
@@ -1086,7 +1210,9 @@ where
             output_format,
             content_json_validator,
         } = match &tool_calling {
-            ToolCalling::Disabled => Self::output_format(response_format, thinking_mode)?,
+            ToolCalling::Disabled => {
+                self.output_format(response_format, thinking_mode, stream == Some(true))?
+            }
             ToolCalling::Enabled {
                 declared_tools: DeclaredTools { tool_call_format },
             } => StructuredOutputPlan {
@@ -1443,17 +1569,12 @@ where
                     })
             })
             .map(|()| {
-                if let Some(trailing_text) = trailing_text {
-                    match chat_output_splitter.section {
-                        ChatOutputSection::Content => {
-                            split_chat_output.content.push_str(&trailing_text);
-                        }
-                        ChatOutputSection::Reasoning => {
-                            split_chat_output.reasoning.push_str(&trailing_text);
-                        }
-                        ChatOutputSection::ToolCall => {}
-                    }
-                }
+                Self::append_trailing_section_text(
+                    chat_output_splitter.section,
+                    trailing_text,
+                    &mut split_chat_output.reasoning,
+                    &mut split_chat_output.content,
+                );
 
                 split_chat_output
             })
@@ -1569,44 +1690,57 @@ where
             } => {
                 let new_grammar_captures = mem::take(pending_grammar_captures);
 
-                Self::parsed_tool_calls(declared_tools, &new_grammar_captures).map(|tool_calls| {
-                    tool_calls
-                        .into_iter()
-                        .map(|tool_call| {
-                            let index = *emitted_tool_call_count;
+                Self::parsed_tool_calls(declared_tools, &new_grammar_captures, None).map(
+                    |tool_calls| {
+                        tool_calls
+                            .into_iter()
+                            .map(|tool_call| {
+                                let index = *emitted_tool_call_count;
 
-                            *emitted_tool_call_count = index.saturating_add(1);
+                                *emitted_tool_call_count = index.saturating_add(1);
 
-                            OpenAiToolCallDelta {
-                                index,
-                                tool_call: Self::openai_tool_call(
-                                    tool_call,
-                                    generation_id_text,
+                                OpenAiToolCallDelta {
                                     index,
-                                ),
-                            }
-                        })
-                        .collect()
-                })
+                                    tool_call: Self::openai_tool_call(
+                                        tool_call,
+                                        generation_id_text,
+                                        index,
+                                    ),
+                                }
+                            })
+                            .collect()
+                    },
+                )
             }
+        }
+    }
+
+    fn thinking_json_output_format(schema: &Value) -> OutputFormat {
+        OutputFormat::Constrained {
+            output_grammar: OutputGrammar::Lark {
+                source: format!(
+                    "start: REASONING? </think> json_output\nREASONING: /(.|\\n)+/\njson_output: %json {schema}"
+                ),
+            },
         }
     }
 
     fn thinking_json_output_plan(
         schema: &Value,
+        is_streamed: bool,
     ) -> Result<StructuredOutputPlan, ApiError<TBackend, TCompiler, TRenderer>> {
-        let validator = JsonSchemaOutputValidator::new(schema)
-            .map_err(OpenAiApiError::ContentJsonSchemaNotCompilable)?;
+        let content_json_validator = if is_streamed {
+            None
+        } else {
+            Some(
+                JsonSchemaOutputValidator::new(schema)
+                    .map_err(OpenAiApiError::ContentJsonSchemaNotCompilable)?,
+            )
+        };
 
         Ok(StructuredOutputPlan {
-            output_format: OutputFormat::Constrained {
-                output_grammar: OutputGrammar::Lark {
-                    source: format!(
-                        "start: REASONING? </think> json_output\nREASONING: /(.|\\n)+/\njson_output: %json {schema}"
-                    ),
-                },
-            },
-            content_json_validator: Some(validator),
+            output_format: Self::thinking_json_output_format(schema),
+            content_json_validator,
         })
     }
 
@@ -1661,7 +1795,7 @@ where
         parallel_tool_calls: Option<bool>,
         thinking_mode: ThinkingMode,
     ) -> Result<ToolCallingPlan, ApiError<TBackend, TCompiler, TRenderer>> {
-        let Some(openai_tools) = tools else {
+        let Some(openai_tools) = tools.filter(|declared_tools| !declared_tools.is_empty()) else {
             return match tool_choice {
                 None
                 | Some(OpenAiToolChoice::Mode(
@@ -1672,7 +1806,7 @@ where
                 }),
                 Some(
                     OpenAiToolChoice::Mode(OpenAiToolChoiceMode::Required)
-                    | OpenAiToolChoice::NamedFunction { .. },
+                    | OpenAiToolChoice::NamedFunction(_),
                 ) => Err(OpenAiApiError::ToolChoiceWithoutDeclaredTools),
             };
         };
@@ -1727,10 +1861,10 @@ where
                 },
                 prompt_tool_declarations,
             }),
-            Some(OpenAiToolChoice::NamedFunction {
+            Some(OpenAiToolChoice::NamedFunction(OpenAiNamedToolChoice {
                 function: OpenAiNamedFunctionChoice { name },
                 ..
-            }) => {
+            })) => {
                 let single_tool = validated_tool_declarations
                     .filtered_to_tool(&name)
                     .ok_or(OpenAiApiError::ToolChoiceUnknownTool { name })?;
@@ -1815,18 +1949,37 @@ where
         Ok(sequences)
     }
 
+    const fn validated_top_logprobs_count(
+        field_name: &'static str,
+        top_count: usize,
+    ) -> Result<usize, ApiError<TBackend, TCompiler, TRenderer>> {
+        if top_count > MAX_OPENAI_TOP_LOG_PROBABILITY_COUNT {
+            Err(OpenAiApiError::TopLogprobsExceedsMaximum {
+                field_name,
+                requested: top_count,
+                maximum: MAX_OPENAI_TOP_LOG_PROBABILITY_COUNT,
+            })
+        } else {
+            Ok(top_count)
+        }
+    }
+
     async fn whole_chat_completion(
         &self,
-        PreparedChat {
+        prepared_chat: PreparedChat,
+    ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
+        if !prepared_chat.stop_sequences.is_empty() {
+            return self.whole_chat_completion_with_stop(prepared_chat).await;
+        }
+
+        let PreparedChat {
             specification,
             thinking_mode,
             chat_output_splitter,
             tool_calling,
-            stop_sequences,
             content_json_validator,
             ..
-        }: PreparedChat,
-    ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
+        } = prepared_chat;
         let prompt_token_count = specification.prompt_token_ids.len();
         let log_probability_request = specification.log_probability_request;
         let completed_generation = self
@@ -1857,150 +2010,244 @@ where
                      content_tokens,
                      tool_call_count,
                  }| {
-                    let (content, stopped_by_sequence) =
-                        StopSequenceMatcher::truncate_before_stop(&stop_sequences, &content)
-                            .map_or((content, false), |truncated| (truncated, true));
+                    let finish_reason =
+                        Self::chat_finish_reason(ending.finish_reason(), tool_call_count);
 
-                    if let Some(validator) = &content_json_validator {
-                        validator
-                            .validate(&content)
-                            .map_err(OpenAiApiError::ContentViolatesJsonSchema)?;
-                    }
-
-                    Self::whole_tool_calls(&tool_calling, tool_call_count, &grammar_captures)
-                        .and_then(|tool_calls| {
-                            self.chat_log_probabilities(log_probability_request, &content_tokens)
-                                .and_then(|logprobs| {
-                                    Self::creation_time().map(|created| {
-                                        let generated_tool_call_count = tool_calls.len();
-                                        let finish_reason = if stopped_by_sequence {
-                                            OpenAiFinishReason::Stop
-                                        } else {
-                                            Self::chat_finish_reason(
-                                                ending.finish_reason(),
-                                                generated_tool_call_count,
-                                            )
-                                        };
-
-                                        Json(OpenAiChatCompletion {
-                                            id: format!("chatcmpl-{generation_id_text}"),
-                                            object: OpenAiObject::ChatCompletion,
-                                            created,
-                                            model: self.served_model_id.clone(),
-                                            choices: vec![OpenAiChatChoice {
-                                                index: 0,
-                                                message: OpenAiAssistantMessage {
-                                                    role: OpenAiAssistantRole::Assistant,
-                                                    content,
-                                                    reasoning_content: match thinking_mode {
-                                                        ThinkingMode::Disabled => None,
-                                                        ThinkingMode::Enabled(_) => Some(reasoning),
-                                                    },
-                                                    tool_calls: tool_calls
-                                                        .into_iter()
-                                                        .enumerate()
-                                                        .map(|(index, tool_call)| {
-                                                            Self::openai_tool_call(
-                                                                tool_call,
-                                                                &generation_id_text,
-                                                                index,
-                                                            )
-                                                        })
-                                                        .collect(),
-                                                },
-                                                logprobs,
-                                                finish_reason,
-                                            }],
-                                            usage: OpenAiTokenUsage {
-                                                prompt: prompt_token_count,
-                                                completion: completion_token_count,
-                                                total: prompt_token_count
-                                                    .saturating_add(completion_token_count),
-                                            },
-                                        })
-                                        .into_response()
-                                    })
-                                })
-                        })
+                    self.build_chat_completion_response(BufferedChatOutput {
+                        generation_id_text,
+                        thinking_mode,
+                        reasoning,
+                        content,
+                        content_tokens,
+                        tool_calling,
+                        tool_call_count,
+                        grammar_captures,
+                        content_json_validator,
+                        log_probability_request,
+                        finish_reason,
+                        prompt_token_count,
+                        completion_token_count,
+                    })
                 },
             )
+    }
+
+    async fn whole_chat_completion_with_stop(
+        &self,
+        PreparedChat {
+            specification,
+            thinking_mode,
+            mut chat_output_splitter,
+            tool_calling,
+            stop_sequences,
+            content_json_validator,
+            ..
+        }: PreparedChat,
+    ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
+        let prompt_token_count = specification.prompt_token_ids.len();
+        let log_probability_request = specification.log_probability_request;
+        let mut generation_stream = self
+            .generation_gateway
+            .stream(specification)
+            .await
+            .map_err(OpenAiApiError::Generation)?;
+        let generation_id_text = generation_stream
+            .generation_receiver
+            .generation_id
+            .arrival_index
+            .to_string();
+        let mut stop_matcher = StopSequenceMatcher::new(stop_sequences);
+        let mut reasoning = String::new();
+        let mut content = String::new();
+        let mut content_tokens = Vec::new();
+        let mut grammar_captures = Vec::new();
+        let mut tool_call_count = 0_usize;
+        let mut completion_token_count = 0_usize;
+        let mut stopped_by_sequence = false;
+
+        while let Some(streamed_token) = generation_stream
+            .next_token::<TBackend, TCompiler::Error>()
+            .await
+        {
+            completion_token_count = completion_token_count.saturating_add(1);
+            let (generated_token, piece) = streamed_token
+                .map_err(OpenAiApiError::Generation)
+                .and_then(
+                    |StreamedToken {
+                         generated_token,
+                         decoded_token,
+                         completed_grammar_captures,
+                     }| {
+                        grammar_captures.extend(completed_grammar_captures);
+                        chat_output_splitter
+                            .push(decoded_token)
+                            .map_err(OpenAiApiError::ChatOutputNotSplittable)
+                            .map(|piece| (generated_token, piece))
+                    },
+                )?;
+
+            match piece {
+                ChatOutputPiece::Reasoning { text } => reasoning.push_str(&text),
+                ChatOutputPiece::Content { text } => match stop_matcher.push(&text) {
+                    StopSequenceMatch::Continue { emitted_text } => {
+                        content.push_str(&emitted_text);
+                        content_tokens.push(generated_token);
+                    }
+                    StopSequenceMatch::Stopped { prefix_before_stop } => {
+                        content.push_str(&prefix_before_stop);
+                        stopped_by_sequence = true;
+                        break;
+                    }
+                },
+                ChatOutputPiece::ToolCallStart => {
+                    content.push_str(&stop_matcher.flush_pending());
+                }
+                ChatOutputPiece::ToolCallEnd => {
+                    tool_call_count = tool_call_count.saturating_add(1);
+                }
+                ChatOutputPiece::ReasoningEnd | ChatOutputPiece::ToolCallText { .. } => {}
+            }
+        }
+
+        let finish_reason = if stopped_by_sequence {
+            drop(generation_stream);
+            OpenAiFinishReason::Stop
+        } else {
+            let GenerationStreamEnding {
+                ending,
+                trailing_text,
+            } = generation_stream
+                .into_ending()
+                .await
+                .map_err(OpenAiApiError::Generation)?;
+            content.push_str(&stop_matcher.finish());
+            Self::append_trailing_section_text(
+                chat_output_splitter.section,
+                trailing_text,
+                &mut reasoning,
+                &mut content,
+            );
+            Self::chat_finish_reason(ending.finish_reason(), tool_call_count)
+        };
+
+        self.build_chat_completion_response(BufferedChatOutput {
+            generation_id_text,
+            thinking_mode,
+            reasoning,
+            content,
+            content_tokens,
+            tool_calling,
+            tool_call_count,
+            grammar_captures,
+            content_json_validator,
+            log_probability_request,
+            finish_reason,
+            prompt_token_count,
+            completion_token_count,
+        })
     }
 
     async fn whole_completion(
         &self,
         specification: GenerationSpecification,
-        stop_sequences: &[String],
+        stop_sequences: Vec<String>,
     ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
         let prompt_token_count = specification.prompt_token_ids.len();
         let log_probability_request = specification.log_probability_request;
-        let completed_generation = self
+        let mut generation_stream = self
             .generation_gateway
-            .generate(specification)
+            .stream(specification)
             .await
             .map_err(OpenAiApiError::Generation)?;
-        let completion_token_count = completed_generation.generated_token_count();
-        let CompletedGeneration {
-            generation_id,
-            output_tokens,
-            ending,
-            validation_outcome,
-            ..
-        } = completed_generation;
+        let generation_id = generation_stream.generation_receiver.generation_id;
+        let has_stop_sequences = !stop_sequences.is_empty();
+        let mut stop_matcher = StopSequenceMatcher::new(stop_sequences);
+        let mut text = String::new();
+        let mut output_tokens = Vec::new();
+        let mut text_pieces = Vec::new();
+        let mut completion_token_count = 0_usize;
+        let mut stopped_by_sequence = false;
 
-        self.generation_gateway
-            .decode_output(&output_tokens, validation_outcome, &ending)
-            .map_err(OpenAiApiError::Generation)
-            .and_then(
-                |DecodedOutput {
-                     tokens: decoded_tokens,
-                     trailing_text,
-                 }| {
-                    decoded_tokens
-                        .into_iter()
-                        .map(Self::completion_text_piece)
-                        .collect::<Result<Vec<String>, ApiError<TBackend, TCompiler, TRenderer>>>()
-                        .map(|text_pieces| (text_pieces, trailing_text))
+        while let Some(streamed_token) = generation_stream
+            .next_token::<TBackend, TCompiler::Error>()
+            .await
+        {
+            completion_token_count = completion_token_count.saturating_add(1);
+            let (generated_token, text_piece) = streamed_token
+                .map_err(OpenAiApiError::Generation)
+                .and_then(
+                    |StreamedToken {
+                         generated_token,
+                         decoded_token,
+                         ..
+                     }| {
+                        Self::completion_text_piece(decoded_token)
+                            .map(|text_piece| (generated_token, text_piece))
+                    },
+                )?;
+
+            match stop_matcher.push(&text_piece) {
+                StopSequenceMatch::Continue { emitted_text } => {
+                    if !has_stop_sequences || !emitted_text.is_empty() {
+                        text.push_str(&emitted_text);
+                        output_tokens.push(generated_token);
+                        text_pieces.push(emitted_text);
+                    }
+                }
+                StopSequenceMatch::Stopped { prefix_before_stop } => {
+                    text.push_str(&prefix_before_stop);
+                    stopped_by_sequence = true;
+                    break;
+                }
+            }
+        }
+
+        let finish_reason = if stopped_by_sequence {
+            drop(generation_stream);
+            OpenAiFinishReason::Stop
+        } else {
+            let GenerationStreamEnding {
+                ending,
+                trailing_text,
+            } = generation_stream
+                .into_ending()
+                .await
+                .map_err(OpenAiApiError::Generation)?;
+            completion_token_count =
+                Self::stream_token_usage(prompt_token_count, completion_token_count, &ending)
+                    .completion;
+            text.push_str(&stop_matcher.finish());
+            if let Some(trailing) = trailing_text {
+                text.push_str(&trailing);
+            }
+            ending.finish_reason().into()
+        };
+
+        Self::creation_time().map(|created| {
+            Json(OpenAiCompletion {
+                id: format!("cmpl-{}", generation_id.arrival_index),
+                object: OpenAiObject::TextCompletion,
+                created,
+                model: self.served_model_id.clone(),
+                choices: vec![OpenAiCompletionChoice {
+                    index: 0,
+                    logprobs: OpenAiCompletionLogProbabilities::if_requested(
+                        log_probability_request,
+                        &output_tokens,
+                        &text_pieces,
+                        0,
+                    ),
+                    text,
+                    finish_reason: Some(finish_reason),
+                }],
+                usage: OpenAiTokenUsage {
+                    prompt: prompt_token_count,
+                    completion: completion_token_count,
+                    total: prompt_token_count.saturating_add(completion_token_count),
                 },
-            )
-            .and_then(|(text_pieces, trailing_text)| {
-                Self::creation_time().map(|created| {
-                    let full_text: String = text_pieces
-                        .iter()
-                        .map(String::as_str)
-                        .chain(trailing_text.as_deref())
-                        .collect();
-                    let (text, finish_reason) =
-                        StopSequenceMatcher::truncate_before_stop(stop_sequences, &full_text)
-                            .map_or_else(
-                                || (full_text, ending.finish_reason().into()),
-                                |truncated| (truncated, OpenAiFinishReason::Stop),
-                            );
-
-                    Json(OpenAiCompletion {
-                        id: format!("cmpl-{}", generation_id.arrival_index),
-                        object: OpenAiObject::TextCompletion,
-                        created,
-                        model: self.served_model_id.clone(),
-                        choices: vec![OpenAiCompletionChoice {
-                            index: 0,
-                            logprobs: OpenAiCompletionLogProbabilities::if_requested(
-                                log_probability_request,
-                                &output_tokens,
-                                &text_pieces,
-                                0,
-                            ),
-                            text,
-                            finish_reason: Some(finish_reason),
-                        }],
-                        usage: OpenAiTokenUsage {
-                            prompt: prompt_token_count,
-                            completion: completion_token_count,
-                            total: prompt_token_count.saturating_add(completion_token_count),
-                        },
-                    })
-                    .into_response()
-                })
             })
+            .into_response()
+        })
     }
 
     fn whole_tool_calls(
@@ -2012,10 +2259,7 @@ where
             ToolCalling::Disabled if tool_call_count == 0 => Ok(Vec::new()),
             ToolCalling::Disabled => Err(OpenAiApiError::GeneratedToolCallWithoutDeclaredTools),
             ToolCalling::Enabled { declared_tools } => {
-                Self::parsed_tool_calls(declared_tools, grammar_captures).map(|mut tool_calls| {
-                    tool_calls.truncate(tool_call_count);
-                    tool_calls
-                })
+                Self::parsed_tool_calls(declared_tools, grammar_captures, Some(tool_call_count))
             }
         }
     }

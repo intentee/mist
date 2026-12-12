@@ -50,7 +50,7 @@ impl Backend for ConstantTokenBackend {
                         vectors: Vec::new(),
                         highest_vocabulary_logits: Vec::new(),
                     },
-                    SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit { .. }
+                    SequenceReadout::LastNewTokenFilteredArgmaxAndLogit { .. }
                     | SequenceReadout::LastNewTokenHighestVocabularyLogit => {
                         SequenceReadoutOutput {
                             vectors: Vec::new(),
@@ -112,6 +112,17 @@ async fn stalled_output_token_receiver_is_cancelled_without_blocking_engine() {
         .unwrap();
 
     assert!(stalled.outcome.await.is_err());
+
+    let stalled_on_final_token = client
+        .submit_generation(greedy_generation_request(
+            vec![1],
+            NonZeroUsize::new(257).unwrap(),
+        ))
+        .await
+        .unwrap();
+
+    assert!(stalled_on_final_token.outcome.await.is_err());
+    drop(stalled_on_final_token.output_tokens);
 
     let mut healthy = client
         .submit_generation(greedy_generation_request(

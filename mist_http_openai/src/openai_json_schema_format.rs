@@ -5,6 +5,7 @@ use serde_json::Value;
 #[serde(deny_unknown_fields)]
 pub struct OpenAiJsonSchemaFormat {
     pub name: String,
+    pub description: Option<String>,
     pub schema: Value,
     pub strict: bool,
 }

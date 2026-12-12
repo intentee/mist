@@ -13,7 +13,7 @@ use mist_qwen4_fidelity_metrics::token_fidelity_observation::TokenFidelityObserv
 use mist_qwen4_fidelity_metrics::top_k_log_probability_comparison::TopKLogProbabilityComparison;
 use mist_qwen4_fidelity_metrics::top_k_log_probability_entry::TopKLogProbabilityEntry;
 
-fn assert_tier2_summary(
+fn assert_bf16_logit_fidelity_summary(
     open_ended_observations: &[TokenFidelityObservation],
     all_observations: &[TokenFidelityObservation],
     worst_prompt: &str,
@@ -172,7 +172,7 @@ async fn served_qwen4_matches_official_bf16_top_k_log_probabilities(
         }
     }
 
-    assert_tier2_summary(
+    assert_bf16_logit_fidelity_summary(
         &open_ended_observations,
         &all_observations,
         &worst_prompt,

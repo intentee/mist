@@ -243,7 +243,7 @@ impl ReferenceBackend {
         };
 
         match readout {
-            SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+            SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                 disallowed_token_ids,
             } => last_new_token_logits()
                 .map(|logits| {
@@ -1247,7 +1247,7 @@ mod tests {
         let filtered_output = filtered_backend
             .run_step(&BackendStep {
                 sequences: vec![ScheduledSequence {
-                    readout: SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                    readout: SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                         disallowed_token_ids: Arc::new(BTreeSet::from([top_token_id])),
                     },
                     ..sequence(0, vec![0, 1], 0, vec![3], RecurrentStateSource::Zeroed)

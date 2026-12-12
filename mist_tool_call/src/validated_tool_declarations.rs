@@ -63,10 +63,10 @@ impl ValidatedToolDeclarations {
         schema
             .get("type")
             .and_then(|declared_type| ToolParameterType::deserialize(declared_type).ok())
-            .unwrap_or(ToolParameterType::JsonSchema)
+            .unwrap_or(ToolParameterType::AnyJsonValue)
     }
 
-    fn is_valid_identifier(identifier: &str) -> bool {
+    fn is_valid_tool_identifier(identifier: &str) -> bool {
         (1..=TOOL_NAME_MAX_LENGTH).contains(&identifier.len())
             && identifier.chars().all(|character| {
                 character.is_ascii_alphanumeric() || character == '_' || character == '-'
@@ -74,7 +74,7 @@ impl ValidatedToolDeclarations {
     }
 
     fn validated_tool(declaration: ToolDeclaration) -> Result<ValidatedTool, ToolError> {
-        if !Self::is_valid_identifier(&declaration.name) {
+        if !Self::is_valid_tool_identifier(&declaration.name) {
             return Err(ToolError::ToolNameMalformed {
                 name: declaration.name,
             });
@@ -109,7 +109,7 @@ impl ValidatedToolDeclarations {
         properties
             .into_iter()
             .map(|(parameter_name, schema)| {
-                if !Self::is_valid_identifier(&parameter_name) {
+                if !Self::is_valid_tool_identifier(&parameter_name) {
                     return Err(ToolError::ToolParameterNameMalformed {
                         name: declaration.name.clone(),
                         parameter_name,
@@ -282,7 +282,7 @@ mod tests {
             .map(|&ToolParameter { declared_type, .. }| declared_type)
             .collect();
 
-        assert_eq!(types, vec![ToolParameterType::JsonSchema; 3]);
+        assert_eq!(types, vec![ToolParameterType::AnyJsonValue; 3]);
     }
 
     #[test]

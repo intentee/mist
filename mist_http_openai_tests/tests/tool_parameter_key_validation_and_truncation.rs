@@ -121,8 +121,8 @@ async fn truncated_tool_call_preserves_preceding_output_and_matches_between_whol
     .await
     .unwrap();
 
-    let streamed_reasoning = streamed.joined_json_strings("/choices/0/delta/reasoning_content");
-    let streamed_content = streamed.joined_json_strings("/choices/0/delta/content");
+    let streamed_reasoning = streamed.collect_string_field("/choices/0/delta/reasoning_content");
+    let streamed_content = streamed.collect_string_field("/choices/0/delta/content");
     let streamed_has_tool_calls = (0..streamed.data.len()).any(|index| {
         streamed
             .json_field(index, "/choices/0/delta/tool_calls")

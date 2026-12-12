@@ -105,7 +105,7 @@ where
         let PreparedGeneration {
             generation_request,
             output_validation,
-        } = self.prepare(specification)?;
+        } = self.prepare(specification, true)?;
         let mut generation_stream = self.submit(generation_request).await?;
         let generation_id = generation_stream.generation_receiver.generation_id;
         let mut output_tokens = Vec::new();
@@ -138,6 +138,12 @@ where
         )
     }
 
+    #[must_use]
+    pub const fn json_object_validator(&self) -> &JsonSchemaOutputValidator {
+        self.token_constraint_compiler_with_json_object_format
+            .json_object_validator()
+    }
+
     /// # Errors
     ///
     /// Returns the [`GenerationGatewayError`] of a specification the engine cannot serve.
@@ -150,7 +156,7 @@ where
     > {
         let PreparedGeneration {
             generation_request, ..
-        } = self.prepare(specification)?;
+        } = self.prepare(specification, false)?;
 
         self.submit(generation_request).await
     }
@@ -183,7 +189,7 @@ where
             .and_then(|tokens| match ending {
                 GenerationEnding::MaxGeneratedTokenCountReached => Ok(DecodedOutput {
                     tokens,
-                    trailing_text: text_decoder.finish_lossy_on_truncation(),
+                    trailing_text: text_decoder.finish_lossy(),
                 }),
                 GenerationEnding::StopTokenGenerated { .. } => {
                     text_decoder.finish().map(|()| DecodedOutput {
@@ -207,6 +213,7 @@ where
             output_format,
             log_probability_request,
         }: GenerationSpecification,
+        validate_output: bool,
     ) -> Result<PreparedGeneration<TCompiler::TokenConstraint>, GatewayError<TBackend, TCompiler>>
     {
         let sampler: Box<dyn TokenSampler + Send> = match token_sampling {
@@ -216,23 +223,28 @@ where
                     .map_err(GenerationGatewayError::SamplingParametersRejected)?,
             ),
         };
-        let output_validation = match &output_format {
-            OutputFormat::Constrained {
-                output_grammar: OutputGrammar::JsonSchema { schema },
-            } => OutputValidation::JsonSchema {
-                validator: JsonSchemaOutputValidator::new(schema)
-                    .map_err(GenerationGatewayError::JsonSchemaValidatorNotCompilable)?,
-            },
-            OutputFormat::JsonObject => OutputValidation::JsonSchema {
-                validator: self
-                    .token_constraint_compiler_with_json_object_format
-                    .json_object_validator()
-                    .clone(),
-            },
-            OutputFormat::Constrained {
-                output_grammar: OutputGrammar::Lark { .. } | OutputGrammar::RegularExpression { .. },
+        let output_validation = if validate_output {
+            match &output_format {
+                OutputFormat::Constrained {
+                    output_grammar: OutputGrammar::JsonSchema { schema },
+                } => OutputValidation::JsonSchema {
+                    validator: JsonSchemaOutputValidator::new(schema)
+                        .map_err(GenerationGatewayError::JsonSchemaValidatorNotCompilable)?,
+                },
+                OutputFormat::JsonObject => OutputValidation::JsonSchema {
+                    validator: self
+                        .token_constraint_compiler_with_json_object_format
+                        .json_object_validator()
+                        .clone(),
+                },
+                OutputFormat::Constrained {
+                    output_grammar:
+                        OutputGrammar::Lark { .. } | OutputGrammar::RegularExpression { .. },
+                }
+                | OutputFormat::Unconstrained => OutputValidation::NotRequested,
             }
-            | OutputFormat::Unconstrained => OutputValidation::NotRequested,
+        } else {
+            OutputValidation::NotRequested
         };
         let output_constraint = match output_format {
             OutputFormat::Constrained { output_grammar } => OutputConstraint::Constrained {

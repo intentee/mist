@@ -268,10 +268,10 @@ fn split_sequence(
                                     SequenceReadout::EveryNewTokenLogits => {
                                         SequenceReadout::EveryNewTokenLogits
                                     }
-                                    SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                                    SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                                         disallowed_token_ids,
                                     } if is_last => {
-                                        SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                                        SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                                             disallowed_token_ids: Arc::clone(disallowed_token_ids),
                                         }
                                     }
@@ -284,7 +284,7 @@ fn split_sequence(
                                         SequenceReadout::LastNewTokenLogits
                                     }
                                     SequenceReadout::Nothing
-                                    | SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                                    | SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                                         ..
                                     }
                                     | SequenceReadout::LastNewTokenHighestVocabularyLogit
@@ -595,7 +595,7 @@ impl RoundAccumulators {
         let step_sequence_index = *step_sequence_index;
         match readout {
             SequenceReadout::Nothing => {}
-            SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+            SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                 disallowed_token_ids,
             } => {
                 if self.readout_kind == RoundReadoutKind::None {

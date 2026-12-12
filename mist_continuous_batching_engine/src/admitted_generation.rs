@@ -468,7 +468,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 if disallowed_token_ids.is_empty() {
                     SequenceReadout::LastNewTokenHighestVocabularyLogit
                 } else {
-                    SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                    SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                         disallowed_token_ids: Arc::clone(disallowed_token_ids),
                     }
                 }

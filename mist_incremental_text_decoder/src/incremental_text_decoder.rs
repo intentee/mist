@@ -36,7 +36,7 @@ impl IncrementalTextDecoder {
     }
 
     #[must_use]
-    pub fn finish_lossy_on_truncation(self) -> Option<String> {
+    pub fn finish_lossy(self) -> Option<String> {
         if self.pending_bytes.is_empty() {
             None
         } else {
@@ -228,10 +228,7 @@ mod tests {
 
         decoder.push_token_id(1).unwrap();
 
-        assert_eq!(
-            decoder.finish_lossy_on_truncation(),
-            Some("\u{FFFD}".to_owned())
-        );
+        assert_eq!(decoder.finish_lossy(), Some("\u{FFFD}".to_owned()));
     }
 
     #[test]
@@ -240,6 +237,6 @@ mod tests {
 
         decoder.push_token_id(0).unwrap();
 
-        assert_eq!(decoder.finish_lossy_on_truncation(), None);
+        assert_eq!(decoder.finish_lossy(), None);
     }
 }

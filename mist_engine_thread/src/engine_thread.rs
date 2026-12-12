@@ -44,7 +44,7 @@ where
         let (readiness_sender, readiness) = watch::channel(EngineReadiness::WarmingUp);
         let shutdown_requested = Arc::new(AtomicBool::new(false));
         let loop_shutdown_requested = Arc::clone(&shutdown_requested);
-        let served_context_tokens = engine.served_context_tokens();
+        let max_context_tokens = engine.max_context_tokens();
 
         thread::Builder::new()
             .name("mist-engine".to_owned())
@@ -63,7 +63,7 @@ where
                     command_sender,
                     readiness,
                     shutdown_requested,
-                    served_context_tokens,
+                    max_context_tokens,
                 ),
                 unjoined_engine_thread: Some(UnjoinedEngineThread {
                     join_handle: engine_thread,

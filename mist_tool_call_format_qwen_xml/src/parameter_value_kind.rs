@@ -14,10 +14,10 @@ impl ParameterValueKind {
     pub const fn of_declared_type(declared_type: ToolParameterType) -> Self {
         match declared_type {
             ToolParameterType::String => Self::Text,
-            ToolParameterType::Array
+            ToolParameterType::AnyJsonValue
+            | ToolParameterType::Array
             | ToolParameterType::Boolean
             | ToolParameterType::Integer
-            | ToolParameterType::JsonSchema
             | ToolParameterType::Null
             | ToolParameterType::Number
             | ToolParameterType::Object => Self::Json,

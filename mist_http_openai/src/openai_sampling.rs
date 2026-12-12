@@ -21,14 +21,35 @@ impl OpenAiSampling {
             top_k,
             seed,
         } = self;
-        let temperature = temperature.unwrap_or(0.0);
 
-        if matches!(temperature.partial_cmp(&0.0), Some(Ordering::Equal)) {
+        if let Some(top_p) = top_p
+            && (!top_p.is_finite() || top_p <= 0.0 || top_p > 1.0)
+        {
+            return TokenSampling::TopKTopP {
+                parameters: TopKTopPParameters {
+                    temperature: 1.0,
+                    top_k: NonZeroU32::MAX,
+                    top_p,
+                    seed: 0,
+                },
+            };
+        }
+
+        let effective_temperature = match temperature {
+            Some(temperature) => temperature,
+            None if top_p.is_some() || top_k.is_some() => 1.0,
+            None => 0.0,
+        };
+
+        if matches!(
+            effective_temperature.partial_cmp(&0.0),
+            Some(Ordering::Equal)
+        ) {
             TokenSampling::Greedy
         } else {
             TokenSampling::TopKTopP {
                 parameters: TopKTopPParameters {
-                    temperature,
+                    temperature: effective_temperature,
                     top_k: top_k.unwrap_or(NonZeroU32::MAX),
                     top_p: top_p.unwrap_or(1.0),
                     seed: seed.unwrap_or(0),
@@ -72,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn positive_temperature_uses_deterministic_defaults_for_omitted_parameters() {
+    fn positive_temperature_or_explicit_top_p_uses_deterministic_defaults() {
         assert_eq!(
             OpenAiSampling {
                 temperature: Some(0.7),
@@ -86,6 +107,44 @@ mod tests {
                     temperature: 0.7,
                     top_k: NonZeroU32::MAX,
                     top_p: 0.9,
+                    seed: 0,
+                },
+            }
+        );
+        assert_eq!(
+            OpenAiSampling {
+                temperature: None,
+                top_p: Some(0.9),
+                top_k: None,
+                seed: None,
+            }
+            .token_sampling(),
+            TokenSampling::TopKTopP {
+                parameters: TopKTopPParameters {
+                    temperature: 1.0,
+                    top_k: NonZeroU32::MAX,
+                    top_p: 0.9,
+                    seed: 0,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn invalid_top_p_is_forwarded_for_rejection_even_at_zero_temperature() {
+        assert_eq!(
+            OpenAiSampling {
+                temperature: Some(0.0),
+                top_p: Some(-1.0),
+                top_k: None,
+                seed: None,
+            }
+            .token_sampling(),
+            TokenSampling::TopKTopP {
+                parameters: TopKTopPParameters {
+                    temperature: 1.0,
+                    top_k: NonZeroU32::MAX,
+                    top_p: -1.0,
                     seed: 0,
                 },
             }

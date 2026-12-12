@@ -111,7 +111,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     generation_id,
                     outcome,
                 } => {
-                    stalled_generation_ids.remove(&generation_id);
+                    let was_stalled = stalled_generation_ids.remove(&generation_id);
 
                     self.generation_senders
                         .remove(&generation_id)
@@ -121,7 +121,9 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                                  outcome: outcome_sender,
                                  ..
                              }| {
-                                let _: Result<(), _> = outcome_sender.send(outcome);
+                                if !was_stalled {
+                                    let _: Result<(), _> = outcome_sender.send(outcome);
+                                }
                             },
                         )
                 }

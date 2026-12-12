@@ -15,7 +15,7 @@ Deterministic, single-model Rust + CUDA (`sm_120a`) inference engine specialized
 # Download pinned Qwen4-35B-A3B-NVFP4 checkpoint to HF cache
 mist fetch qwen4-35b-a3b
 
-# Serve OpenAI-compatible (/v1/chat/completions, /v1/completions) and native (/v1/generate, /v1/capacity, /v1/occupancy, /v1/metrics, /v1/health) APIs
+# Serve OpenAI-compatible (/v1/models, /v1/chat/completions, /v1/completions) and native (/v1/generate, /v1/capacity, /v1/occupancy, /v1/metrics, /v1/health) APIs
 mist serve qwen4-35b-a3b --listen 127.0.0.1:8080
 ```
 

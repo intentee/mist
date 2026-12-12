@@ -39,7 +39,7 @@ async fn get_models_lists_the_served_model() {
 }
 
 #[tokio::test]
-async fn raw_pi_coding_agent_request_succeeds_directly() {
+async fn chat_completion_accepts_developer_role_medium_effort_and_union_tool_schemas() {
     let response = EventStreamResponse::post(
         scripted_byte_level_openai_api_router(vec![
             u32::from(b'r'),
@@ -98,8 +98,8 @@ async fn raw_pi_coding_agent_request_succeeds_directly() {
 
     assert_eq!(
         [
-            response.joined_json_strings("/choices/0/delta/reasoning_content"),
-            response.joined_json_strings("/choices/0/delta/content"),
+            response.collect_string_field("/choices/0/delta/reasoning_content"),
+            response.collect_string_field("/choices/0/delta/content"),
         ],
         ["r".to_owned(), "OK".to_owned()]
     );
@@ -303,10 +303,10 @@ async fn chat_completion_enforces_stop_sequences_on_whole_and_streamed() {
             whole.field("/choices/0/message/content"),
             whole.field("/choices/0/finish_reason"),
             Some(json!(
-                streamed.joined_json_strings("/choices/0/delta/content")
+                streamed.collect_string_field("/choices/0/delta/content")
             )),
             Some(json!(
-                streamed_with_holdback.joined_json_strings("/choices/0/delta/content")
+                streamed_with_holdback.collect_string_field("/choices/0/delta/content")
             )),
             Some(json!(streamed.data.last() == Some(&ServerSentData::Done))),
         ],
@@ -586,10 +586,10 @@ async fn completion_handles_stop_sequences_and_unencodable_text_prompt() {
             whole_stopped.field("/choices/0/text"),
             whole_stopped.field("/choices/0/finish_reason"),
             Some(json!(
-                streamed_stopped.joined_json_strings("/choices/0/text")
+                streamed_stopped.collect_string_field("/choices/0/text")
             )),
             Some(json!(
-                streamed_unmatched_stop.joined_json_strings("/choices/0/text")
+                streamed_unmatched_stop.collect_string_field("/choices/0/text")
             )),
             unencodable_prompt.field("/error/code"),
         ],
@@ -838,6 +838,349 @@ async fn thinking_with_json_response_format_validates_schema_and_handles_errors(
             Some(json!("json_schema_validator_not_compilable")),
             Some(json!(422)),
             Some(json!("output_violates_json_schema")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn stop_sequences_halt_whole_generation_early_and_flush_content_before_tool_calls() {
+    let stop_tokens: Vec<u32> = b"helloSTOPworld"
+        .iter()
+        .copied()
+        .map(u32::from)
+        .chain([257])
+        .collect();
+    let early_chat = JsonResponse::post(
+        scripted_byte_level_openai_api_router(stop_tokens.clone())
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "stop": "STOP"
+        }),
+    )
+    .await
+    .unwrap();
+    let unmatched_chat = JsonResponse::post(
+        scripted_byte_level_openai_api_router(
+            b"plan"
+                .iter()
+                .copied()
+                .map(u32::from)
+                .chain([259])
+                .chain(b"ok".iter().copied().map(u32::from))
+                .chain([257])
+                .collect(),
+        )
+        .await
+        .unwrap()
+        .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "enabled",
+            "stop": "NEVER"
+        }),
+    )
+    .await
+    .unwrap();
+    let unmatched_completion = JsonResponse::post(
+        scripted_byte_level_openai_api_router(stop_tokens)
+            .await
+            .unwrap()
+            .router,
+        "/v1/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "prompt": "hi",
+            "stop": "NEVER"
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        [
+            early_chat.field("/choices/0/message/content"),
+            early_chat.field("/usage/completion_tokens"),
+            unmatched_chat.field("/choices/0/message/reasoning_content"),
+            unmatched_chat.field("/choices/0/message/content"),
+            unmatched_completion.field("/choices/0/text"),
+        ],
+        [
+            Some(json!("hello")),
+            Some(json!(9)),
+            Some(json!("plan")),
+            Some(json!("ok")),
+            Some(json!("helloSTOPworld")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn stop_sequences_with_tools_flush_held_back_content_before_tool_call() {
+    let tools = json!([
+        {
+            "type": "function",
+            "function": {
+                "name": "ping",
+                "description": "Zero-arg tool"
+            }
+        }
+    ]);
+    let tokens: Vec<u32> = b"ok!"
+        .iter()
+        .copied()
+        .map(u32::from)
+        .chain([260])
+        .chain(
+            b"\n<function=ping>\n</function>\n"
+                .iter()
+                .copied()
+                .map(u32::from),
+        )
+        .chain([261, 257])
+        .collect();
+    let whole = JsonResponse::post(
+        scripted_byte_level_openai_api_router(tokens.clone())
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "tools": tools,
+            "stop": "STOP"
+        }),
+    )
+    .await
+    .unwrap();
+    let streamed = EventStreamResponse::post(
+        scripted_byte_level_openai_api_router(tokens)
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "tools": tools,
+            "stream": true,
+            "stop": "STOP"
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        [
+            whole.field("/choices/0/message/content"),
+            whole.field("/choices/0/message/tool_calls/0/function/name"),
+            Some(json!(
+                streamed.collect_string_field("/choices/0/delta/content")
+            )),
+            Some(json!(streamed.collect_string_field(
+                "/choices/0/delta/tool_calls/0/function/name"
+            ))),
+        ],
+        [
+            Some(json!("ok!")),
+            Some(json!("ping")),
+            Some(json!("ok!")),
+            Some(json!("ping")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn empty_tools_schema_description_streamed_thinking_schema_and_invalid_top_p() {
+    let empty_tools = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![u32::from(b'o'), u32::from(b'k'), 257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "tools": []
+        }),
+    )
+    .await
+    .unwrap();
+    let streamed_thinking_schema = EventStreamResponse::post(
+        scripted_byte_level_openai_api_router(
+            b"plan"
+                .iter()
+                .copied()
+                .map(u32::from)
+                .chain([259])
+                .chain(b"{\"ok\":true}".iter().copied().map(u32::from))
+                .chain([257])
+                .collect(),
+        )
+        .await
+        .unwrap()
+        .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "enabled",
+            "stream": true,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "status",
+                    "description": "Status object",
+                    "strict": true,
+                    "schema": {
+                        "type": "object",
+                        "properties": {"ok": {"type": "boolean"}},
+                        "required": ["ok"]
+                    }
+                }
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    let invalid_top_p_at_zero_temp = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "temperature": 0.0,
+            "top_p": -1.0
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        [
+            Some(json!(empty_tools.status.as_u16())),
+            Some(json!(
+                streamed_thinking_schema.collect_string_field("/choices/0/delta/content")
+            )),
+            Some(json!(invalid_top_p_at_zero_temp.status.as_u16())),
+            invalid_top_p_at_zero_temp.field("/error/code"),
+        ],
+        [
+            Some(json!(200)),
+            Some(json!("{\"ok\":true}")),
+            Some(json!(400)),
+            Some(json!("sampling_parameters_rejected")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn whole_json_object_and_stop_error_paths_are_handled_cleanly() {
+    let whole_json_object = JsonResponse::post(
+        scripted_byte_level_openai_api_router(
+            b"{\"ok\":true}"
+                .iter()
+                .copied()
+                .map(u32::from)
+                .chain([257])
+                .collect(),
+        )
+        .await
+        .unwrap()
+        .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
+            "response_format": {"type": "json_object"}
+        }),
+    )
+    .await
+    .unwrap();
+    let stop_bad_sampling = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "temperature": -1.0,
+            "stop": "STOP"
+        }),
+    )
+    .await
+    .unwrap();
+    let stop_invalid_utf8 = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![0xFF, 257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "stop": "STOP"
+        }),
+    )
+    .await
+    .unwrap();
+    let stop_incomplete_utf8_at_eos = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![0xF0, 0x9F, 257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "stop": "STOP"
+        }),
+    )
+    .await
+    .unwrap();
+    let completion_incomplete_utf8_at_eos = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![0xF0, 0x9F, 257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "prompt": "hi"
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        [
+            Some(json!(whole_json_object.status.as_u16())),
+            whole_json_object.field("/choices/0/message/content"),
+            Some(json!(stop_bad_sampling.status.as_u16())),
+            Some(json!(stop_invalid_utf8.status.as_u16())),
+            Some(json!(stop_incomplete_utf8_at_eos.status.as_u16())),
+            Some(json!(completion_incomplete_utf8_at_eos.status.as_u16())),
+        ],
+        [
+            Some(json!(200)),
+            Some(json!("{\"ok\":true}")),
+            Some(json!(400)),
+            Some(json!(422)),
+            Some(json!(422)),
+            Some(json!(422)),
         ]
     );
 }

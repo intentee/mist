@@ -1,3 +1,5 @@
+use std::mem;
+
 use crate::stop_sequence_match::StopSequenceMatch;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -26,6 +28,16 @@ impl StopSequenceMatcher {
     #[must_use]
     pub fn finish(self) -> String {
         self.pending
+    }
+
+    #[must_use]
+    pub fn flush_pending(&mut self) -> String {
+        mem::take(&mut self.pending)
+    }
+
+    #[must_use]
+    pub const fn has_stop_sequences(&self) -> bool {
+        !self.stop_sequences.is_empty()
     }
 
     #[must_use]
@@ -69,15 +81,6 @@ impl StopSequenceMatcher {
 
         StopSequenceMatch::Continue { emitted_text }
     }
-
-    #[must_use]
-    pub fn truncate_before_stop(stop_sequences: &[String], text: &str) -> Option<String> {
-        stop_sequences
-            .iter()
-            .filter_map(|sequence| text.find(sequence.as_str()))
-            .min()
-            .and_then(|match_start| text.get(..match_start).map(str::to_owned))
-    }
 }
 
 #[cfg(test)]
@@ -114,5 +117,19 @@ mod tests {
             }
         );
         assert_eq!(matcher.finish(), "ébc");
+    }
+
+    #[test]
+    fn flush_pending_drains_held_back_text_without_losing_order() {
+        let mut matcher = StopSequenceMatcher::new(vec!["STOP".to_owned()]);
+
+        assert_eq!(
+            matcher.push("ok!"),
+            StopSequenceMatch::Continue {
+                emitted_text: String::new()
+            }
+        );
+        assert_eq!(matcher.flush_pending(), "ok!");
+        assert_eq!(matcher.finish(), "");
     }
 }

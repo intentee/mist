@@ -935,7 +935,7 @@ async fn served_qwen4_streams_decode_smoothly_alongside_long_prefill(
 }
 
 #[model_trial(fixture = Served)]
-async fn served_qwen4_masks_stray_think_end_on_issue_14_prompt(
+async fn served_qwen4_masks_stray_think_end_when_thinking_disabled(
     ServedModel {
         model_id: served_model_id,
         address,
@@ -986,7 +986,7 @@ async fn served_qwen4_masks_stray_think_end_on_issue_14_prompt(
 }
 
 #[model_trial(fixture = Served)]
-async fn served_qwen4_accepts_models_endpoint_and_pi_wire_payload(
+async fn served_qwen4_lists_model_and_accepts_openai_wire_fields(
     ServedModel {
         model_id: served_model_id,
         address,

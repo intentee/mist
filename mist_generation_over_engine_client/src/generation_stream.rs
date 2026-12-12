@@ -42,7 +42,7 @@ impl<TTokenConstraintError: Error> GenerationStream<TTokenConstraintError> {
                 GenerationOutcome::Finished { ending } => match ending {
                     GenerationEnding::MaxGeneratedTokenCountReached => Ok(GenerationStreamEnding {
                         ending,
-                        trailing_text: text_decoder.finish_lossy_on_truncation(),
+                        trailing_text: text_decoder.finish_lossy(),
                     }),
                     GenerationEnding::StopTokenGenerated { .. } => text_decoder
                         .finish()

@@ -602,7 +602,7 @@ impl Qwen4CudaBackend {
             })
     }
 
-    fn read_filtered_highest_logit_row(
+    fn read_filtered_argmax_and_logit(
         &mut self,
         row_index: usize,
         disallowed_token_ids: &BTreeSet<u32>,
@@ -797,7 +797,7 @@ impl Qwen4CudaBackend {
                                                         }))
                                                     },
                                                     |disallowed| {
-                                                        self.read_filtered_highest_logit_row(
+                                                        self.read_filtered_argmax_and_logit(
                                                             row_index, disallowed,
                                                         )
                                                     },

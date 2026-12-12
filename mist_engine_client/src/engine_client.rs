@@ -24,7 +24,7 @@ pub struct EngineClient<TBackend: Backend<Error: 'static>, TTokenConstraint: Tok
     commands: Sender<EngineCommand<TBackend, TTokenConstraint>>,
     readiness: watch::Receiver<EngineReadiness>,
     shutdown_requested: Arc<AtomicBool>,
-    served_context_tokens: usize,
+    max_context_tokens: usize,
 }
 
 impl<TBackend, TTokenConstraint> EngineClient<TBackend, TTokenConstraint>
@@ -37,14 +37,19 @@ where
         commands: Sender<EngineCommand<TBackend, TTokenConstraint>>,
         readiness: watch::Receiver<EngineReadiness>,
         shutdown_requested: Arc<AtomicBool>,
-        served_context_tokens: usize,
+        max_context_tokens: usize,
     ) -> Self {
         Self {
             commands,
             readiness,
             shutdown_requested,
-            served_context_tokens,
+            max_context_tokens,
         }
+    }
+
+    #[must_use]
+    pub const fn max_context_tokens(&self) -> usize {
+        self.max_context_tokens
     }
 
     /// # Errors
@@ -71,11 +76,6 @@ where
     pub fn request_shutdown(&self) {
         self.shutdown_requested.store(true, Ordering::Release);
         let _: Result<(), _> = self.commands.try_send(EngineCommand::Shutdown);
-    }
-
-    #[must_use]
-    pub const fn served_context_tokens(&self) -> usize {
-        self.served_context_tokens
     }
 
     /// # Errors
@@ -116,7 +116,7 @@ where
             .wait_for(|readiness| *readiness != EngineReadiness::WarmingUp)
             .await;
 
-        *self.readiness.borrow()
+        self.readiness()
     }
 
     async fn send_command(&self, command: EngineCommand<TBackend, TTokenConstraint>) {
@@ -134,7 +134,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> Clone
             commands: self.commands.clone(),
             readiness: self.readiness.clone(),
             shutdown_requested: Arc::clone(&self.shutdown_requested),
-            served_context_tokens: self.served_context_tokens,
+            max_context_tokens: self.max_context_tokens,
         }
     }
 }

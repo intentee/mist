@@ -6,7 +6,7 @@ use crate::sequence_readout_shape::SequenceReadoutShape;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SequenceReadout {
     EveryNewTokenLogits,
-    LastNewTokenHighestFilteredVocabularyLogit {
+    LastNewTokenFilteredArgmaxAndLogit {
         disallowed_token_ids: Arc<BTreeSet<u32>>,
     },
     LastNewTokenHighestVocabularyLogit,
@@ -24,7 +24,7 @@ impl SequenceReadout {
                 vector_count: new_token_count,
                 highest_vocabulary_logit_count: 0,
             },
-            Self::LastNewTokenHighestFilteredVocabularyLogit { .. }
+            Self::LastNewTokenFilteredArgmaxAndLogit { .. }
             | Self::LastNewTokenHighestVocabularyLogit => SequenceReadoutShape {
                 vector_count: 0,
                 highest_vocabulary_logit_count: last_new_token_count,
@@ -54,7 +54,7 @@ mod tests {
         assert_eq!(
             [
                 SequenceReadout::EveryNewTokenLogits,
-                SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                     disallowed_token_ids: Arc::new(BTreeSet::from([1])),
                 },
                 SequenceReadout::LastNewTokenHighestVocabularyLogit,

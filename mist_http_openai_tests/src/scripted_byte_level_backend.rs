@@ -87,7 +87,7 @@ impl Backend for ScriptedByteLevelBackend {
                             vectors: Vec::new(),
                             highest_vocabulary_logits: Vec::new(),
                         },
-                        SequenceReadout::LastNewTokenHighestFilteredVocabularyLogit {
+                        SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                             disallowed_token_ids,
                         } => {
                             let scripted_token_id = self.next_scripted_token_id(*sequence_slot);
