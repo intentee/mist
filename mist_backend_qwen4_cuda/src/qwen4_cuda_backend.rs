@@ -11,6 +11,8 @@ use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
+use mist_backend::mtp_draft_chain_output::MtpDraftChainOutput;
+use mist_backend::mtp_draft_chain_sequence::MtpDraftChainSequence;
 use mist_backend::mtp_draft_readout::MtpDraftReadout;
 use mist_backend::mtp_draft_sequence::MtpDraftSequence;
 use mist_backend::sequence_pages_source::SequencePagesSource;
@@ -43,6 +45,8 @@ use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT;
 use mist_cuda_logit_sampling_kernels::sampled_logit_record_decoder::SampledLogitRecordDecoder;
+use mist_cuda_qwen4_mtp_chain_kernels::advance_mtp_chain_step::AdvanceMtpChainStep;
+use mist_cuda_qwen4_mtp_chain_kernels::gather_slot_hyper_states::GatherSlotHyperStates;
 use mist_cuda_qwen4_ple_kernels::commit_ple_convolution_history::CommitPleConvolutionHistory;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_launch::Qwen4PleLaunch;
 use mist_cuda_qwen4_sparse_attention_kernels::commit_qsa_tail_history::CommitQsaTailHistory;
@@ -69,6 +73,7 @@ use crate::decoder_layer_weights::DecoderLayerWeights;
 use crate::forward_context::ForwardContext;
 use crate::gdn_layer_fragment_offsets::GdnLayerFragmentOffsets;
 use crate::gdn_layer_weights::GdnLayerWeights;
+use crate::mtp_chain_graph_key::MtpChainGraphKey;
 use crate::mtp_draft_graph_key::MtpDraftGraphKey;
 use crate::page_byte_slice::PageByteSlice;
 use crate::pending_deferred_verify_state::PendingDeferredVerifyState;
@@ -357,6 +362,181 @@ fn build_backend_profile(
             recurrent_state_snapshot_slot_count: 0,
         },
     }
+}
+
+fn build_mtp_chain_graph_round(bucket_size: NonZeroU32) -> PreparedRound {
+    let bucket = bucket_size.get();
+    PreparedRound {
+        slot_fragment_bindings: Vec::new(),
+        preparations: Vec::new(),
+        snapshot_saves: Vec::new(),
+        token_count: bucket_size,
+        sequence_count: bucket_size,
+        decode_sequence_count: 0,
+        conv_chunk_count: NonZeroU32::MIN,
+        delta_rule_chunk_count: NonZeroU32::MIN,
+        token_ids: Vec::new(),
+        token_positions: Vec::new(),
+        token_page_table_offsets: Vec::new(),
+        page_tables: Vec::new(),
+        sequence_slots: Vec::new(),
+        sequence_token_starts: Vec::new(),
+        prefill_sequence_token_starts: Vec::new(),
+        sequence_token_counts: Vec::new(),
+        sequence_past_lengths: Vec::new(),
+        sequence_page_table_offsets: Vec::new(),
+        conv_token_chunks: Vec::new(),
+        delta_rule_chunks: Vec::new(),
+        ple_row_ids: Vec::new(),
+        readout_row_indices: (0..bucket).collect(),
+        readout_destinations: Vec::new(),
+        readout_kind: RoundReadoutKind::GpuSampled,
+        defer_history_commit: false,
+        pre_round_prev_two_tokens: Vec::new(),
+    }
+}
+
+fn decode_mtp_chain_outputs(
+    bytes: &[u8],
+    real_sequence_count: usize,
+    bucket_size: usize,
+    chain_depth: usize,
+) -> Result<MtpDraftChainOutput, Qwen4CudaBackendError> {
+    SampledLogitRecordDecoder::decoded_rows(bytes)
+        .map_err(Qwen4CudaBackendError::LogitSamplingKernel)
+        .map(|rows| {
+            let mut per_sequence_drafts =
+                vec![Vec::with_capacity(chain_depth); real_sequence_count];
+            for step in 0..chain_depth {
+                let step_offset = step.saturating_mul(bucket_size);
+                for (seq_idx, dst) in per_sequence_drafts.iter_mut().enumerate() {
+                    dst.push(rows.get(step_offset.saturating_add(seq_idx)).copied());
+                }
+            }
+            MtpDraftChainOutput {
+                per_sequence_drafts,
+            }
+        })
+}
+
+fn enqueue_mtp_chain_advance_on_stream(
+    kernels: &KernelFamilies,
+    stream: &CudaStream,
+    &Qwen4ModelDimensions {
+        vocabulary_size, ..
+    }: &Qwen4ModelDimensions,
+    Qwen4DevicePools {
+        workspace: ws,
+        last_hyper_state_slot_bytes,
+        qsa_tail_slot_bytes,
+        mtp_qsa_tail_scratch,
+        total_active_slots,
+        dummy_active_slot,
+        ..
+    }: &Qwen4DevicePools,
+    mtp_committed_tail: CudaDeviceRegion,
+    &MtpChainAdvanceParams {
+        bucket_size,
+        input_hyper_row_count,
+        step_index,
+        advance_for_next_step,
+        copy_qsa_tail_from_committed,
+    }: &MtpChainAdvanceParams,
+) -> Result<(), Qwen4CudaBackendError> {
+    last_hyper_state_slot_bytes
+        .checked_div(size_of::<u32>())
+        .and_then(|words| u32::try_from(words).ok())
+        .and_then(NonZeroU32::new)
+        .zip(
+            qsa_tail_slot_bytes
+                .checked_div(size_of::<u32>())
+                .and_then(|words| u32::try_from(words).ok())
+                .and_then(NonZeroU32::new),
+        )
+        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+        .and_then(|(hyper_row_u32_words, qsa_tail_slot_u32_words)| {
+            kernels
+                .qwen4_mtp_chain()
+                .enqueue_advance_mtp_chain_step_on_stream(
+                    kernels.device(),
+                    stream,
+                    &AdvanceMtpChainStep {
+                        sampled_logit_records: ws.sampled_logit_records,
+                        chain_sampled_records: ws.mtp_chain_sampled_records,
+                        input_hyper_states: ws.hyper_states,
+                        output_hyper_states: ws.ple_keys,
+                        committed_qsa_tail: mtp_committed_tail,
+                        scratch_qsa_tail: *mtp_qsa_tail_scratch,
+                        sequence_slots: ws.metadata.sequence_slots,
+                        sequence_page_table_offsets: ws.metadata.sequence_page_table_offsets,
+                        sequence_token_starts: ws.metadata.sequence_token_starts,
+                        sequence_token_counts: ws.metadata.sequence_token_counts,
+                        sequence_past_lengths: ws.metadata.sequence_past_lengths,
+                        token_ids: ws.metadata.token_ids,
+                        token_positions: ws.metadata.token_positions,
+                        token_page_table_offsets: ws.metadata.token_page_table_offsets,
+                        readout_row_indices: ws.metadata.readout_row_indices,
+                        single_use_token_ids: ws.mtp_chain_single_use_token_ids,
+                        sampling_row_configs: ws.sampling_row_configs,
+                        bucket_sequence_count: bucket_size,
+                        slot_count: *total_active_slots,
+                        dummy_slot: *dummy_active_slot,
+                        vocabulary_size,
+                        hyper_row_u32_words,
+                        input_hyper_row_count,
+                        qsa_tail_slot_u32_words,
+                        step_index,
+                        advance_for_next_step,
+                        copy_qsa_tail_from_committed,
+                    },
+                    DependentLaunch::AtCompletion,
+                )
+                .map_err(Qwen4CudaBackendError::MtpChainKernel)
+        })
+}
+
+fn is_mtp_draft_chain_eligible(
+    sequences: &[MtpDraftChainSequence],
+    chain_depth: NonZeroU32,
+    max_tokens_per_step: NonZeroU32,
+    max_verify_tokens: u32,
+) -> bool {
+    if sequences.is_empty() || chain_depth.get() < 2 || chain_depth.get() > max_verify_tokens {
+        return false;
+    }
+    let total_d1_tokens: usize = sequences
+        .iter()
+        .map(
+            |MtpDraftChainSequence {
+                 d1: MtpDraftSequence { token_ids, .. },
+                 ..
+             }| token_ids.len(),
+        )
+        .sum();
+    total_d1_tokens <= max_tokens_per_step.get() as usize
+        && sequences.iter().all(
+            |MtpDraftChainSequence {
+                 d1:
+                     MtpDraftSequence {
+                         commits_mtp_state,
+                         token_ids,
+                         draft_readout,
+                         ..
+                     },
+                 ..
+             }| {
+                *commits_mtp_state
+                    && !token_ids.is_empty()
+                    && token_ids.len() <= max_verify_tokens as usize
+                    && matches!(
+                        draft_readout,
+                        Some(MtpDraftReadout {
+                            allowed_token_mask: None,
+                            ..
+                        })
+                    )
+            },
+        )
 }
 
 struct MtpRoundBuilder {
@@ -699,6 +879,20 @@ struct PreparedMtpDraftRound {
     use_speculative_tail_scratch: bool,
 }
 
+struct PreparedMtpChainD1 {
+    round: PreparedRound,
+    single_use_token_ids: Vec<u32>,
+    d1_all_single_token: bool,
+}
+
+struct MtpChainAdvanceParams {
+    bucket_size: NonZeroU32,
+    input_hyper_row_count: NonZeroU32,
+    step_index: u32,
+    advance_for_next_step: bool,
+    copy_qsa_tail_from_committed: bool,
+}
+
 #[derive(Clone, Copy)]
 struct SlotMtpSyncedUpdate {
     slot_idx: usize,
@@ -976,6 +1170,73 @@ impl Qwen4CudaBackend {
             .map(|()| self.kernels)
     }
 
+    fn append_mtp_chain_d1_sequence(
+        &mut self,
+        builder: &mut MtpRoundBuilder,
+        single_use_token_ids: &mut Vec<u32>,
+        seq_index: usize,
+        MtpDraftChainSequence {
+            d1:
+                MtpDraftSequence {
+                    sequence_slot,
+                    pages_source,
+                    first_mtp_position,
+                    token_ids,
+                    draft_readout,
+                    ..
+                },
+            single_use_token_id,
+        }: &MtpDraftChainSequence,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        u32::try_from(token_ids.len())
+            .ok()
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|token_count| {
+                self.slot_states
+                    .get_mut(*sequence_slot as usize)
+                    .ok_or(Qwen4CudaBackendError::InvalidStep {
+                        reason: "MTP draft sequence_slot out of range",
+                    })
+                    .map(
+                        |SlotResidentState {
+                             kv_pages: resident_pages,
+                             ..
+                         }| {
+                            if let SequencePagesSource::Assigned { kv_pages, .. } = pages_source {
+                                resident_pages.clone_from(kv_pages);
+                            }
+                            resident_pages.clone()
+                        },
+                    )
+                    .and_then(|kv_pages| {
+                        u32::try_from(builder.token_ids.len())
+                            .ok()
+                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                            .and_then(|token_start| {
+                                builder
+                                    .push_sequence(
+                                        *sequence_slot,
+                                        &kv_pages,
+                                        *first_mtp_position,
+                                        token_ids,
+                                    )
+                                    .map(|()| {
+                                        draft_readout.as_ref().into_iter().for_each(|readout| {
+                                            builder.push_draft_readout(
+                                                seq_index,
+                                                token_start,
+                                                token_count,
+                                                readout,
+                                            );
+                                        });
+                                        single_use_token_ids
+                                            .push(single_use_token_id.unwrap_or(u32::MAX));
+                                    })
+                            })
+                    })
+            })
+    }
+
     fn append_mtp_draft_sequence(
         &mut self,
         builder: &mut MtpRoundBuilder,
@@ -1066,6 +1327,60 @@ impl Qwen4CudaBackend {
                                     }
                                 })
                             })
+                    })
+            })
+    }
+
+    fn build_mtp_chain_d1(
+        &mut self,
+        sequences: &[MtpDraftChainSequence],
+        bucket_size: NonZeroU32,
+    ) -> Result<PreparedMtpChainD1, Qwen4CudaBackendError> {
+        let bucket = bucket_size.get() as usize;
+        let mut builder = MtpRoundBuilder::new(bucket);
+        let mut single_use_token_ids = Vec::with_capacity(bucket);
+        let d1_all_single_token = sequences.iter().all(
+            |MtpDraftChainSequence {
+                 d1: MtpDraftSequence { token_ids, .. },
+                 ..
+             }| token_ids.len() == 1,
+        );
+
+        sequences
+            .iter()
+            .enumerate()
+            .try_for_each(|(seq_index, seq)| {
+                self.append_mtp_chain_d1_sequence(
+                    &mut builder,
+                    &mut single_use_token_ids,
+                    seq_index,
+                    seq,
+                )
+            })
+            .and_then(|()| {
+                builder
+                    .into_prepared_round()
+                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                    .map(|mut round| {
+                        single_use_token_ids.resize(bucket, u32::MAX);
+                        if d1_all_single_token {
+                            round.pad_for_mtp_draft_bucket(
+                                bucket_size,
+                                self.pools.dummy_active_slot,
+                                self.pools.dummy_kv_page,
+                            );
+                        } else {
+                            round.pad_mtp_chain_d1_tail_metadata(
+                                bucket_size,
+                                self.pools.dummy_active_slot,
+                                self.pools.dummy_kv_page,
+                            );
+                        }
+                        PreparedMtpChainD1 {
+                            round,
+                            single_use_token_ids,
+                            d1_all_single_token,
+                        }
                     })
             })
     }
@@ -1899,6 +2214,112 @@ impl Qwen4CudaBackend {
             )
     }
 
+    fn enqueue_mtp_chain_tail_graph(
+        &mut self,
+        mtp_committed_tail: CudaDeviceRegion,
+        bucket_size: NonZeroU32,
+        chain_depth: NonZeroU32,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let ple_fp8_weight_scale = self.host_ple_table.fp8_weight_scale();
+        let chain_round = build_mtp_chain_graph_round(bucket_size);
+        let key = MtpChainGraphKey {
+            bucket_size,
+            chain_depth,
+        };
+        let kernels = &self.kernels;
+        let stream = &self.compute_stream;
+        let dimensions = &self.dimensions;
+        let capacity = &self.capacity;
+        let weights = &self.weights;
+        let pools = &self.pools;
+
+        self.decode_graphs
+            .launch_mtp_chain_or_capture(device, stream, key, || {
+                let forward_ctx = ForwardContext {
+                    kernels,
+                    stream,
+                    ple_fp8_weight_scale,
+                    dimensions,
+                    capacity,
+                    weights,
+                    pools,
+                    vocabulary_token_bits: pools.vocabulary_token_bits,
+                    round: &chain_round,
+                    compute_token_count: bucket_size,
+                };
+                (1..chain_depth.get()).try_for_each(|step_index| {
+                    forward_ctx.enqueue_mtp_forward(true).and_then(|()| {
+                        enqueue_mtp_chain_advance_on_stream(
+                            kernels,
+                            stream,
+                            dimensions,
+                            pools,
+                            mtp_committed_tail,
+                            &MtpChainAdvanceParams {
+                                bucket_size,
+                                input_hyper_row_count: bucket_size,
+                                step_index,
+                                advance_for_next_step: step_index.saturating_add(1)
+                                    < chain_depth.get(),
+                                copy_qsa_tail_from_committed: false,
+                            },
+                        )
+                    })
+                })
+            })
+    }
+
+    fn enqueue_mtp_draft_chain_d1(
+        &mut self,
+        d1_round: &PreparedRound,
+        single_use_token_ids: &[u32],
+        bucket_size: NonZeroU32,
+        d1_all_single_token: bool,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let d1_tokens = d1_round.token_count;
+        self.pools
+            .upload_round_metadata_async(device, &self.compute_stream, d1_round)
+            .and_then(|()| {
+                self.pools.upload_mtp_chain_single_use_token_ids_async(
+                    device,
+                    &self.compute_stream,
+                    single_use_token_ids,
+                )
+            })
+            .and_then(|()| {
+                self.enqueue_mtp_gather_slot_hyper_states(d1_round.sequence_count, d1_tokens)
+            })
+            .and_then(|()| {
+                let forward_ctx = ForwardContext {
+                    kernels: &self.kernels,
+                    stream: &self.compute_stream,
+                    ple_fp8_weight_scale: self.host_ple_table.fp8_weight_scale(),
+                    dimensions: &self.dimensions,
+                    capacity: &self.capacity,
+                    weights: &self.weights,
+                    pools: &self.pools,
+                    vocabulary_token_bits: self.pools.vocabulary_token_bits,
+                    round: d1_round,
+                    compute_token_count: d1_tokens,
+                };
+                if d1_all_single_token {
+                    self.decode_graphs.launch_mtp_draft_or_capture(
+                        device,
+                        &self.compute_stream,
+                        MtpDraftGraphKey {
+                            use_speculative_tail_scratch: false,
+                            bucket_size,
+                        },
+                        || forward_ctx.enqueue_mtp_forward(false),
+                    )
+                } else {
+                    forward_ctx.enqueue_mtp_forward(false)
+                }
+            })
+    }
+
     fn enqueue_mtp_draft_forward(
         &mut self,
         mtp_round: &mut PreparedRound,
@@ -1941,6 +2362,46 @@ impl Qwen4CudaBackend {
                     ),
                     None => forward_ctx.enqueue_mtp_forward(use_speculative_tail_scratch),
                 }
+            })
+    }
+
+    fn enqueue_mtp_gather_slot_hyper_states(
+        &self,
+        sequence_count: NonZeroU32,
+        output_hyper_row_count: NonZeroU32,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        self.pools
+            .last_hyper_state_slot_bytes
+            .checked_div(size_of::<u32>())
+            .and_then(|words| u32::try_from(words).ok())
+            .and_then(NonZeroU32::new)
+            .zip(NonZeroU32::new(
+                Qwen4DevicePools::max_verify_tokens_per_slot(),
+            ))
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|(hyper_row_u32_words, slot_stride_rows)| {
+                self.kernels
+                    .qwen4_mtp_chain()
+                    .enqueue_gather_slot_hyper_states_on_stream(
+                        self.kernels.device(),
+                        &self.compute_stream,
+                        &GatherSlotHyperStates {
+                            slot_hyper_states: self.pools.slot_hyper_states,
+                            sequence_slots: ws.metadata.sequence_slots,
+                            sequence_token_starts: ws.metadata.sequence_token_starts,
+                            sequence_token_counts: ws.metadata.sequence_token_counts,
+                            output_hyper_states: ws.ple_keys,
+                            sequence_count,
+                            slot_count: self.pools.total_active_slots,
+                            dummy_slot: self.pools.dummy_active_slot,
+                            slot_stride_rows,
+                            hyper_row_u32_words,
+                            output_hyper_row_count,
+                        },
+                        DependentLaunch::AtCompletion,
+                    )
+                    .map_err(Qwen4CudaBackendError::MtpChainKernel)
             })
     }
 
@@ -2485,6 +2946,62 @@ impl Qwen4CudaBackend {
         )
     }
 
+    fn finish_mtp_chain_readback(
+        &mut self,
+        sequences: &[MtpDraftChainSequence],
+        bucket_size: NonZeroU32,
+        chain_depth: NonZeroU32,
+    ) -> Result<MtpDraftChainOutput, Qwen4CudaBackendError> {
+        for MtpDraftChainSequence {
+            d1:
+                MtpDraftSequence {
+                    sequence_slot,
+                    first_mtp_position,
+                    token_ids,
+                    ..
+                },
+            ..
+        } in sequences
+        {
+            let tok_u32 = u32::try_from(token_ids.len()).unwrap_or(0);
+            self.slot_mtp_synced_len
+                .get_mut(*sequence_slot as usize)
+                .into_iter()
+                .for_each(|synced| {
+                    *synced = first_mtp_position.saturating_add(tok_u32);
+                });
+        }
+        let device = self.kernels.device();
+        let bucket_len = bucket_size.get() as usize;
+        let depth_len = chain_depth.get() as usize;
+        let byte_count = depth_len
+            .saturating_mul(bucket_len)
+            .saturating_mul(SAMPLED_LOGIT_RECORD_BYTE_COUNT);
+        let readout_offset = self.pools.pinned_readout_offset_bytes;
+        let src = self.pools.workspace.mtp_chain_sampled_records;
+        self.compute_stream
+            .copy_device_to_pinned_host_async(
+                device,
+                &src,
+                0,
+                &mut self.pools.pinned_host_staging,
+                readout_offset,
+                byte_count,
+            )
+            .and_then(|()| self.compute_stream.synchronize(device))
+            .map_err(Qwen4CudaBackendError::CudaDriver)
+            .and_then(|()| {
+                self.pools
+                    .pinned_host_staging
+                    .as_slice()
+                    .get(readout_offset..readout_offset.saturating_add(byte_count))
+                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                    .and_then(|bytes| {
+                        decode_mtp_chain_outputs(bytes, sequences.len(), bucket_len, depth_len)
+                    })
+            })
+    }
+
     fn finish_round_readout(
         &self,
         pending_readout: Option<PendingFinalRoundReadout>,
@@ -2669,6 +3186,79 @@ impl Backend for Qwen4CudaBackend {
 
     fn profile(&self) -> BackendProfile {
         self.profile
+    }
+
+    fn run_mtp_draft_chain(
+        &mut self,
+        sequences: &[MtpDraftChainSequence],
+        chain_depth: NonZeroU32,
+    ) -> Result<Option<MtpDraftChainOutput>, Self::Error> {
+        let max_verify = Qwen4DevicePools::max_verify_tokens_per_slot();
+        if !is_mtp_draft_chain_eligible(
+            sequences,
+            chain_depth,
+            self.capacity.max_tokens_per_step,
+            max_verify,
+        ) {
+            return Ok(None);
+        }
+        let Some(bucket_size) = u32::try_from(sequences.len())
+            .ok()
+            .and_then(NonZeroU32::new)
+            .and_then(|count| self.decode_graphs.bucket_for_batch_size(count))
+        else {
+            return Ok(None);
+        };
+
+        let mtp_tail_idx = self.dimensions.mtp_qsa_layer_index();
+        self.pools
+            .qsa_tail_states
+            .get(mtp_tail_idx)
+            .copied()
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|mtp_committed_tail| {
+                self.build_mtp_chain_d1(sequences, bucket_size).and_then(
+                    |PreparedMtpChainD1 {
+                         round: d1_round,
+                         single_use_token_ids,
+                         d1_all_single_token,
+                     }| {
+                        self.enqueue_mtp_draft_chain_d1(
+                            &d1_round,
+                            &single_use_token_ids,
+                            bucket_size,
+                            d1_all_single_token,
+                        )
+                        .and_then(|()| {
+                            enqueue_mtp_chain_advance_on_stream(
+                                &self.kernels,
+                                &self.compute_stream,
+                                &self.dimensions,
+                                &self.pools,
+                                mtp_committed_tail,
+                                &MtpChainAdvanceParams {
+                                    bucket_size,
+                                    input_hyper_row_count: d1_round.token_count,
+                                    step_index: 0,
+                                    advance_for_next_step: true,
+                                    copy_qsa_tail_from_committed: true,
+                                },
+                            )
+                        })
+                        .and_then(|()| {
+                            self.enqueue_mtp_chain_tail_graph(
+                                mtp_committed_tail,
+                                bucket_size,
+                                chain_depth,
+                            )
+                        })
+                        .and_then(|()| {
+                            self.finish_mtp_chain_readback(sequences, bucket_size, chain_depth)
+                        })
+                        .map(Some)
+                    },
+                )
+            })
     }
 
     fn run_mtp_draft_step(

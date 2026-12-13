@@ -3,6 +3,8 @@ pub mod backend_memory_footprint;
 pub mod backend_profile;
 pub mod backend_step;
 pub mod backend_step_output;
+pub mod mtp_draft_chain_output;
+pub mod mtp_draft_chain_sequence;
 pub mod mtp_draft_readout;
 pub mod mtp_draft_sequence;
 pub mod recurrent_state_snapshot_save;

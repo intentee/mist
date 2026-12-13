@@ -23,6 +23,7 @@ constexpr std::uint32_t pass1_partial_word_count = 5U;
 constexpr std::uint32_t flag_is_greedy = 1U << 0U;
 constexpr std::uint32_t flag_has_allowed_bitmask = 1U << 1U;
 constexpr std::uint32_t flag_speculative_verify = 1U << 2U;
+constexpr std::uint32_t flag_exclude_draft_token_id = 1U << 3U;
 
 constexpr std::uint32_t status_sampled = 0U;
 constexpr std::uint32_t status_non_finite = 1U;
@@ -198,6 +199,11 @@ struct ConstPass1PartialsPtr {
 struct Pass1SplitCount {
     std::uint32_t value;
 };
+
+__device__ inline std::uint32_t initial_excluded_token_id(const RowSamplingConfig& config)
+{
+    return (config.flags & flag_exclude_draft_token_id) != 0U ? config.draft_token_id : invalid_token_id;
+}
 
 __device__ inline std::uint32_t float_to_ordered_u32(const float value)
 {

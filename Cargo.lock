@@ -1915,6 +1915,7 @@ dependencies = [
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_qwen4_hyper_connection_kernels",
  "mist_cuda_qwen4_moe_kernels",
+ "mist_cuda_qwen4_mtp_chain_kernels",
  "mist_cuda_qwen4_ple_kernels",
  "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
@@ -2156,6 +2157,7 @@ dependencies = [
  "mist_cuda_normalization_kernels",
  "mist_cuda_qwen4_hyper_connection_kernels",
  "mist_cuda_qwen4_moe_kernels",
+ "mist_cuda_qwen4_mtp_chain_kernels",
  "mist_cuda_qwen4_ple_kernels",
  "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
@@ -2296,6 +2298,7 @@ dependencies = [
  "mist_cuda_normalization_kernels",
  "mist_cuda_qwen4_hyper_connection_kernels",
  "mist_cuda_qwen4_moe_kernels",
+ "mist_cuda_qwen4_mtp_chain_kernels",
  "mist_cuda_qwen4_ple_kernels",
  "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
@@ -2324,6 +2327,7 @@ dependencies = [
  "mist_cuda_quantized_activation_row_formats",
  "mist_cuda_qwen4_hyper_connection_kernels",
  "mist_cuda_qwen4_moe_kernels",
+ "mist_cuda_qwen4_mtp_chain_kernels",
  "mist_cuda_qwen4_ple_kernels",
  "mist_cuda_qwen4_sparse_attention_kernels",
  "mist_cuda_routed_experts_kernels",
@@ -2493,6 +2497,19 @@ dependencies = [
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
  "mist_cuda_routed_experts_kernels",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_qwen4_mtp_chain_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
  "thiserror",
 ]
 

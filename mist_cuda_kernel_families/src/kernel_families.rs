@@ -8,6 +8,7 @@ use mist_cuda_logit_sampling_kernels::logit_sampling_kernels::LogitSamplingKerne
 use mist_cuda_normalization_kernels::normalization_kernels::NormalizationKernels;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels::Qwen4HyperConnectionKernels;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels::Qwen4MoeKernels;
+use mist_cuda_qwen4_mtp_chain_kernels::qwen4_mtp_chain_kernels::Qwen4MtpChainKernels;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels::Qwen4PleKernels;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels::Qwen4SparseAttentionKernels;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels::RoutedExpertsKernels;
@@ -38,6 +39,7 @@ pub struct KernelFamilies {
     normalization: NormalizationKernels,
     qwen4_hyper_connection: Qwen4HyperConnectionKernels,
     qwen4_moe: Qwen4MoeKernels,
+    qwen4_mtp_chain: Qwen4MtpChainKernels,
     qwen4_ple: Qwen4PleKernels,
     qwen4_sparse_attention: Qwen4SparseAttentionKernels,
     routed_experts: RoutedExpertsKernels,
@@ -62,6 +64,7 @@ impl KernelFamilies {
                 normalization,
                 qwen4_hyper_connection,
                 qwen4_moe,
+                qwen4_mtp_chain,
                 qwen4_ple,
                 qwen4_sparse_attention,
                 routed_experts,
@@ -79,6 +82,7 @@ impl KernelFamilies {
                 routed_experts: RoutedExpertsKernels => KernelFamiliesError::RoutedExpertsKernelsNotLoaded,
                 qwen4_hyper_connection: Qwen4HyperConnectionKernels => KernelFamiliesError::Qwen4HyperConnectionKernelsNotLoaded,
                 qwen4_moe: Qwen4MoeKernels => KernelFamiliesError::Qwen4MoeKernelsNotLoaded,
+                qwen4_mtp_chain: Qwen4MtpChainKernels => KernelFamiliesError::Qwen4MtpChainKernelsNotLoaded,
                 qwen4_ple: Qwen4PleKernels => KernelFamiliesError::Qwen4PleKernelsNotLoaded,
                 qwen4_sparse_attention: Qwen4SparseAttentionKernels => KernelFamiliesError::Qwen4SparseAttentionKernelsNotLoaded,
             ]
@@ -136,6 +140,11 @@ impl KernelFamilies {
     }
 
     #[must_use]
+    pub const fn qwen4_mtp_chain(&self) -> &Qwen4MtpChainKernels {
+        &self.qwen4_mtp_chain
+    }
+
+    #[must_use]
     pub const fn qwen4_ple(&self) -> &Qwen4PleKernels {
         &self.qwen4_ple
     }
@@ -170,6 +179,7 @@ impl KernelFamilies {
             normalization,
             qwen4_hyper_connection,
             qwen4_moe,
+            qwen4_mtp_chain,
             qwen4_ple,
             qwen4_sparse_attention,
             routed_experts,
@@ -211,6 +221,9 @@ impl KernelFamilies {
             qwen4_moe
                 .unload(&device)
                 .map_err(KernelFamiliesError::Qwen4MoeKernelsNotUnloaded),
+            qwen4_mtp_chain
+                .unload(&device)
+                .map_err(KernelFamiliesError::Qwen4MtpChainKernelsNotUnloaded),
             qwen4_ple
                 .unload(&device)
                 .map_err(KernelFamiliesError::Qwen4PleKernelsNotUnloaded),

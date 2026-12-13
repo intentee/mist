@@ -3,6 +3,7 @@ use std::error::Error;
 use std::fmt::Debug;
 use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
+use std::slice;
 use std::sync::Arc;
 use std::thread;
 
@@ -11,6 +12,8 @@ use serde_json::json;
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
+use mist_backend::mtp_draft_chain_output::MtpDraftChainOutput;
+use mist_backend::mtp_draft_chain_sequence::MtpDraftChainSequence;
 use mist_backend::mtp_draft_readout::MtpDraftReadout;
 use mist_backend::mtp_draft_sequence::MtpDraftSequence;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
@@ -973,6 +976,342 @@ fn run_chunk_boundary_verify_precision(
         &cases,
         &expected_followups,
     )?;
+
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
+fn warm_three_slots_for_mtp_chain(
+    backend: &mut Qwen4CudaBackend,
+    prompts: [&[u32]; 3],
+    verify_counts: [usize; 3],
+) -> TestResult {
+    let rec_per_slot = backend.profile().kv_pages_per_recurrent_state;
+    let base_kv = u32::try_from(rec_per_slot.saturating_mul(4))?;
+    let mut seqs = Vec::with_capacity(3);
+    for (slot_idx, prompt) in prompts.iter().enumerate() {
+        let slot_u32 = u32::try_from(slot_idx)?;
+        seqs.push(ScheduledSequence {
+            sequence_slot: slot_u32,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![base_kv.saturating_add(slot_u32)],
+                recurrent_state_pages: recurrent_pages_for_group(backend, slot_u32),
+            },
+            first_new_token_position: 0,
+            new_token_ids: prompt.to_vec(),
+            readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        });
+    }
+    drop(backend.run_step(&BackendStep { sequences: seqs })?);
+
+    if verify_counts.iter().any(|&count| count > 1) {
+        let make_row = |pos, draft| SpeculativeVerifyRow {
+            sampling: RowSamplingMode::Greedy,
+            allowed_token_mask: None,
+            disallowed_token_ids: Arc::default(),
+            sequence_position: pos,
+            draft_token_id: draft,
+        };
+        let mut verify_seqs = Vec::with_capacity(3);
+        let mut commits = Vec::with_capacity(3);
+        for (slot_idx, (&prompt, &count)) in prompts.iter().zip(&verify_counts).enumerate() {
+            let slot_u32 = u32::try_from(slot_idx)?;
+            let pos = u32::try_from(prompt.len())?;
+            let toks: Vec<u32> = (0..count)
+                .map(|offset| {
+                    u32::try_from(
+                        offset
+                            .saturating_add(slot_idx)
+                            .saturating_add(2)
+                            .checked_rem(15)
+                            .unwrap_or(0)
+                            .saturating_add(1),
+                    )
+                    .unwrap_or(1)
+                })
+                .collect();
+            let rows: Vec<SpeculativeVerifyRow> = (0..count)
+                .map(|idx| {
+                    make_row(
+                        pos.saturating_add(u32::try_from(idx.saturating_add(1)).unwrap_or(1)),
+                        toks.get(idx.saturating_add(1)).copied(),
+                    )
+                })
+                .collect();
+            verify_seqs.push(ScheduledSequence {
+                sequence_slot: slot_u32,
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: pos,
+                new_token_ids: toks,
+                readout: SequenceReadout::EveryNewTokenSpeculativeVerify { rows },
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: Vec::new(),
+            });
+            commits.push(SpeculativeVerificationCommit {
+                sequence_slot: slot_u32,
+                confirmed_token_count: u32::try_from(count)?,
+            });
+        }
+        drop(backend.run_step(&BackendStep {
+            sequences: verify_seqs,
+        })?);
+        backend.commit_speculative_verification(&commits)?;
+    }
+    Ok(())
+}
+
+fn step_by_step_mtp_chain_reference(
+    backend: &mut Qwen4CudaBackend,
+    d1_requests: &[MtpDraftSequence],
+    single_use: [Option<u32>; 3],
+    chain_depth: usize,
+) -> Result<Vec<Vec<Option<SampledTokenLogit>>>, Box<dyn Error>> {
+    let mut per_seq: Vec<Vec<Option<SampledTokenLogit>>> =
+        vec![Vec::with_capacity(chain_depth); d1_requests.len()];
+    let mut disallowed: Vec<BTreeSet<u32>> = d1_requests
+        .iter()
+        .map(|MtpDraftSequence { draft_readout, .. }| {
+            draft_readout.as_ref().map_or_else(
+                BTreeSet::new,
+                |MtpDraftReadout {
+                     disallowed_token_ids,
+                     ..
+                 }| (**disallowed_token_ids).clone(),
+            )
+        })
+        .collect();
+    let d1_out = backend.run_mtp_draft_step(d1_requests)?;
+    let mut last_toks = Vec::with_capacity(d1_requests.len());
+    for (idx, out) in d1_out.into_iter().enumerate() {
+        per_seq.get_mut(idx).ok_or("missing seq")?.push(out);
+        let tok = match out {
+            Some(SampledTokenLogit::Sampled(token_logit)) => token_logit.token_id,
+            _ => 0,
+        };
+        if single_use.get(idx).copied().flatten() == Some(tok)
+            && let Some(set) = disallowed.get_mut(idx)
+        {
+            set.insert(tok);
+        }
+        last_toks.push(tok);
+    }
+
+    for depth in 2..=chain_depth {
+        let pos_offset = u32::try_from(depth.saturating_sub(2))?;
+        let reqs: Vec<MtpDraftSequence> = d1_requests
+            .iter()
+            .enumerate()
+            .map(
+                |(
+                    idx,
+                    MtpDraftSequence {
+                        sequence_slot,
+                        first_mtp_position,
+                        token_ids,
+                        ..
+                    },
+                )| MtpDraftSequence {
+                    sequence_slot: *sequence_slot,
+                    pages_source: SequencePagesSource::Resident,
+                    first_mtp_position: first_mtp_position
+                        .saturating_add(u32::try_from(token_ids.len()).unwrap_or(1))
+                        .saturating_add(pos_offset),
+                    token_ids: vec![last_toks.get(idx).copied().unwrap_or(0)],
+                    commits_mtp_state: false,
+                    reset_speculative_tail_from_committed: depth == 2,
+                    draft_readout: Some(MtpDraftReadout {
+                        allowed_token_mask: None,
+                        disallowed_token_ids: Arc::new(
+                            disallowed.get(idx).cloned().unwrap_or_default(),
+                        ),
+                    }),
+                },
+            )
+            .collect();
+        let step_out = backend.run_mtp_draft_step(&reqs)?;
+        for (idx, out) in step_out.into_iter().enumerate() {
+            per_seq.get_mut(idx).ok_or("missing seq")?.push(out);
+            let tok = match out {
+                Some(SampledTokenLogit::Sampled(token_logit)) => token_logit.token_id,
+                _ => 0,
+            };
+            if single_use.get(idx).copied().flatten() == Some(tok)
+                && let Some(set) = disallowed.get_mut(idx)
+            {
+                set.insert(tok);
+            }
+            if let Some(slot) = last_toks.get_mut(idx) {
+                *slot = tok;
+            }
+        }
+    }
+    Ok(per_seq)
+}
+
+fn verify_gpu_mtp_chain_case(
+    backend: &mut Qwen4CudaBackend,
+    prompts: [&[u32]; 3],
+    verify_counts: [usize; 3],
+    disallowed_per_seq: [&[u32]; 3],
+    force_single_use_on_seq0_d1: bool,
+) -> TestResult {
+    let rec_per_slot = backend.profile().kv_pages_per_recurrent_state;
+    let base_kv = u32::try_from(rec_per_slot.saturating_mul(4)).unwrap_or(0);
+    let rec_pages: [Vec<u32>; 3] = [
+        recurrent_pages_for_group(backend, 0),
+        recurrent_pages_for_group(backend, 1),
+        recurrent_pages_for_group(backend, 2),
+    ];
+    let build_d1 = |use_assigned: bool| -> Vec<MtpDraftSequence> {
+        prompts
+            .iter()
+            .zip(verify_counts)
+            .zip(disallowed_per_seq)
+            .enumerate()
+            .map(|(slot_idx, ((prompt, count), dis))| {
+                let slot_u32 = u32::try_from(slot_idx).unwrap_or(0);
+                let first_pos = u32::try_from(prompt.len().saturating_sub(1)).unwrap_or(0);
+                let toks: Vec<u32> = (0..count)
+                    .map(|off| {
+                        u32::try_from(
+                            off.saturating_add(slot_idx)
+                                .saturating_add(3)
+                                .checked_rem(15)
+                                .unwrap_or(0)
+                                .saturating_add(1),
+                        )
+                        .unwrap_or(1)
+                    })
+                    .collect();
+                MtpDraftSequence {
+                    sequence_slot: slot_u32,
+                    pages_source: if use_assigned {
+                        SequencePagesSource::Assigned {
+                            kv_pages: vec![base_kv.saturating_add(slot_u32)],
+                            recurrent_state_pages: rec_pages
+                                .get(slot_idx)
+                                .cloned()
+                                .unwrap_or_default(),
+                        }
+                    } else {
+                        SequencePagesSource::Resident
+                    },
+                    first_mtp_position: first_pos,
+                    token_ids: toks,
+                    commits_mtp_state: true,
+                    reset_speculative_tail_from_committed: false,
+                    draft_readout: Some(MtpDraftReadout {
+                        allowed_token_mask: None,
+                        disallowed_token_ids: Arc::new(dis.iter().copied().collect()),
+                    }),
+                }
+            })
+            .collect()
+    };
+
+    warm_three_slots_for_mtp_chain(backend, prompts, verify_counts)?;
+    let d1_probe = build_d1(false);
+    let probe_out = backend.run_mtp_draft_step(&d1_probe)?;
+    let seq0_d1_tok = match probe_out.first().copied().flatten() {
+        Some(SampledTokenLogit::Sampled(token_logit)) => Some(token_logit.token_id),
+        _ => None,
+    };
+    let single_use = [
+        force_single_use_on_seq0_d1.then_some(seq0_d1_tok).flatten(),
+        None,
+        None,
+    ];
+
+    warm_three_slots_for_mtp_chain(backend, prompts, verify_counts)?;
+    let d1_ref = build_d1(false);
+    let expected = step_by_step_mtp_chain_reference(backend, &d1_ref, single_use, 3)?;
+
+    warm_three_slots_for_mtp_chain(backend, prompts, verify_counts)?;
+    let d1_chain: Vec<MtpDraftChainSequence> = build_d1(true)
+        .into_iter()
+        .zip(single_use)
+        .map(|(d1, single_use_token_id)| MtpDraftChainSequence {
+            d1,
+            single_use_token_id,
+        })
+        .collect();
+    let three = NonZeroU32::new(3).ok_or("non-zero")?;
+    let MtpDraftChainOutput {
+        per_sequence_drafts: actual,
+    } = backend
+        .run_mtp_draft_chain(&d1_chain, three)?
+        .ok_or("eligible GPU MTP chain must return Some")?;
+    ensure_eq(
+        &actual,
+        &expected,
+        "GPU-chained MTP d1->d2->d3 outputs must match step-by-step bit-for-bit",
+    )
+}
+
+fn run_gpu_mtp_chain_precision(precision: Qwen4CheckpointPrecision, seed: u64) -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic: _synth,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(precision, seed)?;
+
+    let two = NonZeroU32::new(2).ok_or("non-zero")?;
+    let sixteen = NonZeroU32::new(16).ok_or("non-zero")?;
+    ensure_eq(
+        &backend.run_mtp_draft_chain(&[], two)?,
+        &None,
+        "empty chain",
+    )?;
+    let base_seq = MtpDraftChainSequence {
+        d1: MtpDraftSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Resident,
+            first_mtp_position: 0,
+            token_ids: vec![1],
+            commits_mtp_state: true,
+            reset_speculative_tail_from_committed: false,
+            draft_readout: Some(MtpDraftReadout {
+                allowed_token_mask: None,
+                disallowed_token_ids: Arc::default(),
+            }),
+        },
+        single_use_token_id: None,
+    };
+    ensure_eq(
+        &backend.run_mtp_draft_chain(slice::from_ref(&base_seq), NonZeroU32::MIN)?,
+        &None,
+        "depth 1 ineligible",
+    )?;
+    let oversized: Vec<MtpDraftChainSequence> = (0..12).map(|_| base_seq.clone()).collect();
+    ensure_eq(
+        &backend.run_mtp_draft_chain(&oversized, two)?,
+        &None,
+        "batch above max slots ineligible",
+    )?;
+    let masked = MtpDraftChainSequence {
+        d1: MtpDraftSequence {
+            draft_readout: Some(MtpDraftReadout {
+                allowed_token_mask: Some(Arc::new(AllowedTokenIdSet::every_token_id_below(
+                    sixteen,
+                ))),
+                disallowed_token_ids: Arc::default(),
+            }),
+            ..base_seq.d1
+        },
+        single_use_token_id: None,
+    };
+    ensure_eq(
+        &backend.run_mtp_draft_chain(&[masked], two)?,
+        &None,
+        "constrained mask ineligible",
+    )?;
+
+    let prompts: [&[u32]; 3] = [&[1, 2, 3], &[4, 5, 6, 7], &[2, 4, 6, 8, 10]];
+    verify_gpu_mtp_chain_case(&mut backend, prompts, [1, 1, 1], [&[0], &[], &[1, 2]], true)?;
+    verify_gpu_mtp_chain_case(&mut backend, prompts, [1, 3, 2], [&[], &[3], &[4]], true)?;
+    verify_gpu_mtp_chain_case(&mut backend, prompts, [2, 1, 3], [&[5], &[], &[]], false)?;
 
     LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
     Ok(())
@@ -2536,4 +2875,11 @@ fn deferred_verify_across_gdn_chunk_boundaries_matches_unbatched_for_all_accept_
 -> TestResult {
     run_chunk_boundary_verify_precision(Qwen4CheckpointPrecision::Bf16Reference, 0xC405_0001)?;
     run_chunk_boundary_verify_precision(Qwen4CheckpointPrecision::Nvfp4Mixed, 0xC405_0002)
+}
+
+#[test]
+fn gpu_chained_mtp_draft_matches_step_by_step_for_variable_d1_and_single_use_tokens() -> TestResult
+{
+    run_gpu_mtp_chain_precision(Qwen4CheckpointPrecision::Bf16Reference, 0xC406_0001)?;
+    run_gpu_mtp_chain_precision(Qwen4CheckpointPrecision::Nvfp4Mixed, 0xC406_0002)
 }

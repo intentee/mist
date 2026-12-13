@@ -41,7 +41,7 @@ extern "C" __global__ void __launch_bounds__(mist::logit_sampling::sampling_bloc
         &scratch.disallowed_word_bitmap[0],
         logit_row_width,
         config.disallowed_count,
-        invalid_token_id,
+        initial_excluded_token_id(config),
         (config.flags & flag_has_allowed_bitmask) != 0U,
     };
 

@@ -51,7 +51,7 @@ use crate::unified_page_layout::UnifiedPageLayout;
 use crate::unified_pool_sizing::UnifiedPoolSizing;
 
 const METADATA_UPLOAD_SLICE_COUNT: usize = 13;
-const METADATA_UPLOAD_RING_SLOTS: usize = 4;
+const METADATA_UPLOAD_RING_SLOTS: usize = 8;
 const MAX_VERIFY_TOKENS_PER_SLOT: u32 = 4;
 const VERIFY_COMMIT_U32_ARRAY_COUNT: usize = 9;
 
@@ -374,6 +374,11 @@ fn plan_workspace_readout_and_verify(
         ),
         verify_identity_segment_chunks: builder
             .reserve_elements(&[sequences], size_of::<SegmentChunk>()),
+        mtp_chain_single_use_token_ids: builder.reserve_elements(&[sequences], size_of::<u32>()),
+        mtp_chain_sampled_records: builder.reserve_elements(
+            &[MAX_VERIFY_TOKENS_PER_SLOT, sequences],
+            SAMPLED_LOGIT_RECORD_BYTE_COUNT,
+        ),
         vocabulary_token_bits: builder.reserve_elements(&[vocab_bit_words], size_of::<u32>()),
     }
 }
@@ -515,6 +520,8 @@ fn plan_pinned_and_device_sizes(
                 logits_f32,
                 highest_logits,
                 sampled_logit_records,
+                mtp_chain_single_use_token_ids,
+                mtp_chain_sampled_records,
                 ..
             },
         ..
@@ -524,11 +531,13 @@ fn plan_pinned_and_device_sizes(
     let sampling_upload_bytes = sampling_row_allowed_bitmasks
         .byte_count
         .saturating_add(sampling_row_disallowed_token_ids.byte_count)
-        .saturating_add(sampling_row_configs.byte_count);
+        .saturating_add(sampling_row_configs.byte_count)
+        .saturating_add(mtp_chain_single_use_token_ids.byte_count);
     let readout_bytes = logits_f32
         .byte_count
         .max(highest_logits.byte_count)
-        .max(sampled_logit_records.byte_count);
+        .max(sampled_logit_records.byte_count)
+        .max(mtp_chain_sampled_records.byte_count);
 
     (max_sequences_per_step.get() as usize)
         .checked_mul(fragments_per_slot.get() as usize)
@@ -1061,7 +1070,7 @@ fn carve_workspace(
         empty_mid_segment_saves,
     } = carve_workspace_metadata(&mut c, meta);
     let verify_commit_u32_block = c.carve(moe.readout.verify_commit_u32_block);
-    let workspace = StepWorkspaceRegions {
+    let mut workspace = StepWorkspaceRegions {
         metadata,
         empty_mid_segment_saves,
         embedded_rows: c.carve(attn.embedded_rows),
@@ -1151,14 +1160,36 @@ fn carve_workspace(
         verify_crossing_pass1_starts: verify_commit_u32_block,
         verify_crossing_pass1_counts: verify_commit_u32_block,
         verify_identity_segment_chunks: c.carve(moe.readout.verify_identity_segment_chunks),
+        mtp_chain_single_use_token_ids: c.carve(moe.readout.mtp_chain_single_use_token_ids),
+        mtp_chain_sampled_records: c.carve(moe.readout.mtp_chain_sampled_records),
     };
-    c.finish()
+    finalize_carved_workspace(c, &mut workspace, verify_commit_u32_block).map(|()| workspace)
+}
+
+fn finalize_carved_workspace(
+    carver: ArenaCarver<'_>,
+    workspace: &mut StepWorkspaceRegions,
+    verify_commit_u32_block: CudaDeviceRegion,
+) -> Result<(), Qwen4CudaBackendError> {
+    carver
+        .finish()
         .and_then(|()| carve_verify_commit_arrays(verify_commit_u32_block))
         .map(|commit| apply_verify_commit_regions(workspace, &commit))
 }
 
 const fn apply_verify_commit_regions(
-    mut workspace: StepWorkspaceRegions,
+    StepWorkspaceRegions {
+        verify_accepted_counts,
+        verify_conv_accepted_counts,
+        verify_crossing_slots,
+        verify_crossing_token_starts,
+        verify_crossing_accepted_counts,
+        verify_crossing_pass0_counts,
+        verify_crossing_pass1_slots,
+        verify_crossing_pass1_starts,
+        verify_crossing_pass1_counts,
+        ..
+    }: &mut StepWorkspaceRegions,
     &CarvedVerifyCommitRegions {
         accepted_counts,
         conv_accepted_counts,
@@ -1170,17 +1201,16 @@ const fn apply_verify_commit_regions(
         crossing_pass1_starts,
         crossing_pass1_counts,
     }: &CarvedVerifyCommitRegions,
-) -> StepWorkspaceRegions {
-    workspace.verify_accepted_counts = accepted_counts;
-    workspace.verify_conv_accepted_counts = conv_accepted_counts;
-    workspace.verify_crossing_slots = crossing_slots;
-    workspace.verify_crossing_token_starts = crossing_token_starts;
-    workspace.verify_crossing_accepted_counts = crossing_accepted_counts;
-    workspace.verify_crossing_pass0_counts = crossing_pass0_counts;
-    workspace.verify_crossing_pass1_slots = crossing_pass1_slots;
-    workspace.verify_crossing_pass1_starts = crossing_pass1_starts;
-    workspace.verify_crossing_pass1_counts = crossing_pass1_counts;
-    workspace
+) {
+    *verify_accepted_counts = accepted_counts;
+    *verify_conv_accepted_counts = conv_accepted_counts;
+    *verify_crossing_slots = crossing_slots;
+    *verify_crossing_token_starts = crossing_token_starts;
+    *verify_crossing_accepted_counts = crossing_accepted_counts;
+    *verify_crossing_pass0_counts = crossing_pass0_counts;
+    *verify_crossing_pass1_slots = crossing_pass1_slots;
+    *verify_crossing_pass1_starts = crossing_pass1_starts;
+    *verify_crossing_pass1_counts = crossing_pass1_counts;
 }
 
 struct InitialPoolSeedUploads<'seed> {
@@ -1337,6 +1367,8 @@ struct WorkspaceReadoutAndVerifyPlan {
     verify_layer_conv_fragments: ArenaSlicePlan,
     verify_commit_u32_block: ArenaSlicePlan,
     verify_identity_segment_chunks: ArenaSlicePlan,
+    mtp_chain_single_use_token_ids: ArenaSlicePlan,
+    mtp_chain_sampled_records: ArenaSlicePlan,
     vocabulary_token_bits: ArenaSlicePlan,
 }
 
@@ -1619,6 +1651,56 @@ impl Qwen4DevicePools {
                 self.unified_pages_region
                     .sub_region(byte_offset, self.page_stride_bytes)
                     .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+            })
+    }
+
+    /// Copies per-sequence single-use token IDs into the next ring-buffered pinned host slot and
+    /// enqueues an async H2D copy into `workspace.mtp_chain_single_use_token_ids`.
+    pub fn upload_mtp_chain_single_use_token_ids_async(
+        &mut self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        token_ids: &[u32],
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let slot_base = self
+            .active_upload_slot
+            .saturating_mul(self.pinned_upload_slot_bytes);
+        self.active_upload_slot =
+            self.active_upload_slot.saturating_add(1) % METADATA_UPLOAD_RING_SLOTS;
+        token_ids
+            .len()
+            .checked_mul(size_of::<u32>())
+            .and_then(|byte_len| {
+                slot_base
+                    .checked_add(byte_len)
+                    .map(|slot_end| (byte_len, slot_end))
+            })
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|(byte_len, slot_end)| {
+                self.pinned_host_staging
+                    .as_mut_slice()
+                    .get_mut(slot_base..slot_end)
+                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                    .map(|destination| {
+                        for (chunk, &word) in
+                            destination.as_chunks_mut::<4>().0.iter_mut().zip(token_ids)
+                        {
+                            *chunk = word.to_le_bytes();
+                        }
+                        byte_len
+                    })
+            })
+            .and_then(|byte_len| {
+                stream
+                    .copy_pinned_host_to_device_async(
+                        device,
+                        &self.pinned_host_staging,
+                        slot_base,
+                        &self.workspace.mtp_chain_single_use_token_ids,
+                        0,
+                        byte_len,
+                    )
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
             })
     }
 

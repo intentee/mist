@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fmt::Debug;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
@@ -8,6 +9,8 @@ use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
 use crate::backend_profile::BackendProfile;
 use crate::backend_step::BackendStep;
 use crate::backend_step_output::BackendStepOutput;
+use crate::mtp_draft_chain_output::MtpDraftChainOutput;
+use crate::mtp_draft_chain_sequence::MtpDraftChainSequence;
 use crate::mtp_draft_sequence::MtpDraftSequence;
 use crate::speculative_verification_commit::SpeculativeVerificationCommit;
 
@@ -54,6 +57,22 @@ pub trait Backend: Debug {
 
     fn profile(&self) -> BackendProfile;
 
+    /// Executes a multi-step MTP draft chain (`d1 -> d2 -> ... -> d_K`) for unconstrained sequences,
+    /// returning `Some(outputs)` where `outputs[seq_idx][depth_idx]` is the drafted token at depth
+    /// `depth_idx + 1`, or `None` when the engine should execute per-depth steps via
+    /// [`Self::run_mtp_draft_step`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the backend's error when the MTP chain pass cannot be validated or executed.
+    fn run_mtp_draft_chain(
+        &mut self,
+        _sequences: &[MtpDraftChainSequence],
+        _chain_depth: NonZeroU32,
+    ) -> Result<Option<MtpDraftChainOutput>, Self::Error> {
+        Ok(None)
+    }
+
     /// Executes one batched MTP forward pass over `sequences`, returning one `Option<SampledTokenLogit>`
     /// per sequence (`Some` when `draft_readout` is requested, `None` for KV-sync-only entries).
     ///
@@ -92,6 +111,7 @@ mod tests {
     use crate::backend_profile::BackendProfile;
     use crate::backend_step::BackendStep;
     use crate::backend_step_output::BackendStepOutput;
+    use crate::mtp_draft_chain_sequence::MtpDraftChainSequence;
     use crate::mtp_draft_sequence::MtpDraftSequence;
     use crate::sequence_pages_source::SequencePagesSource;
     use crate::speculative_verification_commit::SpeculativeVerificationCommit;
@@ -167,6 +187,26 @@ mod tests {
             }])
             .unwrap();
         assert_eq!(drafted, vec![None]);
+        assert_eq!(
+            backend
+                .run_mtp_draft_chain(
+                    &[MtpDraftChainSequence {
+                        d1: MtpDraftSequence {
+                            sequence_slot: 0,
+                            pages_source: SequencePagesSource::Resident,
+                            first_mtp_position: 0,
+                            token_ids: vec![1],
+                            commits_mtp_state: true,
+                            reset_speculative_tail_from_committed: false,
+                            draft_readout: None,
+                        },
+                        single_use_token_id: None,
+                    }],
+                    NonZeroU32::new(2).unwrap(),
+                )
+                .unwrap(),
+            None
+        );
         backend
             .commit_speculative_verification(&[SpeculativeVerificationCommit {
                 sequence_slot: 0,

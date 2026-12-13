@@ -21,6 +21,7 @@ cuda = [
   "dep:mist_cuda_normalization_kernels",
   "dep:mist_cuda_qwen4_hyper_connection_kernels",
   "dep:mist_cuda_qwen4_moe_kernels",
+  "dep:mist_cuda_qwen4_mtp_chain_kernels",
   "dep:mist_cuda_qwen4_ple_kernels",
   "dep:mist_cuda_qwen4_sparse_attention_kernels",
   "dep:mist_cuda_routed_experts_kernels",
@@ -36,6 +37,7 @@ cuda = [
   "mist_cuda_normalization_kernels/cuda",
   "mist_cuda_qwen4_hyper_connection_kernels/cuda",
   "mist_cuda_qwen4_moe_kernels/cuda",
+  "mist_cuda_qwen4_mtp_chain_kernels/cuda",
   "mist_cuda_qwen4_ple_kernels/cuda",
   "mist_cuda_qwen4_sparse_attention_kernels/cuda",
   "mist_cuda_routed_experts_kernels/cuda",
@@ -53,6 +55,7 @@ mist_cuda_logit_sampling_kernels = { workspace = true, optional = true }
 mist_cuda_normalization_kernels = { workspace = true, optional = true }
 mist_cuda_qwen4_hyper_connection_kernels = { workspace = true, optional = true }
 mist_cuda_qwen4_moe_kernels = { workspace = true, optional = true }
+mist_cuda_qwen4_mtp_chain_kernels = { workspace = true, optional = true }
 mist_cuda_qwen4_ple_kernels = { workspace = true, optional = true }
 mist_cuda_qwen4_sparse_attention_kernels = { workspace = true, optional = true }
 mist_cuda_routed_experts_kernels = { workspace = true, optional = true }

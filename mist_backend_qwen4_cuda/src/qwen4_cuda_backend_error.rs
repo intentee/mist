@@ -12,6 +12,7 @@ use mist_cuda_logit_sampling_kernels::logit_sampling_kernels_error::LogitSamplin
 use mist_cuda_normalization_kernels::normalization_kernels_error::NormalizationKernelsError;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_kernels_error::Qwen4HyperConnectionKernelsError;
 use mist_cuda_qwen4_moe_kernels::qwen4_moe_kernels_error::Qwen4MoeKernelsError;
+use mist_cuda_qwen4_mtp_chain_kernels::qwen4_mtp_chain_kernels_error::Qwen4MtpChainKernelsError;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
@@ -64,6 +65,8 @@ pub enum Qwen4CudaBackendError {
     LogitSamplingKernel(#[source] LogitSamplingKernelsError),
     #[error("mixture-of-experts kernel failed")]
     MoeKernel(#[source] Qwen4MoeKernelsError),
+    #[error("MTP chain kernel failed")]
+    MtpChainKernel(#[source] Qwen4MtpChainKernelsError),
     #[error("PLE n-gram hash setup failed")]
     NgramHash(#[source] Qwen4NgramHashError),
     #[error("normalization kernel failed")]

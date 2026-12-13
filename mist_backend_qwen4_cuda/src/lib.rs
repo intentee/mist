@@ -29,6 +29,8 @@ mod hyper_connection_weights;
 #[cfg(feature = "cuda")]
 mod moe_layer_weights;
 #[cfg(feature = "cuda")]
+mod mtp_chain_graph_key;
+#[cfg(feature = "cuda")]
 mod mtp_draft_graph_key;
 #[cfg(feature = "cuda")]
 mod mtp_layer_weights;

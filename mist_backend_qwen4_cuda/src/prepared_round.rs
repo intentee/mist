@@ -5,6 +5,7 @@ use mist_cuda_gated_delta_rule_kernels::normalize_delta_rule_heads_and_derive_ch
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 
 use crate::readout_destination::ReadoutDestination;
+use crate::readout_target::ReadoutTarget;
 use crate::round_readout_kind::RoundReadoutKind;
 use crate::slot_fragment_binding::SlotFragmentBinding;
 use crate::slot_preparation::SlotPreparation;
@@ -139,6 +140,37 @@ impl PreparedRound {
 
         self.token_count = bucket_size;
         self.sequence_count = bucket_size;
+    }
+
+    /// Pads variable-length `d1` sequence metadata and sampling configs up to `bucket_size` with
+    /// `dummy_slot` and `dummy_kv_page` for downstream GPU-chained `d2..=d_K` replay without
+    /// altering `d1`'s `token_count`, `sequence_count`, or `readout_row_indices`.
+    pub fn pad_mtp_chain_d1_tail_metadata(
+        &mut self,
+        bucket_size: NonZeroU32,
+        dummy_slot: u32,
+        dummy_kv_page: u32,
+    ) {
+        let actual = self.sequence_count.get();
+        let target = bucket_size.get();
+        if target <= actual {
+            return;
+        }
+
+        let dummy_pt_offset = u32::try_from(self.page_tables.len()).unwrap_or(0);
+        self.page_tables.push(dummy_kv_page);
+
+        for _ in actual..target {
+            self.sequence_slots.push(dummy_slot);
+            self.sequence_token_starts.push(0);
+            self.sequence_token_counts.push(1);
+            self.sequence_past_lengths.push(0);
+            self.sequence_page_table_offsets.push(dummy_pt_offset);
+            self.readout_destinations.push(ReadoutDestination {
+                step_sequence_index: 0,
+                target: ReadoutTarget::HighestLogit,
+            });
+        }
     }
 
     /// Extends `token_ids` with zero padding up to `bucket_tokens` for piecewise mixed graph replay

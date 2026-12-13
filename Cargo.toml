@@ -42,6 +42,7 @@ members = [
   "mist_cuda_quantized_activation_row_formats",
   "mist_cuda_qwen4_hyper_connection_kernels",
   "mist_cuda_qwen4_moe_kernels",
+  "mist_cuda_qwen4_mtp_chain_kernels",
   "mist_cuda_qwen4_ple_kernels",
   "mist_cuda_qwen4_sparse_attention_kernels",
   "mist_cuda_routed_experts_kernels",
@@ -186,6 +187,7 @@ mist_cuda_projection_tile_shapes = { path = "mist_cuda_projection_tile_shapes" }
 mist_cuda_quantized_activation_row_formats = { path = "mist_cuda_quantized_activation_row_formats" }
 mist_cuda_qwen4_hyper_connection_kernels = { path = "mist_cuda_qwen4_hyper_connection_kernels" }
 mist_cuda_qwen4_moe_kernels = { path = "mist_cuda_qwen4_moe_kernels" }
+mist_cuda_qwen4_mtp_chain_kernels = { path = "mist_cuda_qwen4_mtp_chain_kernels" }
 mist_cuda_qwen4_ple_kernels = { path = "mist_cuda_qwen4_ple_kernels" }
 mist_cuda_qwen4_sparse_attention_kernels = { path = "mist_cuda_qwen4_sparse_attention_kernels" }
 mist_cuda_routed_experts_kernels = { path = "mist_cuda_routed_experts_kernels" }

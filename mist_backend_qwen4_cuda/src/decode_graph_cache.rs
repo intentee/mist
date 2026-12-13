@@ -8,6 +8,7 @@ use mist_cuda_driver_api::cuda_stream::CudaStream;
 
 use crate::capture_executable_graph::capture_executable_graph;
 use crate::decode_graph_key::DecodeGraphKey;
+use crate::mtp_chain_graph_key::MtpChainGraphKey;
 use crate::mtp_draft_graph_key::MtpDraftGraphKey;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
@@ -20,11 +21,13 @@ struct PrePostPleGraph {
     post_ple: CudaExecutableGraph,
 }
 
-/// Bucketed cache of pre/post-PLE decode/verify CUDA graph pairs and single-token MTP draft graphs.
+/// Bucketed cache of pre/post-PLE decode/verify CUDA graph pairs, single-token MTP draft graphs,
+/// and GPU-chained multi-step MTP draft graphs.
 #[derive(Debug)]
 pub struct DecodeGraphCache {
     graphs: BTreeMap<DecodeGraphKey, PrePostPleGraph>,
     mtp_draft_graphs: BTreeMap<MtpDraftGraphKey, CudaExecutableGraph>,
+    mtp_chain_graphs: BTreeMap<MtpChainGraphKey, CudaExecutableGraph>,
     max_batch_size: u32,
 }
 
@@ -34,6 +37,7 @@ impl DecodeGraphCache {
         Self {
             graphs: BTreeMap::new(),
             mtp_draft_graphs: BTreeMap::new(),
+            mtp_chain_graphs: BTreeMap::new(),
             max_batch_size,
         }
     }
@@ -72,7 +76,35 @@ impl DecodeGraphCache {
                 .map_err(Qwen4CudaBackendError::CudaDriver);
             status = status.and(graph_res);
         }
+        for (_, graph) in self.mtp_chain_graphs {
+            let graph_res = graph
+                .destroy(device)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+            status = status.and(graph_res);
+        }
         status
+    }
+
+    /// Launches the cached multi-step MTP chain graph for `key`, or captures and caches it on first use.
+    pub fn launch_mtp_chain_or_capture(
+        &mut self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        key: MtpChainGraphKey,
+        enqueue_chain: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        if let Some(graph) = self.mtp_chain_graphs.get(&key) {
+            return stream
+                .launch_graph(device, graph)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+        }
+
+        let graph = capture_executable_graph(device, stream, enqueue_chain)?;
+        let launch = stream
+            .launch_graph(device, &graph)
+            .map_err(Qwen4CudaBackendError::CudaDriver);
+        self.mtp_chain_graphs.insert(key, graph);
+        launch
     }
 
     /// Launches the cached single-token MTP draft graph for `key`, or captures and caches it on first use.
@@ -154,6 +186,7 @@ mod tests {
     use super::DecodeGraphCache;
     use crate::decode_graph_key::DecodeGraphKey;
     use crate::decode_graph_readout_kind::DecodeGraphReadoutKind;
+    use crate::mtp_chain_graph_key::MtpChainGraphKey;
     use crate::mtp_draft_graph_key::MtpDraftGraphKey;
     use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
@@ -297,6 +330,36 @@ mod tests {
         );
         assert!(matches!(
             mtp_failed,
+            Err(Qwen4CudaBackendError::ByteSizeOverflow)
+        ));
+
+        let chain_key = MtpChainGraphKey {
+            bucket_size: NonZeroU32::new(4).unwrap(),
+            chain_depth: NonZeroU32::new(3).unwrap(),
+        };
+        cache
+            .launch_mtp_chain_or_capture(&device, &stream, chain_key, || {
+                stream
+                    .zero_memory_async(&device, &allocation.region)
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            })
+            .unwrap();
+        cache
+            .launch_mtp_chain_or_capture(&device, &stream, chain_key, || {
+                Err(Qwen4CudaBackendError::ByteSizeOverflow)
+            })
+            .unwrap();
+        let chain_failed = cache.launch_mtp_chain_or_capture(
+            &device,
+            &stream,
+            MtpChainGraphKey {
+                bucket_size: NonZeroU32::new(2).unwrap(),
+                chain_depth: NonZeroU32::new(2).unwrap(),
+            },
+            || Err(Qwen4CudaBackendError::ByteSizeOverflow),
+        );
+        assert!(matches!(
+            chain_failed,
             Err(Qwen4CudaBackendError::ByteSizeOverflow)
         ));
 

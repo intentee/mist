@@ -1,0 +1,14 @@
+#[cfg(feature = "cuda")]
+pub mod advance_mtp_chain_step;
+#[cfg(feature = "cuda")]
+pub mod constants;
+#[cfg(feature = "cuda")]
+pub mod gather_slot_hyper_states;
+#[cfg(feature = "cuda")]
+pub mod qwen4_mtp_chain_buffer_argument;
+#[cfg(feature = "cuda")]
+pub mod qwen4_mtp_chain_kernel;
+#[cfg(feature = "cuda")]
+pub mod qwen4_mtp_chain_kernels;
+#[cfg(feature = "cuda")]
+pub mod qwen4_mtp_chain_kernels_error;

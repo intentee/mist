@@ -94,4 +94,6 @@ pub struct StepWorkspaceRegions {
     pub verify_crossing_pass1_starts: CudaDeviceRegion,
     pub verify_crossing_pass1_counts: CudaDeviceRegion,
     pub verify_identity_segment_chunks: CudaDeviceRegion,
+    pub mtp_chain_single_use_token_ids: CudaDeviceRegion,
+    pub mtp_chain_sampled_records: CudaDeviceRegion,
 }

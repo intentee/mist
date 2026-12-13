@@ -1,4 +1,5 @@
 use std::mem;
+use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
 use mist_admission_controller::admission_controller::AdmissionController;
@@ -6,6 +7,8 @@ use mist_admission_controller::submission_outcome::SubmissionOutcome;
 use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
+use mist_backend::mtp_draft_chain_output::MtpDraftChainOutput;
+use mist_backend::mtp_draft_chain_sequence::MtpDraftChainSequence;
 use mist_backend::mtp_draft_sequence::MtpDraftSequence;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
@@ -27,6 +30,7 @@ use crate::generation_id::GenerationId;
 use crate::generation_request::GenerationRequest;
 use crate::inference_engine_error::InferenceEngineError;
 use crate::inference_engine_plan::InferenceEnginePlan;
+use crate::output_constraint::OutputConstraint;
 use crate::pending_engine_step::PendingEngineStep;
 use crate::pending_sequence::PendingSequence;
 use crate::planned_state_snapshot::PlannedStateSnapshot;
@@ -876,16 +880,19 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             return Ok(draft_plans);
         }
 
-        let d1_outputs = self.run_budgeted_mtp_draft_requests(&d1_requests)?;
-        for (state_idx_opt, output) in d1_state_indices.into_iter().zip(d1_outputs) {
-            if let Some(state_idx) = state_idx_opt
-                && let Some(state) = draft_states.get_mut(state_idx)
-            {
-                state.record_draft_output(output);
+        let handled_by_chain = self.try_run_mtp_draft_chain(&d1_requests, &mut draft_states)?;
+        if !handled_by_chain {
+            let d1_outputs = self.run_budgeted_mtp_draft_requests(&d1_requests)?;
+            for (state_idx_opt, output) in d1_state_indices.into_iter().zip(d1_outputs) {
+                if let Some(state_idx) = state_idx_opt
+                    && let Some(state) = draft_states.get_mut(state_idx)
+                {
+                    state.record_draft_output(output);
+                }
             }
-        }
 
-        self.run_speculative_chain_passes(max_draft, &mut draft_states)?;
+            self.run_speculative_chain_passes(max_draft, &mut draft_states)?;
+        }
 
         for state in draft_states {
             let seq_idx = state.sequence_index;
@@ -1022,6 +1029,73 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     })
             })
     }
+
+    fn try_run_mtp_draft_chain(
+        &mut self,
+        d1_requests: &[MtpDraftSequence],
+        draft_states: &mut [SequenceDraftState<TTokenConstraint>],
+    ) -> Result<bool, InferenceEngineError<TBackend::Error>> {
+        let first_budget = draft_states
+            .first()
+            .map_or(0, |SequenceDraftState { draft_budget, .. }| *draft_budget);
+        let total_d1_tokens: usize = d1_requests
+            .iter()
+            .map(|MtpDraftSequence { token_ids, .. }| token_ids.len())
+            .sum();
+        let all_uniform_unconstrained = first_budget >= 2
+            && d1_requests.len() == draft_states.len()
+            && total_d1_tokens <= self.step_token_budget
+            && draft_states.iter().all(
+                |SequenceDraftState {
+                     draft_budget,
+                     constraint,
+                     single_use_token_ids,
+                     ..
+                 }| {
+                    *draft_budget == first_budget
+                        && matches!(constraint, OutputConstraint::Unconstrained)
+                        && single_use_token_ids.len() <= 1
+                },
+            );
+        let Some(chain_depth) = all_uniform_unconstrained
+            .then(|| u32::try_from(first_budget).ok().and_then(NonZeroU32::new))
+            .flatten()
+        else {
+            return Ok(false);
+        };
+
+        let chain_requests: Vec<MtpDraftChainSequence> = d1_requests
+            .iter()
+            .zip(draft_states.iter())
+            .map(|(d1, state)| MtpDraftChainSequence {
+                d1: d1.clone(),
+                single_use_token_id: state.single_use_token_ids.first().copied(),
+            })
+            .collect();
+        self.backend
+            .run_mtp_draft_chain(&chain_requests, chain_depth)
+            .map_err(InferenceEngineError::BackendStepFailed)
+            .map(|maybe_outputs| {
+                maybe_outputs.is_some_and(
+                    |MtpDraftChainOutput {
+                         per_sequence_drafts,
+                     }| {
+                        for (state, seq_outputs) in draft_states.iter_mut().zip(per_sequence_drafts)
+                        {
+                            for (depth_idx, output) in seq_outputs.into_iter().enumerate() {
+                                if depth_idx == 0 {
+                                    state.record_draft_output(output);
+                                } else if !state.stopped_drafting {
+                                    let _: Option<_> = state.prepare_next_draft_readout();
+                                    state.record_draft_output(output);
+                                }
+                            }
+                        }
+                        true
+                    },
+                )
+            })
+    }
 }
 
 #[cfg(test)]
@@ -1040,6 +1114,8 @@ mod tests {
     use mist_backend::backend_profile::BackendProfile;
     use mist_backend::backend_step::BackendStep;
     use mist_backend::backend_step_output::BackendStepOutput;
+    use mist_backend::mtp_draft_chain_output::MtpDraftChainOutput;
+    use mist_backend::mtp_draft_chain_sequence::MtpDraftChainSequence;
     use mist_backend::mtp_draft_sequence::MtpDraftSequence;
     use mist_backend::scheduled_sequence::ScheduledSequence;
     use mist_backend::sequence_pages_source::SequencePagesSource;
@@ -1372,6 +1448,7 @@ mod tests {
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
         max_draft: u32,
         draft_responses: VecDeque<Result<Vec<Option<SampledTokenLogit>>, &'static str>>,
+        chain_responses: VecDeque<Result<Option<MtpDraftChainOutput>, &'static str>>,
         step_responses: VecDeque<Vec<SequenceReadoutOutput>>,
         fail_commit: bool,
         recorded_commits: Vec<Vec<SpeculativeVerificationCommit>>,
@@ -1388,6 +1465,7 @@ mod tests {
                 vocabulary_token_ids: Arc::new(tiny_vocabulary_token_ids()),
                 max_draft,
                 draft_responses: draft_responses.into_iter().map(Ok).collect(),
+                chain_responses: VecDeque::new(),
                 step_responses: step_responses.into(),
                 fail_commit: false,
                 recorded_commits: Vec::new(),
@@ -1465,6 +1543,17 @@ mod tests {
 
         fn profile(&self) -> BackendProfile {
             self.profile
+        }
+
+        fn run_mtp_draft_chain(
+            &mut self,
+            _sequences: &[MtpDraftChainSequence],
+            _chain_depth: NonZeroU32,
+        ) -> Result<Option<MtpDraftChainOutput>, Self::Error> {
+            self.chain_responses
+                .pop_front()
+                .unwrap_or(Ok(None))
+                .map_err(io::Error::other)
         }
 
         fn run_mtp_draft_step(
@@ -3028,5 +3117,72 @@ mod tests {
         assert_eq!(engine.step().unwrap().generation_events.len(), 2);
         let step2_events = engine.step().unwrap().generation_events;
         assert_eq!(step2_events.len(), 6);
+    }
+
+    #[test]
+    fn speculative_drafting_uses_gpu_chain_for_uniform_unconstrained_and_truncates_on_stop_token() {
+        let mut backend = ScriptedSpeculativeBackend::new(
+            3,
+            Vec::new(),
+            vec![
+                vec![highest_output(2), highest_output(2)],
+                vec![
+                    sampled_output(vec![accepted_tok(3), accepted_tok(9), sampled_tok(1)]),
+                    sampled_output(vec![
+                        accepted_tok(4),
+                        accepted_tok(5),
+                        accepted_tok(6),
+                        sampled_tok(7),
+                    ]),
+                ],
+            ],
+        );
+        backend.chain_responses = VecDeque::from([
+            Ok(Some(MtpDraftChainOutput {
+                per_sequence_drafts: vec![
+                    vec![
+                        Some(sampled_tok(3)),
+                        Some(sampled_tok(9)),
+                        Some(sampled_tok(8)),
+                    ],
+                    vec![
+                        Some(sampled_tok(4)),
+                        Some(sampled_tok(5)),
+                        Some(sampled_tok(6)),
+                    ],
+                ],
+            })),
+            Err("simulated chain failure"),
+        ]);
+        let plan = speculative_engine_plan();
+        let mut engine =
+            InferenceEngine::<_, LlguidanceTokenConstraint>::new(backend, &plan).unwrap();
+        let seq0 = engine
+            .submit_generation(greedy_request(vec![1, 2], 6, BTreeSet::from([9])))
+            .unwrap()
+            .unwrap();
+        let mut req1 = greedy_request(vec![1, 2], 10, BTreeSet::new());
+        req1.single_use_token_ids = BTreeSet::from([4]);
+        let seq1 = engine.submit_generation(req1).unwrap().unwrap();
+
+        assert_eq!(engine.step().unwrap().generation_events.len(), 2);
+        let step2 = engine.step().unwrap().generation_events;
+        assert_eq!(generated_token_ids(&step2, seq0), vec![3]);
+        assert_eq!(generated_token_ids(&step2, seq1), vec![4, 5, 6, 7]);
+        assert!(step2.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Finished {
+                    ending: GenerationEnding::StopTokenGenerated {
+                        stop_token: GeneratedToken { token_id: 9, .. },
+                    },
+                },
+            } if *generation_id == seq0
+        )));
+        assert!(matches!(
+            engine.step(),
+            Err(InferenceEngineError::BackendStepFailed(_))
+        ));
     }
 }
