@@ -53,6 +53,7 @@ use crate::unified_pool_sizing::UnifiedPoolSizing;
 const METADATA_UPLOAD_SLICE_COUNT: usize = 13;
 const METADATA_UPLOAD_RING_SLOTS: usize = 4;
 const MAX_VERIFY_TOKENS_PER_SLOT: u32 = 4;
+const VERIFY_COMMIT_U32_ARRAY_COUNT: usize = 9;
 
 fn initialize_or_free_device_allocation<TValue>(
     device: &CudaDevice,
@@ -343,12 +344,36 @@ fn plan_workspace_readout_and_verify(
             &[gdn_layers, tokens, dimensions.gdn_qkv_width()],
             size_of::<u16>(),
         ),
+        verify_gdn_a: builder.reserve_elements(
+            &[
+                gdn_layers,
+                tokens,
+                dimensions.linear_attention_value_head_count.get(),
+            ],
+            size_of::<u16>(),
+        ),
+        verify_gdn_b: builder.reserve_elements(
+            &[
+                gdn_layers,
+                tokens,
+                dimensions.linear_attention_value_head_count.get(),
+            ],
+            size_of::<u16>(),
+        ),
         verify_qsa_index_qk: builder.reserve_elements(
             &[qsa_layers, tokens, dimensions.qsa_indexer_qk_width()],
             size_of::<u16>(),
         ),
         verify_layer_conv_fragments: builder.reserve_elements(&[gdn_layers], size_of::<u32>()),
-        verify_accepted_counts: builder.reserve_elements(&[sequences], size_of::<u32>()),
+        verify_commit_u32_block: builder.reserve_elements(
+            &[
+                u32::try_from(VERIFY_COMMIT_U32_ARRAY_COUNT).unwrap_or(9),
+                sequences,
+            ],
+            size_of::<u32>(),
+        ),
+        verify_identity_segment_chunks: builder
+            .reserve_elements(&[sequences], size_of::<SegmentChunk>()),
         vocabulary_token_bits: builder.reserve_elements(&[vocab_bit_words], size_of::<u32>()),
     }
 }
@@ -516,7 +541,8 @@ fn plan_pinned_and_device_sizes(
         })
         .and_then(|pinned_upload_slot| {
             (max_sequences_per_step.get() as usize)
-                .checked_mul(size_of::<u32>())
+                .checked_mul(VERIFY_COMMIT_U32_ARRAY_COUNT)
+                .and_then(|words| words.checked_mul(size_of::<u32>()))
                 .and_then(|bytes| bytes.checked_next_multiple_of(256))
                 .and_then(|verify_commit_bytes| {
                     (kv_page_count.get() as usize)
@@ -727,6 +753,21 @@ fn carve_qsa_tail_regions(
         })
 }
 
+fn encode_identity_segment_chunks(region_bytes: usize) -> Vec<u8> {
+    let chunk_count =
+        u32::try_from(region_bytes.div_euclid(size_of::<SegmentChunk>())).unwrap_or(0);
+    (0..chunk_count)
+        .flat_map(|sequence| {
+            SegmentChunk {
+                sequence,
+                chunk_of_segment: 0,
+            }
+            .to_device_words()
+        })
+        .flat_map(u32::to_le_bytes)
+        .collect()
+}
+
 fn encode_vocabulary_bitmask_bytes(bit_words: &[u32], vocabulary_size: u32) -> Vec<u8> {
     let required_words = vocabulary_size.div_ceil(u32::BITS).max(1) as usize;
     let mut vocab_words = vec![0_u32; required_words];
@@ -754,6 +795,7 @@ fn seed_initial_pool_regions(
         dummy_table_offset,
         dummy_address_bytes,
         conv_frag_bytes,
+        identity_chunk_bytes,
         vocab_bytes,
     }: &InitialPoolSeedUploads<'_>,
 ) -> Result<(), Qwen4CudaBackendError> {
@@ -785,6 +827,11 @@ fn seed_initial_pool_regions(
                 region: &ws.verify_layer_conv_fragments,
                 offset: 0,
                 bytes: conv_frag_bytes,
+            },
+            SeededDeviceUpload {
+                region: &ws.verify_identity_segment_chunks,
+                offset: 0,
+                bytes: identity_chunk_bytes,
             },
             SeededDeviceUpload {
                 region: vocabulary_token_bits,
@@ -825,6 +872,13 @@ fn initialize_pools(
         .iter()
         .flat_map(|&GdnLayerFragmentOffsets { conv, .. }| conv.to_le_bytes())
         .collect();
+    let identity_chunk_bytes = encode_identity_segment_chunks(
+        workspace_plan
+            .moe_readout
+            .readout
+            .verify_identity_segment_chunks
+            .byte_count,
+    );
     let slot_table_bytes =
         (layout.fragments_per_slot.get() as usize).saturating_mul(size_of::<u64>());
     let mut dummy_address_bytes = vec![0_u8; slot_table_bytes];
@@ -890,6 +944,7 @@ fn initialize_pools(
                                     dummy_table_offset,
                                     dummy_address_bytes: &dummy_address_bytes,
                                     conv_frag_bytes: &conv_frag_bytes,
+                                    identity_chunk_bytes: &identity_chunk_bytes,
                                     vocab_bytes: &vocab_bytes,
                                 },
                             )
@@ -952,6 +1007,46 @@ fn carve_workspace_metadata(
     }
 }
 
+fn carve_verify_commit_arrays(
+    block: CudaDeviceRegion,
+) -> Result<CarvedVerifyCommitRegions, Qwen4CudaBackendError> {
+    let stride = block.byte_count / VERIFY_COMMIT_U32_ARRAY_COUNT;
+    let mut slices = [block; VERIFY_COMMIT_U32_ARRAY_COUNT];
+    slices
+        .iter_mut()
+        .enumerate()
+        .try_for_each(|(index, dst)| {
+            block
+                .sub_region(index.saturating_mul(stride), stride)
+                .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                .map(|region| *dst = region)
+        })
+        .map(|()| {
+            let [
+                accepted_counts,
+                conv_accepted_counts,
+                crossing_slots,
+                crossing_token_starts,
+                crossing_accepted_counts,
+                crossing_pass0_counts,
+                crossing_pass1_slots,
+                crossing_pass1_starts,
+                crossing_pass1_counts,
+            ] = slices;
+            CarvedVerifyCommitRegions {
+                accepted_counts,
+                conv_accepted_counts,
+                crossing_slots,
+                crossing_token_starts,
+                crossing_accepted_counts,
+                crossing_pass0_counts,
+                crossing_pass1_slots,
+                crossing_pass1_starts,
+                crossing_pass1_counts,
+            }
+        })
+}
+
 fn carve_workspace(
     arena: &CudaDeviceRegion,
     WorkspacePlan {
@@ -965,7 +1060,7 @@ fn carve_workspace(
         metadata,
         empty_mid_segment_saves,
     } = carve_workspace_metadata(&mut c, meta);
-
+    let verify_commit_u32_block = c.carve(moe.readout.verify_commit_u32_block);
     let workspace = StepWorkspaceRegions {
         metadata,
         empty_mid_segment_saves,
@@ -1041,17 +1136,58 @@ fn carve_workspace(
         sampling_pass1_partials: c.carve(moe.readout.sampling_pass1_partials),
         sampled_logit_records: c.carve(moe.readout.sampled_logit_records),
         verify_gdn_conv_inputs: c.carve(moe.readout.verify_gdn_conv_inputs),
+        verify_gdn_a: c.carve(moe.readout.verify_gdn_a),
+        verify_gdn_b: c.carve(moe.readout.verify_gdn_b),
         verify_qsa_index_qk: c.carve(moe.readout.verify_qsa_index_qk),
         verify_layer_conv_fragments: c.carve(moe.readout.verify_layer_conv_fragments),
-        verify_accepted_counts: c.carve(moe.readout.verify_accepted_counts),
+        verify_commit_u32_block,
+        verify_accepted_counts: verify_commit_u32_block,
+        verify_conv_accepted_counts: verify_commit_u32_block,
+        verify_crossing_slots: verify_commit_u32_block,
+        verify_crossing_token_starts: verify_commit_u32_block,
+        verify_crossing_accepted_counts: verify_commit_u32_block,
+        verify_crossing_pass0_counts: verify_commit_u32_block,
+        verify_crossing_pass1_slots: verify_commit_u32_block,
+        verify_crossing_pass1_starts: verify_commit_u32_block,
+        verify_crossing_pass1_counts: verify_commit_u32_block,
+        verify_identity_segment_chunks: c.carve(moe.readout.verify_identity_segment_chunks),
     };
-    c.finish().map(|()| workspace)
+    c.finish()
+        .and_then(|()| carve_verify_commit_arrays(verify_commit_u32_block))
+        .map(|commit| apply_verify_commit_regions(workspace, &commit))
+}
+
+const fn apply_verify_commit_regions(
+    mut workspace: StepWorkspaceRegions,
+    &CarvedVerifyCommitRegions {
+        accepted_counts,
+        conv_accepted_counts,
+        crossing_slots,
+        crossing_token_starts,
+        crossing_accepted_counts,
+        crossing_pass0_counts,
+        crossing_pass1_slots,
+        crossing_pass1_starts,
+        crossing_pass1_counts,
+    }: &CarvedVerifyCommitRegions,
+) -> StepWorkspaceRegions {
+    workspace.verify_accepted_counts = accepted_counts;
+    workspace.verify_conv_accepted_counts = conv_accepted_counts;
+    workspace.verify_crossing_slots = crossing_slots;
+    workspace.verify_crossing_token_starts = crossing_token_starts;
+    workspace.verify_crossing_accepted_counts = crossing_accepted_counts;
+    workspace.verify_crossing_pass0_counts = crossing_pass0_counts;
+    workspace.verify_crossing_pass1_slots = crossing_pass1_slots;
+    workspace.verify_crossing_pass1_starts = crossing_pass1_starts;
+    workspace.verify_crossing_pass1_counts = crossing_pass1_counts;
+    workspace
 }
 
 struct InitialPoolSeedUploads<'seed> {
     dummy_table_offset: usize,
     dummy_address_bytes: &'seed [u8],
     conv_frag_bytes: &'seed [u8],
+    identity_chunk_bytes: &'seed [u8],
     vocab_bytes: &'seed [u8],
 }
 
@@ -1059,6 +1195,18 @@ struct SeededDeviceUpload<'upload> {
     region: &'upload CudaDeviceRegion,
     offset: usize,
     bytes: &'upload [u8],
+}
+
+struct CarvedVerifyCommitRegions {
+    accepted_counts: CudaDeviceRegion,
+    conv_accepted_counts: CudaDeviceRegion,
+    crossing_slots: CudaDeviceRegion,
+    crossing_token_starts: CudaDeviceRegion,
+    crossing_accepted_counts: CudaDeviceRegion,
+    crossing_pass0_counts: CudaDeviceRegion,
+    crossing_pass1_slots: CudaDeviceRegion,
+    crossing_pass1_starts: CudaDeviceRegion,
+    crossing_pass1_counts: CudaDeviceRegion,
 }
 
 struct CarvedWorkspaceMetadata {
@@ -1183,9 +1331,12 @@ struct WorkspaceReadoutAndVerifyPlan {
     sampling_pass1_partials: ArenaSlicePlan,
     sampled_logit_records: ArenaSlicePlan,
     verify_gdn_conv_inputs: ArenaSlicePlan,
+    verify_gdn_a: ArenaSlicePlan,
+    verify_gdn_b: ArenaSlicePlan,
     verify_qsa_index_qk: ArenaSlicePlan,
     verify_layer_conv_fragments: ArenaSlicePlan,
-    verify_accepted_counts: ArenaSlicePlan,
+    verify_commit_u32_block: ArenaSlicePlan,
+    verify_identity_segment_chunks: ArenaSlicePlan,
     vocabulary_token_bits: ArenaSlicePlan,
 }
 

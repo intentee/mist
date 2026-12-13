@@ -340,7 +340,12 @@ fn split_sequence(
         kv_pages_per_recurrent_state,
         &mut cut_points,
     )?;
-    insert_gdn_chunk_cuts(sequence.first_new_token_position, &mut cut_points);
+    if !matches!(
+        sequence.readout,
+        SequenceReadout::EveryNewTokenSpeculativeVerify { .. }
+    ) {
+        insert_gdn_chunk_cuts(sequence.first_new_token_position, &mut cut_points);
+    }
 
     let cuts: Vec<u32> = cut_points.into_iter().collect();
     let cut_count = cuts.len();

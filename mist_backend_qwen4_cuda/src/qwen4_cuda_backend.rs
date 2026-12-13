@@ -22,8 +22,24 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_event::CudaEvent;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
+use mist_cuda_gated_delta_rule_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_gated_delta_rule_kernels::commit_convolution_history::CommitConvolutionHistory;
+use mist_cuda_gated_delta_rule_kernels::convolution_states::ConvolutionStates;
+use mist_cuda_gated_delta_rule_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
+use mist_cuda_gated_delta_rule_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
+use mist_cuda_gated_delta_rule_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
+use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_launch::GatedDeltaRuleLaunch;
+use mist_cuda_gated_delta_rule_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
+use mist_cuda_gated_delta_rule_kernels::recurrent_state_fragments::RecurrentStateFragments;
+use mist_cuda_gated_delta_rule_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
+use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT;
 use mist_cuda_logit_sampling_kernels::sampled_logit_record_decoder::SampledLogitRecordDecoder;
@@ -45,10 +61,14 @@ use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
 use mist_token_sampler_top_k_top_p::top_k_top_p_sampler::TopKTopPSampler;
 
+use crate::attention_layer_weights::AttentionLayerWeights;
 use crate::decode_graph_cache::DecodeGraphCache;
 use crate::decode_graph_key::DecodeGraphKey;
 use crate::decode_graph_readout_kind::DecodeGraphReadoutKind;
+use crate::decoder_layer_weights::DecoderLayerWeights;
 use crate::forward_context::ForwardContext;
+use crate::gdn_layer_fragment_offsets::GdnLayerFragmentOffsets;
+use crate::gdn_layer_weights::GdnLayerWeights;
 use crate::mtp_draft_graph_key::MtpDraftGraphKey;
 use crate::page_byte_slice::PageByteSlice;
 use crate::pending_deferred_verify_state::PendingDeferredVerifyState;
@@ -99,7 +119,7 @@ fn decode_graph_key_for_round(
             .all(|(index, &row)| row as usize == index);
     if !has_identity_readout_rows
         || *conv_chunk_count != *sequence_count
-        || *delta_rule_chunk_count != *sequence_count
+        || (!*defer_history_commit && *delta_rule_chunk_count != *sequence_count)
     {
         return None;
     }
@@ -473,6 +493,205 @@ impl MtpRoundBuilder {
                 self.seq_pt_offsets.push(pt_offset);
             })
     }
+}
+
+struct VerifyCommitPlan {
+    accepted_counts: Vec<u32>,
+    conv_accepted_counts: Vec<u32>,
+    crossing_slots: Vec<u32>,
+    crossing_token_starts: Vec<u32>,
+    crossing_accepted_counts: Vec<u32>,
+    crossing_pass0_counts: Vec<u32>,
+    crossing_pass1_slots: Vec<u32>,
+    crossing_pass1_starts: Vec<u32>,
+    crossing_pass1_counts: Vec<u32>,
+}
+
+impl VerifyCommitPlan {
+    fn build(
+        PendingDeferredVerifyState {
+            sequence_slots,
+            sequence_token_starts,
+            sequence_token_counts,
+            sequence_past_lengths,
+            token_ids,
+            pre_round_prev_two_tokens,
+            ..
+        }: &PendingDeferredVerifyState,
+        commits: &[SpeculativeVerificationCommit],
+        slot_states: &mut [SlotResidentState],
+    ) -> Result<Self, Qwen4CudaBackendError> {
+        let chunk_size = DeltaRuleChunkCoefficients::tokens_per_chunk();
+        let chunk_size_u32 = chunk_size.get();
+        let seq_cap = sequence_slots.len();
+        let mut plan = Self {
+            accepted_counts: Vec::with_capacity(seq_cap),
+            conv_accepted_counts: Vec::with_capacity(seq_cap),
+            crossing_slots: Vec::new(),
+            crossing_token_starts: Vec::new(),
+            crossing_accepted_counts: Vec::new(),
+            crossing_pass0_counts: Vec::new(),
+            crossing_pass1_slots: Vec::new(),
+            crossing_pass1_starts: Vec::new(),
+            crossing_pass1_counts: Vec::new(),
+        };
+        for (idx, &slot) in sequence_slots.iter().enumerate() {
+            let max_tokens = sequence_token_counts.get(idx).copied().unwrap_or(1);
+            let confirmed = commits
+                .iter()
+                .find(|&&SpeculativeVerificationCommit { sequence_slot, .. }| sequence_slot == slot)
+                .map_or(
+                    max_tokens,
+                    |&SpeculativeVerificationCommit {
+                         confirmed_token_count,
+                         ..
+                     }| confirmed_token_count,
+                );
+            if confirmed == 0 || confirmed > max_tokens {
+                return Err(Qwen4CudaBackendError::InvalidStep {
+                    reason: "confirmed token count outside deferred verify range",
+                });
+            }
+            plan.accepted_counts.push(confirmed);
+
+            let token_start = sequence_token_starts.get(idx).copied().unwrap_or(0);
+            let first_row = sequence_past_lengths.get(idx).copied().unwrap_or(0) % chunk_size;
+            let end_row = first_row.saturating_add(confirmed);
+            if end_row >= chunk_size_u32 {
+                let pass0_tokens = chunk_size_u32.saturating_sub(first_row);
+                let pass1_tokens = end_row.saturating_sub(chunk_size_u32);
+                plan.conv_accepted_counts.push(0);
+                plan.crossing_slots.push(slot);
+                plan.crossing_token_starts.push(token_start);
+                plan.crossing_accepted_counts.push(confirmed);
+                plan.crossing_pass0_counts.push(pass0_tokens);
+                if pass1_tokens > 0 {
+                    plan.crossing_pass1_slots.push(slot);
+                    plan.crossing_pass1_starts
+                        .push(token_start.saturating_add(pass0_tokens));
+                    plan.crossing_pass1_counts.push(pass1_tokens);
+                }
+            } else {
+                plan.conv_accepted_counts.push(confirmed);
+            }
+
+            pre_round_prev_two_tokens
+                .get(idx)
+                .copied()
+                .into_iter()
+                .for_each(|pre_two| {
+                    slot_states.get_mut(slot as usize).into_iter().for_each(
+                        |SlotResidentState {
+                             prev_two_tokens, ..
+                         }| {
+                            let slice_start = token_start as usize;
+                            let slice_end = slice_start.saturating_add(confirmed as usize);
+                            let mut prev = pre_two;
+                            for &tok in token_ids.get(slice_start..slice_end).unwrap_or_default() {
+                                prev = [prev[1], tok];
+                            }
+                            *prev_two_tokens = prev;
+                        },
+                    );
+                });
+        }
+        Ok(plan)
+    }
+
+    fn stage_u32_slice(
+        staging: &mut [u8],
+        base_offset: usize,
+        array_index: usize,
+        stride: usize,
+        words: &[u32],
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let start = base_offset.saturating_add(array_index.saturating_mul(stride));
+        let byte_len = words.len().saturating_mul(size_of::<u32>());
+        staging
+            .get_mut(start..start.saturating_add(byte_len))
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .map(|dst| {
+                for (chunk, &word) in dst.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+                    *chunk = word.to_le_bytes();
+                }
+            })
+    }
+
+    fn upload_to_device(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        Qwen4DevicePools {
+            pinned_host_staging,
+            pinned_verify_commit_offset_bytes,
+            workspace,
+            ..
+        }: &mut Qwen4DevicePools,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let commit_offset = *pinned_verify_commit_offset_bytes;
+        let stride = workspace.verify_accepted_counts.byte_count;
+        if self.crossing_slots.is_empty() {
+            let byte_len = self.accepted_counts.len().saturating_mul(size_of::<u32>());
+            Self::stage_u32_slice(
+                pinned_host_staging.as_mut_slice(),
+                commit_offset,
+                0,
+                stride,
+                &self.accepted_counts,
+            )
+            .and_then(|()| {
+                stream
+                    .copy_pinned_host_to_device_async(
+                        device,
+                        pinned_host_staging,
+                        commit_offset,
+                        &workspace.verify_accepted_counts,
+                        0,
+                        byte_len,
+                    )
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            })
+        } else {
+            let arrays: [&[u32]; 9] = [
+                &self.accepted_counts,
+                &self.conv_accepted_counts,
+                &self.crossing_slots,
+                &self.crossing_token_starts,
+                &self.crossing_accepted_counts,
+                &self.crossing_pass0_counts,
+                &self.crossing_pass1_slots,
+                &self.crossing_pass1_starts,
+                &self.crossing_pass1_counts,
+            ];
+            let staging = pinned_host_staging.as_mut_slice();
+            arrays
+                .iter()
+                .enumerate()
+                .try_for_each(|(index, words)| {
+                    Self::stage_u32_slice(staging, commit_offset, index, stride, words)
+                })
+                .and_then(|()| {
+                    stream
+                        .copy_pinned_host_to_device_async(
+                            device,
+                            pinned_host_staging,
+                            commit_offset,
+                            &workspace.verify_commit_u32_block,
+                            0,
+                            workspace.verify_commit_u32_block.byte_count,
+                        )
+                        .map_err(Qwen4CudaBackendError::CudaDriver)
+                })
+        }
+    }
+}
+
+struct GdnCrossingReplayParams {
+    qkv_width: NonZeroU32,
+    token_count: NonZeroU32,
+    crossing_count: NonZeroU32,
+    pass1_count: Option<NonZeroU32>,
+    chunk_coefficients: DeltaRuleChunkCoefficients,
 }
 
 struct PreparedMtpDraftRound {
@@ -1115,6 +1334,7 @@ impl Qwen4CudaBackend {
             sequence_count,
             ..
         }: &PendingDeferredVerifyState,
+        conv_accepted_counts: CudaDeviceRegion,
     ) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
         let ws = &self.pools.workspace;
@@ -1144,7 +1364,7 @@ impl Qwen4CudaBackend {
                                 saved_inputs: ws.verify_gdn_conv_inputs,
                                 sequences: SlottedSequences {
                                     token_starts: ws.metadata.sequence_token_starts,
-                                    token_counts: ws.verify_accepted_counts,
+                                    token_counts: conv_accepted_counts,
                                     sequence_slots: ws.metadata.sequence_slots,
                                     sequence_count,
                                 },
@@ -1381,6 +1601,302 @@ impl Qwen4CudaBackend {
                         )
                     })
             })
+    }
+
+    fn enqueue_gdn_crossing_commit_pass(
+        &self,
+        qkv_width: NonZeroU32,
+        token_count: NonZeroU32,
+        delta_rule_states: DeltaRuleStates,
+        chunk_coefficients: DeltaRuleChunkCoefficients,
+        sequences: SlottedSequences,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        let chunks = SegmentChunks {
+            chunks: ws.verify_identity_segment_chunks,
+            chunk_count: sequences.sequence_count,
+        };
+
+        self.kernels
+            .gated_delta_rule()
+            .enqueue_normalize_delta_rule_heads_and_derive_chunk_coefficients_on_stream(
+                device,
+                &self.compute_stream,
+                &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+                    query_columns: TokenRowColumns {
+                        rows: ws.gdn_convolved,
+                        row_column_count: qkv_width,
+                        first_column: 0,
+                    },
+                    first_key_column: dims.gdn_key_width(),
+                    token_gates: ws.gdn_token_gates,
+                    token_positions: ws.metadata.token_positions,
+                    token_count,
+                    sequences,
+                    chunks,
+                    states: delta_rule_states,
+                    normalization: DeltaRuleHeadNormalization {
+                        epsilon: f64::from(dims.rms_norm_epsilon),
+                        query_scale: 1.0
+                            / f64::from(dims.linear_attention_key_head_dim.get()).sqrt(),
+                    },
+                    normalized_queries: ws.gdn_norm_q,
+                    normalized_keys: ws.gdn_norm_k,
+                    chunk_coefficients,
+                    defer_state_update: false,
+                },
+            )
+            .and_then(|()| {
+                let heads_args = GatedDeltaRuleHeads {
+                    token_inputs: DeltaRuleTokenInputs {
+                        queries: ws.gdn_norm_q,
+                        keys: ws.gdn_norm_k,
+                        values: TokenRowColumns {
+                            rows: ws.gdn_convolved,
+                            row_column_count: qkv_width,
+                            first_column: dims.gdn_key_width().saturating_mul(2),
+                        },
+                        token_gates: ws.gdn_token_gates,
+                        token_positions: ws.metadata.token_positions,
+                        token_count,
+                    },
+                    chunk_coefficients,
+                    sequences,
+                    states: delta_rule_states,
+                    mid_segment_snapshot_saves: ws.empty_mid_segment_saves,
+                    outputs: ws.gdn_heads_out,
+                    defer_state_update: false,
+                };
+                let launch = if self.pools.gdn_f16_state {
+                    GatedDeltaRuleLaunch::GatedDeltaRuleHeadsF16State(heads_args)
+                } else {
+                    GatedDeltaRuleLaunch::GatedDeltaRuleHeads(heads_args)
+                };
+                self.kernels.gated_delta_rule().enqueue_on_stream(
+                    device,
+                    &self.compute_stream,
+                    &launch,
+                )
+            })
+            .map_err(Qwen4CudaBackendError::GatedDeltaRuleKernel)
+    }
+
+    fn enqueue_gdn_crossing_commit_replay(
+        &self,
+        token_count: NonZeroU32,
+        crossing_count: NonZeroU32,
+        pass1_count: Option<NonZeroU32>,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        NonZeroU32::new(self.dimensions.gdn_qkv_width())
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|qkv_width| {
+                let params = GdnCrossingReplayParams {
+                    qkv_width,
+                    token_count,
+                    crossing_count,
+                    pass1_count,
+                    chunk_coefficients: DeltaRuleChunkCoefficients {
+                        residual_weights: self.pools.workspace.gdn_residual_weights,
+                        query_coefficients: self.pools.workspace.gdn_query_coefficients,
+                        decays_to_chunk_end: self.pools.workspace.gdn_decays_to_chunk_end,
+                        decays_since_chunk_start: self.pools.workspace.gdn_decays_since_chunk_start,
+                    },
+                };
+
+                self.weights.layers.iter().try_for_each(
+                    |DecoderLayerWeights { attention, .. }| {
+                        let AttentionLayerWeights::Gdn {
+                            gdn_layer_index,
+                            weights,
+                        } = attention
+                        else {
+                            return Ok(());
+                        };
+                        self.enqueue_gdn_crossing_layer_replay(*gdn_layer_index, weights, &params)
+                    },
+                )
+            })
+    }
+
+    fn enqueue_gdn_crossing_layer_conv(
+        &self,
+        gdn_layer_index: usize,
+        conv_fragment: u32,
+        &GdnLayerWeights {
+            conv1d_f32,
+            decay_rates_f64,
+            dt_biases_f64,
+            ..
+        }: &GdnLayerWeights,
+        &GdnCrossingReplayParams {
+            qkv_width,
+            token_count,
+            crossing_count,
+            ..
+        }: &GdnCrossingReplayParams,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        let max_tokens = self.capacity.max_tokens_per_step.get() as usize;
+        let qkv_stride = max_tokens
+            .saturating_mul(qkv_width.get() as usize)
+            .saturating_mul(size_of::<u16>());
+        let ab_stride = max_tokens
+            .saturating_mul(dims.linear_attention_value_head_count.get() as usize)
+            .saturating_mul(size_of::<u16>());
+        ws.verify_gdn_conv_inputs
+            .sub_region(gdn_layer_index.saturating_mul(qkv_stride), qkv_stride)
+            .and_then(|qkv| {
+                ws.verify_gdn_a
+                    .sub_region(gdn_layer_index.saturating_mul(ab_stride), ab_stride)
+                    .and_then(|decay_a| {
+                        ws.verify_gdn_b
+                            .sub_region(gdn_layer_index.saturating_mul(ab_stride), ab_stride)
+                            .map(|beta_b| (qkv, decay_a, beta_b))
+                    })
+            })
+            .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+            .and_then(|(qkv, decay_a, beta_b)| {
+                self.kernels
+                    .gated_delta_rule()
+                    .enqueue_convolve_channels_and_derive_token_gates_on_stream(
+                        self.kernels.device(),
+                        &self.compute_stream,
+                        &ConvolveChannelsAndDeriveTokenGates {
+                            convolution: CausalConvolveChannels {
+                                inputs: qkv,
+                                channel_kernels: conv1d_f32,
+                                token_count,
+                                sequences: SlottedSequences {
+                                    token_starts: ws.verify_crossing_token_starts,
+                                    token_counts: ws.verify_crossing_accepted_counts,
+                                    sequence_slots: ws.verify_crossing_slots,
+                                    sequence_count: crossing_count,
+                                },
+                                token_chunks: SegmentChunks {
+                                    chunks: ws.verify_identity_segment_chunks,
+                                    chunk_count: crossing_count,
+                                },
+                                states: ConvolutionStates {
+                                    fragments: RecurrentStateFragments {
+                                        addresses: self.pools.gdn_fragment_addresses,
+                                        sequence_slot_count: self.pools.total_active_slots,
+                                        fragments_per_sequence_slot: self
+                                            .pools
+                                            .gdn_fragments_per_slot,
+                                        first_fragment: conv_fragment,
+                                    },
+                                    channel_count: qkv_width,
+                                    kernel_size: dims.linear_attention_conv_kernel_size,
+                                },
+                                mid_segment_snapshot_saves: ws.empty_mid_segment_saves,
+                                outputs: ws.gdn_convolved,
+                                defer_state_update: false,
+                            },
+                            token_gates: DeriveDeltaRuleTokenGates {
+                                gate_inputs: DeltaRuleTokenGateInputs {
+                                    decay_inputs: TokenRowColumns {
+                                        rows: decay_a,
+                                        row_column_count: dims.linear_attention_value_head_count,
+                                        first_column: 0,
+                                    },
+                                    beta_inputs: TokenRowColumns {
+                                        rows: beta_b,
+                                        row_column_count: dims.linear_attention_value_head_count,
+                                        first_column: 0,
+                                    },
+                                },
+                                decay_parameters: DeltaRuleDecayParameters {
+                                    decay_rates: decay_rates_f64,
+                                    dt_biases: dt_biases_f64,
+                                },
+                                token_count,
+                                value_head_count: dims.linear_attention_value_head_count,
+                                token_gates: ws.gdn_token_gates,
+                            },
+                        },
+                    )
+                    .map_err(Qwen4CudaBackendError::GatedDeltaRuleKernel)
+            })
+    }
+
+    fn enqueue_gdn_crossing_layer_replay(
+        &self,
+        gdn_layer_index: usize,
+        weights: &GdnLayerWeights,
+        params: &GdnCrossingReplayParams,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let &GdnCrossingReplayParams {
+            qkv_width,
+            token_count,
+            crossing_count,
+            pass1_count,
+            chunk_coefficients,
+        } = params;
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        self.pools
+            .gdn_layer_fragments
+            .get(gdn_layer_index)
+            .copied()
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(
+                |GdnLayerFragmentOffsets {
+                     conv,
+                     first_value_head,
+                     first_open_chunk_rows,
+                     first_open_chunk_keys,
+                 }| {
+                    let delta_rule_states = DeltaRuleStates {
+                        fragments: RecurrentStateFragments {
+                            addresses: self.pools.gdn_fragment_addresses,
+                            sequence_slot_count: self.pools.total_active_slots,
+                            fragments_per_sequence_slot: self.pools.gdn_fragments_per_slot,
+                            first_fragment: first_value_head,
+                        },
+                        first_open_chunk_rows_fragment: first_open_chunk_rows,
+                        first_open_chunk_keys_fragment: first_open_chunk_keys,
+                        value_head_count: dims.linear_attention_value_head_count,
+                        query_key_head_count: dims.linear_attention_key_head_count,
+                        key_dimension: dims.linear_attention_key_head_dim,
+                        value_dimension: dims.linear_attention_value_head_dim,
+                    };
+
+                    self.enqueue_gdn_crossing_layer_conv(gdn_layer_index, conv, weights, params)
+                        .and_then(|()| {
+                            self.enqueue_gdn_crossing_commit_pass(
+                                qkv_width,
+                                token_count,
+                                delta_rule_states,
+                                chunk_coefficients,
+                                SlottedSequences {
+                                    token_starts: ws.verify_crossing_token_starts,
+                                    token_counts: ws.verify_crossing_pass0_counts,
+                                    sequence_slots: ws.verify_crossing_slots,
+                                    sequence_count: crossing_count,
+                                },
+                            )
+                        })
+                        .and_then(|()| {
+                            pass1_count.map_or(Ok(()), |pass1_seq_count| {
+                                self.enqueue_gdn_crossing_commit_pass(
+                                    qkv_width,
+                                    token_count,
+                                    delta_rule_states,
+                                    chunk_coefficients,
+                                    SlottedSequences {
+                                        token_starts: ws.verify_crossing_pass1_starts,
+                                        token_counts: ws.verify_crossing_pass1_counts,
+                                        sequence_slots: ws.verify_crossing_pass1_slots,
+                                        sequence_count: pass1_seq_count,
+                                    },
+                                )
+                            })
+                        })
+                },
+            )
     }
 
     fn enqueue_mtp_draft_forward(
@@ -1657,6 +2173,12 @@ impl Qwen4CudaBackend {
                             .collect(),
                         sequence_token_counts: round
                             .sequence_token_counts
+                            .iter()
+                            .copied()
+                            .take(real_seqs)
+                            .collect(),
+                        sequence_past_lengths: round
+                            .sequence_past_lengths
                             .iter()
                             .copied()
                             .take(real_seqs)
@@ -2060,85 +2582,32 @@ impl Backend for Qwen4CudaBackend {
             };
         };
 
-        let mut accepted_counts = Vec::with_capacity(pending.sequence_slots.len());
-        for (idx, &slot) in pending.sequence_slots.iter().enumerate() {
-            let max_tokens = pending.sequence_token_counts.get(idx).copied().unwrap_or(1);
-            let confirmed = commits
-                .iter()
-                .find(|&&SpeculativeVerificationCommit { sequence_slot, .. }| sequence_slot == slot)
-                .map_or(
-                    max_tokens,
-                    |&SpeculativeVerificationCommit {
-                         confirmed_token_count,
-                         ..
-                     }| confirmed_token_count,
-                );
-            if confirmed == 0 || confirmed > max_tokens {
-                return Err(Qwen4CudaBackendError::InvalidStep {
-                    reason: "confirmed token count outside deferred verify range",
-                });
-            }
-            accepted_counts.push(confirmed);
-
-            pending
-                .sequence_token_starts
-                .get(idx)
-                .copied()
-                .zip(pending.pre_round_prev_two_tokens.get(idx).copied())
-                .into_iter()
-                .for_each(|(token_start, pre_two)| {
-                    self.slot_states
-                        .get_mut(slot as usize)
-                        .into_iter()
-                        .for_each(
-                            |SlotResidentState {
-                                 prev_two_tokens, ..
-                             }| {
-                                let slice_start = token_start as usize;
-                                let slice_end = slice_start.saturating_add(confirmed as usize);
-                                let mut prev = pre_two;
-                                for &tok in pending
-                                    .token_ids
-                                    .get(slice_start..slice_end)
-                                    .unwrap_or_default()
-                                {
-                                    prev = [prev[1], tok];
-                                }
-                                *prev_two_tokens = prev;
-                            },
-                        );
-                });
-        }
-
+        let plan = VerifyCommitPlan::build(&pending, commits, &mut self.slot_states)?;
         let device = self.kernels.device();
-        let accepted_bytes: Vec<u8> = accepted_counts
-            .into_iter()
-            .flat_map(u32::to_le_bytes)
-            .collect();
-        let accepted_len = accepted_bytes.len();
-        let commit_offset = self.pools.pinned_verify_commit_offset_bytes;
-        let commit_end = commit_offset.saturating_add(accepted_len);
-        self.pools
-            .pinned_host_staging
-            .as_mut_slice()
-            .get_mut(commit_offset..commit_end)
-            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-            .map(|dst| {
-                dst.copy_from_slice(&accepted_bytes);
-            })
+        plan.upload_to_device(device, &self.compute_stream, &mut self.pools)
             .and_then(|()| {
-                self.compute_stream
-                    .copy_pinned_host_to_device_async(
-                        device,
-                        &self.pools.pinned_host_staging,
-                        commit_offset,
-                        &self.pools.workspace.verify_accepted_counts,
-                        0,
-                        accepted_len,
+                let crossing_count = u32::try_from(plan.crossing_slots.len())
+                    .ok()
+                    .and_then(NonZeroU32::new);
+                let pass1_count = u32::try_from(plan.crossing_pass1_slots.len())
+                    .ok()
+                    .and_then(NonZeroU32::new);
+                let (replay_res, conv_counts) = if let Some(crossing_nz) = crossing_count {
+                    (
+                        self.enqueue_gdn_crossing_commit_replay(
+                            pending.token_count,
+                            crossing_nz,
+                            pass1_count,
+                        ),
+                        self.pools.workspace.verify_conv_accepted_counts,
                     )
-                    .map_err(Qwen4CudaBackendError::CudaDriver)
+                } else {
+                    (Ok(()), self.pools.workspace.verify_accepted_counts)
+                };
+                replay_res.and_then(|()| {
+                    self.enqueue_commit_deferred_history_kernels(&pending, conv_counts)
+                })
             })
-            .and_then(|()| self.enqueue_commit_deferred_history_kernels(&pending))
             .and_then(|()| self.enqueue_snapshot_saves(&pending.snapshot_saves))
     }
 

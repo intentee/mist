@@ -164,6 +164,30 @@ impl GatedDeltaRuleKernels {
         })
     }
 
+    /// Validates and queues channel convolution and token gate derivation on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GatedDeltaRuleKernelsError`] on invalid buffers, geometry, or launch failure.
+    pub fn enqueue_convolve_channels_and_derive_token_gates_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: &ConvolveChannelsAndDeriveTokenGates,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
+        let fixed_shape = arguments.fixed_launch_shape();
+        let planned = arguments.planned_launch(fixed_shape);
+
+        arguments.validate(fixed_shape).and_then(|()| {
+            self.launch_convolve_channels_and_derive_token_gates(
+                device,
+                Some(stream),
+                arguments,
+                planned,
+            )
+        })
+    }
+
     /// Validates and queues the round's delta-rule inputs on `stream`.
     ///
     /// # Errors
@@ -225,6 +249,29 @@ impl GatedDeltaRuleKernels {
                     )
                 })
         }
+    }
+
+    /// Validates and queues head normalization and chunk-coefficient derivation on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GatedDeltaRuleKernelsError`] on invalid buffers, geometry, or launch failure.
+    pub fn enqueue_normalize_delta_rule_heads_and_derive_chunk_coefficients_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
+        let planned = arguments.planned_launch(arguments.fixed_launch_shape());
+
+        arguments.validate().and_then(|()| {
+            self.launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
+                device,
+                Some(stream),
+                arguments,
+                planned,
+            )
+        })
     }
 
     /// Validates and queues a gated-delta-rule launch on `stream`.
@@ -585,6 +632,7 @@ impl GatedDeltaRuleKernels {
                 },
             mid_segment_snapshot_saves,
             outputs,
+            ..
         }: &GatedDeltaRuleHeads,
         planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
     ) -> Result<(), GatedDeltaRuleKernelsError> {
@@ -776,6 +824,7 @@ impl GatedDeltaRuleKernels {
                     decays_to_chunk_end,
                     decays_since_chunk_start,
                 },
+            defer_state_update,
         }: &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
         planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
     ) -> Result<(), GatedDeltaRuleKernelsError> {
@@ -839,42 +888,46 @@ impl GatedDeltaRuleKernels {
             decays_since_chunk_start_pointer,
         ] = &mut output_pointers;
 
-        self.launch_kernel(
-            device,
-            stream,
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                ptr::from_mut(row_column_count_argument).cast(),
-                ptr::from_mut(first_query_column_argument).cast(),
-                ptr::from_mut(first_key_column_argument).cast(),
-                ptr::from_mut(epsilon_argument).cast(),
-                ptr::from_mut(query_scale_argument).cast(),
-                (&raw mut token_gates_pointer).cast(),
-                (&raw mut token_positions_pointer).cast(),
-                (&raw mut token_starts_pointer).cast(),
-                (&raw mut token_counts_pointer).cast(),
-                (&raw mut sequence_slots_pointer).cast(),
-                (&raw mut delta_rule_chunks_pointer).cast(),
-                ptr::from_mut(token_count_argument).cast(),
-                ptr::from_mut(sequence_count_argument).cast(),
-                ptr::from_mut(sequence_slot_count_argument).cast(),
-                ptr::from_mut(value_head_count_argument).cast(),
-                ptr::from_mut(key_dimension_argument).cast(),
-                ptr::from_mut(value_dimension_argument).cast(),
-                ptr::from_mut(open_chunk_fragments_pointer).cast(),
-                ptr::from_mut(chunk_key_fragments_pointer).cast(),
-                ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
-                ptr::from_mut(first_open_chunk_rows_fragment_argument).cast(),
-                ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
-                ptr::from_mut(normalized_queries_pointer).cast(),
-                ptr::from_mut(normalized_keys_pointer).cast(),
-                ptr::from_mut(residual_weights_pointer).cast(),
-                ptr::from_mut(query_coefficients_pointer).cast(),
-                ptr::from_mut(decays_to_chunk_end_pointer).cast(),
-                ptr::from_mut(decays_since_chunk_start_pointer).cast(),
-            ],
-        )
+        let prefix: [*mut c_void; 11] = [
+            (&raw mut input_rows_pointer).cast(),
+            ptr::from_mut(row_column_count_argument).cast(),
+            ptr::from_mut(first_query_column_argument).cast(),
+            ptr::from_mut(first_key_column_argument).cast(),
+            ptr::from_mut(epsilon_argument).cast(),
+            ptr::from_mut(query_scale_argument).cast(),
+            (&raw mut token_gates_pointer).cast(),
+            (&raw mut token_positions_pointer).cast(),
+            (&raw mut token_starts_pointer).cast(),
+            (&raw mut token_counts_pointer).cast(),
+            (&raw mut sequence_slots_pointer).cast(),
+        ];
+        let suffix: [*mut c_void; 17] = [
+            ptr::from_mut(token_count_argument).cast(),
+            ptr::from_mut(sequence_count_argument).cast(),
+            ptr::from_mut(sequence_slot_count_argument).cast(),
+            ptr::from_mut(value_head_count_argument).cast(),
+            ptr::from_mut(key_dimension_argument).cast(),
+            ptr::from_mut(value_dimension_argument).cast(),
+            ptr::from_mut(open_chunk_fragments_pointer).cast(),
+            ptr::from_mut(chunk_key_fragments_pointer).cast(),
+            ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
+            ptr::from_mut(first_open_chunk_rows_fragment_argument).cast(),
+            ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
+            ptr::from_mut(normalized_queries_pointer).cast(),
+            ptr::from_mut(normalized_keys_pointer).cast(),
+            ptr::from_mut(residual_weights_pointer).cast(),
+            ptr::from_mut(query_coefficients_pointer).cast(),
+            ptr::from_mut(decays_to_chunk_end_pointer).cast(),
+            ptr::from_mut(decays_since_chunk_start_pointer).cast(),
+        ];
+        let mut params = Vec::with_capacity(if defer_state_update { 28 } else { 29 });
+        params.extend_from_slice(&prefix);
+        if !defer_state_update {
+            params.push((&raw mut delta_rule_chunks_pointer).cast());
+        }
+        params.extend_from_slice(&suffix);
+
+        self.launch_kernel(device, stream, planned, &mut params)
     }
 
     fn launch_on_optional_stream(

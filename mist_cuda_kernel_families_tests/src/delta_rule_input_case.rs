@@ -206,6 +206,7 @@ impl DeltaRuleInputCase {
                 decays_to_chunk_end: zeroed(chunk_coefficient_count, size_of::<f32>())?,
                 decays_since_chunk_start: zeroed(self.value_head_count, size_of::<f32>())?,
             },
+            defer_state_update: false,
         })
     }
 

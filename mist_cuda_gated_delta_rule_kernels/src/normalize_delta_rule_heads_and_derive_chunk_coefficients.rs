@@ -51,6 +51,7 @@ pub struct NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
     pub normalized_queries: CudaDeviceRegion,
     pub normalized_keys: CudaDeviceRegion,
     pub chunk_coefficients: DeltaRuleChunkCoefficients,
+    pub defer_state_update: bool,
 }
 
 impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
@@ -76,10 +77,17 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
         &self,
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch<GatedDeltaRuleKernel> {
-        fixed_shape.planned_launch(
-            GatedDeltaRuleKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
-            self.chunks.chunk_count.get(),
-        )
+        if self.defer_state_update {
+            fixed_shape.planned_launch(
+                GatedDeltaRuleKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDeferred,
+                self.sequences.sequence_count.get(),
+            )
+        } else {
+            fixed_shape.planned_launch(
+                GatedDeltaRuleKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+                self.chunks.chunk_count.get(),
+            )
+        }
     }
 
     pub(crate) fn validate(&self) -> Result<(), GatedDeltaRuleKernelsError> {
@@ -125,9 +133,13 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
         .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
 .map_err(GatedDeltaRuleKernelsError::BufferArgumentRejected)
         .and_then(|()| {
-            chunks.ensure_region_holds_chunk_count(
-                GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSegmentChunks,
-            )
+            if self.defer_state_update {
+                Ok(())
+            } else {
+                chunks.ensure_region_holds_chunk_count(
+                    GatedDeltaRuleBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSegmentChunks,
+                )
+            }
         })
         .and_then(|()| {
             states.validate_chunk_fragments([

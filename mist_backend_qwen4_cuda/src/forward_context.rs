@@ -100,6 +100,12 @@ use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 use crate::round_readout_kind::RoundReadoutKind;
 use crate::routed_expert_weights::RoutedExpertWeights;
 
+struct GdnInputRegions {
+    qkv: CudaDeviceRegion,
+    decay_a: CudaDeviceRegion,
+    beta_b: CudaDeviceRegion,
+}
+
 struct GdnLayerLaunchParts {
     frags: GdnLayerFragmentOffsets,
     qkv_width: NonZeroU32,
@@ -390,6 +396,7 @@ impl ForwardContext<'_> {
                     normalized_queries: ws.gdn_norm_q,
                     normalized_keys: ws.gdn_norm_k,
                     chunk_coefficients,
+                    defer_state_update: self.round.defer_history_commit,
                 },
         }
     }
@@ -731,9 +738,9 @@ impl ForwardContext<'_> {
             .zip(NonZeroU32::new(dims.gdn_value_width()))
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|(qkv_width, value_width)| {
-                self.gdn_qkv_region(gdn_layer_index, qkv_width)
-                    .and_then(|qkv_output| {
-                        self.enqueue_gdn_projections(gdn, qkv_width, value_width, qkv_output)
+                self.gdn_input_regions(gdn_layer_index, qkv_width)
+                    .and_then(|input_regions| {
+                        self.enqueue_gdn_projections(gdn, qkv_width, value_width, input_regions)
                     })
             })
     }
@@ -746,7 +753,11 @@ impl ForwardContext<'_> {
         }: &GdnLayerWeights,
         qkv_width: NonZeroU32,
         value_width: NonZeroU32,
-        qkv_output: CudaDeviceRegion,
+        GdnInputRegions {
+            qkv,
+            decay_a,
+            beta_b,
+        }: GdnInputRegions,
     ) -> Result<(), Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
@@ -760,7 +771,7 @@ impl ForwardContext<'_> {
             ProjectionOutputSegments::Four([
                 ProjectionOutputSegment {
                     output_column_count: qkv_width,
-                    output_rows: qkv_output,
+                    output_rows: qkv,
                 },
                 ProjectionOutputSegment {
                     output_column_count: value_width,
@@ -768,11 +779,11 @@ impl ForwardContext<'_> {
                 },
                 ProjectionOutputSegment {
                     output_column_count: dims.linear_attention_value_head_count,
-                    output_rows: ws.gdn_a,
+                    output_rows: decay_a,
                 },
                 ProjectionOutputSegment {
                     output_column_count: dims.linear_attention_value_head_count,
-                    output_rows: ws.gdn_b,
+                    output_rows: beta_b,
                 },
             ]),
         )
@@ -790,12 +801,12 @@ impl ForwardContext<'_> {
             .zip(NonZeroU32::new(dims.gdn_value_width()))
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|(qkv_width, value_width)| {
-                self.gdn_qkv_region(gdn_layer_index, qkv_width)
-                    .and_then(|qkv_region| {
+                self.gdn_input_regions(gdn_layer_index, qkv_width)
+                    .and_then(|input_regions| {
                         self.build_gdn_launch_parts(gdn_layer_index, qkv_width)
-                            .map(|parts| (qkv_region, parts))
+                            .map(|parts| (input_regions, parts))
                     })
-                    .and_then(|(qkv_region, parts)| {
+                    .and_then(|(input_regions, parts)| {
                         let decode_count = self.round.decode_sequence_count;
                         let total_sequences = self.round.sequence_count.get();
 
@@ -804,9 +815,9 @@ impl ForwardContext<'_> {
                                 gdn,
                                 &parts,
                                 &GdnSliceInputs {
-                                    qkv: qkv_region,
-                                    decay_a: ws.gdn_a,
-                                    beta_b: ws.gdn_b,
+                                    qkv: input_regions.qkv,
+                                    decay_a: input_regions.decay_a,
+                                    beta_b: input_regions.beta_b,
                                     token_positions: ws.metadata.token_positions,
                                     heads_out: ws.gdn_heads_out,
                                     token_count: self.round.token_count,
@@ -900,6 +911,7 @@ impl ForwardContext<'_> {
                     states: parts.delta_rule_states,
                     mid_segment_snapshot_saves: ws.empty_mid_segment_saves,
                     outputs: slice.heads_out,
+                    defer_state_update: self.round.defer_history_commit,
                 };
                 let launch = if self.pools.gdn_f16_state {
                     GatedDeltaRuleLaunch::GatedDeltaRuleHeadsF16State(heads_args)
@@ -2430,24 +2442,41 @@ impl ForwardContext<'_> {
             .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
     }
 
-    fn gdn_qkv_region(
+    fn gdn_input_regions(
         &self,
         gdn_layer_index: usize,
         qkv_width: NonZeroU32,
-    ) -> Result<CudaDeviceRegion, Qwen4CudaBackendError> {
+    ) -> Result<GdnInputRegions, Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         if !self.round.defer_history_commit {
-            return Ok(ws.gdn_qkv);
+            return Ok(GdnInputRegions {
+                qkv: ws.gdn_qkv,
+                decay_a: ws.gdn_a,
+                beta_b: ws.gdn_b,
+            });
         }
         let max_tokens = self.capacity.max_tokens_per_step.get() as usize;
-        let layer_stride_bytes = max_tokens
+        let qkv_stride = max_tokens
             .saturating_mul(qkv_width.get() as usize)
             .saturating_mul(size_of::<u16>());
+        let ab_stride = max_tokens
+            .saturating_mul(self.dimensions.linear_attention_value_head_count.get() as usize)
+            .saturating_mul(size_of::<u16>());
         ws.verify_gdn_conv_inputs
-            .sub_region(
-                gdn_layer_index.saturating_mul(layer_stride_bytes),
-                layer_stride_bytes,
-            )
+            .sub_region(gdn_layer_index.saturating_mul(qkv_stride), qkv_stride)
+            .and_then(|qkv| {
+                ws.verify_gdn_a
+                    .sub_region(gdn_layer_index.saturating_mul(ab_stride), ab_stride)
+                    .and_then(|decay_a| {
+                        ws.verify_gdn_b
+                            .sub_region(gdn_layer_index.saturating_mul(ab_stride), ab_stride)
+                            .map(|beta_b| GdnInputRegions {
+                                qkv,
+                                decay_a,
+                                beta_b,
+                            })
+                    })
+            })
             .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
     }
 

@@ -43,6 +43,7 @@ impl DeltaRuleLaunchShape {
                 snapshot_capacity: NonZeroU32::MIN,
             },
             outputs: self.placeholder_buffer,
+            defer_state_update: false,
         }
     }
 
@@ -69,6 +70,7 @@ impl DeltaRuleLaunchShape {
             normalized_queries: self.placeholder_buffer,
             normalized_keys: self.placeholder_buffer,
             chunk_coefficients: self.chunk_coefficients(),
+            defer_state_update: false,
         }
     }
 

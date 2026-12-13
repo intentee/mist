@@ -31,11 +31,14 @@ pub struct GatedDeltaRuleHeads {
     pub states: DeltaRuleStates,
     pub mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
     pub outputs: CudaDeviceRegion,
+    pub defer_state_update: bool,
 }
 
 impl GatedDeltaRuleHeads {
     pub(crate) fn f16_kernel(&self) -> GatedDeltaRuleKernel {
-        if self.token_inputs.token_count == self.sequences.sequence_count {
+        if self.defer_state_update {
+            GatedDeltaRuleKernel::GatedDeltaRuleHeadsDeferredF16State
+        } else if self.token_inputs.token_count == self.sequences.sequence_count {
             GatedDeltaRuleKernel::GatedDeltaRuleHeadsOfOneNewTokenPerSequenceF16State
         } else {
             GatedDeltaRuleKernel::GatedDeltaRuleHeadsF16State
@@ -63,7 +66,9 @@ impl GatedDeltaRuleHeads {
     }
 
     pub(crate) fn kernel(&self) -> GatedDeltaRuleKernel {
-        if self.token_inputs.token_count == self.sequences.sequence_count {
+        if self.defer_state_update {
+            GatedDeltaRuleKernel::GatedDeltaRuleHeadsDeferred
+        } else if self.token_inputs.token_count == self.sequences.sequence_count {
             GatedDeltaRuleKernel::GatedDeltaRuleHeadsOfOneNewTokenPerSequence
         } else {
             GatedDeltaRuleKernel::GatedDeltaRuleHeads

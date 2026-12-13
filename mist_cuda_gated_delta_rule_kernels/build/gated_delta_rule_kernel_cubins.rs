@@ -26,15 +26,18 @@ const DELTA_RULE_MAX_KEY_DIMENSION: u32 = 128;
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
 /// Longest convolution kernel a channel thread holds in registers (4 taps for Qwen4 linear-attention layers).
 const CONVOLUTION_MAX_KERNEL_SIZE: u32 = 4;
-const KERNEL_NAMES: [&str; 8] = [
+const KERNEL_NAMES: [&str; 11] = [
     "commit_convolution_history",
     "convolve_channels_and_derive_token_gates",
     "derive_delta_rule_inputs_of_one_new_token_per_sequence",
     "gated_delta_rule_heads",
+    "gated_delta_rule_heads_deferred",
+    "gated_delta_rule_heads_deferred_f16_state",
     "gated_delta_rule_heads_f16_state",
     "gated_delta_rule_heads_of_one_new_token_per_sequence",
     "gated_delta_rule_heads_of_one_new_token_per_sequence_f16_state",
     "normalize_delta_rule_heads_and_derive_chunk_coefficients",
+    "normalize_delta_rule_heads_and_derive_chunk_coefficients_deferred",
 ];
 
 pub struct GatedDeltaRuleKernelCubins {

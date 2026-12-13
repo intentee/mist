@@ -58,6 +58,8 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
         __trap();
     }
 
+    const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(sequence, segment_chunk.chunk_of_segment);
+
     mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<false, mist::tokens_per_delta_rule_chunk, false>(
         staging,
         input_rows,
@@ -68,7 +70,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
         query_scale,
         token_gates,
         sequence,
-        mist::delta_rule_chunk(sequence, segment_chunk.chunk_of_segment),
+        chunk,
         value_head_count,
         key_dimension,
         value_dimension,
@@ -84,5 +86,6 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
         decays_to_chunk_end,
         decays_since_chunk_start,
         blockIdx.y,
-        mist::QueryKeyHeadCount {gridDim.y});
+        mist::QueryKeyHeadCount {gridDim.y},
+        !mist::delta_rule_chunk_completes(chunk));
 }

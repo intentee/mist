@@ -145,6 +145,10 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
         )
     }
 
+    pub const fn remaining_speculative_draft_capacity(&self) -> usize {
+        self.generation.remaining_speculative_draft_capacity()
+    }
+
     pub const fn required_kv_page_count_after(
         &self,
         token_count: usize,

@@ -102,6 +102,33 @@ __device__ inline DeltaRuleSequence delta_rule_sequence_of_one_new_token(
     };
 }
 
+/// A deferred speculative-verify sequence of up to one chunk's tokens, allowed to cross a single chunk boundary within one block.
+__device__ inline DeltaRuleSequence delta_rule_sequence_deferred(
+    const SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
+    const SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
+    const SequenceSlots<const std::uint32_t> sequence_slots,
+    const TokenPositions<const std::uint32_t> token_positions,
+    const TokenCount token_count,
+    const SequenceSlotCount sequence_slot_count,
+    const std::uint32_t sequence)
+{
+    const std::uint32_t first_token = sequence_token_starts.elements[sequence];
+    const std::uint32_t sequence_token_count = sequence_token_counts.elements[sequence];
+    const std::uint32_t sequence_slot = sequence_slots.elements[sequence];
+
+    if (sequence_slot >= sequence_slot_count.value || first_token >= token_count.value || sequence_token_count == 0 ||
+        sequence_token_count > tokens_per_delta_rule_chunk || sequence_token_count > token_count.value - first_token) {
+        __trap();
+    }
+
+    return DeltaRuleSequence {
+        first_token,
+        sequence_token_count,
+        sequence_slot,
+        token_positions.elements[first_token] % tokens_per_delta_rule_chunk,
+    };
+}
+
 __device__ inline std::uint32_t delta_rule_chunk_count(const DeltaRuleSequence& sequence)
 {
     return (sequence.first_token_chunk_row + sequence.token_count + tokens_per_delta_rule_chunk - 1) / tokens_per_delta_rule_chunk;

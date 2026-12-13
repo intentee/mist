@@ -279,6 +279,7 @@ impl GatedDeltaRuleCase {
                     normalized_queries: *normalized_queries,
                     normalized_keys: *normalized_keys,
                     chunk_coefficients,
+                    defer_state_update: false,
                 },
             )
             .map_err(KernelFamiliesTestsError::GatedDeltaRuleKernelNotRun)?;
@@ -304,6 +305,7 @@ impl GatedDeltaRuleCase {
                     states: delta_rule_states,
                     mid_segment_snapshot_saves,
                     outputs: *outputs,
+                    defer_state_update: false,
                 },
             )
             .map_err(KernelFamiliesTestsError::GatedDeltaRuleKernelNotRun)?;

@@ -621,6 +621,43 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             })
     }
 
+    fn preallocate_speculative_kv_pages(
+        &mut self,
+        token_counts: &[usize],
+    ) -> Result<(), InferenceEngineError<TBackend::Error>> {
+        let max_draft = self.backend.max_speculative_draft_tokens() as usize;
+        if max_draft == 0 {
+            return Ok(());
+        }
+        let kv_memory = &mut self.admission_controller.kv_memory;
+        let tokens_per_kv_page = self.tokens_per_kv_page;
+        let mut allocation = Ok(());
+        let mut has_free_pages = true;
+        let mut sequences = self.admitted_sequences.iter_mut().zip(token_counts);
+        while allocation.is_ok()
+            && has_free_pages
+            && let Some((admitted_sequence, &token_count)) = sequences.next()
+        {
+            if token_count == 1 && admitted_sequence.has_pending_mtp_confirmed_tokens() {
+                let desired_draft =
+                    max_draft.min(admitted_sequence.remaining_speculative_draft_capacity());
+                if desired_draft > 0 {
+                    let target_pages = admitted_sequence.required_kv_page_count_after(
+                        token_count.saturating_add(desired_draft),
+                        tokens_per_kv_page,
+                    );
+                    allocation = Self::allocate_missing_kv_pages_for_sequence(
+                        admitted_sequence,
+                        target_pages,
+                        kv_memory,
+                    )
+                    .map(|allocated_all| has_free_pages = allocated_all);
+                }
+            }
+        }
+        allocation
+    }
+
     fn release_uncommitted_state_snapshots(
         kv_memory: &mut KvMemory,
         snapshot_batches: impl IntoIterator<Item = Vec<PlannedStateSnapshot>>,
@@ -897,8 +934,10 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
             result = result.and_then(|()| {
                 if allocated_all {
-                    scheduled_token_counts = Some(token_counts);
-                    Ok(())
+                    self.preallocate_speculative_kv_pages(&token_counts)
+                        .map(|()| {
+                            scheduled_token_counts = Some(token_counts);
+                        })
                 } else {
                     self.admitted_sequences
                         .pop()
@@ -2944,5 +2983,50 @@ mod tests {
             .run_budgeted_mtp_draft_requests(&[req_a, req_b])
             .unwrap();
         assert_eq!(chunked_out.len(), 2);
+    }
+
+    #[test]
+    fn speculative_kv_page_preallocation_expands_budget_and_skips_without_preempting_when_full() {
+        let profile = speculative_backend_profile();
+        let capacity_plan = CapacityPlan {
+            device_memory_budget_bytes: 32,
+            kv_page_count: 5,
+            step_token_budget: 64,
+            batch_row_capacity: 4,
+            max_kv_pages_per_sequence: 8,
+            served_context_tokens: 64,
+            ..tiny_capacity_plan()
+        };
+        let plan = planned(&capacity_plan, &profile);
+        let backend = ScriptedSpeculativeBackend::new(
+            3,
+            vec![
+                vec![Some(sampled_tok(3)), Some(sampled_tok(4))],
+                vec![Some(sampled_tok(5))],
+                vec![Some(sampled_tok(6))],
+            ],
+            vec![
+                vec![highest_output(2), highest_output(2)],
+                vec![
+                    sampled_output(vec![
+                        accepted_tok(3),
+                        accepted_tok(5),
+                        accepted_tok(6),
+                        sampled_tok(7),
+                    ]),
+                    sampled_output(vec![accepted_tok(4), sampled_tok(8)]),
+                ],
+            ],
+        );
+        let mut engine = InferenceEngine::<_, ScriptedConstraint>::new(backend, &plan).unwrap();
+        let mut prompt_6 = scripted_unconstrained_request(6, LogProbabilityRequest::Omitted);
+        prompt_6.prompt_token_ids = vec![1, 2, 3, 4, 5, 6];
+        let _: GenerationId = engine.submit_generation(prompt_6).unwrap().unwrap();
+        let mut second_6 = scripted_unconstrained_request(6, LogProbabilityRequest::Omitted);
+        second_6.prompt_token_ids = vec![1, 2, 3, 4, 5, 7];
+        let _: GenerationId = engine.submit_generation(second_6).unwrap().unwrap();
+        assert_eq!(engine.step().unwrap().generation_events.len(), 2);
+        let step2_events = engine.step().unwrap().generation_events;
+        assert_eq!(step2_events.len(), 6);
     }
 }

@@ -369,6 +369,7 @@ impl StreamingPass<'_> {
                             normalized_queries: arenas.ws.gdn_norm_q,
                             normalized_keys: arenas.ws.gdn_norm_k,
                             chunk_coefficients,
+                            defer_state_update: false,
                         },
                 },
             )
@@ -478,6 +479,7 @@ impl StreamingPass<'_> {
                     states: delta_rule_states,
                     mid_segment_snapshot_saves: arenas.state.empty_mid_segment_saves,
                     outputs: arenas.ws.gdn_heads_out,
+                    defer_state_update: false,
                 }),
             )
             .map_err(Bf16ReferenceFixtureError::GatedDeltaRuleKernel)?;

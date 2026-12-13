@@ -313,7 +313,8 @@ __device__ inline void derive_residual_weights_of_new_rows(
     const float (&staged_key_coefficients)[chunk_rows][chunk_rows],
     const mist::DeltaRuleChunk chunk,
     const ResidualWeightDestinations destinations,
-    const float (&staged_open_chunk_residual_weights)[chunk_rows][chunk_rows])
+    const float (&staged_open_chunk_residual_weights)[chunk_rows][chunk_rows],
+    const bool cache_open_chunk)
 {
     const std::uint32_t column = threadIdx.x % mist::threads_per_warp;
 
@@ -342,7 +343,7 @@ __device__ inline void derive_residual_weights_of_new_rows(
 
             destinations.token_residual_weights[(token_value_head * chunk_rows) + column] = weights[row];
 
-            if (!mist::delta_rule_chunk_completes(chunk)) {
+            if (cache_open_chunk) {
                 destinations.open_chunk_residual_weights[(static_cast<std::uint64_t>(row) * chunk_rows) + column] = weights[row];
             }
         } else {
@@ -438,7 +439,8 @@ __device__ inline void write_coefficients_and_derive_residual_weights_of_group(
     const std::uint32_t value_heads_per_query_key_head,
     const WarpValueHead warp_value_head,
     const WriteRowCoefficientsOfValueHead& write_row_coefficients_of_value_head,
-    const ResidualWeightDestinationsOf& residual_weight_destinations_of)
+    const ResidualWeightDestinationsOf& residual_weight_destinations_of,
+    const bool cache_open_chunk)
 {
     const std::uint32_t warp = threadIdx.x / mist::threads_per_warp;
 
@@ -468,7 +470,8 @@ __device__ inline void write_coefficients_and_derive_residual_weights_of_group(
                 staging.key_coefficients[warp_value_head.value_head_in_group],
                 chunk,
                 residual_weight_destinations_of(warp_value_head.value_head_in_group),
-                staging.open_chunk_residual_weights[warp_value_head.value_head_in_group]);
+                staging.open_chunk_residual_weights[warp_value_head.value_head_in_group],
+                cache_open_chunk);
         }
     }
 }
@@ -532,7 +535,8 @@ __device__ inline void normalize_and_derive_chunk_coefficients_of_query_key_head
     float* const decays_to_chunk_end,
     float* const decays_since_chunk_start,
     const std::uint32_t query_key_head,
-    const mist::QueryKeyHeadCount query_key_head_count)
+    const mist::QueryKeyHeadCount query_key_head_count,
+    const bool cache_open_chunk)
 {
     const CoefficientHead head {query_key_head, query_key_head_count.value, key_dimension.value};
     const std::uint32_t value_heads_per_query_key_head = value_head_count.value / query_key_head_count.value;
@@ -617,10 +621,11 @@ __device__ inline void normalize_and_derive_chunk_coefficients_of_query_key_head
                 value_head_count.value,
                 open_chunk_of_value_head_in_group(value_head_in_group).residual_weights,
             };
-        });
+        },
+        cache_open_chunk);
     __syncthreads();
 
-    if (!mist::delta_rule_chunk_completes(chunk)) {
+    if (cache_open_chunk) {
         cache_new_rows_in_open_chunk<CoefficientWarps>(
             staging, chunk, value_heads_per_query_key_head, open_chunk_of_value_head_in_group, open_chunk_key_rows, key_dimension.value);
     }

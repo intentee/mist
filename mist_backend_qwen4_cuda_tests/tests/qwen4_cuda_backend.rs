@@ -734,7 +734,257 @@ fn run_cuda_mtp_draft_token(
     }
 }
 
+fn reference_followup_logits_for_cases(
+    backend: &mut Qwen4CudaBackend,
+    all_tokens: &[u32],
+    cases: &[ChunkBoundaryVerifyCase],
+) -> Result<Vec<Vec<f64>>, Box<dyn Error>> {
+    let slot0_pages = recurrent_pages_for_group(backend, 0);
+    let mut expected_followups = Vec::with_capacity(cases.len());
+    for &ChunkBoundaryVerifyCase {
+        first_row,
+        accepted,
+    } in cases
+    {
+        let warmup_prefix = all_tokens
+            .get(..(first_row as usize))
+            .ok_or("missing prefix")?
+            .to_vec();
+        backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![0, 1],
+                    recurrent_state_pages: slot0_pages.clone(),
+                },
+                first_new_token_position: 0,
+                new_token_ids: warmup_prefix,
+                readout: SequenceReadout::Nothing,
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: Vec::new(),
+            }],
+        })?;
+        for step in 0..accepted {
+            let pos = first_row.saturating_add(step);
+            let tok = all_tokens.get(pos as usize).copied().ok_or("missing tok")?;
+            backend.run_step(&BackendStep {
+                sequences: vec![ScheduledSequence {
+                    sequence_slot: 0,
+                    pages_source: SequencePagesSource::Resident,
+                    first_new_token_position: pos,
+                    new_token_ids: vec![tok],
+                    readout: SequenceReadout::Nothing,
+                    recurrent_state_source: RecurrentStateSource::Resident,
+                    recurrent_state_snapshot_saves: Vec::new(),
+                }],
+            })?;
+        }
+        let followup_pos = first_row.saturating_add(accepted);
+        let followup_tok = all_tokens
+            .get(followup_pos as usize)
+            .copied()
+            .ok_or("missing tok")?;
+        let out = backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: followup_pos,
+                new_token_ids: vec![followup_tok],
+                readout: SequenceReadout::LastNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: Vec::new(),
+            }],
+        })?;
+        expected_followups.push(
+            out.sequences
+                .first()
+                .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+                .cloned()
+                .ok_or("missing reference followup logits")?,
+        );
+    }
+    Ok(expected_followups)
+}
+
+fn warmup_slots_for_chunk_boundary_cases(
+    backend: &mut Qwen4CudaBackend,
+    all_tokens: &[u32],
+    cases: &[ChunkBoundaryVerifyCase],
+) -> TestResult {
+    for (slot_idx, &ChunkBoundaryVerifyCase { first_row, .. }) in cases.iter().enumerate() {
+        let slot = u32::try_from(slot_idx)?;
+        let kv_base = slot.saturating_mul(2);
+        let slot_pages = recurrent_pages_for_group(backend, slot);
+        let prefix = all_tokens
+            .get(..(first_row as usize))
+            .ok_or("missing warmup prefix")?
+            .to_vec();
+        backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: slot,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![kv_base, kv_base.saturating_add(1)],
+                    recurrent_state_pages: slot_pages,
+                },
+                first_new_token_position: 0,
+                new_token_ids: prefix,
+                readout: SequenceReadout::Nothing,
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: Vec::new(),
+            }],
+        })?;
+    }
+    Ok(())
+}
+
+fn assert_chunk_boundary_followups(
+    backend: &mut Qwen4CudaBackend,
+    precision: Qwen4CheckpointPrecision,
+    all_tokens: &[u32],
+    cases: &[ChunkBoundaryVerifyCase],
+    expected_followups: &[Vec<f64>],
+) -> TestResult {
+    for (
+        (
+            slot_idx,
+            &ChunkBoundaryVerifyCase {
+                first_row,
+                accepted,
+            },
+        ),
+        expected,
+    ) in cases.iter().enumerate().zip(expected_followups)
+    {
+        let pos = first_row.saturating_add(accepted);
+        let tok = all_tokens.get(pos as usize).copied().ok_or("missing tok")?;
+        let actual = backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: u32::try_from(slot_idx)?,
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: pos,
+                new_token_ids: vec![tok],
+                readout: SequenceReadout::LastNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: Vec::new(),
+            }],
+        })?;
+        let actual_logits = actual
+            .sequences
+            .first()
+            .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+            .ok_or("missing actual followup logits")?;
+        ensure_eq(
+            actual_logits,
+            expected,
+            &format!(
+                "chunk-crossing verify commit must match unbatched logits bit-for-bit ({precision:?}, first_row={first_row}, accepted={accepted})"
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+fn run_chunk_boundary_verify_precision(
+    precision: Qwen4CheckpointPrecision,
+    seed: u64,
+) -> TestResult {
+    let make_verify_row = |pos, draft| SpeculativeVerifyRow {
+        sampling: RowSamplingMode::Greedy,
+        allowed_token_mask: None,
+        disallowed_token_ids: Arc::default(),
+        sequence_position: pos,
+        draft_token_id: draft,
+    };
+    let cases = [
+        ChunkBoundaryVerifyCase {
+            first_row: 12,
+            accepted: 1,
+        },
+        ChunkBoundaryVerifyCase {
+            first_row: 13,
+            accepted: 3,
+        },
+        ChunkBoundaryVerifyCase {
+            first_row: 14,
+            accepted: 3,
+        },
+        ChunkBoundaryVerifyCase {
+            first_row: 15,
+            accepted: 4,
+        },
+    ];
+    let LoadedTinyQwen4Backend {
+        synthetic: _synth,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(precision, seed)?;
+
+    let all_tokens: Vec<u32> = (1_u32..=24).collect();
+    let expected_followups =
+        reference_followup_logits_for_cases(&mut backend, &all_tokens, &cases)?;
+    warmup_slots_for_chunk_boundary_cases(&mut backend, &all_tokens, &cases)?;
+
+    let verify_sequences: Vec<ScheduledSequence> = cases
+        .iter()
+        .enumerate()
+        .map(|(slot_idx, &ChunkBoundaryVerifyCase { first_row, .. })| {
+            let start = first_row as usize;
+            let toks = all_tokens
+                .get(start..start.saturating_add(4))
+                .unwrap_or_default()
+                .to_vec();
+            let rows = vec![
+                make_verify_row(first_row.saturating_add(1), toks.get(1).copied()),
+                make_verify_row(first_row.saturating_add(2), toks.get(2).copied()),
+                make_verify_row(first_row.saturating_add(3), toks.get(3).copied()),
+                make_verify_row(first_row.saturating_add(4), None),
+            ];
+            ScheduledSequence {
+                sequence_slot: u32::try_from(slot_idx).unwrap_or(0),
+                pages_source: SequencePagesSource::Resident,
+                first_new_token_position: first_row,
+                new_token_ids: toks,
+                readout: SequenceReadout::EveryNewTokenSpeculativeVerify { rows },
+                recurrent_state_source: RecurrentStateSource::Resident,
+                recurrent_state_snapshot_saves: Vec::new(),
+            }
+        })
+        .collect();
+    let verify_out = backend.run_step(&BackendStep {
+        sequences: verify_sequences,
+    })?;
+    ensure_eq(&verify_out.sequences.len(), &4, "4 verify sequences")?;
+
+    let commits: Vec<SpeculativeVerificationCommit> = cases
+        .iter()
+        .enumerate()
+        .map(|(slot_idx, &ChunkBoundaryVerifyCase { accepted, .. })| {
+            SpeculativeVerificationCommit {
+                sequence_slot: u32::try_from(slot_idx).unwrap_or(0),
+                confirmed_token_count: accepted,
+            }
+        })
+        .collect();
+    backend.commit_speculative_verification(&commits)?;
+    assert_chunk_boundary_followups(
+        &mut backend,
+        precision,
+        &all_tokens,
+        &cases,
+        &expected_followups,
+    )?;
+
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
 type TestResult = Result<(), Box<dyn Error>>;
+
+#[derive(Clone, Copy)]
+struct ChunkBoundaryVerifyCase {
+    first_row: u32,
+    accepted: u32,
+}
 
 #[derive(Debug)]
 struct TinyDeviceBudget;
@@ -2279,4 +2529,11 @@ fn mtp_draft_and_verify_commit_error_paths_fail_cleanly_without_leaking() -> Tes
 
     LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
     Ok(())
+}
+
+#[test]
+fn deferred_verify_across_gdn_chunk_boundaries_matches_unbatched_for_all_accept_counts()
+-> TestResult {
+    run_chunk_boundary_verify_precision(Qwen4CheckpointPrecision::Bf16Reference, 0xC405_0001)?;
+    run_chunk_boundary_verify_precision(Qwen4CheckpointPrecision::Nvfp4Mixed, 0xC405_0002)
 }

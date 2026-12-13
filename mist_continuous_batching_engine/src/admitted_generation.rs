@@ -353,6 +353,13 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         )
     }
 
+    pub const fn remaining_speculative_draft_capacity(&self) -> usize {
+        self.max_generated_token_count
+            .get()
+            .saturating_sub(self.generated_token_count())
+            .saturating_sub(1)
+    }
+
     pub const fn required_kv_page_count_after(
         &self,
         token_count: usize,
@@ -370,21 +377,13 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         tokens_per_kv_page: NonZeroUsize,
     ) -> usize {
         let cached = self.admitted_sequence_memory.cached_token_count();
-        let chunk_limit = 14_usize.saturating_sub(cached % 16);
-        let remaining_gen = self
-            .max_generated_token_count
-            .get()
-            .saturating_sub(self.generated_token_count());
-        let gen_limit = remaining_gen.saturating_sub(1);
+        let gen_limit = self.remaining_speculative_draft_capacity();
         let page_capacity_tokens = self
             .admitted_sequence_memory
             .allocated_kv_page_count()
             .saturating_mul(tokens_per_kv_page.get());
         let page_limit = page_capacity_tokens.saturating_sub(cached.saturating_add(1));
-        (max_draft as usize)
-            .min(chunk_limit)
-            .min(gen_limit)
-            .min(page_limit)
+        (max_draft as usize).min(gen_limit).min(page_limit)
     }
 
     pub const fn token_counts(&self) -> SequenceTokenCounts {
