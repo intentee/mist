@@ -10,6 +10,7 @@ use mist_cuda_logit_sampling_kernels::logit_sampling_kernels_error::LogitSamplin
 use mist_cuda_logit_sampling_kernels::row_sampling_config::RowSamplingConfig;
 use mist_cuda_logit_sampling_kernels::sample_logit_rows::SampleLogitRows;
 use mist_cuda_logit_sampling_kernels::sampled_logit_row::SampledLogitRow;
+use mist_speculative_verification::speculative_verifier::SpeculativeVerifier;
 use mist_token_sampler::finite_logits::FiniteLogits;
 use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
@@ -187,6 +188,7 @@ fn build_masked_greedy_batch(vocab_size: usize) -> MaskedGreedyBatch {
             has_allowed_bitmask: false,
             disallowed_offset: 0,
             disallowed_count: 1,
+            speculative_draft_token_id: None,
         },
         RowSamplingConfig {
             mode: RowSamplingMode::Greedy,
@@ -194,6 +196,7 @@ fn build_masked_greedy_batch(vocab_size: usize) -> MaskedGreedyBatch {
             has_allowed_bitmask: true,
             disallowed_offset: 0,
             disallowed_count: 0,
+            speculative_draft_token_id: None,
         },
         RowSamplingConfig {
             mode: RowSamplingMode::Greedy,
@@ -201,6 +204,7 @@ fn build_masked_greedy_batch(vocab_size: usize) -> MaskedGreedyBatch {
             has_allowed_bitmask: true,
             disallowed_offset: 0,
             disallowed_count: 0,
+            speculative_draft_token_id: None,
         },
         RowSamplingConfig {
             mode: RowSamplingMode::Greedy,
@@ -208,6 +212,7 @@ fn build_masked_greedy_batch(vocab_size: usize) -> MaskedGreedyBatch {
             has_allowed_bitmask: false,
             disallowed_offset: large_offset,
             disallowed_count: 68,
+            speculative_draft_token_id: None,
         },
     ];
 
@@ -310,6 +315,96 @@ fn greedy_masks_disallowed_lists_non_finite_and_buffer_validation() -> Result<()
 }
 
 #[test]
+fn gpu_speculative_verification_matches_cpu_for_greedy_small_k_and_large_k()
+-> Result<(), Box<dyn Error>> {
+    let device = CudaDevice::open_only_visible()?;
+    let stream = CudaStream::new(&device)?;
+    let kernels = LogitSamplingKernels::load(&device)?;
+    let vocab_size = 1_024_usize;
+    let words_per_row = vocab_size.div_ceil(32);
+    let vocab_bits = vec![u32::MAX; words_per_row];
+
+    let row_logits: Vec<f32> = (0..vocab_size)
+        .map(|tok| deterministic_logit(tok.saturating_add(77)))
+        .collect();
+    let finite_f64: Vec<f64> = row_logits.iter().map(|&val| f64::from(val)).collect();
+    let finite = FiniteLogits::new(finite_f64)?;
+    let best_token = finite.highest().token_id;
+    let other_token = best_token.saturating_add(1) % u32::try_from(vocab_size).unwrap_or(1);
+
+    let small_spec =
+        TopKTopPSpec::new(0.8, NonZeroU32::new(64).ok_or("k")?, 0.9, 101).ok_or("small spec")?;
+    let large_spec = TopKTopPSpec::new(0.9, NonZeroU32::new(1_024).ok_or("k")?, 0.92, 202)
+        .ok_or("large spec")?;
+
+    let mut all_logits = Vec::new();
+    let mut configs = Vec::new();
+    let mut expected = Vec::new();
+
+    for (mode, pos, draft_id) in [
+        (RowSamplingMode::Greedy, 0_u32, best_token),
+        (RowSamplingMode::Greedy, 1_u32, other_token),
+        (RowSamplingMode::TopKTopP(small_spec), 2_u32, best_token),
+        (RowSamplingMode::TopKTopP(small_spec), 3_u32, other_token),
+        (RowSamplingMode::TopKTopP(large_spec), 4_u32, best_token),
+        (RowSamplingMode::TopKTopP(large_spec), 5_u32, other_token),
+    ] {
+        all_logits.extend_from_slice(&row_logits);
+        configs.push(RowSamplingConfig {
+            mode,
+            sequence_position: pos,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+            speculative_draft_token_id: Some(draft_id),
+        });
+        let cpu_outcome = match mode {
+            RowSamplingMode::Greedy => {
+                let best = finite.highest();
+                if best.token_id == draft_id {
+                    SampledTokenLogit::AcceptedDraft(best)
+                } else {
+                    SampledTokenLogit::Sampled(best)
+                }
+            }
+            RowSamplingMode::TopKTopP(spec) => {
+                SpeculativeVerifier::verify_point_mass_stochastic_row(&finite, spec, pos, draft_id)
+            }
+        };
+        expected.push(cpu_outcome);
+    }
+
+    let row_masks = vec![0_u32; configs.len().saturating_mul(words_per_row)];
+    let disallowed_ids = vec![0_u32];
+    let gpu_results = run_gpu_sampling(
+        &device,
+        &stream,
+        &kernels,
+        &SamplingBatchInputs {
+            vocab_size,
+            logit_rows: &all_logits,
+            vocab_bits: &vocab_bits,
+            row_masks: &row_masks,
+            disallowed_ids: &disallowed_ids,
+            configs: &configs,
+        },
+    )?;
+
+    if gpu_results != expected {
+        return Err(format!(
+            "GPU vs CPU speculative verification mismatch:\n  gpu: {gpu_results:?}\n  cpu: {expected:?}"
+        )
+        .into());
+    }
+
+    stream.destroy(&device)?;
+    kernels.unload(&device)?;
+    device.close()?;
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
 fn gpu_philox_top_k_top_p_matches_cpu_across_small_and_large_k_and_edge_temperatures()
 -> Result<(), Box<dyn Error>> {
     let device = CudaDevice::open_only_visible()?;
@@ -354,6 +449,7 @@ fn gpu_philox_top_k_top_p_matches_cpu_across_small_and_large_k_and_edge_temperat
             has_allowed_bitmask: false,
             disallowed_offset: 0,
             disallowed_count: 0,
+            speculative_draft_token_id: None,
         });
     }
 

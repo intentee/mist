@@ -8,6 +8,7 @@ use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
+use crate::commit_qsa_tail_history::CommitQsaTailHistory;
 use crate::compress_index_keys::CompressIndexKeys;
 use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K;
 use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM;
@@ -53,6 +54,9 @@ impl Qwen4SparseAttentionKernels {
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4SparseAttentionKernelsError> {
         match *launch {
+            Qwen4SparseAttentionLaunch::CommitQsaTailHistory(arguments) => {
+                self.launch_commit_qsa_tail_history(device, stream, arguments, dependent_launch)
+            }
             Qwen4SparseAttentionLaunch::CompressIndexKeys(arguments) => {
                 self.launch_compress_index_keys(device, stream, arguments, dependent_launch)
             }
@@ -79,6 +83,81 @@ impl Qwen4SparseAttentionKernels {
         self.kernels
             .unload(device)
             .map_err(Qwen4SparseAttentionKernelsError::KernelsNotUnloaded)
+    }
+
+    fn launch_commit_qsa_tail_history(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: CommitQsaTailHistory,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), Qwen4SparseAttentionKernelsError> {
+        arguments.validate()?;
+        let mut pointers = [
+            arguments.saved_index_qk_rows.device_pointer,
+            arguments.compression_tail_states.device_pointer,
+            arguments.sequence_slots.device_pointer,
+            arguments.sequence_token_starts.device_pointer,
+            arguments.accepted_token_counts.device_pointer,
+            arguments.sequence_past_lengths.device_pointer,
+        ];
+        let [
+            qk_ptr,
+            tail_ptr,
+            slots_ptr,
+            starts_ptr,
+            counts_ptr,
+            past_ptr,
+        ] = &mut pointers;
+        let mut strides = [
+            arguments.qk_layer_stride_elements,
+            arguments.tail_layer_stride_elements,
+        ];
+        let [qk_stride_arg, tail_stride_arg] = &mut strides;
+        let mut dims = [
+            arguments.indexer_query_head_count.get(),
+            arguments.indexer_head_dim.get(),
+            arguments.compress_ratio.get(),
+            arguments.sequence_count.get(),
+            arguments.layer_count.get(),
+        ];
+        let [
+            indexer_query_heads_arg,
+            indexer_head_dim_arg,
+            compress_ratio_arg,
+            sequence_count_arg,
+            layer_count_arg,
+        ] = &mut dims;
+        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+
+        self.launch_kernel_on_stream(
+            device,
+            stream,
+            PlannedKernelLaunch {
+                kernel: Qwen4SparseAttentionKernel::CommitQsaTailHistory,
+                shape: GridAndBlockDimensions {
+                    block_count_x: arguments.sequence_count.get(),
+                    block_count_y: arguments.layer_count.get(),
+                    threads_per_block: QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM,
+                },
+            },
+            &mut [
+                ptr::from_mut(qk_ptr).cast(),
+                ptr::from_mut(tail_ptr).cast(),
+                ptr::from_mut(slots_ptr).cast(),
+                ptr::from_mut(starts_ptr).cast(),
+                ptr::from_mut(counts_ptr).cast(),
+                ptr::from_mut(past_ptr).cast(),
+                ptr::from_mut(indexer_query_heads_arg).cast(),
+                ptr::from_mut(indexer_head_dim_arg).cast(),
+                ptr::from_mut(compress_ratio_arg).cast(),
+                ptr::from_mut(qk_stride_arg).cast(),
+                ptr::from_mut(tail_stride_arg).cast(),
+                ptr::from_mut(sequence_count_arg).cast(),
+                ptr::from_mut(layer_count_arg).cast(),
+                (&raw mut dependent_launch_arg).cast(),
+            ],
+        )
     }
 
     fn launch_compress_index_keys(
@@ -124,6 +203,7 @@ impl Qwen4SparseAttentionKernels {
             arguments.key_blocks_per_page.get(),
             arguments.compressed_key_page_stride_elements.get(),
             arguments.sequence_count.get(),
+            u32::from(arguments.defer_tail_update),
         ];
         let [
             indexer_query_heads_arg,
@@ -133,6 +213,7 @@ impl Qwen4SparseAttentionKernels {
             key_blocks_per_page_arg,
             compressed_key_page_stride_arg,
             sequence_count_arg,
+            defer_tail_update_arg,
         ] = &mut dims;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
@@ -176,6 +257,7 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(key_blocks_per_page_arg).cast(),
                 ptr::from_mut(compressed_key_page_stride_arg).cast(),
                 ptr::from_mut(sequence_count_arg).cast(),
+                ptr::from_mut(defer_tail_update_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],
         )

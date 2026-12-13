@@ -33,6 +33,7 @@ macro_rules! qwen4_hyper_connection_kernel_family {
 }
 
 qwen4_hyper_connection_kernel_family!([
+    AddBroadcastToHyperStreams => "qwen4_add_broadcast_to_hyper_streams",
     ExpandHyperStreams => "qwen4_expand_hyper_streams",
     GroupedZeroCenteredRmsNormRows => "qwen4_grouped_rms_norm_rows",
     HyperMixDownSilu => "qwen4_hyper_mix_down_silu",
@@ -44,6 +45,7 @@ qwen4_hyper_connection_kernel_family!([
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4HyperConnectionKernel {
+    AddBroadcastToHyperStreams,
     ExpandHyperStreams,
     GroupedZeroCenteredRmsNormRows,
     HyperMixDownSilu,

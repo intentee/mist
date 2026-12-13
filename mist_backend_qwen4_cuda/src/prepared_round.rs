@@ -37,6 +37,8 @@ pub struct PreparedRound {
     pub readout_row_indices: Vec<u32>,
     pub readout_destinations: Vec<ReadoutDestination>,
     pub readout_kind: RoundReadoutKind,
+    pub defer_history_commit: bool,
+    pub pre_round_prev_two_tokens: Vec<[u32; 2]>,
 }
 
 impl PreparedRound {

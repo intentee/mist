@@ -1,10 +1,13 @@
 use std::num::NonZeroU32;
+use std::num::NonZeroUsize;
+use std::thread;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+use mist_nvfp4_activation_quantization::nvfp4_token_row::Nvfp4TokenRow;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_qwen4_checkpoint_schema::qwen4_layer_kind::Qwen4LayerKind;
@@ -20,6 +23,7 @@ use crate::gdn_layer_weights::GdnLayerWeights;
 use crate::hyper_connection_mix_weights::HyperConnectionMixWeights;
 use crate::hyper_connection_weights::HyperConnectionWeights;
 use crate::moe_layer_weights::MoeLayerWeights;
+use crate::mtp_layer_weights::MtpLayerWeights;
 use crate::ple_layer_weights::PleLayerWeights;
 use crate::qsa_layer_weights::QsaLayerWeights;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
@@ -193,6 +197,36 @@ fn plan_moe(
     })
 }
 
+fn plan_mtp(
+    builder: &mut ArenaBuilder,
+    dimensions: &Qwen4ModelDimensions,
+    precision: Qwen4CheckpointPrecision,
+) -> Result<PlannedMtp, Qwen4CudaBackendError> {
+    let hidden = dimensions.hidden_size.get();
+    let hc_width = dimensions.hyper_width();
+    let pre_fc_norm_embedding = builder.reserve_elements(&[hidden], size_of::<u16>());
+    let pre_fc_norm_hidden = builder.reserve_elements(&[hc_width], size_of::<u16>());
+    let fc_embedding = builder.reserve_elements(&[hidden, hidden], size_of::<u16>());
+    let fc_hidden = builder.reserve_elements(&[hidden, hidden], size_of::<u16>());
+    let attn_hc = plan_hyper(builder, dimensions);
+    let qsa = plan_qsa(builder, dimensions);
+    let mlp_hc = plan_hyper(builder, dimensions);
+    plan_moe(builder, dimensions, precision).map(|moe| {
+        let final_hc_mixer = plan_hyper_mix(builder, dimensions);
+        PlannedMtp {
+            pre_fc_norm_embedding,
+            pre_fc_norm_hidden,
+            fc_embedding,
+            fc_hidden,
+            attn_hc,
+            qsa,
+            mlp_hc,
+            moe,
+            final_hc_mixer,
+        }
+    })
+}
+
 fn plan_weights(
     dimensions: &Qwen4ModelDimensions,
     precision: Qwen4CheckpointPrecision,
@@ -250,13 +284,16 @@ fn plan_weights(
         })
         .collect::<Result<Vec<PlannedLayer>, Qwen4CudaBackendError>>()
         .and_then(|layers| {
-            builder.total_bytes().map(|total_bytes| PlannedWeights {
-                total_bytes,
-                embed_tokens,
-                lm_head,
-                final_hc_mixer,
-                rotary_inv_freq_f32,
-                layers,
+            plan_mtp(&mut builder, dimensions, precision).and_then(|mtp| {
+                builder.total_bytes().map(|total_bytes| PlannedWeights {
+                    total_bytes,
+                    embed_tokens,
+                    lm_head,
+                    final_hc_mixer,
+                    rotary_inv_freq_f32,
+                    layers,
+                    mtp,
+                })
             })
         })
 }
@@ -664,12 +701,247 @@ fn stage_all_nvfp4_experts(
         })
 }
 
-fn upload_nvfp4_routed_experts(
-    device: &CudaDevice,
+const MTP_NVFP4_INPUT_SCALE: f32 = 0.025_f32;
+const NVFP4_MAX_FINITE_PRODUCT: f32 = 448.0_f32 * 6.0_f32;
+
+fn quantize_bf16_matrix_rows_to_nvfp4(
+    bf16_bytes: &[u8],
+    input_columns: usize,
+    packed_dst: &mut [u8],
+    scales_dst: &mut [u8],
+) -> f32 {
+    let row_bf16_bytes = input_columns.saturating_mul(size_of::<u16>());
+    let packed_row_bytes = input_columns / 2;
+    let scale_row_bytes = input_columns / 16;
+
+    let absmax = bf16_bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| Bf16Dtype::value_of_bits(u16::from_le_bytes(pair)).abs())
+        .fold(0.0_f32, f32::max);
+    let w2_scale = (absmax / NVFP4_MAX_FINITE_PRODUCT).max(f32::MIN_POSITIVE);
+    let global = Nvfp4InputGlobalScale::of_global_scale(1.0_f32 / w2_scale);
+    let mut row_f32 = vec![0.0_f32; input_columns];
+
+    for ((raw_row, packed_row), scale_row) in bf16_bytes
+        .chunks_exact(row_bf16_bytes)
+        .zip(packed_dst.chunks_exact_mut(packed_row_bytes))
+        .zip(scales_dst.chunks_exact_mut(scale_row_bytes))
+    {
+        for (dst, &pair) in row_f32.iter_mut().zip(raw_row.as_chunks::<2>().0) {
+            *dst = Bf16Dtype::value_of_bits(u16::from_le_bytes(pair));
+        }
+        let _: Result<(), _> = Nvfp4TokenRow::quantized(&row_f32, global).map(
+            |Nvfp4TokenRow {
+                 packed_codes,
+                 block_scale_codes,
+             }| {
+                packed_row.copy_from_slice(&packed_codes);
+                scale_row.copy_from_slice(&block_scale_codes);
+            },
+        );
+    }
+    w2_scale
+}
+
+fn quantize_bf16_expert_chunk(
+    &Bf16ExpertChunkDimensions {
+        hidden,
+        inter,
+        gu_bf16_bytes,
+        down_bf16_bytes,
+        gu_packed_stride,
+        gu_scale_stride,
+        down_packed_stride,
+        down_scale_stride,
+    }: &Bf16ExpertChunkDimensions,
+    Bf16ExpertChunkSlices {
+        gu_raw,
+        down_raw,
+        gu_packed,
+        gu_scales,
+        down_packed,
+        down_scales,
+        gate_w2,
+        up_w2,
+        down_w2,
+    }: Bf16ExpertChunkSlices<'_>,
+) {
+    for ((((((((e_gu_raw, e_d_raw), e_gu_p), e_gu_sc), e_d_p), e_d_sc), eg), eu), ed) in gu_raw
+        .chunks_exact(gu_bf16_bytes)
+        .zip(down_raw.chunks_exact(down_bf16_bytes))
+        .zip(gu_packed.chunks_exact_mut(gu_packed_stride))
+        .zip(gu_scales.chunks_exact_mut(gu_scale_stride))
+        .zip(down_packed.chunks_exact_mut(down_packed_stride))
+        .zip(down_scales.chunks_exact_mut(down_scale_stride))
+        .zip(gate_w2.iter_mut())
+        .zip(up_w2.iter_mut())
+        .zip(down_w2.iter_mut())
+    {
+        let (g_raw, u_raw) = e_gu_raw
+            .split_at_checked(e_gu_raw.len() / 2)
+            .unwrap_or((&[], &[]));
+        let (gp_dst, up_dst) = e_gu_p
+            .split_at_mut_checked(e_gu_p.len() / 2)
+            .unwrap_or((&mut [], &mut []));
+        let (gsc_dst, usc_dst) = e_gu_sc
+            .split_at_mut_checked(e_gu_sc.len() / 2)
+            .unwrap_or((&mut [], &mut []));
+        *eg = quantize_bf16_matrix_rows_to_nvfp4(g_raw, hidden, gp_dst, gsc_dst);
+        *eu = quantize_bf16_matrix_rows_to_nvfp4(u_raw, hidden, up_dst, usc_dst);
+        *ed = quantize_bf16_matrix_rows_to_nvfp4(e_d_raw, inter, e_d_p, e_d_sc);
+    }
+}
+
+fn encode_mtp_nvfp4_layer_scales(
+    gate_w2_scales: &[f32],
+    up_w2_scales: &[f32],
+    down_w2_scales: &[f32],
+) -> Nvfp4LayerScales {
+    let down_in_bytes = encode_input_global_scale_bytes(MTP_NVFP4_INPUT_SCALE);
+    let gate_up_acc_bytes = gate_w2_scales
+        .iter()
+        .zip(up_w2_scales)
+        .flat_map(|(&g_w2, &u_w2)| {
+            [
+                (MTP_NVFP4_INPUT_SCALE * g_w2).to_le_bytes(),
+                (MTP_NVFP4_INPUT_SCALE * u_w2).to_le_bytes(),
+            ]
+            .into_iter()
+            .flatten()
+        })
+        .collect();
+    let down_input_scale_bytes: Vec<u8> = (0..down_w2_scales.len())
+        .flat_map(|_| down_in_bytes)
+        .collect();
+    let down_acc_scale_bytes: Vec<u8> = down_w2_scales
+        .iter()
+        .flat_map(|&d_w2| (MTP_NVFP4_INPUT_SCALE * d_w2).to_le_bytes())
+        .collect();
+    Nvfp4LayerScales {
+        shared_gate_up_input_scale: MTP_NVFP4_INPUT_SCALE,
+        gate_up_acc_bytes,
+        down_input_scale_bytes,
+        down_acc_scale_bytes,
+    }
+}
+
+fn stage_bf16_experts_as_nvfp4(
     checkpoint: &ValidatedSafetensorsCheckpoint,
-    arena: &CudaDeviceRegion,
-    expert_count: NonZeroU32,
+    &Qwen4ModelDimensions {
+        routed_expert_count,
+        hidden_size,
+        routed_expert_intermediate_size,
+        ..
+    }: &Qwen4ModelDimensions,
+    Nvfp4ExpertStagingBuffers {
+        gate_up_packed,
+        gate_up_block_scales,
+        down_packed,
+        down_block_scales,
+        gu_packed_stride,
+        gu_scale_stride,
+        down_packed_stride,
+        down_scale_stride,
+    }: &mut Nvfp4ExpertStagingBuffers,
     mlp_prefix: &str,
+) -> Result<Nvfp4LayerScales, Qwen4CudaBackendError> {
+    let experts = routed_expert_count.get() as usize;
+    let hidden = hidden_size.get() as usize;
+    let inter = routed_expert_intermediate_size.get() as usize;
+    let chunk_dims = Bf16ExpertChunkDimensions {
+        hidden,
+        inter,
+        gu_bf16_bytes: inter
+            .saturating_mul(2)
+            .saturating_mul(hidden)
+            .saturating_mul(size_of::<u16>()),
+        down_bf16_bytes: hidden
+            .saturating_mul(inter)
+            .saturating_mul(size_of::<u16>()),
+        gu_packed_stride: *gu_packed_stride,
+        gu_scale_stride: *gu_scale_stride,
+        down_packed_stride: *down_packed_stride,
+        down_scale_stride: *down_scale_stride,
+    };
+
+    read_tensor_bytes(checkpoint, &format!("{mlp_prefix}.experts.gate_up_proj")).and_then(
+        |gate_up_bf16| {
+            read_tensor_bytes(checkpoint, &format!("{mlp_prefix}.experts.down_proj")).map(
+                |down_bf16| {
+                    let mut gate_w2_scales = vec![1.0_f32; experts];
+                    let mut up_w2_scales = vec![1.0_f32; experts];
+                    let mut down_w2_scales = vec![1.0_f32; experts];
+                    let worker_count = thread::available_parallelism()
+                        .map_or(1, NonZeroUsize::get)
+                        .min(experts.max(1));
+                    let per_worker = experts.div_ceil(worker_count);
+
+                    thread::scope(|scope| {
+                        for (
+                            (
+                                (
+                                    (
+                                        ((((gu_raw, down_raw), gu_packed), gu_scales), down_packed),
+                                        down_scales,
+                                    ),
+                                    gate_w2,
+                                ),
+                                up_w2,
+                            ),
+                            down_w2,
+                        ) in
+                            gate_up_bf16
+                                .chunks(per_worker.saturating_mul(chunk_dims.gu_bf16_bytes))
+                                .zip(
+                                    down_bf16.chunks(
+                                        per_worker.saturating_mul(chunk_dims.down_bf16_bytes),
+                                    ),
+                                )
+                                .zip(gate_up_packed.chunks_mut(
+                                    per_worker.saturating_mul(chunk_dims.gu_packed_stride),
+                                ))
+                                .zip(gate_up_block_scales.chunks_mut(
+                                    per_worker.saturating_mul(chunk_dims.gu_scale_stride),
+                                ))
+                                .zip(down_packed.chunks_mut(
+                                    per_worker.saturating_mul(chunk_dims.down_packed_stride),
+                                ))
+                                .zip(down_block_scales.chunks_mut(
+                                    per_worker.saturating_mul(chunk_dims.down_scale_stride),
+                                ))
+                                .zip(gate_w2_scales.chunks_mut(per_worker))
+                                .zip(up_w2_scales.chunks_mut(per_worker))
+                                .zip(down_w2_scales.chunks_mut(per_worker))
+                        {
+                            let dims_ref = &chunk_dims;
+                            let slices = Bf16ExpertChunkSlices {
+                                gu_raw,
+                                down_raw,
+                                gu_packed,
+                                gu_scales,
+                                down_packed,
+                                down_scales,
+                                gate_w2,
+                                up_w2,
+                                down_w2,
+                            };
+                            scope.spawn(move || quantize_bf16_expert_chunk(dims_ref, slices));
+                        }
+                    });
+
+                    encode_mtp_nvfp4_layer_scales(&gate_w2_scales, &up_w2_scales, &down_w2_scales)
+                },
+            )
+        },
+    )
+}
+
+fn upload_nvfp4_routed_experts_from_staging(
+    device: &CudaDevice,
+    arena: &CudaDeviceRegion,
+    experts: usize,
     PlannedNvfp4Routed {
         gate_up_packed,
         gate_up_block_scales,
@@ -680,8 +952,10 @@ fn upload_nvfp4_routed_experts(
         down_input_global_scales,
         down_accumulator_scales,
     }: PlannedNvfp4Routed,
+    stage: impl FnOnce(
+        &mut Nvfp4ExpertStagingBuffers,
+    ) -> Result<Nvfp4LayerScales, Qwen4CudaBackendError>,
 ) -> Result<RoutedExpertWeights, Qwen4CudaBackendError> {
-    let experts = expert_count.get() as usize;
     let mut carver = ArenaCarver::new(arena);
     let buffers = Nvfp4ExpertUploadBuffers {
         gate_up_packed: carver.carve(gate_up_packed),
@@ -696,7 +970,7 @@ fn upload_nvfp4_routed_experts(
 
     carver.finish().and_then(|()| {
         let mut staging = Nvfp4ExpertStagingBuffers::new(&buffers, experts);
-        stage_all_nvfp4_experts(checkpoint, &mut staging, mlp_prefix, experts).and_then(
+        stage(&mut staging).and_then(
             |Nvfp4LayerScales {
                  shared_gate_up_input_scale,
                  gate_up_acc_bytes,
@@ -754,12 +1028,23 @@ fn upload_nvfp4_routed_experts(
     })
 }
 
-fn upload_moe(
+fn upload_nvfp4_routed_experts(
+    device: &CudaDevice,
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    arena: &CudaDeviceRegion,
+    expert_count: NonZeroU32,
+    mlp_prefix: &str,
+    plan: PlannedNvfp4Routed,
+) -> Result<RoutedExpertWeights, Qwen4CudaBackendError> {
+    let experts = expert_count.get() as usize;
+    upload_nvfp4_routed_experts_from_staging(device, arena, experts, plan, |staging| {
+        stage_all_nvfp4_experts(checkpoint, staging, mlp_prefix, experts)
+    })
+}
+
+fn upload_moe_with_source(
     uploader: &mut WeightUploader<'_>,
-    &Qwen4ModelDimensions {
-        routed_expert_count,
-        ..
-    }: &Qwen4ModelDimensions,
+    dimensions: &Qwen4ModelDimensions,
     &PlannedMoe {
         router_and_shared_gate_up_proj,
         shared_expert_down_proj,
@@ -767,6 +1052,7 @@ fn upload_moe(
         routed,
     }: &PlannedMoe,
     layer_prefix: &str,
+    quantize_bf16_experts_to_nvfp4: bool,
 ) -> MoeLayerWeights {
     let mlp_prefix = format!("{layer_prefix}.mlp");
     let router_gate_name = format!("{mlp_prefix}.gate.weight");
@@ -786,23 +1072,44 @@ fn upload_moe(
     );
 
     let routed = match routed {
-        PlannedRouted::Nvfp4(nvfp4_plan) => match upload_nvfp4_routed_experts(
-            uploader.device,
-            uploader.checkpoint,
-            uploader.arena,
-            routed_expert_count,
-            &mlp_prefix,
-            nvfp4_plan,
-        ) {
-            Ok(weights) => weights,
-            Err(error) => {
-                let fallback = uploader.record_error(error);
-                RoutedExpertWeights::Bf16 {
-                    gate_up_proj: fallback,
-                    down_proj: fallback,
+        PlannedRouted::Nvfp4(nvfp4_plan) => {
+            let result = if quantize_bf16_experts_to_nvfp4 {
+                let experts = dimensions.routed_expert_count.get() as usize;
+                upload_nvfp4_routed_experts_from_staging(
+                    uploader.device,
+                    uploader.arena,
+                    experts,
+                    nvfp4_plan,
+                    |staging| {
+                        stage_bf16_experts_as_nvfp4(
+                            uploader.checkpoint,
+                            dimensions,
+                            staging,
+                            &mlp_prefix,
+                        )
+                    },
+                )
+            } else {
+                upload_nvfp4_routed_experts(
+                    uploader.device,
+                    uploader.checkpoint,
+                    uploader.arena,
+                    dimensions.routed_expert_count,
+                    &mlp_prefix,
+                    nvfp4_plan,
+                )
+            };
+            match result {
+                Ok(weights) => weights,
+                Err(error) => {
+                    let fallback = uploader.record_error(error);
+                    RoutedExpertWeights::Bf16 {
+                        gate_up_proj: fallback,
+                        down_proj: fallback,
+                    }
                 }
             }
-        },
+        }
         PlannedRouted::Bf16 {
             gate_up_proj,
             down_proj,
@@ -821,6 +1128,54 @@ fn upload_moe(
     }
 }
 
+fn upload_moe(
+    uploader: &mut WeightUploader<'_>,
+    dimensions: &Qwen4ModelDimensions,
+    planned: &PlannedMoe,
+    layer_prefix: &str,
+) -> MoeLayerWeights {
+    upload_moe_with_source(uploader, dimensions, planned, layer_prefix, false)
+}
+
+fn upload_mtp(
+    uploader: &mut WeightUploader<'_>,
+    dimensions: &Qwen4ModelDimensions,
+    PlannedMtp {
+        pre_fc_norm_embedding,
+        pre_fc_norm_hidden,
+        fc_embedding,
+        fc_hidden,
+        attn_hc,
+        qsa,
+        mlp_hc,
+        moe,
+        final_hc_mixer,
+    }: &PlannedMtp,
+) -> MtpLayerWeights {
+    let pre_fc_norm_embedding =
+        uploader.upload_raw(*pre_fc_norm_embedding, "mtp.pre_fc_norm_embedding.weight");
+    let pre_fc_norm_hidden =
+        uploader.upload_raw(*pre_fc_norm_hidden, "mtp.pre_fc_norm_hidden.weight");
+    let fc_embedding = uploader.upload_raw(*fc_embedding, "mtp.fc_embedding.weight");
+    let fc_hidden = uploader.upload_raw(*fc_hidden, "mtp.fc_hidden.weight");
+    let attn_hc = upload_hyper(uploader, attn_hc, "mtp.layers.0.attn_hyper_connection");
+    let qsa = upload_qsa(uploader, qsa, "mtp.layers.0");
+    let mlp_hc = upload_hyper(uploader, mlp_hc, "mtp.layers.0.mlp_hyper_connection");
+    let moe = upload_moe_with_source(uploader, dimensions, moe, "mtp.layers.0", true);
+    let final_hc_mixer = upload_hyper_mix(uploader, final_hc_mixer, "mtp.hyper_connection_mixer");
+    MtpLayerWeights {
+        pre_fc_norm_embedding,
+        pre_fc_norm_hidden,
+        fc_embedding,
+        fc_hidden,
+        attn_hc,
+        qsa,
+        mlp_hc,
+        moe,
+        final_hc_mixer,
+    }
+}
+
 fn upload_planned_weights(
     device: &CudaDevice,
     checkpoint: &ValidatedSafetensorsCheckpoint,
@@ -831,6 +1186,7 @@ fn upload_planned_weights(
         final_hc_mixer,
         rotary_inv_freq_f32,
         layers: planned_layers,
+        mtp: planned_mtp,
         ..
     }: &PlannedWeights,
     arena: &CudaDeviceRegion,
@@ -907,6 +1263,8 @@ fn upload_planned_weights(
         });
     }
 
+    let mtp = upload_mtp(&mut uploader, dimensions, planned_mtp);
+
     rotary_result.and_then(|rotary_inv_freq_f32| {
         uploader.finish().map(|()| UploadedWeights {
             embed_tokens,
@@ -914,8 +1272,32 @@ fn upload_planned_weights(
             final_hc_mixer,
             rotary_inv_freq_f32,
             layers,
+            mtp,
         })
     })
+}
+
+struct Bf16ExpertChunkDimensions {
+    hidden: usize,
+    inter: usize,
+    gu_bf16_bytes: usize,
+    down_bf16_bytes: usize,
+    gu_packed_stride: usize,
+    gu_scale_stride: usize,
+    down_packed_stride: usize,
+    down_scale_stride: usize,
+}
+
+struct Bf16ExpertChunkSlices<'chunk> {
+    gu_raw: &'chunk [u8],
+    down_raw: &'chunk [u8],
+    gu_packed: &'chunk mut [u8],
+    gu_scales: &'chunk mut [u8],
+    down_packed: &'chunk mut [u8],
+    down_scales: &'chunk mut [u8],
+    gate_w2: &'chunk mut [f32],
+    up_w2: &'chunk mut [f32],
+    down_w2: &'chunk mut [f32],
 }
 
 struct WeightUploader<'upload> {
@@ -1129,6 +1511,18 @@ struct PlannedLayer {
     ple: Option<PlannedPle>,
 }
 
+struct PlannedMtp {
+    pre_fc_norm_embedding: ArenaSlicePlan,
+    pre_fc_norm_hidden: ArenaSlicePlan,
+    fc_embedding: ArenaSlicePlan,
+    fc_hidden: ArenaSlicePlan,
+    attn_hc: PlannedHyper,
+    qsa: PlannedQsa,
+    mlp_hc: PlannedHyper,
+    moe: PlannedMoe,
+    final_hc_mixer: PlannedHyperMix,
+}
+
 struct PlannedWeights {
     total_bytes: usize,
     embed_tokens: ArenaSlicePlan,
@@ -1136,6 +1530,7 @@ struct PlannedWeights {
     final_hc_mixer: PlannedHyperMix,
     rotary_inv_freq_f32: ArenaSlicePlan,
     layers: Vec<PlannedLayer>,
+    mtp: PlannedMtp,
 }
 
 struct UploadedWeights {
@@ -1144,6 +1539,7 @@ struct UploadedWeights {
     final_hc_mixer: HyperConnectionMixWeights,
     rotary_inv_freq_f32: CudaDeviceRegion,
     layers: Vec<DecoderLayerWeights>,
+    mtp: MtpLayerWeights,
 }
 
 struct Nvfp4LayerScales {
@@ -1224,6 +1620,7 @@ pub struct Qwen4DeviceWeights {
     pub final_hc_mixer: HyperConnectionMixWeights,
     pub rotary_inv_freq_f32: CudaDeviceRegion,
     pub layers: Vec<DecoderLayerWeights>,
+    pub mtp: MtpLayerWeights,
 }
 
 impl Qwen4DeviceWeights {
@@ -1251,6 +1648,7 @@ impl Qwen4DeviceWeights {
                             final_hc_mixer,
                             rotary_inv_freq_f32,
                             layers,
+                            mtp,
                         }) => Ok(Self {
                             allocation,
                             embed_tokens,
@@ -1258,6 +1656,7 @@ impl Qwen4DeviceWeights {
                             final_hc_mixer,
                             rotary_inv_freq_f32,
                             layers,
+                            mtp,
                         }),
                         Err(error) => {
                             let _: Result<(), _> = device.free_memory(allocation);

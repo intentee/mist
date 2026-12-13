@@ -62,12 +62,12 @@ impl Qwen4ReferenceModel {
         })
     }
 
-    /// Evaluates the full Qwen4 forward pass in `f64` and returns exact logits `[seq_len][vocab_size]`.
+    /// Evaluates the backbone decoder layers in `f64` and returns pre-mixer hyper-states `[seq_len][hyper_width]`.
     ///
     /// # Errors
     ///
     /// Returns [`Qwen4F64ReferenceError`] if any token ID exceeds the vocabulary size or n-gram hashing fails.
-    pub fn forward_sequence_logits(
+    pub fn forward_sequence_hidden_states(
         &self,
         token_ids: &[u32],
     ) -> Result<Vec<Vec<f64>>, Qwen4F64ReferenceError> {
@@ -97,14 +97,28 @@ impl Qwen4ReferenceModel {
         for layer in &self.layers {
             layer.forward(token_ids, &mut hyper_states, &self.dims)?;
         }
+        Ok(hyper_states)
+    }
 
-        Ok(hyper_states
-            .iter()
-            .map(|state| {
-                let MixedHyperStreams { mixed_input, .. } =
-                    self.final_hc_mixer.mix(state, &self.dims);
-                self.lm_head.matvec(&mixed_input)
+    /// Evaluates the full Qwen4 forward pass in `f64` and returns exact logits `[seq_len][vocab_size]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Qwen4F64ReferenceError`] if any token ID exceeds the vocabulary size or n-gram hashing fails.
+    pub fn forward_sequence_logits(
+        &self,
+        token_ids: &[u32],
+    ) -> Result<Vec<Vec<f64>>, Qwen4F64ReferenceError> {
+        self.forward_sequence_hidden_states(token_ids)
+            .map(|hyper_states| {
+                hyper_states
+                    .iter()
+                    .map(|state| {
+                        let MixedHyperStreams { mixed_input, .. } =
+                            self.final_hc_mixer.mix(state, &self.dims);
+                        self.lm_head.matvec(&mixed_input)
+                    })
+                    .collect()
             })
-            .collect())
     }
 }

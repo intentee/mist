@@ -11,6 +11,7 @@ use mist_backend::backend_step_output::BackendStepOutput;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_backend::speculative_verify_row::SpeculativeVerifyRow;
 use mist_serving_capacity_plan_tests::tiny_byte_level_backend_profile::tiny_byte_level_backend_profile;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
@@ -117,6 +118,30 @@ impl ScriptedByteLevelBackend {
                 allowed_token_mask.as_deref(),
                 disallowed_token_ids,
             ),
+            SequenceReadout::EveryNewTokenSpeculativeVerify { rows } => {
+                let sampled_token_logits = rows
+                    .iter()
+                    .flat_map(
+                        |SpeculativeVerifyRow {
+                             allowed_token_mask,
+                             disallowed_token_ids,
+                             ..
+                         }| {
+                            self.scripted_sampled_output(
+                                *sequence_slot,
+                                allowed_token_mask.as_deref(),
+                                disallowed_token_ids,
+                            )
+                            .sampled_token_logits
+                        },
+                    )
+                    .collect();
+                SequenceReadoutOutput {
+                    vectors: Vec::new(),
+                    highest_vocabulary_logits: Vec::new(),
+                    sampled_token_logits,
+                }
+            }
             SequenceReadout::LastNewTokenLogits | SequenceReadout::EveryNewTokenLogits => {
                 let vector_count = if matches!(readout, SequenceReadout::EveryNewTokenLogits) {
                     new_token_ids.len()

@@ -320,6 +320,7 @@ impl StreamingPass<'_> {
                             },
                             mid_segment_snapshot_saves: arenas.state.empty_mid_segment_saves,
                             outputs: arenas.ws.gdn_convolved,
+                            defer_state_update: false,
                         },
                         token_gates: DeriveDeltaRuleTokenGates {
                             gate_inputs: DeltaRuleTokenGateInputs {
@@ -957,6 +958,7 @@ impl StreamingPass<'_> {
                     sequence_count: self.meta.sequence_count,
                     total_token_count: self.meta.token_count,
                     residual_hidden_states: arenas.ws.hyper_states,
+                    defer_state_update: false,
                 }),
                 DependentLaunch::AtCompletion,
             )
@@ -1004,6 +1006,7 @@ impl StreamingPass<'_> {
                     slot_count: meta.sequence_count,
                     sequence_count: meta.sequence_count,
                     total_token_count: meta.token_count,
+                    defer_tail_update: false,
                 }),
                 DependentLaunch::AtCompletion,
             )

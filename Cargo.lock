@@ -1940,6 +1940,7 @@ dependencies = [
  "mist_allowed_token_id_set",
  "mist_backend",
  "mist_backend_qwen4_cuda",
+ "mist_continuous_batching_engine",
  "mist_cuda_driver_api",
  "mist_cuda_generation_http_server",
  "mist_cuda_kernel_families",
@@ -1958,10 +1959,14 @@ dependencies = [
  "mist_qwen4_fidelity_metrics",
  "mist_safetensors_checkpoint",
  "mist_safetensors_shard_writer",
+ "mist_serving_capacity_plan",
  "mist_split_mix64",
  "mist_supported_devices",
  "mist_tensor_schema",
+ "mist_token_constraint_llguidance",
  "mist_token_sampler",
+ "mist_token_sampler_greedy",
+ "mist_token_sampler_top_k_top_p",
  "mist_tokenizer",
  "mist_tokenizer_fixtures",
  "serde_json",
@@ -2095,6 +2100,7 @@ dependencies = [
  "mist_sequence_memory_reservations",
  "mist_serving_capacity_plan",
  "mist_serving_capacity_plan_tests",
+ "mist_speculative_verification",
  "mist_step_scheduler",
  "mist_token_byte_table",
  "mist_token_constraint",
@@ -2381,6 +2387,7 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernel_buffer_argument_checks",
+ "mist_speculative_verification",
  "mist_token_sampler",
  "mist_token_sampler_top_k_top_p",
  "thiserror",
@@ -3292,6 +3299,15 @@ dependencies = [
  "mist_device_profile_rtx_5090",
  "mist_qwen4_checkpoint_schema",
  "mist_serving_capacity_plan",
+]
+
+[[package]]
+name = "mist_speculative_verification"
+version = "0.1.0"
+dependencies = [
+ "mist_philox",
+ "mist_token_sampler",
+ "thiserror",
 ]
 
 [[package]]

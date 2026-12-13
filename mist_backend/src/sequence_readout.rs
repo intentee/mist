@@ -5,10 +5,14 @@ use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 
 use crate::sequence_readout_shape::SequenceReadoutShape;
+use crate::speculative_verify_row::SpeculativeVerifyRow;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SequenceReadout {
     EveryNewTokenLogits,
+    EveryNewTokenSpeculativeVerify {
+        rows: Vec<SpeculativeVerifyRow>,
+    },
     LastNewTokenFilteredArgmaxAndLogit {
         disallowed_token_ids: Arc<BTreeSet<u32>>,
     },
@@ -33,6 +37,11 @@ impl SequenceReadout {
                 vectors: new_token_count,
                 highest_vocabulary_logits: 0,
                 sampled_token_logits: 0,
+            },
+            Self::EveryNewTokenSpeculativeVerify { rows } => SequenceReadoutShape {
+                vectors: 0,
+                highest_vocabulary_logits: 0,
+                sampled_token_logits: rows.len(),
             },
             Self::LastNewTokenFilteredArgmaxAndLogit { .. }
             | Self::LastNewTokenHighestVocabularyLogit => SequenceReadoutShape {
@@ -68,12 +77,31 @@ mod tests {
 
     use super::SequenceReadout;
     use crate::sequence_readout_shape::SequenceReadoutShape;
+    use crate::speculative_verify_row::SpeculativeVerifyRow;
 
     #[test]
     fn readout_yields_one_output_per_requested_row() {
         assert_eq!(
             [
                 SequenceReadout::EveryNewTokenLogits,
+                SequenceReadout::EveryNewTokenSpeculativeVerify {
+                    rows: vec![
+                        SpeculativeVerifyRow {
+                            sampling: RowSamplingMode::Greedy,
+                            allowed_token_mask: None,
+                            disallowed_token_ids: Arc::new(BTreeSet::new()),
+                            sequence_position: 0,
+                            draft_token_id: Some(1),
+                        },
+                        SpeculativeVerifyRow {
+                            sampling: RowSamplingMode::Greedy,
+                            allowed_token_mask: None,
+                            disallowed_token_ids: Arc::new(BTreeSet::new()),
+                            sequence_position: 1,
+                            draft_token_id: None,
+                        },
+                    ],
+                },
                 SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                     disallowed_token_ids: Arc::new(BTreeSet::from([1])),
                 },
@@ -90,6 +118,7 @@ mod tests {
             .map(|readout| readout.output_shape(3)),
             [
                 [3, 0, 0],
+                [0, 0, 2],
                 [0, 1, 0],
                 [0, 1, 0],
                 [1, 0, 0],

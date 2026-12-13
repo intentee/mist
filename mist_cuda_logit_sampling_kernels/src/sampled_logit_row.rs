@@ -7,6 +7,7 @@ use crate::logit_sampling_kernels_error::LogitSamplingKernelsError;
 const STATUS_SAMPLED: u32 = 0;
 const STATUS_NON_FINITE: u32 = 1;
 const STATUS_NO_ALLOWED_TOKEN: u32 = 2;
+const STATUS_SPECULATIVE_DRAFT_ACCEPTED: u32 = 3;
 
 /// Decoder for the 16-byte device records written by `sample_logit_rows`.
 pub struct SampledLogitRow;
@@ -36,6 +37,12 @@ impl SampledLogitRow {
                         token_id,
                         logit: f64::from(f32::from_bits(logit_bits)),
                     })),
+                    STATUS_SPECULATIVE_DRAFT_ACCEPTED => {
+                        Ok(SampledTokenLogit::AcceptedDraft(TokenLogit {
+                            token_id,
+                            logit: f64::from(f32::from_bits(logit_bits)),
+                        }))
+                    }
                     STATUS_NON_FINITE => Ok(SampledTokenLogit::NonFinite {
                         lowest_non_finite_token_id: token_id,
                     }),
@@ -68,6 +75,7 @@ mod tests {
     fn decodes_all_valid_record_statuses_and_rejects_malformed_input() {
         let mut raw = Vec::new();
         raw.extend(record_bytes(0, 7, 2.5_f32.to_bits()));
+        raw.extend(record_bytes(3, 11, 1.25_f32.to_bits()));
         raw.extend(record_bytes(1, 3, 0));
         raw.extend(record_bytes(2, 0, 0));
 
@@ -78,6 +86,10 @@ mod tests {
                 SampledTokenLogit::Sampled(TokenLogit {
                     token_id: 7,
                     logit: 2.5,
+                }),
+                SampledTokenLogit::AcceptedDraft(TokenLogit {
+                    token_id: 11,
+                    logit: 1.25,
                 }),
                 SampledTokenLogit::NonFinite {
                     lowest_non_finite_token_id: 3,

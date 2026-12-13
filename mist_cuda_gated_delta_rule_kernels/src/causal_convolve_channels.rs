@@ -27,6 +27,7 @@ pub struct CausalConvolveChannels {
     pub states: ConvolutionStates,
     pub mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
     pub outputs: CudaDeviceRegion,
+    pub defer_state_update: bool,
 }
 
 impl CausalConvolveChannels {
@@ -63,6 +64,7 @@ impl CausalConvolveChannels {
                 },
             mid_segment_snapshot_saves,
             outputs,
+            ..
         } = self;
         let [token_count, channel_count, kernel_size, sequence_count] = [
             token_count.get(),

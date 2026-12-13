@@ -409,6 +409,7 @@ fn verify_parallel_compression(
             slot_count: nz(1),
             sequence_count: nz(1),
             total_token_count: nz(13),
+            defer_tail_update: false,
         }),
         DependentLaunch::AtCompletion,
     )?;

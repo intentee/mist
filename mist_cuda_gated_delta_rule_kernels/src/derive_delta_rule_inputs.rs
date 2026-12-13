@@ -25,14 +25,19 @@ pub struct DeriveDeltaRuleInputs {
 
 impl DeriveDeltaRuleInputs {
     pub(crate) const fn each_sequence_has_one_new_token(&self) -> bool {
-        self.head_normalization_and_chunk_coefficients
-            .token_count
-            .get()
-            == self
+        !self
+            .convolution_and_token_gates
+            .convolution
+            .defer_state_update
+            && self
                 .head_normalization_and_chunk_coefficients
-                .sequences
-                .sequence_count
+                .token_count
                 .get()
+                == self
+                    .head_normalization_and_chunk_coefficients
+                    .sequences
+                    .sequence_count
+                    .get()
     }
 
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {

@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt::Debug;
 use std::num::NonZeroU32;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::thread;
 
@@ -10,12 +11,16 @@ use serde_json::json;
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
+use mist_backend::mtp_draft_readout::MtpDraftReadout;
+use mist_backend::mtp_draft_sequence::MtpDraftSequence;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_backend::speculative_verification_commit::SpeculativeVerificationCommit;
+use mist_backend::speculative_verify_row::SpeculativeVerifyRow;
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
 use mist_backend_qwen4_cuda::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 use mist_backend_qwen4_cuda::qwen4_model_dimensions::Qwen4ModelDimensions;
@@ -24,6 +29,13 @@ use mist_backend_qwen4_cuda_tests::reference_dimensions_of::reference_dimensions
 use mist_backend_qwen4_cuda_tests::synthetic_qwen4_checkpoint::SyntheticQwen4Checkpoint;
 use mist_backend_qwen4_cuda_tests::synthetic_tensor_mutation::SyntheticTensorMutation;
 use mist_backend_qwen4_cuda_tests::tiny_qwen4_dimensions::tiny_qwen4_dimensions;
+use mist_continuous_batching_engine::generation_event::GenerationEvent;
+use mist_continuous_batching_engine::generation_id::GenerationId;
+use mist_continuous_batching_engine::generation_request::GenerationRequest;
+use mist_continuous_batching_engine::inference_engine::InferenceEngine;
+use mist_continuous_batching_engine::inference_engine_plan::InferenceEnginePlan;
+use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
+use mist_continuous_batching_engine::output_constraint::OutputConstraint;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_generation_http_server::cuda_generation_server_specification::CudaGenerationServerSpecification;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
@@ -40,17 +52,25 @@ use mist_http_test_client::json_response::JsonResponse;
 use mist_http_test_client::server_sent_data::ServerSentData;
 use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
+use mist_qwen4_f64_reference::qwen4_f64_reference_error::Qwen4F64ReferenceError;
 use mist_qwen4_f64_reference::qwen4_reference_model::Qwen4ReferenceModel;
+use mist_qwen4_f64_reference::reference_mtp_module::ReferenceMtpModule;
 use mist_qwen4_f64_reference::reference_weight_format::ReferenceWeightFormat;
 use mist_qwen4_fidelity_metrics::fidelity_summary::FidelitySummary;
 use mist_qwen4_fidelity_metrics::full_logit_comparison::FullLogitComparison;
 use mist_qwen4_fidelity_metrics::token_fidelity_observation::TokenFidelityObservation;
+use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_supported_devices::supported_devices::SupportedDevices;
+use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
 use mist_token_sampler::token_logit::TokenLogit;
+use mist_token_sampler::token_sampler::TokenSampler;
 use mist_token_sampler::top_k_top_p_spec::TopKTopPSpec;
+use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
+use mist_token_sampler_top_k_top_p::top_k_top_p_parameters::TopKTopPParameters;
+use mist_token_sampler_top_k_top_p::top_k_top_p_sampler::TopKTopPSampler;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
@@ -498,6 +518,144 @@ fn assert_load_fails_without_leak(
     ensure(outcome.is_err(), label)?;
     CudaDevice::verify_only_visible_released()?;
     Ok(())
+}
+
+fn step_engine_until_ended(
+    engine: &mut InferenceEngine<Qwen4CudaBackend, LlguidanceTokenConstraint>,
+    ids: &[GenerationId],
+    collected: &mut [Vec<u32>],
+    ended: &mut usize,
+    target_ended: usize,
+) -> TestResult {
+    while *ended < target_ended {
+        for event in engine.step()?.generation_events {
+            match event {
+                GenerationEvent::TokenGenerated {
+                    generation_id,
+                    output_token,
+                } => {
+                    if let Some(pos) = ids.iter().position(|&id| id == generation_id)
+                        && let Some(target) = collected.get_mut(pos)
+                    {
+                        target.push(output_token.generated_token.token_id);
+                    }
+                }
+                GenerationEvent::Ended { .. } => {
+                    *ended = ended.saturating_add(1);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn run_synthetic_engine_generation(
+    SyntheticQwen4Checkpoint { checkpoint, .. }: &SyntheticQwen4Checkpoint,
+    precision: Qwen4CheckpointPrecision,
+    max_speculative_draft_tokens: u32,
+    prompts: &[Vec<u32>],
+    max_generated: usize,
+    sampler_factory: impl Fn() -> Box<dyn TokenSampler + Send>,
+) -> Result<Vec<Vec<u32>>, Box<dyn Error>> {
+    let dims = tiny_qwen4_dimensions();
+    let capacity = LoadedTinyQwen4Backend::tiny_capacity();
+    let vocab = Arc::new(AllowedTokenIdSet::every_token_id_below(
+        dims.vocabulary_size,
+    ));
+    let backend = Qwen4CudaBackend::load(
+        LoadedTinyQwen4Backend::open_kernels()?,
+        checkpoint,
+        dims,
+        precision,
+        capacity,
+        vocab,
+    )?
+    .with_max_speculative_draft_tokens(max_speculative_draft_tokens);
+    let profile = backend.profile();
+    let memory_budget = profile
+        .memory_footprint
+        .weights_and_workspace_bytes
+        .saturating_add(profile.memory_footprint.graph_pool_bytes)
+        .saturating_add(
+            profile
+                .memory_footprint
+                .bytes_per_kv_page
+                .get()
+                .saturating_mul(u64::from(capacity.kv_page_count.get())),
+        )
+        .saturating_add(
+            profile
+                .memory_footprint
+                .bytes_per_recurrent_state_slot
+                .saturating_mul(profile.memory_footprint.recurrent_state_slot_count),
+        );
+    let plan_budget = CapacityPlan::new(
+        SERVED_MODEL_ID,
+        64,
+        memory_budget,
+        profile.memory_footprint.host_pinned_memory_bytes,
+        &profile,
+    )?;
+    let engine_plan = InferenceEnginePlan::new::<Qwen4CudaBackendError>(&plan_budget, &profile)?;
+    let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(backend, &engine_plan)?;
+    let mut ids: Vec<GenerationId> = Vec::with_capacity(prompts.len());
+    let mut collected: Vec<Vec<u32>> = vec![Vec::new(); prompts.len()];
+    let mut ended = 0_usize;
+
+    for (idx, prompt) in prompts.iter().enumerate() {
+        let gen_id = engine.submit_generation(GenerationRequest {
+            prompt_token_ids: prompt.clone(),
+            max_generated_token_count: NonZeroUsize::new(max_generated)
+                .unwrap_or(NonZeroUsize::MIN),
+            stop_token_ids: BTreeSet::new(),
+            disallowed_token_ids: Arc::default(),
+            single_use_token_ids: BTreeSet::new(),
+            sampler: sampler_factory(),
+            output_constraint: OutputConstraint::Unconstrained,
+            log_probability_request: LogProbabilityRequest::Omitted,
+        })??;
+        ids.push(gen_id);
+        if idx == 0 {
+            step_engine_until_ended(&mut engine, &ids, &mut collected, &mut ended, 1)?;
+        }
+    }
+    step_engine_until_ended(&mut engine, &ids, &mut collected, &mut ended, prompts.len())?;
+
+    LoadedTinyQwen4Backend::close_kernels(engine.into_backend().unload()?)?;
+    Ok(collected)
+}
+
+fn argmax_f64_row(row: &[f64]) -> Result<u32, Box<dyn Error>> {
+    row.iter()
+        .enumerate()
+        .max_by(|&(_, left), &(_, right)| left.total_cmp(right))
+        .and_then(|(idx, _)| u32::try_from(idx).ok())
+        .ok_or_else(|| "empty reference logit row".into())
+}
+
+fn run_cuda_mtp_draft_token(
+    backend: &mut Qwen4CudaBackend,
+    first_mtp_position: u32,
+    token_id: u32,
+    is_true_pair_pass: bool,
+    reset_speculative_tail_from_committed: bool,
+) -> Result<u32, Box<dyn Error>> {
+    let out = backend.run_mtp_draft_step(&[MtpDraftSequence {
+        sequence_slot: 0,
+        pages_source: SequencePagesSource::Resident,
+        first_mtp_position,
+        token_ids: vec![token_id],
+        is_true_pair_pass,
+        reset_speculative_tail_from_committed,
+        draft_readout: Some(MtpDraftReadout {
+            allowed_token_mask: None,
+            disallowed_token_ids: Arc::default(),
+        }),
+    }])?;
+    match out.first().copied().flatten() {
+        Some(SampledTokenLogit::Sampled(TokenLogit { token_id, .. })) => Ok(token_id),
+        other => Err(format!("unexpected cuda MTP draft output: {other:?}").into()),
+    }
 }
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -1290,10 +1448,10 @@ fn qwen4_35b_capacity_scales_readout_rows_across_memory_budgets() -> TestResult 
     ensure(
         rtx_5090.recurrent_state_slot_count.get() == 128
             && rtx_5090.logit_readout_row_capacity == rtx_5090.recurrent_state_slot_count
-            && rtx_5090.kv_page_count.get() >= 6_000
+            && rtx_5090.kv_page_count.get() >= 5_000
             && rtx_5090.max_kv_pages_per_sequence.get() >= 4_096,
         &format!(
-            "RTX 5090 budget must unlock 128 slots, >= 6000 unified pages, and >= 262K max context: {rtx_5090:?}"
+            "RTX 5090 budget must unlock 128 slots, >= 5000 unified pages, and >= 262K max context: {rtx_5090:?}"
         ),
     )?;
     ensure(
@@ -1780,5 +1938,259 @@ fn qwen4_mixed_prefill_and_decode_split_gdn_and_piecewise_graph_match_separate_s
     backend.unload()?;
     drop(synthetic);
     CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn mtp_draft_step_matches_f64_reference_module_on_synthetic_bf16_checkpoint() -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let ref_dims = reference_dimensions_of(&dims);
+    let LoadedTinyQwen4Backend {
+        synthetic,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 0x771A)?;
+    let ref_model =
+        Qwen4ReferenceModel::load(&synthetic.checkpoint, ref_dims, ReferenceWeightFormat::Bf16)?;
+    let ref_mtp = ReferenceMtpModule::load(&synthetic.checkpoint, ref_dims)?;
+
+    let prompt = vec![1_u32, 3, 5, 7];
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let prefill = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0],
+                recurrent_state_pages: slot0_pages,
+            },
+            first_new_token_position: 0,
+            new_token_ids: prompt.clone(),
+            readout: SequenceReadout::LastNewTokenHighestVocabularyLogit,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    let next_tok = match prefill
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 highest_vocabulary_logits,
+                 ..
+             }| highest_vocabulary_logits.first(),
+        )
+        .copied()
+        .ok_or("missing prefill argmax")?
+    {
+        HighestLogit::Finite(TokenLogit { token_id, .. }) => token_id,
+        HighestLogit::NonFinite { .. } => {
+            return Err("expected finite prefill argmax".into());
+        }
+    };
+
+    let cuda_d1 = run_cuda_mtp_draft_token(&mut backend, 3, next_tok, true, false)?;
+    let cuda_d2 = run_cuda_mtp_draft_token(&mut backend, 4, cuda_d1, false, true)?;
+
+    let hidden_states = ref_model.forward_sequence_hidden_states(&prompt)?;
+    let mut d1_tokens = prompt.get(1..).ok_or("missing shifted prompt")?.to_vec();
+    d1_tokens.push(next_tok);
+    let ref_d1_out = ref_mtp.forward_sequence(&hidden_states, &d1_tokens)?;
+    let ref_d1 = argmax_f64_row(ref_d1_out.logits.last().ok_or("missing ref d1 logits")?)?;
+    ensure_eq(
+        &cuda_d1,
+        &ref_d1,
+        "CUDA MTP d1 draft must match f64 reference",
+    )?;
+
+    let mut d2_hidden = hidden_states;
+    d2_hidden.push(
+        ref_d1_out
+            .hidden_states
+            .last()
+            .cloned()
+            .ok_or("missing ref d1 hidden")?,
+    );
+    d1_tokens.push(ref_d1);
+    let ref_d2_out = ref_mtp.forward_sequence(&d2_hidden, &d1_tokens)?;
+    let ref_d2 = argmax_f64_row(ref_d2_out.logits.last().ok_or("missing ref d2 logits")?)?;
+    ensure_eq(
+        &cuda_d2,
+        &ref_d2,
+        "CUDA MTP d2 draft must match f64 reference",
+    )?;
+    ensure(
+        matches!(
+            ref_mtp.forward_sequence(&d2_hidden, &[999]),
+            Err(Qwen4F64ReferenceError::TokenOutOfVocabulary { .. })
+        ),
+        "out of vocabulary token must be rejected by ReferenceMtpModule",
+    )?;
+    ensure(
+        ref_mtp.lm_head_argmax(&vec![0.0; dims.hidden_size.get() as usize])
+            < dims.vocabulary_size.get(),
+        "lm_head_argmax must return an in-vocabulary token ID",
+    )?;
+
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
+#[test]
+fn speculative_inference_engine_matches_non_speculative_greedy_on_bf16_and_nvfp4() -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let prompts = vec![
+        vec![
+            1_u32, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+        ],
+        vec![
+            1_u32, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22,
+        ],
+        vec![2_u32, 4, 6, 8, 10, 12],
+    ];
+    for (precision, seed) in [
+        (Qwen4CheckpointPrecision::Bf16Reference, 0x5EC0_0001),
+        (Qwen4CheckpointPrecision::Nvfp4Mixed, 0x5EC0_0002),
+    ] {
+        let synthetic = SyntheticQwen4Checkpoint::build(&dims, precision, seed)?;
+        let baseline =
+            run_synthetic_engine_generation(&synthetic, precision, 0, &prompts, 22, || {
+                Box::new(GreedySampler)
+            })?;
+        let speculative =
+            run_synthetic_engine_generation(&synthetic, precision, 3, &prompts, 22, || {
+                Box::new(GreedySampler)
+            })?;
+        ensure_eq(
+            &speculative,
+            &baseline,
+            &format!("greedy speculative k=3 must match k=0 bit-for-bit ({precision:?})"),
+        )?;
+
+        let sampler = TopKTopPSampler::new(TopKTopPParameters {
+            temperature: 0.8,
+            top_k: NonZeroU32::new(8).unwrap_or(NonZeroU32::MIN),
+            top_p: 0.9,
+            seed: 42,
+        })?;
+        let single_prompt = prompts.get(..1).ok_or("missing first prompt")?;
+        let stochastic = run_synthetic_engine_generation(
+            &synthetic,
+            precision,
+            3,
+            single_prompt,
+            12,
+            move || Box::new(sampler),
+        )?;
+        ensure_eq(
+            &stochastic.first().map(Vec::len),
+            &Some(12),
+            "stochastic speculative decode must emit requested token count",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn mtp_draft_and_verify_commit_error_paths_fail_cleanly_without_leaking() -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic: _synth,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 0x771B)?;
+
+    ensure(
+        backend.run_mtp_draft_step(&[])?.is_empty(),
+        "empty MTP draft step must succeed with empty output",
+    )?;
+    backend.commit_speculative_verification(&[])?;
+    ensure(
+        matches!(
+            backend.commit_speculative_verification(&[SpeculativeVerificationCommit {
+                sequence_slot: 0,
+                confirmed_token_count: 1,
+            }]),
+            Err(Qwen4CudaBackendError::InvalidStep { .. })
+        ),
+        "committing without pending verify must fail",
+    )?;
+    ensure(
+        matches!(
+            backend.run_mtp_draft_step(&[MtpDraftSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Resident,
+                first_mtp_position: 0,
+                token_ids: Vec::new(),
+                is_true_pair_pass: true,
+                reset_speculative_tail_from_committed: false,
+                draft_readout: None,
+            }]),
+            Err(Qwen4CudaBackendError::InvalidStep { .. })
+        ),
+        "empty MTP draft tokens must fail",
+    )?;
+    ensure(
+        matches!(
+            backend.run_mtp_draft_step(&[MtpDraftSequence {
+                sequence_slot: 99,
+                pages_source: SequencePagesSource::Resident,
+                first_mtp_position: 0,
+                token_ids: vec![1],
+                is_true_pair_pass: true,
+                reset_speculative_tail_from_committed: false,
+                draft_readout: None,
+            }]),
+            Err(Qwen4CudaBackendError::InvalidStep { .. })
+        ),
+        "out-of-range MTP draft slot must fail",
+    )?;
+
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let verify_out = backend.run_step(&BackendStep {
+        sequences: vec![ScheduledSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![0],
+                recurrent_state_pages: slot0_pages,
+            },
+            first_new_token_position: 0,
+            new_token_ids: vec![1, 2],
+            readout: SequenceReadout::EveryNewTokenSpeculativeVerify {
+                rows: vec![
+                    SpeculativeVerifyRow {
+                        sampling: RowSamplingMode::Greedy,
+                        allowed_token_mask: None,
+                        disallowed_token_ids: Arc::default(),
+                        sequence_position: 1,
+                        draft_token_id: Some(2),
+                    },
+                    SpeculativeVerifyRow {
+                        sampling: RowSamplingMode::Greedy,
+                        allowed_token_mask: None,
+                        disallowed_token_ids: Arc::default(),
+                        sequence_position: 2,
+                        draft_token_id: None,
+                    },
+                ],
+            },
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        }],
+    })?;
+    ensure(
+        !verify_out.sequences.is_empty(),
+        "deferred verify step must return sequence output",
+    )?;
+    ensure(
+        matches!(
+            backend.commit_speculative_verification(&[SpeculativeVerificationCommit {
+                sequence_slot: 0,
+                confirmed_token_count: 9,
+            }]),
+            Err(Qwen4CudaBackendError::InvalidStep { .. })
+        ),
+        "out-of-range confirmed count must fail",
+    )?;
+
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
     Ok(())
 }

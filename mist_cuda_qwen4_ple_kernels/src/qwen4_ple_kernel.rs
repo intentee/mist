@@ -33,6 +33,7 @@ macro_rules! qwen4_ple_kernel_family {
 }
 
 qwen4_ple_kernel_family!([
+    CommitPleConvHistory => "qwen4_ple_commit_conv_history",
     DequantizeFp8NgramRows => "qwen4_dequantize_fp8_ngram_rows",
     DilatedConv1dSiluAdd => "qwen4_ple_dilated_conv1d_silu_add",
     SignedSqrtGate => "qwen4_ple_signed_sqrt_gate",
@@ -40,6 +41,7 @@ qwen4_ple_kernel_family!([
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4PleKernel {
+    CommitPleConvHistory,
     DequantizeFp8NgramRows,
     DilatedConv1dSiluAdd,
     SignedSqrtGate,

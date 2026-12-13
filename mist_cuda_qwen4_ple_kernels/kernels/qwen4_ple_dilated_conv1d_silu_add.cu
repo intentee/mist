@@ -29,6 +29,7 @@ extern "C" __global__ void qwen4_ple_dilated_conv1d_silu_add(
     const mist::PleConvDilation dilation,
     const mist::SequenceCount sequence_count,
     const mist::PleHiddenStatesIo<__nv_bfloat16> hidden_states_io,
+    const mist::PleDeferStateUpdate defer_state_update,
     const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
@@ -104,10 +105,12 @@ extern "C" __global__ void qwen4_ple_dilated_conv1d_silu_add(
         }
     }
 
-    for (std::uint32_t age = 0; age < state_length; ++age) {
-        const std::uint32_t ring_index = (head + age) % state_length;
+    if (defer_state_update.value == 0U) {
+        for (std::uint32_t age = 0; age < state_length; ++age) {
+            const std::uint32_t ring_index = (head + age) % state_length;
 
-        conv_states.elements[slot_state_base + (static_cast<std::uint64_t>(age) * channel_count.value) + channel] =
-            history[ring_index];
+            conv_states.elements[slot_state_base + (static_cast<std::uint64_t>(age) * channel_count.value) + channel] =
+                history[ring_index];
+        }
     }
 }

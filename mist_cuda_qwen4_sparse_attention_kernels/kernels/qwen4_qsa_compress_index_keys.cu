@@ -89,6 +89,7 @@ struct SequenceCompressionContext {
     std::uint64_t qk_stride;
     std::uint64_t k_column_offset;
     std::uint64_t tail_slot_base;
+    bool defer_tail_update;
     const __nv_bfloat16* index_qk_rows;
     __nv_bfloat16* compression_tail_states;
 };
@@ -166,7 +167,9 @@ __device__ inline void compress_first_group_and_update_tail(
         emit_compressed_group(config, first_group_values, seq.first_group, warp_sums, group_key);
     }
 
-    write_updated_tail_state(config, seq, old_tail);
+    if (!seq.defer_tail_update) {
+        write_updated_tail_state(config, seq, old_tail);
+    }
 }
 
 __device__ inline void compress_independent_groups(
@@ -214,6 +217,7 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
     const mist::QsaGroupsPerPage groups_per_page,
     const mist::QsaPageStrideElements compressed_key_page_stride_elements,
     const mist::SequenceCount sequence_count,
+    const mist::QsaDeferTailUpdate defer_tail_update,
     const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
@@ -268,6 +272,7 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
         static_cast<std::uint64_t>(index_n_heads.value + 1U) * index_head_dim.value,
         static_cast<std::uint64_t>(index_n_heads.value) * index_head_dim.value,
         static_cast<std::uint64_t>(slot) * max_tail * index_head_dim.value,
+        defer_tail_update.value != 0U,
         index_qk_rows.elements,
         compression_tail_states.elements,
     };

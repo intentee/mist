@@ -7,6 +7,7 @@ use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout::SequenceReadout;
+use mist_backend::speculative_verify_row::SpeculativeVerifyRow;
 use mist_kv_memory::kv_memory::KvMemory;
 use mist_kv_memory::sequence_memory::SequenceMemory;
 use mist_prefix_cache::kv_page_insertion::KvPageInsertion;
@@ -139,6 +140,58 @@ impl AdmittedSequenceMemory {
         }
     }
 
+    pub fn pages_source(&self) -> SequencePagesSource {
+        match self.sequence_pages_residency {
+            SequencePagesResidency::NotResident => SequencePagesSource::Assigned {
+                kv_pages: self.kv_page_table.clone(),
+                recurrent_state_pages: self.recurrent_state_pages.clone(),
+            },
+            SequencePagesResidency::Resident => SequencePagesSource::Resident,
+        }
+    }
+
+    pub fn plan_speculative_verify_step<TBackendError: Error + 'static>(
+        &self,
+        confirmed_token_id: u32,
+        draft_token_ids: Vec<u32>,
+        verify_rows: Vec<SpeculativeVerifyRow>,
+    ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
+        let first_new_token_index = self.cached_token_count;
+        let next_cached_token_count = first_new_token_index.saturating_add(1);
+        u32::try_from(first_new_token_index)
+            .and_then(|first_new_token_position| {
+                u32::try_from(next_cached_token_count)
+                    .map(|next_token_position| (first_new_token_position, next_token_position))
+            })
+            .map_err(InferenceEngineError::SequencePositionExceedsU32)
+            .map(|(first_new_token_position, next_token_position)| {
+                let mut new_token_ids = Vec::with_capacity(draft_token_ids.len().saturating_add(1));
+                new_token_ids.push(confirmed_token_id);
+                new_token_ids.extend_from_slice(&draft_token_ids);
+
+                SequenceStepPlan {
+                    scheduled_sequence: ScheduledSequence {
+                        sequence_slot: self.sequence_slot,
+                        pages_source: self.pages_source(),
+                        first_new_token_position,
+                        new_token_ids,
+                        readout: SequenceReadout::EveryNewTokenSpeculativeVerify {
+                            rows: verify_rows,
+                        },
+                        recurrent_state_source: self.next_recurrent_state_source.clone(),
+                        recurrent_state_snapshot_saves: Vec::new(),
+                    },
+                    commit: SequenceStepCommit {
+                        sequence_slot: self.sequence_slot,
+                        next_cached_token_count,
+                        next_token_position,
+                        planned_state_snapshots: Vec::new(),
+                        draft_token_ids,
+                    },
+                }
+            })
+    }
+
     pub fn plan_step<TBackendError: Error + 'static>(
         &self,
         known_token_ids: &[u32],
@@ -243,13 +296,19 @@ impl AdmittedSequenceMemory {
                                     .collect(),
                             },
                             commit: SequenceStepCommit {
+                                sequence_slot: self.sequence_slot,
                                 next_cached_token_count,
                                 next_token_position,
                                 planned_state_snapshots,
+                                draft_token_ids: Vec::new(),
                             },
                         }
                     })
             })
+    }
+
+    pub const fn sequence_slot(&self) -> u32 {
+        self.sequence_slot
     }
 
     pub const fn step_token_span(&self, new_token_count: usize) -> StepTokenSpan {

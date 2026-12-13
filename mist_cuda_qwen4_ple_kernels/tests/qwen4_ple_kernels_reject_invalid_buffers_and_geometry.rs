@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
+use mist_cuda_qwen4_ple_kernels::commit_ple_conv_history::CommitPleConvHistory;
 use mist_cuda_qwen4_ple_kernels::dequantize_fp8_ngram_rows::DequantizeFp8NgramRows;
 use mist_cuda_qwen4_ple_kernels::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_buffer_argument::Qwen4PleBufferArgument;
@@ -23,6 +24,11 @@ fn qwen4_ple_kernels_reject_undersized_buffers_overflow_and_bad_conv_geometry() 
     let one = NonZeroU32::new(1).unwrap();
 
     for argument in [
+        Qwen4PleBufferArgument::CommitConvAcceptedTokenCounts,
+        Qwen4PleBufferArgument::CommitConvInput,
+        Qwen4PleBufferArgument::CommitConvSequenceSlots,
+        Qwen4PleBufferArgument::CommitConvSequenceTokenStarts,
+        Qwen4PleBufferArgument::CommitConvStates,
         Qwen4PleBufferArgument::DequantizeFp8Bytes,
         Qwen4PleBufferArgument::DequantizeOutputRows,
         Qwen4PleBufferArgument::SignedSqrtGateNormedKeys,
@@ -58,6 +64,19 @@ fn qwen4_ple_kernels_reject_undersized_buffers_overflow_and_bad_conv_geometry() 
             token_count: four,
             gated_value_output: *big,
         }),
+        Qwen4PleLaunch::CommitPleConvHistory(CommitPleConvHistory {
+            conv_input: *tiny,
+            conv_states: *big,
+            sequence_slots: *big,
+            sequence_token_starts: *big,
+            accepted_token_counts: *big,
+            channel_count: eight,
+            kernel_size: four,
+            dilation: NonZeroU32::new(3).unwrap(),
+            slot_count: one,
+            sequence_count: one,
+            total_token_count: four,
+        }),
         Qwen4PleLaunch::DilatedConv1dSiluAdd(DilatedConv1dSiluAdd {
             conv_input: *tiny,
             gated_value: *big,
@@ -73,6 +92,7 @@ fn qwen4_ple_kernels_reject_undersized_buffers_overflow_and_bad_conv_geometry() 
             sequence_count: one,
             total_token_count: four,
             residual_hidden_states: *big,
+            defer_state_update: false,
         }),
     ] {
         assert!(matches!(
@@ -140,6 +160,31 @@ fn qwen4_ple_kernels_reject_overflow_and_bad_conv_geometry() {
                 sequence_count: one,
                 total_token_count: four,
                 residual_hidden_states: *big,
+                defer_state_update: false,
+            }),
+            DependentLaunch::AtCompletion,
+        ),
+        Err(Qwen4PleKernelsError::ConvGeometryUnsupported {
+            kernel_size: 9,
+            dilation: 3,
+        })
+    ));
+    assert!(matches!(
+        kernels.launch_on_stream(
+            &device,
+            &stream,
+            &Qwen4PleLaunch::CommitPleConvHistory(CommitPleConvHistory {
+                conv_input: *big,
+                conv_states: *big,
+                sequence_slots: *big,
+                sequence_token_starts: *big,
+                accepted_token_counts: *big,
+                channel_count: eight,
+                kernel_size: NonZeroU32::new(9).unwrap(),
+                dilation: NonZeroU32::new(3).unwrap(),
+                slot_count: one,
+                sequence_count: one,
+                total_token_count: four,
             }),
             DependentLaunch::AtCompletion,
         ),

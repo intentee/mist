@@ -8,6 +8,7 @@ use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
+use crate::commit_ple_conv_history::CommitPleConvHistory;
 use crate::dequantize_fp8_ngram_rows::DequantizeFp8NgramRows;
 use crate::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use crate::qwen4_ple_kernel::Qwen4PleKernel;
@@ -47,6 +48,9 @@ impl Qwen4PleKernels {
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4PleKernelsError> {
         match *launch {
+            Qwen4PleLaunch::CommitPleConvHistory(arguments) => {
+                self.launch_commit_ple_conv_history(device, stream, arguments, dependent_launch)
+            }
             Qwen4PleLaunch::DequantizeFp8NgramRows(arguments) => {
                 self.launch_dequantize_fp8_ngram_rows(device, stream, arguments, dependent_launch)
             }
@@ -68,6 +72,72 @@ impl Qwen4PleKernels {
         self.kernels
             .unload(device)
             .map_err(Qwen4PleKernelsError::KernelsNotUnloaded)
+    }
+
+    fn launch_commit_ple_conv_history(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: CommitPleConvHistory,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), Qwen4PleKernelsError> {
+        arguments.validate()?;
+        let CommitPleConvHistory {
+            conv_input,
+            conv_states,
+            sequence_slots,
+            sequence_token_starts,
+            accepted_token_counts,
+            channel_count,
+            kernel_size,
+            dilation,
+            sequence_count,
+            ..
+        } = arguments;
+        let mut conv_input_pointer = conv_input.device_pointer;
+        let mut conv_states_pointer = conv_states.device_pointer;
+        let mut sequence_slots_pointer = sequence_slots.device_pointer;
+        let mut sequence_starts_pointer = sequence_token_starts.device_pointer;
+        let mut accepted_counts_pointer = accepted_token_counts.device_pointer;
+        let mut counts = [
+            channel_count.get(),
+            kernel_size.get(),
+            dilation.get(),
+            sequence_count.get(),
+        ];
+        let [
+            channel_count_arg,
+            kernel_size_arg,
+            dilation_arg,
+            sequence_count_arg,
+        ] = &mut counts;
+        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+        let channel_blocks = channel_count.get().div_ceil(BLOCK_THREADS);
+
+        self.launch_kernel_on_stream(
+            device,
+            stream,
+            PlannedKernelLaunch {
+                kernel: Qwen4PleKernel::CommitPleConvHistory,
+                shape: GridAndBlockDimensions {
+                    block_count_x: channel_blocks,
+                    block_count_y: sequence_count.get(),
+                    threads_per_block: BLOCK_THREADS,
+                },
+            },
+            &mut [
+                (&raw mut conv_input_pointer).cast(),
+                (&raw mut conv_states_pointer).cast(),
+                (&raw mut sequence_slots_pointer).cast(),
+                (&raw mut sequence_starts_pointer).cast(),
+                (&raw mut accepted_counts_pointer).cast(),
+                ptr::from_mut(channel_count_arg).cast(),
+                ptr::from_mut(kernel_size_arg).cast(),
+                ptr::from_mut(dilation_arg).cast(),
+                ptr::from_mut(sequence_count_arg).cast(),
+                (&raw mut dependent_launch_arg).cast(),
+            ],
+        )
     }
 
     fn launch_dequantize_fp8_ngram_rows(
@@ -134,6 +204,7 @@ impl Qwen4PleKernels {
             dilation,
             sequence_count,
             residual_hidden_states,
+            defer_state_update,
             ..
         } = arguments;
         let mut conv_input_pointer = conv_input.device_pointer;
@@ -149,12 +220,14 @@ impl Qwen4PleKernels {
             kernel_size.get(),
             dilation.get(),
             sequence_count.get(),
+            u32::from(defer_state_update),
         ];
         let [
             channel_count_arg,
             kernel_size_arg,
             dilation_arg,
             sequence_count_arg,
+            defer_state_update_arg,
         ] = &mut counts;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
         let channel_blocks = channel_count.get().div_ceil(BLOCK_THREADS);
@@ -183,6 +256,7 @@ impl Qwen4PleKernels {
                 ptr::from_mut(dilation_arg).cast(),
                 ptr::from_mut(sequence_count_arg).cast(),
                 (&raw mut hidden_states_pointer).cast(),
+                ptr::from_mut(defer_state_update_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],
         )

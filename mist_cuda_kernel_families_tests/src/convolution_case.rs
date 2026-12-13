@@ -248,6 +248,7 @@ impl ConvolutionCase {
             },
             mid_segment_snapshot_saves,
             outputs: *outputs,
+            defer_state_update: false,
         })
     }
 

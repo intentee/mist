@@ -36,7 +36,8 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
     const mist::DtBiases<const double> dt_biases,
     const mist::ElementCount token_value_head_count,
     const mist::ValueHeadCount value_head_count,
-    mist::DeltaRuleTokenGate* const token_gates)
+    mist::DeltaRuleTokenGate* const token_gates,
+    const mist::ConvolutionDeferStateUpdate defer_state_update)
 {
     cudaGridDependencySynchronize();
 
@@ -62,6 +63,7 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
             outputs,
             segment_token_chunk,
             (blockIdx.y * blockDim.x) + threadIdx.x,
+            defer_state_update.value != 0U,
             mist::MidSegmentConvolutionSnapshotSaves {mid_segment_snapshot_saves, fragments_per_sequence_slot, convolution_fragment});
     } else {
         const std::uint64_t gate_block =

@@ -4,6 +4,7 @@ use crate::constants::ROW_SAMPLING_CONFIG_BYTE_COUNT;
 
 const FLAG_IS_GREEDY: u32 = 1 << 0;
 const FLAG_HAS_ALLOWED_BITMASK: u32 = 1 << 1;
+const FLAG_SPECULATIVE_VERIFY: u32 = 1 << 2;
 
 /// Host-side descriptor serialized into the 48-byte device `RowSamplingConfig` record per readout row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -13,6 +14,7 @@ pub struct RowSamplingConfig {
     pub has_allowed_bitmask: bool,
     pub disallowed_offset: u32,
     pub disallowed_count: u32,
+    pub speculative_draft_token_id: Option<u32>,
 }
 
 impl RowSamplingConfig {
@@ -24,6 +26,7 @@ impl RowSamplingConfig {
             has_allowed_bitmask: false,
             disallowed_offset: 0,
             disallowed_count: 0,
+            speculative_draft_token_id: None,
         }
     }
 
@@ -44,7 +47,11 @@ impl RowSamplingConfig {
         } else {
             0
         };
-        let flags = greedy_flag | mask_flag;
+        let (verify_flag, draft_token_id) = match self.speculative_draft_token_id {
+            Some(token_id) => (FLAG_SPECULATIVE_VERIFY, token_id),
+            None => (0_u32, 0_u32),
+        };
+        let flags = greedy_flag | mask_flag | verify_flag;
 
         let t_bytes = temperature.to_le_bytes();
         let p_bytes = top_p.to_le_bytes();
@@ -54,6 +61,7 @@ impl RowSamplingConfig {
         let fl_bytes = flags.to_le_bytes();
         let off_bytes = self.disallowed_offset.to_le_bytes();
         let cnt_bytes = self.disallowed_count.to_le_bytes();
+        let draft_bytes = draft_token_id.to_le_bytes();
 
         [
             t_bytes[0],
@@ -100,10 +108,10 @@ impl RowSamplingConfig {
             cnt_bytes[1],
             cnt_bytes[2],
             cnt_bytes[3],
-            0,
-            0,
-            0,
-            0,
+            draft_bytes[0],
+            draft_bytes[1],
+            draft_bytes[2],
+            draft_bytes[3],
         ]
     }
 }

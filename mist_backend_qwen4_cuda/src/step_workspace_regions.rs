@@ -76,4 +76,8 @@ pub struct StepWorkspaceRegions {
     pub sampling_row_disallowed_token_ids: CudaDeviceRegion,
     pub sampling_row_configs: CudaDeviceRegion,
     pub sampled_logit_records: CudaDeviceRegion,
+    pub verify_gdn_conv_inputs: CudaDeviceRegion,
+    pub verify_qsa_index_qk: CudaDeviceRegion,
+    pub verify_layer_conv_fragments: CudaDeviceRegion,
+    pub verify_accepted_counts: CudaDeviceRegion,
 }

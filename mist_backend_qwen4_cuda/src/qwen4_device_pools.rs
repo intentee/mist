@@ -47,6 +47,7 @@ use crate::unified_page_layout::UnifiedPageLayout;
 use crate::unified_pool_sizing::UnifiedPoolSizing;
 
 const METADATA_UPLOAD_SLICE_COUNT: usize = 13;
+const MAX_VERIFY_TOKENS_PER_SLOT: u32 = 4;
 
 fn initialize_or_free_device_allocation<TValue>(
     device: &CudaDevice,
@@ -104,18 +105,31 @@ fn plan_unified_pool(
             let qsa_layers = dimensions.qsa_layer_count();
             let tail_len = dimensions.indexer_compress_ratio.get().saturating_sub(1);
             let idx_dim = dimensions.indexer_head_dim.get();
-            let mut qsa_tail_plans = Vec::with_capacity(qsa_layers as usize);
-            for _ in 0..qsa_layers {
-                qsa_tail_plans
-                    .push(builder.reserve_elements(&[slots, tail_len, idx_dim], size_of::<u16>()));
-            }
+            let backbone_qsa_tail_plan =
+                builder.reserve_elements(&[qsa_layers, slots, tail_len, idx_dim], size_of::<u16>());
+            let mtp_qsa_tail_plan =
+                builder.reserve_elements(&[slots, tail_len, idx_dim], size_of::<u16>());
+            let mtp_qsa_tail_scratch_plan =
+                builder.reserve_elements(&[slots, tail_len, idx_dim], size_of::<u16>());
+            let slot_hyper_states_plan = builder.reserve_elements(
+                &[slots, MAX_VERIFY_TOKENS_PER_SLOT, dimensions.hyper_width()],
+                size_of::<u16>(),
+            );
             let frag_table_plan =
                 builder.reserve_elements(&[slots, fragments_per_slot.get()], size_of::<u64>());
 
             UnifiedPoolPlan {
                 unified_pages_plan,
                 ple_conv_plan,
-                qsa_tail_plans,
+                backbone_qsa_tail_plan,
+                qsa_tail_layer_count: qsa_layers as usize,
+                qsa_tail_layer_bytes: (slots as usize)
+                    .saturating_mul(tail_len as usize)
+                    .saturating_mul(idx_dim as usize)
+                    .saturating_mul(size_of::<u16>()),
+                mtp_qsa_tail_plan,
+                mtp_qsa_tail_scratch_plan,
+                slot_hyper_states_plan,
                 frag_table_plan,
             }
         })
@@ -273,32 +287,75 @@ fn plan_workspace_attention(
     }
 }
 
+fn plan_workspace_readout_and_verify(
+    builder: &mut ArenaBuilder,
+    dimensions: &Qwen4ModelDimensions,
+    &Qwen4BackendCapacity {
+        max_tokens_per_step,
+        max_sequences_per_step,
+        logit_readout_row_capacity,
+        ..
+    }: &Qwen4BackendCapacity,
+) -> WorkspaceReadoutAndVerifyPlan {
+    let tokens = max_tokens_per_step.get();
+    let sequences = max_sequences_per_step.get();
+    let hidden = dimensions.hidden_size.get();
+    let logit_rows = logit_readout_row_capacity.get();
+    let readout_rows = tokens.max(logit_rows);
+    let vocab = dimensions.vocabulary_size.get();
+    let vocab_bit_words = vocab.div_ceil(u32::BITS).max(1);
+    let gdn_layers = dimensions.gdn_layer_count();
+    let qsa_layers = dimensions.qsa_layer_count();
+
+    WorkspaceReadoutAndVerifyPlan {
+        readout_hidden: builder.reserve_elements(&[readout_rows, hidden], size_of::<u16>()),
+        logits_f32: builder.reserve_elements(&[logit_rows, vocab], size_of::<f32>()),
+        highest_logits: builder
+            .reserve_elements(&[readout_rows], HighestVocabularyLogitRow::row_byte_count()),
+        sampling_row_allowed_bitmasks: builder
+            .reserve_elements(&[readout_rows, vocab_bit_words], size_of::<u32>()),
+        sampling_row_disallowed_token_ids: builder.reserve_elements(
+            &[readout_rows.saturating_mul(64).max(4_096)],
+            size_of::<u32>(),
+        ),
+        sampling_row_configs: builder
+            .reserve_elements(&[readout_rows], ROW_SAMPLING_CONFIG_BYTE_COUNT),
+        sampled_logit_records: builder
+            .reserve_elements(&[readout_rows], SAMPLED_LOGIT_RECORD_BYTE_COUNT),
+        verify_gdn_conv_inputs: builder.reserve_elements(
+            &[gdn_layers, tokens, dimensions.gdn_qkv_width()],
+            size_of::<u16>(),
+        ),
+        verify_qsa_index_qk: builder.reserve_elements(
+            &[qsa_layers, tokens, dimensions.qsa_indexer_qk_width()],
+            size_of::<u16>(),
+        ),
+        verify_layer_conv_fragments: builder.reserve_elements(&[gdn_layers], size_of::<u32>()),
+        verify_accepted_counts: builder.reserve_elements(&[sequences], size_of::<u32>()),
+        vocabulary_token_bits: builder.reserve_elements(&[vocab_bit_words], size_of::<u32>()),
+    }
+}
+
 fn plan_workspace_moe_and_readout(
     builder: &mut ArenaBuilder,
-    &Qwen4ModelDimensions {
+    dimensions: &Qwen4ModelDimensions,
+    capacity: &Qwen4BackendCapacity,
+) -> Result<WorkspaceMoeAndReadoutPlan, Qwen4CudaBackendError> {
+    let &Qwen4ModelDimensions {
         hidden_size,
         routed_expert_count,
         active_expert_count,
         routed_expert_intermediate_size,
         shared_expert_intermediate_size,
-        vocabulary_size,
         ..
-    }: &Qwen4ModelDimensions,
-    &Qwen4BackendCapacity {
-        max_tokens_per_step,
-        logit_readout_row_capacity,
-        ..
-    }: &Qwen4BackendCapacity,
-) -> Result<WorkspaceMoeAndReadoutPlan, Qwen4CudaBackendError> {
-    let tokens = max_tokens_per_step.get();
+    } = dimensions;
+    let tokens = capacity.max_tokens_per_step.get();
     let hidden = hidden_size.get();
     let routed_inter = routed_expert_intermediate_size.get();
     let shared_inter = shared_expert_intermediate_size.get();
-    let readout_rows = logit_readout_row_capacity.get();
-    let vocab = vocabulary_size.get();
-    let vocab_bit_words = vocab.div_ceil(u32::BITS).max(1);
 
-    max_tokens_per_step
+    capacity
+        .max_tokens_per_step
         .checked_mul(active_expert_count)
         .zip(Nvfp4RowBytes::of_input_columns(hidden_size))
         .zip(Nvfp4RowBytes::of_input_columns(
@@ -313,19 +370,18 @@ fn plan_workspace_moe_and_readout(
                 experts_per_token: active_expert_count,
             };
             let max_tiles = routing.max_tile_count(max_assignments);
+            let assigns = max_assignments.get();
 
             WorkspaceMoeAndReadoutPlan {
                 moe_router_logits: builder
                     .reserve_elements(&[tokens, routed_expert_count.get()], size_of::<f32>()),
-                moe_token_experts: builder
-                    .reserve_elements(&[max_assignments.get()], size_of::<u32>()),
-                moe_routing_weights: builder
-                    .reserve_elements(&[max_assignments.get()], size_of::<f32>()),
+                moe_token_experts: builder.reserve_elements(&[assigns], size_of::<u32>()),
+                moe_routing_weights: builder.reserve_elements(&[assigns], size_of::<f32>()),
                 moe_shared_gate_scales: builder.reserve_elements(&[tokens], size_of::<f32>()),
                 moe_grouped_row_token_indices: builder
-                    .reserve_elements(&[max_assignments.get()], size_of::<u32>()),
+                    .reserve_elements(&[assigns], size_of::<u32>()),
                 moe_assignment_grouped_row_indices: builder
-                    .reserve_elements(&[max_assignments.get()], size_of::<u32>()),
+                    .reserve_elements(&[assigns], size_of::<u32>()),
                 moe_block_histograms: builder.reserve_elements(
                     &[
                         MULTI_BLOCK_EXPERT_GROUPING_MAX_BLOCKS,
@@ -345,25 +401,19 @@ fn plan_workspace_moe_and_readout(
                     &[tokens, hidden_nvfp4.block_scale_byte_count().get()],
                     size_of::<u8>(),
                 ),
-                moe_routed_gate_up: builder.reserve_elements(
-                    &[max_assignments.get(), routed_inter.saturating_mul(2)],
-                    size_of::<u16>(),
-                ),
+                moe_routed_gate_up: builder
+                    .reserve_elements(&[assigns, routed_inter.saturating_mul(2)], size_of::<u16>()),
                 moe_routed_swiglu_bf16: builder
-                    .reserve_elements(&[max_assignments.get(), routed_inter], size_of::<u16>()),
+                    .reserve_elements(&[assigns, routed_inter], size_of::<u16>()),
                 moe_routed_swiglu_packed: builder.reserve_elements(
-                    &[max_assignments.get(), inter_nvfp4.packed_byte_count().get()],
+                    &[assigns, inter_nvfp4.packed_byte_count().get()],
                     size_of::<u8>(),
                 ),
                 moe_routed_swiglu_scales: builder.reserve_elements(
-                    &[
-                        max_assignments.get(),
-                        inter_nvfp4.block_scale_byte_count().get(),
-                    ],
+                    &[assigns, inter_nvfp4.block_scale_byte_count().get()],
                     size_of::<u8>(),
                 ),
-                moe_routed_down: builder
-                    .reserve_elements(&[max_assignments.get(), hidden], size_of::<u16>()),
+                moe_routed_down: builder.reserve_elements(&[assigns, hidden], size_of::<u16>()),
                 moe_routed_combined: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
                 moe_shared_gate: builder
                     .reserve_elements(&[tokens, shared_inter], size_of::<u16>()),
@@ -371,22 +421,7 @@ fn plan_workspace_moe_and_readout(
                 moe_shared_swiglu: builder
                     .reserve_elements(&[tokens, shared_inter], size_of::<u16>()),
                 moe_shared_out: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
-                readout_hidden: builder.reserve_elements(&[readout_rows, hidden], size_of::<u16>()),
-                logits_f32: builder.reserve_elements(&[readout_rows, vocab], size_of::<f32>()),
-                highest_logits: builder
-                    .reserve_elements(&[readout_rows], HighestVocabularyLogitRow::row_byte_count()),
-                sampling_row_allowed_bitmasks: builder
-                    .reserve_elements(&[readout_rows, vocab_bit_words], size_of::<u32>()),
-                sampling_row_disallowed_token_ids: builder.reserve_elements(
-                    &[readout_rows.saturating_mul(64).max(4_096)],
-                    size_of::<u32>(),
-                ),
-                sampling_row_configs: builder
-                    .reserve_elements(&[readout_rows], ROW_SAMPLING_CONFIG_BYTE_COUNT),
-                sampled_logit_records: builder
-                    .reserve_elements(&[readout_rows], SAMPLED_LOGIT_RECORD_BYTE_COUNT),
-                vocabulary_token_bits: builder
-                    .reserve_elements(&[vocab_bit_words], size_of::<u32>()),
+                readout: plan_workspace_readout_and_verify(builder, dimensions, capacity),
             }
         })
 }
@@ -430,12 +465,16 @@ fn plan_pinned_and_device_sizes(
     }: &UnifiedPageLayout,
     &WorkspaceMetadataPlan { metadata_bytes, .. }: &WorkspaceMetadataPlan,
     &WorkspaceMoeAndReadoutPlan {
-        sampling_row_allowed_bitmasks,
-        sampling_row_disallowed_token_ids,
-        sampling_row_configs,
-        logits_f32,
-        highest_logits,
-        sampled_logit_records,
+        readout:
+            WorkspaceReadoutAndVerifyPlan {
+                sampling_row_allowed_bitmasks,
+                sampling_row_disallowed_token_ids,
+                sampling_row_configs,
+                logits_f32,
+                highest_logits,
+                sampled_logit_records,
+                ..
+            },
         ..
     }: &WorkspaceMoeAndReadoutPlan,
     total_device_bytes: usize,
@@ -619,6 +658,112 @@ fn carve_qsa_kv_layers(
         .collect()
 }
 
+fn zero_and_seed_initial_pool_memory(
+    device: &CudaDevice,
+    zero_regions: &[&CudaDeviceRegion],
+    seeded_uploads: &[SeededDeviceUpload<'_>],
+) -> Result<(), Qwen4CudaBackendError> {
+    zero_regions
+        .iter()
+        .try_for_each(|region| device.zero_memory(region))
+        .and_then(|()| {
+            seeded_uploads.iter().try_for_each(
+                |&SeededDeviceUpload {
+                     region,
+                     offset,
+                     bytes,
+                 }| device.copy_to_device(region, offset, bytes),
+            )
+        })
+        .map_err(Qwen4CudaBackendError::CudaDriver)
+}
+
+fn carve_qsa_tail_regions(
+    backbone_qsa_tail_states: CudaDeviceRegion,
+    mtp_qsa_tail_state: CudaDeviceRegion,
+    layer_count: usize,
+    layer_bytes: usize,
+) -> Result<Vec<CudaDeviceRegion>, Qwen4CudaBackendError> {
+    (0..layer_count)
+        .map(|layer_index| {
+            backbone_qsa_tail_states
+                .sub_region(layer_index.saturating_mul(layer_bytes), layer_bytes)
+                .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+        })
+        .collect::<Result<Vec<CudaDeviceRegion>, Qwen4CudaBackendError>>()
+        .map(|mut tails| {
+            tails.push(mtp_qsa_tail_state);
+            tails
+        })
+}
+
+fn encode_vocabulary_bitmask_bytes(bit_words: &[u32], vocabulary_size: u32) -> Vec<u8> {
+    let required_words = vocabulary_size.div_ceil(u32::BITS).max(1) as usize;
+    let mut vocab_words = vec![0_u32; required_words];
+    for (dst, &src) in vocab_words.iter_mut().zip(bit_words) {
+        *dst = src;
+    }
+    vocab_words.into_iter().flat_map(u32::to_le_bytes).collect()
+}
+
+fn seed_initial_pool_regions(
+    device: &CudaDevice,
+    dummy_pages_region: &CudaDeviceRegion,
+    InitializedPools {
+        ple_conv_states,
+        backbone_qsa_tail_states,
+        mtp_qsa_tail_scratch,
+        slot_hyper_states,
+        gdn_fragment_addresses,
+        vocabulary_token_bits,
+        workspace: ws,
+        ..
+    }: &InitializedPools,
+    mtp_qsa_tail_state: &CudaDeviceRegion,
+    &InitialPoolSeedUploads {
+        dummy_table_offset,
+        dummy_address_bytes,
+        conv_frag_bytes,
+        vocab_bytes,
+    }: &InitialPoolSeedUploads<'_>,
+) -> Result<(), Qwen4CudaBackendError> {
+    zero_and_seed_initial_pool_memory(
+        device,
+        &[
+            dummy_pages_region,
+            ple_conv_states,
+            backbone_qsa_tail_states,
+            mtp_qsa_tail_state,
+            mtp_qsa_tail_scratch,
+            slot_hyper_states,
+            gdn_fragment_addresses,
+            &ws.empty_mid_segment_saves.sequence_snapshot_starts,
+            &ws.empty_mid_segment_saves.sequence_snapshot_counts,
+            &ws.empty_mid_segment_saves.snapshot_token_counts_in_segment,
+            &ws.empty_mid_segment_saves.fragment_addresses,
+            &ws.gdn_heads_out,
+            &ws.qsa_attn_out,
+        ],
+        &[
+            SeededDeviceUpload {
+                region: gdn_fragment_addresses,
+                offset: dummy_table_offset,
+                bytes: dummy_address_bytes,
+            },
+            SeededDeviceUpload {
+                region: &ws.verify_layer_conv_fragments,
+                offset: 0,
+                bytes: conv_frag_bytes,
+            },
+            SeededDeviceUpload {
+                region: vocabulary_token_bits,
+                offset: 0,
+                bytes: vocab_bytes,
+            },
+        ],
+    )
+}
+
 fn initialize_pools(
     device: &CudaDevice,
     arena: &CudaDeviceRegion,
@@ -636,19 +781,19 @@ fn initialize_pools(
     let mut carver = ArenaCarver::new(arena);
     let unified_pages_region = carver.carve(unified.unified_pages_plan);
     let ple_conv_states = carver.carve(unified.ple_conv_plan);
-    let qsa_tail_states: Vec<CudaDeviceRegion> = unified
-        .qsa_tail_plans
-        .iter()
-        .map(|&plan| carver.carve(plan))
-        .collect();
+    let backbone_qsa_tail_states = carver.carve(unified.backbone_qsa_tail_plan);
+    let mtp_qsa_tail_state = carver.carve(unified.mtp_qsa_tail_plan);
+    let mtp_qsa_tail_scratch = carver.carve(unified.mtp_qsa_tail_scratch_plan);
+    let slot_hyper_states = carver.carve(unified.slot_hyper_states_plan);
     let gdn_fragment_addresses = carver.carve(unified.frag_table_plan);
-    let vocabulary_token_bits = carver.carve(workspace_plan.moe_readout.vocabulary_token_bits);
-    let required_words = vocabulary_size.div_ceil(u32::BITS).max(1) as usize;
-    let mut vocab_words = vec![0_u32; required_words];
-    for (dst, &src) in vocab_words.iter_mut().zip(bit_words) {
-        *dst = src;
-    }
-    let vocab_bytes: Vec<u8> = vocab_words.into_iter().flat_map(u32::to_le_bytes).collect();
+    let vocabulary_token_bits =
+        carver.carve(workspace_plan.moe_readout.readout.vocabulary_token_bits);
+    let vocab_bytes = encode_vocabulary_bitmask_bytes(bit_words, vocabulary_size);
+    let conv_frag_bytes: Vec<u8> = layout
+        .layer_fragments
+        .iter()
+        .flat_map(|&GdnLayerFragmentOffsets { conv, .. }| conv.to_le_bytes())
+        .collect();
     let slot_table_bytes =
         (layout.fragments_per_slot.get() as usize).saturating_mul(size_of::<u64>());
     let mut dummy_address_bytes = vec![0_u8; slot_table_bytes];
@@ -656,21 +801,31 @@ fn initialize_pools(
 
     carver
         .finish()
-        .and_then(|()| carve_qsa_kv_layers(&unified_pages_region, &layout.qsa_layer_offsets))
-        .and_then(|kv_layers| {
-            carve_workspace(arena, workspace_plan).and_then(|ws| {
-                encode_slot_fragment_addresses(
-                    unified_pages_region.device_pointer,
-                    layout.page_stride_bytes,
-                    &layout.fragment_locations,
-                    dummy_recurrent_pages,
-                    &mut dummy_address_bytes,
-                )
-                .and_then(|()| {
-                    dummy_recurrent_pages
-                        .first()
-                        .copied()
-                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+        .and_then(|()| {
+            carve_qsa_tail_regions(
+                backbone_qsa_tail_states,
+                mtp_qsa_tail_state,
+                unified.qsa_tail_layer_count,
+                unified.qsa_tail_layer_bytes,
+            )
+        })
+        .and_then(|qsa_tail_states| {
+            carve_qsa_kv_layers(&unified_pages_region, &layout.qsa_layer_offsets).and_then(
+                |kv_layers| {
+                    carve_workspace(arena, workspace_plan).and_then(|workspace| {
+                        encode_slot_fragment_addresses(
+                            unified_pages_region.device_pointer,
+                            layout.page_stride_bytes,
+                            &layout.fragment_locations,
+                            dummy_recurrent_pages,
+                            &mut dummy_address_bytes,
+                        )
+                        .and_then(|()| {
+                            dummy_recurrent_pages
+                                .first()
+                                .copied()
+                                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                        })
                         .and_then(|first_dummy_page| {
                             unified_pages_region
                                 .sub_region(
@@ -682,56 +837,88 @@ fn initialize_pools(
                                 )
                                 .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
                         })
-                })
-                .and_then(|dummy_pages_region| {
-                    device
-                        .zero_memory(&dummy_pages_region)
-                        .and_then(|()| device.zero_memory(&ple_conv_states))
-                        .and_then(|()| {
-                            qsa_tail_states
-                                .iter()
-                                .try_for_each(|tail| device.zero_memory(tail))
-                        })
-                        .and_then(|()| device.zero_memory(&gdn_fragment_addresses))
-                        .and_then(|()| {
-                            device.copy_to_device(
-                                &gdn_fragment_addresses,
-                                dummy_table_offset,
-                                &dummy_address_bytes,
+                        .and_then(|dummy_pages_region| {
+                            let initialized = InitializedPools {
+                                unified_pages_region,
+                                kv_layers,
+                                gdn_fragment_addresses,
+                                ple_conv_states,
+                                backbone_qsa_tail_states,
+                                qsa_tail_states,
+                                mtp_qsa_tail_scratch,
+                                slot_hyper_states,
+                                vocabulary_token_bits,
+                                workspace,
+                            };
+                            seed_initial_pool_regions(
+                                device,
+                                &dummy_pages_region,
+                                &initialized,
+                                &mtp_qsa_tail_state,
+                                &InitialPoolSeedUploads {
+                                    dummy_table_offset,
+                                    dummy_address_bytes: &dummy_address_bytes,
+                                    conv_frag_bytes: &conv_frag_bytes,
+                                    vocab_bytes: &vocab_bytes,
+                                },
                             )
+                            .map(|()| initialized)
                         })
-                        .and_then(|()| {
-                            device.zero_memory(&ws.empty_mid_segment_saves.sequence_snapshot_starts)
-                        })
-                        .and_then(|()| {
-                            device.zero_memory(&ws.empty_mid_segment_saves.sequence_snapshot_counts)
-                        })
-                        .and_then(|()| {
-                            device.zero_memory(
-                                &ws.empty_mid_segment_saves.snapshot_token_counts_in_segment,
-                            )
-                        })
-                        .and_then(|()| {
-                            device.copy_to_device(&vocabulary_token_bits, 0, &vocab_bytes)
-                        })
-                        .and_then(|()| {
-                            device.zero_memory(&ws.empty_mid_segment_saves.fragment_addresses)
-                        })
-                        .and_then(|()| device.zero_memory(&ws.gdn_heads_out))
-                        .and_then(|()| device.zero_memory(&ws.qsa_attn_out))
-                        .map_err(Qwen4CudaBackendError::CudaDriver)
-                })
-                .map(|()| InitializedPools {
-                    unified_pages_region,
-                    kv_layers,
-                    gdn_fragment_addresses,
-                    ple_conv_states,
-                    qsa_tail_states,
-                    vocabulary_token_bits,
-                    workspace: ws,
-                })
-            })
+                    })
+                },
+            )
         })
+}
+
+fn carve_workspace_metadata(
+    carver: &mut ArenaCarver<'_>,
+    &WorkspaceMetadataPlan {
+        token_ids,
+        token_positions,
+        token_page_table_offsets,
+        page_tables,
+        sequence_slots,
+        sequence_token_starts,
+        prefill_sequence_token_starts,
+        sequence_token_counts,
+        sequence_past_lengths,
+        sequence_page_table_offsets,
+        conv_token_chunks,
+        delta_rule_chunks,
+        readout_row_indices,
+        empty_seq_snap_starts,
+        empty_seq_snap_counts,
+        empty_snap_token_counts,
+        empty_snap_fragments,
+        ..
+    }: &WorkspaceMetadataPlan,
+) -> CarvedWorkspaceMetadata {
+    let metadata = StepMetadataDeviceRegions {
+        token_ids: carver.carve(token_ids),
+        token_positions: carver.carve(token_positions),
+        token_page_table_offsets: carver.carve(token_page_table_offsets),
+        page_tables: carver.carve(page_tables),
+        sequence_slots: carver.carve(sequence_slots),
+        sequence_token_starts: carver.carve(sequence_token_starts),
+        prefill_sequence_token_starts: carver.carve(prefill_sequence_token_starts),
+        sequence_token_counts: carver.carve(sequence_token_counts),
+        sequence_past_lengths: carver.carve(sequence_past_lengths),
+        sequence_page_table_offsets: carver.carve(sequence_page_table_offsets),
+        conv_token_chunks: carver.carve(conv_token_chunks),
+        delta_rule_chunks: carver.carve(delta_rule_chunks),
+        readout_row_indices: carver.carve(readout_row_indices),
+    };
+    let empty_mid_segment_saves = MidSegmentSnapshotSaves {
+        sequence_snapshot_starts: carver.carve(empty_seq_snap_starts),
+        sequence_snapshot_counts: carver.carve(empty_seq_snap_counts),
+        snapshot_token_counts_in_segment: carver.carve(empty_snap_token_counts),
+        fragment_addresses: carver.carve(empty_snap_fragments),
+        snapshot_capacity: NonZeroU32::MIN,
+    };
+    CarvedWorkspaceMetadata {
+        metadata,
+        empty_mid_segment_saves,
+    }
 }
 
 fn carve_workspace(
@@ -743,28 +930,10 @@ fn carve_workspace(
     }: &WorkspacePlan,
 ) -> Result<StepWorkspaceRegions, Qwen4CudaBackendError> {
     let mut c = ArenaCarver::new(arena);
-    let metadata = StepMetadataDeviceRegions {
-        token_ids: c.carve(meta.token_ids),
-        token_positions: c.carve(meta.token_positions),
-        token_page_table_offsets: c.carve(meta.token_page_table_offsets),
-        page_tables: c.carve(meta.page_tables),
-        sequence_slots: c.carve(meta.sequence_slots),
-        sequence_token_starts: c.carve(meta.sequence_token_starts),
-        prefill_sequence_token_starts: c.carve(meta.prefill_sequence_token_starts),
-        sequence_token_counts: c.carve(meta.sequence_token_counts),
-        sequence_past_lengths: c.carve(meta.sequence_past_lengths),
-        sequence_page_table_offsets: c.carve(meta.sequence_page_table_offsets),
-        conv_token_chunks: c.carve(meta.conv_token_chunks),
-        delta_rule_chunks: c.carve(meta.delta_rule_chunks),
-        readout_row_indices: c.carve(meta.readout_row_indices),
-    };
-    let empty_mid_segment_saves = MidSegmentSnapshotSaves {
-        sequence_snapshot_starts: c.carve(meta.empty_seq_snap_starts),
-        sequence_snapshot_counts: c.carve(meta.empty_seq_snap_counts),
-        snapshot_token_counts_in_segment: c.carve(meta.empty_snap_token_counts),
-        fragment_addresses: c.carve(meta.empty_snap_fragments),
-        snapshot_capacity: NonZeroU32::MIN,
-    };
+    let CarvedWorkspaceMetadata {
+        metadata,
+        empty_mid_segment_saves,
+    } = carve_workspace_metadata(&mut c, meta);
 
     let workspace = StepWorkspaceRegions {
         metadata,
@@ -831,15 +1000,37 @@ fn carve_workspace(
         moe_shared_up: c.carve(moe.moe_shared_up),
         moe_shared_swiglu: c.carve(moe.moe_shared_swiglu),
         moe_shared_out: c.carve(moe.moe_shared_out),
-        readout_hidden: c.carve(moe.readout_hidden),
-        logits_f32: c.carve(moe.logits_f32),
-        highest_logits: c.carve(moe.highest_logits),
-        sampling_row_allowed_bitmasks: c.carve(moe.sampling_row_allowed_bitmasks),
-        sampling_row_disallowed_token_ids: c.carve(moe.sampling_row_disallowed_token_ids),
-        sampling_row_configs: c.carve(moe.sampling_row_configs),
-        sampled_logit_records: c.carve(moe.sampled_logit_records),
+        readout_hidden: c.carve(moe.readout.readout_hidden),
+        logits_f32: c.carve(moe.readout.logits_f32),
+        highest_logits: c.carve(moe.readout.highest_logits),
+        sampling_row_allowed_bitmasks: c.carve(moe.readout.sampling_row_allowed_bitmasks),
+        sampling_row_disallowed_token_ids: c.carve(moe.readout.sampling_row_disallowed_token_ids),
+        sampling_row_configs: c.carve(moe.readout.sampling_row_configs),
+        sampled_logit_records: c.carve(moe.readout.sampled_logit_records),
+        verify_gdn_conv_inputs: c.carve(moe.readout.verify_gdn_conv_inputs),
+        verify_qsa_index_qk: c.carve(moe.readout.verify_qsa_index_qk),
+        verify_layer_conv_fragments: c.carve(moe.readout.verify_layer_conv_fragments),
+        verify_accepted_counts: c.carve(moe.readout.verify_accepted_counts),
     };
     c.finish().map(|()| workspace)
+}
+
+struct InitialPoolSeedUploads<'seed> {
+    dummy_table_offset: usize,
+    dummy_address_bytes: &'seed [u8],
+    conv_frag_bytes: &'seed [u8],
+    vocab_bytes: &'seed [u8],
+}
+
+struct SeededDeviceUpload<'upload> {
+    region: &'upload CudaDeviceRegion,
+    offset: usize,
+    bytes: &'upload [u8],
+}
+
+struct CarvedWorkspaceMetadata {
+    metadata: StepMetadataDeviceRegions,
+    empty_mid_segment_saves: MidSegmentSnapshotSaves,
 }
 
 struct InitializedDeviceAllocation<TValue> {
@@ -862,7 +1053,12 @@ struct PinnedAndDeviceByteCounts {
 struct UnifiedPoolPlan {
     unified_pages_plan: ArenaSlicePlan,
     ple_conv_plan: ArenaSlicePlan,
-    qsa_tail_plans: Vec<ArenaSlicePlan>,
+    backbone_qsa_tail_plan: ArenaSlicePlan,
+    qsa_tail_layer_count: usize,
+    qsa_tail_layer_bytes: usize,
+    mtp_qsa_tail_plan: ArenaSlicePlan,
+    mtp_qsa_tail_scratch_plan: ArenaSlicePlan,
+    slot_hyper_states_plan: ArenaSlicePlan,
     frag_table_plan: ArenaSlicePlan,
 }
 
@@ -871,7 +1067,10 @@ struct InitializedPools {
     kv_layers: Vec<QsaLayerKvPages>,
     gdn_fragment_addresses: CudaDeviceRegion,
     ple_conv_states: CudaDeviceRegion,
+    backbone_qsa_tail_states: CudaDeviceRegion,
     qsa_tail_states: Vec<CudaDeviceRegion>,
+    mtp_qsa_tail_scratch: CudaDeviceRegion,
+    slot_hyper_states: CudaDeviceRegion,
     vocabulary_token_bits: CudaDeviceRegion,
     workspace: StepWorkspaceRegions,
 }
@@ -939,6 +1138,21 @@ struct WorkspaceAttentionPlan {
     qsa_attn_out: ArenaSlicePlan,
 }
 
+struct WorkspaceReadoutAndVerifyPlan {
+    readout_hidden: ArenaSlicePlan,
+    logits_f32: ArenaSlicePlan,
+    highest_logits: ArenaSlicePlan,
+    sampling_row_allowed_bitmasks: ArenaSlicePlan,
+    sampling_row_disallowed_token_ids: ArenaSlicePlan,
+    sampling_row_configs: ArenaSlicePlan,
+    sampled_logit_records: ArenaSlicePlan,
+    verify_gdn_conv_inputs: ArenaSlicePlan,
+    verify_qsa_index_qk: ArenaSlicePlan,
+    verify_layer_conv_fragments: ArenaSlicePlan,
+    verify_accepted_counts: ArenaSlicePlan,
+    vocabulary_token_bits: ArenaSlicePlan,
+}
+
 struct WorkspaceMoeAndReadoutPlan {
     moe_router_logits: ArenaSlicePlan,
     moe_token_experts: ArenaSlicePlan,
@@ -963,14 +1177,7 @@ struct WorkspaceMoeAndReadoutPlan {
     moe_shared_up: ArenaSlicePlan,
     moe_shared_swiglu: ArenaSlicePlan,
     moe_shared_out: ArenaSlicePlan,
-    readout_hidden: ArenaSlicePlan,
-    logits_f32: ArenaSlicePlan,
-    highest_logits: ArenaSlicePlan,
-    sampling_row_allowed_bitmasks: ArenaSlicePlan,
-    sampling_row_disallowed_token_ids: ArenaSlicePlan,
-    sampling_row_configs: ArenaSlicePlan,
-    sampled_logit_records: ArenaSlicePlan,
-    vocabulary_token_bits: ArenaSlicePlan,
+    readout: WorkspaceReadoutAndVerifyPlan,
 }
 
 struct WorkspacePlan {
@@ -1050,9 +1257,14 @@ pub struct Qwen4DevicePools {
     pub ple_conv_states: CudaDeviceRegion,
     pub ple_slot_bytes: usize,
     pub ple_snapshot_slices: Vec<PageByteSlice>,
+    pub backbone_qsa_tail_states: CudaDeviceRegion,
     pub qsa_tail_states: Vec<CudaDeviceRegion>,
     pub qsa_tail_slot_bytes: usize,
     pub qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>>,
+    pub mtp_qsa_tail_scratch: CudaDeviceRegion,
+    pub slot_hyper_states: CudaDeviceRegion,
+    pub last_hyper_state_slot_bytes: usize,
+    pub last_hyper_state_snapshot_slices: Vec<PageByteSlice>,
     pub vocabulary_token_bits: CudaDeviceRegion,
     pub vocabulary_bitmask_words: usize,
     pub workspace: StepWorkspaceRegions,
@@ -1117,7 +1329,10 @@ impl Qwen4DevicePools {
                                      kv_layers,
                                      gdn_fragment_addresses,
                                      ple_conv_states,
+                                     backbone_qsa_tail_states,
                                      qsa_tail_states,
+                                     mtp_qsa_tail_scratch,
+                                     slot_hyper_states,
                                      vocabulary_token_bits,
                                      workspace,
                                  },
@@ -1146,9 +1361,14 @@ impl Qwen4DevicePools {
                     ple_conv_states,
                     ple_slot_bytes: plan.layout.ple_slot_bytes,
                     ple_snapshot_slices: plan.layout.ple_snapshot_slices,
+                    backbone_qsa_tail_states,
                     qsa_tail_states,
                     qsa_tail_slot_bytes: plan.layout.qsa_tail_slot_bytes,
                     qsa_tail_snapshot_slices: plan.layout.qsa_tail_snapshot_slices,
+                    mtp_qsa_tail_scratch,
+                    slot_hyper_states,
+                    last_hyper_state_slot_bytes: plan.layout.last_hyper_state_slot_bytes,
+                    last_hyper_state_snapshot_slices: plan.layout.last_hyper_state_snapshot_slices,
                     vocabulary_token_bits,
                     vocabulary_bitmask_words,
                     workspace,
@@ -1171,6 +1391,10 @@ impl Qwen4DevicePools {
         .into_iter()
         .fold(Ok(()), Result::and)
         .map_err(Qwen4CudaBackendError::CudaDriver)
+    }
+
+    pub const fn max_verify_tokens_per_slot() -> u32 {
+        MAX_VERIFY_TOKENS_PER_SLOT
     }
 
     pub const fn pinned_host_bytes(&self) -> u64 {
@@ -1342,6 +1566,7 @@ impl Qwen4DevicePools {
                                 has_allowed_bitmask: false,
                                 disallowed_offset: offset,
                                 disallowed_count: count,
+                                speculative_draft_token_id: None,
                             });
                         }),
                     ReadoutTarget::SampledToken {
@@ -1349,6 +1574,7 @@ impl Qwen4DevicePools {
                         allowed_token_mask,
                         disallowed_token_ids,
                         sequence_position,
+                        speculative_draft_token_id,
                     } => u32::try_from(disallowed_words.len())
                         .ok()
                         .zip(u32::try_from(disallowed_token_ids.len()).ok())
@@ -1368,6 +1594,7 @@ impl Qwen4DevicePools {
                                 has_allowed_bitmask: has_mask,
                                 disallowed_offset: offset,
                                 disallowed_count: count,
+                                speculative_draft_token_id: *speculative_draft_token_id,
                             });
                         }),
                 },

@@ -8,6 +8,7 @@ use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_kernel_buffer_argument_checks::token_row_columns::TokenRowColumns;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
+use crate::commit_convolution_history::CommitConvolutionHistory;
 use crate::convolution_states::ConvolutionStates;
 use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
@@ -91,6 +92,76 @@ impl GatedDeltaRuleKernels {
                 LoadedCudaKernelFamily::await_kernel(device, planned.kernel)
                     .map_err(GatedDeltaRuleKernelsError::KernelNotRun)
             })
+    }
+
+    /// Validates and queues deferred GDN convolution history commits across all `layer_count` layers on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GatedDeltaRuleKernelsError`] on invalid buffers, geometry, or launch failure.
+    pub fn enqueue_commit_convolution_history_on_stream(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: &CommitConvolutionHistory,
+    ) -> Result<(), GatedDeltaRuleKernelsError> {
+        let planned = arguments.planned_launch();
+        arguments.validate().and_then(|()| {
+            let &CommitConvolutionHistory {
+                saved_inputs,
+                sequences:
+                    SlottedSequences {
+                        token_starts,
+                        token_counts,
+                        sequence_slots,
+                        sequence_count,
+                    },
+                token_count,
+                sequence_slot_count,
+                channel_count,
+                kernel_size,
+                recurrent_state_fragment_addresses,
+                fragments_per_sequence_slot,
+                layer_conv_fragments,
+                layer_count,
+                mut layer_input_stride_elements,
+            } = arguments;
+            let mut saved_inputs_pointer = saved_inputs.device_pointer;
+            let mut token_starts_pointer = token_starts.device_pointer;
+            let mut accepted_counts_pointer = token_counts.device_pointer;
+            let mut sequence_slots_pointer = sequence_slots.device_pointer;
+            let mut sequence_count_arg = sequence_count.get();
+            let mut token_count_arg = token_count.get();
+            let mut sequence_slot_count_arg = sequence_slot_count.get();
+            let mut channel_count_arg = channel_count.get();
+            let mut kernel_size_arg = kernel_size.get();
+            let mut fragments_pointer = recurrent_state_fragment_addresses.device_pointer;
+            let mut fragments_per_slot_arg = fragments_per_sequence_slot.get();
+            let mut layer_fragments_pointer = layer_conv_fragments.device_pointer;
+            let mut layer_count_arg = layer_count.get();
+
+            self.launch_kernel(
+                device,
+                Some(stream),
+                planned,
+                &mut [
+                    (&raw mut saved_inputs_pointer).cast(),
+                    (&raw mut token_starts_pointer).cast(),
+                    (&raw mut accepted_counts_pointer).cast(),
+                    (&raw mut sequence_slots_pointer).cast(),
+                    (&raw mut sequence_count_arg).cast(),
+                    (&raw mut token_count_arg).cast(),
+                    (&raw mut sequence_slot_count_arg).cast(),
+                    (&raw mut channel_count_arg).cast(),
+                    (&raw mut kernel_size_arg).cast(),
+                    (&raw mut fragments_pointer).cast(),
+                    (&raw mut fragments_per_slot_arg).cast(),
+                    (&raw mut layer_fragments_pointer).cast(),
+                    (&raw mut layer_count_arg).cast(),
+                    (&raw mut layer_input_stride_elements).cast(),
+                ],
+            )
+        })
     }
 
     /// Validates and queues the round's delta-rule inputs on `stream`.
@@ -275,6 +346,7 @@ impl GatedDeltaRuleKernels {
                         },
                     mid_segment_snapshot_saves,
                     outputs,
+                    defer_state_update,
                 },
             token_gates:
                 token_gates @ DeriveDeltaRuleTokenGates {
@@ -323,6 +395,7 @@ impl GatedDeltaRuleKernels {
         let mut token_head_count_argument = token_gates.saturating_token_gate_count();
         let mut value_head_count_argument = value_head_count.get();
         let mut token_gates_pointer = token_gates_region.device_pointer;
+        let mut defer_state_update_argument = u32::from(defer_state_update);
 
         self.launch_kernel(
             device,
@@ -357,6 +430,7 @@ impl GatedDeltaRuleKernels {
                 (&raw mut token_head_count_argument).cast(),
                 (&raw mut value_head_count_argument).cast(),
                 (&raw mut token_gates_pointer).cast(),
+                (&raw mut defer_state_update_argument).cast(),
             ],
         )
     }

@@ -49,6 +49,22 @@ struct QsaPageStrideElements {
     std::uint32_t value;
 };
 
+struct QsaDeferTailUpdate {
+    std::uint32_t value;
+};
+
+struct QsaLayerCount {
+    std::uint32_t value;
+};
+
+struct QsaLayerStrideElements {
+    std::uint64_t value;
+};
+
+struct QsaQkLayerStrideElements {
+    std::uint64_t value;
+};
+
 template <typename Element>
 struct QsaIndexQkRows {
     Element* elements;

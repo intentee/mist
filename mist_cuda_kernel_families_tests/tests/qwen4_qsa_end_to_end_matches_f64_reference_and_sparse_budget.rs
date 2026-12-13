@@ -108,6 +108,7 @@ fn run_indexer_compression(
                 slot_count: NonZeroU32::new(1).ok_or("zero")?,
                 sequence_count: NonZeroU32::new(1).ok_or("zero")?,
                 total_token_count: NonZeroU32::new(18).ok_or("zero")?,
+                defer_tail_update: false,
             }),
             DependentLaunch::AtCompletion,
         )?;

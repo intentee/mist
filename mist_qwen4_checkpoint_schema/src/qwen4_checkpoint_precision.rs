@@ -87,8 +87,8 @@ impl Qwen4CheckpointPrecision {
             }
         }
 
+        Self::push_mtp_tensors(&mut consumed);
         Self::push_ignored_vision_tensors(&mut ignored);
-        Self::push_ignored_mtp_tensors(&mut ignored);
 
         ConsumedAndIgnoredTensorSchemas {
             consumed: TensorSchema { entries: consumed },
@@ -233,38 +233,6 @@ impl Qwen4CheckpointPrecision {
             ],
             &Bf16Dtype,
         );
-    }
-
-    fn push_ignored_mtp_tensors(entries: &mut Vec<TensorSchemaEntry>) {
-        Self::push(
-            entries,
-            "mtp.fc_embedding.weight".to_owned(),
-            vec![Self::hidden_width(), Self::hidden_width()],
-            &Bf16Dtype,
-        );
-        Self::push(
-            entries,
-            "mtp.fc_hidden.weight".to_owned(),
-            vec![Self::hidden_width(), Self::hidden_width()],
-            &Bf16Dtype,
-        );
-        Self::push(
-            entries,
-            "mtp.pre_fc_norm_embedding.weight".to_owned(),
-            vec![Self::hidden_width()],
-            &Bf16Dtype,
-        );
-        Self::push(
-            entries,
-            "mtp.pre_fc_norm_hidden.weight".to_owned(),
-            vec![Self::hyper_connection_width()],
-            &Bf16Dtype,
-        );
-        Self::push_hyper_connection_mix_only_tensors(entries, "mtp.hyper_connection_mixer");
-        Self::push_hyper_connection_tensors(entries, "mtp.layers.0.attn_hyper_connection");
-        Self::push_hyper_connection_tensors(entries, "mtp.layers.0.mlp_hyper_connection");
-        Self::push_sparse_full_attention_tensors(entries, "mtp.layers.0");
-        Self::Bf16Reference.push_moe_tensors(entries, "mtp.layers.0");
     }
 
     fn push_ignored_vision_block_tensors(
@@ -481,6 +449,38 @@ impl Qwen4CheckpointPrecision {
                 Self::push_nvfp4_routed_expert_tensors(entries, &mlp_prefix, routed_intermediate);
             }
         }
+    }
+
+    fn push_mtp_tensors(entries: &mut Vec<TensorSchemaEntry>) {
+        Self::push(
+            entries,
+            "mtp.fc_embedding.weight".to_owned(),
+            vec![Self::hidden_width(), Self::hidden_width()],
+            &Bf16Dtype,
+        );
+        Self::push(
+            entries,
+            "mtp.fc_hidden.weight".to_owned(),
+            vec![Self::hidden_width(), Self::hidden_width()],
+            &Bf16Dtype,
+        );
+        Self::push(
+            entries,
+            "mtp.pre_fc_norm_embedding.weight".to_owned(),
+            vec![Self::hidden_width()],
+            &Bf16Dtype,
+        );
+        Self::push(
+            entries,
+            "mtp.pre_fc_norm_hidden.weight".to_owned(),
+            vec![Self::hyper_connection_width()],
+            &Bf16Dtype,
+        );
+        Self::push_hyper_connection_mix_only_tensors(entries, "mtp.hyper_connection_mixer");
+        Self::push_hyper_connection_tensors(entries, "mtp.layers.0.attn_hyper_connection");
+        Self::push_hyper_connection_tensors(entries, "mtp.layers.0.mlp_hyper_connection");
+        Self::push_sparse_full_attention_tensors(entries, "mtp.layers.0");
+        Self::Bf16Reference.push_moe_tensors(entries, "mtp.layers.0");
     }
 
     fn push_nvfp4_routed_expert_tensors(

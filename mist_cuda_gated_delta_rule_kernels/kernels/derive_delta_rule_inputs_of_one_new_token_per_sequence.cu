@@ -100,7 +100,8 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
             convolution_fragment,
             convolved,
             segment_chunk,
-            channel);
+            channel,
+            false);
     };
     const std::uint32_t query_key_channel_count = query_key_head_count.value * key_dimension.value;
 

@@ -33,6 +33,7 @@ macro_rules! qwen4_sparse_attention_kernel_family {
 }
 
 qwen4_sparse_attention_kernel_family!([
+    CommitQsaTailHistory => "qwen4_qsa_commit_tail_history",
     CompressIndexKeys => "qwen4_qsa_compress_index_keys",
     PrepareIndexQueries => "qwen4_qsa_prepare_index_queries",
     PrepareQkvAndWriteKvPages => "qwen4_qsa_prep_qkv_and_write_kv_pages",
@@ -44,6 +45,7 @@ qwen4_sparse_attention_kernel_family!([
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4SparseAttentionKernel {
+    CommitQsaTailHistory,
     CompressIndexKeys,
     PrepareIndexQueries,
     PrepareQkvAndWriteKvPages,

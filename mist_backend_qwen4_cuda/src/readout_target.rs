@@ -17,5 +17,6 @@ pub enum ReadoutTarget {
         allowed_token_mask: Option<Arc<AllowedTokenIdSet>>,
         disallowed_token_ids: Arc<BTreeSet<u32>>,
         sequence_position: u32,
+        speculative_draft_token_id: Option<u32>,
     },
 }

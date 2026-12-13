@@ -67,14 +67,17 @@ impl Backend for ConstantTokenBackend {
                             sampled_token_logits: Vec::new(),
                         }
                     }
-                    SequenceReadout::LastNewTokenSampled { .. } => SequenceReadoutOutput {
-                        vectors: Vec::new(),
-                        highest_vocabulary_logits: Vec::new(),
-                        sampled_token_logits: vec![SampledTokenLogit::Sampled(TokenLogit {
-                            token_id: 1,
-                            logit: 1.0,
-                        })],
-                    },
+                    SequenceReadout::LastNewTokenSampled { .. }
+                    | SequenceReadout::EveryNewTokenSpeculativeVerify { .. } => {
+                        SequenceReadoutOutput {
+                            vectors: Vec::new(),
+                            highest_vocabulary_logits: Vec::new(),
+                            sampled_token_logits: vec![SampledTokenLogit::Sampled(TokenLogit {
+                                token_id: 1,
+                                logit: 1.0,
+                            })],
+                        }
+                    }
                     SequenceReadout::LastNewTokenLogits | SequenceReadout::EveryNewTokenLogits => {
                         SequenceReadoutOutput {
                             vectors: vec![vec![0.0, 1.0]],

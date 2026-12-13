@@ -6,13 +6,17 @@ use mist_admission_controller::submission_outcome::SubmissionOutcome;
 use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
+use mist_backend::mtp_draft_sequence::MtpDraftSequence;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_backend::sequence_readout_shape::SequenceReadoutShape;
+use mist_backend::speculative_verification_commit::SpeculativeVerificationCommit;
 use mist_kv_memory::kv_memory::KvMemory;
+use mist_speculative_verification::speculative_verifier::SpeculativeVerifier;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 use mist_step_scheduler::step_scheduler::StepScheduler;
 use mist_token_constraint::token_constraint::TokenConstraint;
+use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 
 use crate::admission_demand::AdmissionDemand;
 use crate::admitted_sequence::AdmittedSequence;
@@ -27,10 +31,14 @@ use crate::pending_sequence::PendingSequence;
 use crate::planned_state_snapshot::PlannedStateSnapshot;
 use crate::preempted_sequence::PreemptedSequence;
 use crate::releasable_sequence_memory::ReleasableSequenceMemory;
+use crate::resolved_speculative_outcome::ResolvedSpeculativeOutcome;
+use crate::resolved_step_outputs::ResolvedStepOutputs;
 use crate::sequence_advance::SequenceAdvance;
+use crate::sequence_draft_state::SequenceDraftState;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_output::SequenceStepOutput;
 use crate::sequence_step_plan::SequenceStepPlan;
+use crate::speculative_verify_plan::SpeculativeVerifyPlan;
 use crate::step_participation::StepParticipation;
 
 type EngineError<TBackend> = InferenceEngineError<<TBackend as Backend>::Error>;
@@ -41,6 +49,7 @@ pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint>
     step_scheduler: StepScheduler,
     tokens_per_kv_page: NonZeroUsize,
     state_snapshot_interval_tokens: NonZeroUsize,
+    step_token_budget: usize,
     max_context_tokens: usize,
     admitted_sequences: Vec<AdmittedSequence<TTokenConstraint>>,
     next_arrival_index: u64,
@@ -82,6 +91,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             step_scheduler: *step_scheduler,
             tokens_per_kv_page: *tokens_per_kv_page,
             state_snapshot_interval_tokens: *state_snapshot_interval_tokens,
+            step_token_budget: usize::try_from(backend_profile.step_token_budget.get())
+                .unwrap_or(usize::MAX),
             max_context_tokens: usize::try_from(capacity_plan.served_context_tokens)
                 .unwrap_or(usize::MAX),
             admitted_sequences: Vec::new(),
@@ -174,6 +185,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             pending_backend_step,
             scheduled_commits,
             requested_readout_shapes,
+            is_deferred_verify_step,
         }: PendingEngineStep<TBackend::PendingStep>,
     ) -> Result<EngineStepEvents<TTokenConstraint::Error>, InferenceEngineError<TBackend::Error>>
     {
@@ -212,23 +224,19 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
         match completed {
             Ok(readout_outputs) => {
-                let sequence_step_outputs: Vec<SequenceStepOutput> = scheduled_commits
-                    .into_iter()
-                    .zip(readout_outputs)
-                    .map(
-                        |(
-                            StepParticipation {
-                                sequence_index,
-                                commit,
-                            },
-                            readout_output,
-                        )| SequenceStepOutput {
-                            sequence_index,
-                            commit,
-                            readout_output,
-                        },
-                    )
-                    .collect();
+                let ResolvedStepOutputs {
+                    sequence_step_outputs,
+                    verify_commits,
+                } = Self::resolve_step_outputs(
+                    scheduled_commits,
+                    readout_outputs,
+                    is_deferred_verify_step,
+                );
+                if is_deferred_verify_step {
+                    self.backend
+                        .commit_speculative_verification(&verify_commits)
+                        .map_err(InferenceEngineError::BackendStepFailed)?;
+                }
                 self.advance_sequences(sequence_step_outputs)
             }
             Err(error) => {
@@ -344,11 +352,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .into_iter()
             .enumerate()
             .try_for_each(|(sequence_index, admitted_sequence)| {
-                if let Some(SequenceStepOutput {
-                    commit,
-                    readout_output,
-                    ..
-                }) = scheduled_outputs.next_if(
+                if let Some(step_output) = scheduled_outputs.next_if(
                     |SequenceStepOutput {
                          sequence_index: scheduled_index,
                          ..
@@ -356,8 +360,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 ) {
                     admitted_sequence
                         .advance(
-                            commit,
-                            readout_output,
+                            step_output,
                             kv_memory,
                             tokens_per_kv_page,
                             &mut events,
@@ -512,6 +515,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         scheduled_commits: &mut Vec<StepParticipation>,
     ) -> Result<PendingEngineStep<TBackend::PendingStep>, InferenceEngineError<TBackend::Error>>
     {
+        let draft_plans = self.run_speculative_drafting(&token_counts)?;
         let tokens_per_kv_page = self.tokens_per_kv_page;
         let state_snapshot_interval_tokens = self.state_snapshot_interval_tokens;
         let kv_memory = &mut self.admission_controller.kv_memory;
@@ -520,19 +524,27 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         self.admitted_sequences
             .iter_mut()
             .zip(token_counts)
+            .zip(draft_plans)
             .enumerate()
-            .try_for_each(|(sequence_index, (admitted_sequence, token_count))| {
-                if token_count == 0 {
-                    Ok(())
-                } else {
-                    admitted_sequence
-                        .plan_step(
-                            token_count,
-                            tokens_per_kv_page,
-                            state_snapshot_interval_tokens,
-                            kv_memory,
-                        )
-                        .map(
+            .try_for_each(
+                |(sequence_index, ((admitted_sequence, token_count), draft_plan))| {
+                    if token_count == 0 {
+                        Ok(())
+                    } else {
+                        let planned = match draft_plan {
+                            Some(SpeculativeVerifyPlan {
+                                draft_token_ids,
+                                verify_rows,
+                            }) => admitted_sequence
+                                .plan_speculative_verify_step(draft_token_ids, verify_rows),
+                            None => admitted_sequence.plan_step(
+                                token_count,
+                                tokens_per_kv_page,
+                                state_snapshot_interval_tokens,
+                                kv_memory,
+                            ),
+                        };
+                        planned.map(
                             |SequenceStepPlan {
                                  scheduled_sequence,
                                  commit,
@@ -544,10 +556,14 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                                 });
                             },
                         )
-                }
-            })
+                    }
+                },
+            )
             .and_then(|()| {
-                let requested_readout_shapes: Vec<SequenceReadoutShape> = sequences
+                let backend_step = BackendStep { sequences };
+                let is_deferred_verify_step = backend_step.has_speculative_verify();
+                let requested_readout_shapes: Vec<SequenceReadoutShape> = backend_step
+                    .sequences
                     .iter()
                     .map(
                         |ScheduledSequence {
@@ -559,12 +575,13 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .collect();
 
                 self.backend
-                    .enqueue_step(&BackendStep { sequences })
+                    .enqueue_step(&backend_step)
                     .map_err(InferenceEngineError::BackendStepFailed)
                     .map(|pending_backend_step| PendingEngineStep {
                         pending_backend_step,
                         scheduled_commits: mem::take(scheduled_commits),
                         requested_readout_shapes,
+                        is_deferred_verify_step,
                     })
             })
     }
@@ -586,6 +603,206 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 kv_memory.return_uncommitted_snapshot_storage(snapshot_pages);
             }
         }
+    }
+
+    fn resolve_step_outputs(
+        scheduled_commits: Vec<StepParticipation>,
+        readout_outputs: Vec<SequenceReadoutOutput>,
+        is_deferred_verify_step: bool,
+    ) -> ResolvedStepOutputs {
+        let mut verify_commits = Vec::new();
+        let sequence_step_outputs = scheduled_commits
+            .into_iter()
+            .zip(readout_outputs)
+            .map(
+                |(
+                    StepParticipation {
+                        sequence_index,
+                        commit,
+                    },
+                    readout_output,
+                )| {
+                    let speculative_outcome = if commit.draft_token_ids.is_empty() {
+                        if is_deferred_verify_step {
+                            verify_commits.push(SpeculativeVerificationCommit {
+                                sequence_slot: commit.sequence_slot,
+                                confirmed_token_count: 1,
+                            });
+                        }
+                        None
+                    } else {
+                        let resolved = match SpeculativeVerifier::resolve_sampled_verification_rows(
+                            commit.draft_token_ids.len(),
+                            &readout_output.sampled_token_logits,
+                        ) {
+                            Ok(outcome) => {
+                                let confirmed =
+                                    u32::try_from(outcome.accepted_draft_count.saturating_add(1))
+                                        .unwrap_or(1);
+                                verify_commits.push(SpeculativeVerificationCommit {
+                                    sequence_slot: commit.sequence_slot,
+                                    confirmed_token_count: confirmed,
+                                });
+                                ResolvedSpeculativeOutcome::Verified(outcome)
+                            }
+                            Err(error) => {
+                                verify_commits.push(SpeculativeVerificationCommit {
+                                    sequence_slot: commit.sequence_slot,
+                                    confirmed_token_count: 1,
+                                });
+                                ResolvedSpeculativeOutcome::Failed(error)
+                            }
+                        };
+                        Some(resolved)
+                    };
+                    SequenceStepOutput {
+                        sequence_index,
+                        commit,
+                        readout_output,
+                        speculative_outcome,
+                    }
+                },
+            )
+            .collect();
+        ResolvedStepOutputs {
+            sequence_step_outputs,
+            verify_commits,
+        }
+    }
+
+    fn run_speculative_chain_passes(
+        &mut self,
+        max_draft: u32,
+        draft_states: &mut [SequenceDraftState<TTokenConstraint>],
+    ) -> Result<(), InferenceEngineError<TBackend::Error>> {
+        for depth in 2..=max_draft {
+            let mut spec_requests = Vec::new();
+            let mut participated = vec![false; draft_states.len()];
+            for (state, active) in draft_states.iter_mut().zip(&mut participated) {
+                if let Some(&last_draft) = state.draft_token_ids.last()
+                    && let Some(readout) = state.prepare_next_draft_readout()
+                {
+                    let pos_offset = depth.saturating_sub(2);
+                    spec_requests.push(MtpDraftSequence {
+                        sequence_slot: state.sequence_slot,
+                        pages_source: state.pages_source.clone(),
+                        first_mtp_position: state.base_cached_tokens.saturating_add(pos_offset),
+                        token_ids: vec![last_draft],
+                        is_true_pair_pass: false,
+                        reset_speculative_tail_from_committed: depth == 2,
+                        draft_readout: Some(readout),
+                    });
+                    *active = true;
+                }
+            }
+            if spec_requests.is_empty() {
+                break;
+            }
+            let mut spec_outputs = self
+                .backend
+                .run_mtp_draft_step(&spec_requests)
+                .map_err(InferenceEngineError::BackendStepFailed)?
+                .into_iter();
+            for (state, active) in draft_states.iter_mut().zip(participated) {
+                if active {
+                    state.record_draft_output(spec_outputs.next().flatten());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn run_speculative_drafting(
+        &mut self,
+        token_counts: &[usize],
+    ) -> Result<Vec<Option<SpeculativeVerifyPlan>>, InferenceEngineError<TBackend::Error>> {
+        let mut draft_plans: Vec<Option<SpeculativeVerifyPlan>> =
+            (0..self.admitted_sequences.len()).map(|_| None).collect();
+        let max_draft = self.backend.max_speculative_draft_tokens();
+        if max_draft == 0 {
+            return Ok(draft_plans);
+        }
+
+        let sampling_modes: Vec<Option<RowSamplingMode>> = self
+            .admitted_sequences
+            .iter()
+            .map(AdmittedSequence::gpu_speculative_sampling_mode)
+            .collect();
+        let is_pure_decode = token_counts
+            .iter()
+            .zip(&sampling_modes)
+            .filter(|&(&count, _)| count > 0)
+            .all(|(&count, mode)| count == 1 && mode.is_some());
+
+        let total_base_tokens: usize = token_counts.iter().copied().sum();
+        let mut remaining_draft_budget = self.step_token_budget.saturating_sub(total_base_tokens);
+        let mut d1_requests = Vec::new();
+        let mut d1_state_indices: Vec<Option<usize>> = Vec::new();
+        let mut draft_states: Vec<SequenceDraftState<TTokenConstraint>> = Vec::new();
+
+        for (seq_idx, ((seq, &count), &sampling_mode)) in self
+            .admitted_sequences
+            .iter_mut()
+            .zip(token_counts)
+            .zip(&sampling_modes)
+            .enumerate()
+        {
+            if count == 0 || !seq.has_pending_mtp_confirmed_tokens() {
+                continue;
+            }
+            let budget = if is_pure_decode && remaining_draft_budget > 0 {
+                let sequence_budget = seq
+                    .speculative_draft_budget(max_draft, self.tokens_per_kv_page)
+                    .min(remaining_draft_budget);
+                remaining_draft_budget = remaining_draft_budget.saturating_sub(sequence_budget);
+                sequence_budget
+            } else {
+                0
+            };
+
+            let (state_slot, draft_readout) = if budget > 0
+                && let Some(mode) = sampling_mode
+            {
+                let mut state = seq.build_speculative_draft_state(seq_idx, budget, mode);
+                let readout = state.prepare_next_draft_readout();
+                let idx = draft_states.len();
+                draft_states.push(state);
+                (Some(idx), readout)
+            } else {
+                (None, None)
+            };
+
+            d1_requests.push(seq.build_mtp_true_pair_request(draft_readout));
+            d1_state_indices.push(state_slot);
+        }
+
+        if d1_requests.is_empty() {
+            return Ok(draft_plans);
+        }
+
+        let d1_outputs = self
+            .backend
+            .run_mtp_draft_step(&d1_requests)
+            .map_err(InferenceEngineError::BackendStepFailed)?;
+        for (state_idx_opt, output) in d1_state_indices.into_iter().zip(d1_outputs) {
+            if let Some(state_idx) = state_idx_opt
+                && let Some(state) = draft_states.get_mut(state_idx)
+            {
+                state.record_draft_output(output);
+            }
+        }
+
+        self.run_speculative_chain_passes(max_draft, &mut draft_states)?;
+
+        for state in draft_states {
+            let seq_idx = state.sequence_index;
+            if let Some(plan) = state.into_verify_plan()
+                && let Some(slot) = draft_plans.get_mut(seq_idx)
+            {
+                *slot = Some(plan);
+            }
+        }
+        Ok(draft_plans)
     }
 
     fn schedule_and_ensure_kv_pages(
@@ -715,8 +932,10 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::collections::VecDeque;
     use std::convert::Infallible;
     use std::io;
+    use std::num::NonZeroU32;
     use std::num::NonZeroU64;
     use std::num::NonZeroUsize;
     use std::sync::Arc;
@@ -726,12 +945,18 @@ mod tests {
     use mist_backend::backend_profile::BackendProfile;
     use mist_backend::backend_step::BackendStep;
     use mist_backend::backend_step_output::BackendStepOutput;
+    use mist_backend::mtp_draft_sequence::MtpDraftSequence;
+    use mist_backend::scheduled_sequence::ScheduledSequence;
+    use mist_backend::sequence_readout::SequenceReadout;
+    use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+    use mist_backend::speculative_verification_commit::SpeculativeVerificationCommit;
     use mist_backend_reference::reference_backend::ReferenceBackend;
     use mist_backend_reference::synthetic_reference_transformer::SyntheticReferenceTransformer;
     use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
     use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
     use mist_serving_capacity_plan_tests::tiny_backend_profile::tiny_backend_profile;
     use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
+    use mist_speculative_verification::speculative_verification_error::SpeculativeVerificationError;
     use mist_token_byte_table::token_byte_table::TokenByteTable;
     use mist_token_byte_table::token_bytes::TokenBytes;
     use mist_token_constraint::grammar_capture::GrammarCapture;
@@ -741,8 +966,15 @@ mod tests {
     use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
     use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
     use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
+    use mist_token_sampler::finite_logits::FiniteLogits;
     use mist_token_sampler::finite_logits_error::FiniteLogitsError;
+    use mist_token_sampler::highest_logit::HighestLogit;
+    use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
+    use mist_token_sampler::sampler_logit_readout::SamplerLogitReadout;
     use mist_token_sampler::token_log_probability::TokenLogProbability;
+    use mist_token_sampler::token_logit::TokenLogit;
+    use mist_token_sampler::token_sampler::TokenSampler;
+    use mist_token_sampler::top_k_top_p_spec::TopKTopPSpec;
     use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
     use mist_tokenizer_fixtures::tiny_token_byte_table::tiny_token_byte_table;
 
@@ -877,6 +1109,110 @@ mod tests {
             .collect()
     }
 
+    fn speculative_backend_profile() -> BackendProfile {
+        let mut profile = tiny_backend_profile();
+        profile.tokens_per_kv_page = NonZeroU64::new(8).unwrap();
+        profile.max_kv_pages_per_sequence = 8;
+        profile.step_token_budget = NonZeroU64::new(64).unwrap();
+        profile.batch_row_capacity = 4;
+        profile
+    }
+
+    fn speculative_engine_plan() -> InferenceEnginePlan {
+        let profile = speculative_backend_profile();
+        let capacity_plan = CapacityPlan {
+            device_memory_budget_bytes: 32,
+            kv_page_count: 32,
+            step_token_budget: 64,
+            batch_row_capacity: 4,
+            max_kv_pages_per_sequence: 8,
+            served_context_tokens: 64,
+            ..tiny_capacity_plan()
+        };
+        planned(&capacity_plan, &profile)
+    }
+
+    fn sampled_tok(token_id: u32) -> SampledTokenLogit {
+        SampledTokenLogit::Sampled(TokenLogit {
+            token_id,
+            logit: 1.0,
+        })
+    }
+
+    fn accepted_tok(token_id: u32) -> SampledTokenLogit {
+        SampledTokenLogit::AcceptedDraft(TokenLogit {
+            token_id,
+            logit: 1.0,
+        })
+    }
+
+    fn empty_output() -> SequenceReadoutOutput {
+        SequenceReadoutOutput {
+            vectors: Vec::new(),
+            highest_vocabulary_logits: Vec::new(),
+            sampled_token_logits: Vec::new(),
+        }
+    }
+
+    fn sampled_output(rows: Vec<SampledTokenLogit>) -> SequenceReadoutOutput {
+        SequenceReadoutOutput {
+            vectors: Vec::new(),
+            highest_vocabulary_logits: Vec::new(),
+            sampled_token_logits: rows,
+        }
+    }
+
+    fn highest_output(token_id: u32) -> SequenceReadoutOutput {
+        SequenceReadoutOutput {
+            vectors: Vec::new(),
+            highest_vocabulary_logits: vec![HighestLogit::Finite(TokenLogit {
+                token_id,
+                logit: 1.0,
+            })],
+            sampled_token_logits: Vec::new(),
+        }
+    }
+
+    fn scripted_constrained_request(
+        fail_mask_after: Option<usize>,
+        fail_consume_after: Option<usize>,
+        max_generated: usize,
+    ) -> GenerationRequest<ScriptedConstraint> {
+        GenerationRequest {
+            prompt_token_ids: vec![1, 2],
+            max_generated_token_count: NonZeroUsize::new(max_generated).unwrap(),
+            stop_token_ids: BTreeSet::new(),
+            disallowed_token_ids: Arc::default(),
+            single_use_token_ids: BTreeSet::new(),
+            sampler: Box::new(GreedySampler),
+            output_constraint: OutputConstraint::Constrained {
+                token_constraint: ScriptedConstraint {
+                    fail_mask_after,
+                    fail_consume_after,
+                    mask_calls: 0,
+                    consume_calls: 0,
+                },
+            },
+            log_probability_request: LogProbabilityRequest::Omitted,
+        }
+    }
+
+    fn scripted_unconstrained_request(
+        max_generated: usize,
+        log_probability_request: LogProbabilityRequest,
+    ) -> GenerationRequest<ScriptedConstraint> {
+        GenerationRequest {
+            prompt_token_ids: vec![1, 2],
+            max_generated_token_count: NonZeroUsize::new(max_generated).unwrap(),
+            stop_token_ids: BTreeSet::new(),
+            disallowed_token_ids: Arc::default(),
+            single_use_token_ids: BTreeSet::new(),
+            sampler: Box::new(GreedySampler),
+            output_constraint: OutputConstraint::Unconstrained,
+            log_probability_request,
+        }
+    }
+
     #[derive(Debug)]
     struct CompleteStepFailingBackend {
         profile: BackendProfile,
@@ -931,6 +1267,176 @@ mod tests {
 
         fn independent_copy(&self) -> Self {
             Self
+        }
+    }
+
+    #[derive(Debug)]
+    struct ScriptedSpeculativeBackend {
+        profile: BackendProfile,
+        vocabulary_token_ids: Arc<AllowedTokenIdSet>,
+        max_draft: u32,
+        draft_responses: VecDeque<Result<Vec<Option<SampledTokenLogit>>, &'static str>>,
+        step_responses: VecDeque<Vec<SequenceReadoutOutput>>,
+        fail_commit: bool,
+        recorded_commits: Vec<Vec<SpeculativeVerificationCommit>>,
+    }
+
+    impl ScriptedSpeculativeBackend {
+        fn new(
+            max_draft: u32,
+            draft_responses: Vec<Vec<Option<SampledTokenLogit>>>,
+            step_responses: Vec<Vec<SequenceReadoutOutput>>,
+        ) -> Self {
+            Self {
+                profile: speculative_backend_profile(),
+                vocabulary_token_ids: Arc::new(tiny_vocabulary_token_ids()),
+                max_draft,
+                draft_responses: draft_responses.into_iter().map(Ok).collect(),
+                step_responses: step_responses.into(),
+                fail_commit: false,
+                recorded_commits: Vec::new(),
+            }
+        }
+    }
+
+    impl Backend for ScriptedSpeculativeBackend {
+        type Error = io::Error;
+        type PendingStep = Vec<SequenceReadoutOutput>;
+
+        fn commit_speculative_verification(
+            &mut self,
+            commits: &[SpeculativeVerificationCommit],
+        ) -> Result<(), Self::Error> {
+            if self.fail_commit {
+                return Err(io::Error::other("simulated verify commit failure"));
+            }
+            self.recorded_commits.push(commits.to_vec());
+            Ok(())
+        }
+
+        fn complete_step(
+            &mut self,
+            pending_step: Self::PendingStep,
+        ) -> Result<BackendStepOutput, Self::Error> {
+            Ok(BackendStepOutput {
+                sequences: pending_step,
+            })
+        }
+
+        fn embedding_row_count(&self) -> u32 {
+            16
+        }
+
+        fn enqueue_step(
+            &mut self,
+            BackendStep { sequences }: &BackendStep,
+        ) -> Result<Self::PendingStep, Self::Error> {
+            if let Some(scripted) = self.step_responses.pop_front() {
+                return Ok(scripted);
+            }
+            Ok(sequences
+                .iter()
+                .map(|ScheduledSequence { readout, .. }| match readout {
+                    SequenceReadout::Nothing => SequenceReadoutOutput {
+                        vectors: Vec::new(),
+                        highest_vocabulary_logits: Vec::new(),
+                        sampled_token_logits: Vec::new(),
+                    },
+                    SequenceReadout::LastNewTokenHighestVocabularyLogit
+                    | SequenceReadout::LastNewTokenFilteredArgmaxAndLogit { .. } => {
+                        highest_output(2)
+                    }
+                    SequenceReadout::LastNewTokenSampled { .. } => {
+                        sampled_output(vec![sampled_tok(2)])
+                    }
+                    SequenceReadout::EveryNewTokenSpeculativeVerify { rows } => {
+                        sampled_output(vec![sampled_tok(2); rows.len()])
+                    }
+                    SequenceReadout::LastNewTokenLogits | SequenceReadout::EveryNewTokenLogits => {
+                        SequenceReadoutOutput {
+                            vectors: vec![vec![1.0; 16]],
+                            highest_vocabulary_logits: Vec::new(),
+                            sampled_token_logits: Vec::new(),
+                        }
+                    }
+                })
+                .collect())
+        }
+
+        fn max_speculative_draft_tokens(&self) -> u32 {
+            self.max_draft
+        }
+
+        fn profile(&self) -> BackendProfile {
+            self.profile
+        }
+
+        fn run_mtp_draft_step(
+            &mut self,
+            sequences: &[MtpDraftSequence],
+        ) -> Result<Vec<Option<SampledTokenLogit>>, Self::Error> {
+            match self.draft_responses.pop_front() {
+                Some(Ok(outputs)) => Ok(outputs),
+                Some(Err(message)) => Err(io::Error::other(message)),
+                None => Ok(vec![None; sequences.len()]),
+            }
+        }
+
+        fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {
+            &self.vocabulary_token_ids
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    struct ScriptedConstraint {
+        fail_mask_after: Option<usize>,
+        fail_consume_after: Option<usize>,
+        mask_calls: usize,
+        consume_calls: usize,
+    }
+
+    impl TokenConstraint for ScriptedConstraint {
+        type Error = io::Error;
+
+        fn captures_after(&self, _reported_capture_count: usize) -> Vec<GrammarCapture> {
+            Vec::new()
+        }
+
+        fn compute_allowed_token_ids(&mut self) -> Result<AllowedTokenIdSet, Self::Error> {
+            let call = self.mask_calls;
+            self.mask_calls = self.mask_calls.saturating_add(1);
+            if self.fail_mask_after.is_some_and(|limit| call >= limit) {
+                Err(io::Error::other("scripted mask failure"))
+            } else {
+                Ok(tiny_vocabulary_token_ids())
+            }
+        }
+
+        fn consume_token_id(&mut self, _token_id: u32) -> Result<(), Self::Error> {
+            let call = self.consume_calls;
+            self.consume_calls = self.consume_calls.saturating_add(1);
+            if self.fail_consume_after.is_some_and(|limit| call >= limit) {
+                Err(io::Error::other("scripted consume failure"))
+            } else {
+                Ok(())
+            }
+        }
+
+        fn independent_copy(&self) -> Self {
+            self.clone()
+        }
+    }
+
+    #[derive(Debug)]
+    struct StubTopKTopPSampler(TopKTopPSpec);
+
+    impl TokenSampler for StubTopKTopPSampler {
+        fn logit_readout(&self) -> SamplerLogitReadout {
+            SamplerLogitReadout::TopKTopPSampled(self.0)
+        }
+
+        fn sample(&self, logits: &FiniteLogits, _sequence_position: u32) -> TokenLogit {
+            logits.first()
         }
     }
 
@@ -1882,5 +2388,447 @@ mod tests {
             engine.occupancy().kv_memory.unreserved_kv_pages,
             unreserved_before_step
         );
+    }
+
+    #[test]
+    fn speculative_decoding_commits_partial_full_zero_accept_and_mixed_non_speculative_sequences() {
+        let spec = TopKTopPSpec::new(0.7, NonZeroU32::new(4).unwrap(), 0.9, 11).unwrap();
+        let backend = ScriptedSpeculativeBackend::new(
+            2,
+            vec![
+                vec![Some(sampled_tok(3))],
+                vec![Some(sampled_tok(4))],
+                vec![Some(sampled_tok(6))],
+                vec![Some(sampled_tok(7))],
+                vec![None],
+                vec![Some(sampled_tok(8)), None],
+                vec![None],
+            ],
+            vec![
+                vec![sampled_output(vec![sampled_tok(2)])],
+                vec![sampled_output(vec![
+                    accepted_tok(3),
+                    sampled_tok(5),
+                    sampled_tok(9),
+                ])],
+                vec![sampled_output(vec![
+                    accepted_tok(6),
+                    accepted_tok(7),
+                    sampled_tok(1),
+                ])],
+                vec![sampled_output(vec![sampled_tok(2)]), highest_output(3)],
+                vec![
+                    sampled_output(vec![sampled_tok(4), sampled_tok(9)]),
+                    highest_output(5),
+                ],
+            ],
+        );
+        let plan = speculative_engine_plan();
+        let mut engine =
+            InferenceEngine::<_, LlguidanceTokenConstraint>::new(backend, &plan).unwrap();
+
+        let seq0 = engine
+            .submit_generation(GenerationRequest {
+                prompt_token_ids: vec![1, 2],
+                max_generated_token_count: NonZeroUsize::new(9).unwrap(),
+                stop_token_ids: BTreeSet::new(),
+                disallowed_token_ids: Arc::default(),
+                single_use_token_ids: BTreeSet::new(),
+                sampler: Box::new(StubTopKTopPSampler(spec)),
+                output_constraint: OutputConstraint::Unconstrained,
+                log_probability_request: LogProbabilityRequest::Omitted,
+            })
+            .unwrap()
+            .unwrap();
+
+        let step1 = engine.step().unwrap().generation_events;
+        assert_eq!(generated_token_ids(&step1, seq0), vec![2]);
+        let step2 = engine.step().unwrap().generation_events;
+        assert_eq!(generated_token_ids(&step2, seq0), vec![3, 5]);
+        let step3 = engine.step().unwrap().generation_events;
+        assert_eq!(generated_token_ids(&step3, seq0), vec![6, 7, 1]);
+
+        let seq1 = engine
+            .submit_generation(greedy_request(vec![1; 14], 2, BTreeSet::new()))
+            .unwrap()
+            .unwrap();
+        let step4 = engine.step().unwrap().generation_events;
+        assert_eq!(generated_token_ids(&step4, seq0), vec![2]);
+        assert_eq!(generated_token_ids(&step4, seq1), vec![3]);
+
+        let step5 = engine.step().unwrap().generation_events;
+        assert_eq!(generated_token_ids(&step5, seq0), vec![4]);
+        assert_eq!(generated_token_ids(&step5, seq1), vec![5]);
+        assert!(step5.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Finished {
+                    ending: GenerationEnding::MaxGeneratedTokenCountReached,
+                },
+            } if *generation_id == seq1
+        )));
+
+        let commits = &engine.into_backend().recorded_commits;
+        assert_eq!(commits.len(), 3);
+        assert_eq!(
+            commits.first().and_then(|row| row.first()).map(
+                |&SpeculativeVerificationCommit {
+                     confirmed_token_count,
+                     ..
+                 }| confirmed_token_count
+            ),
+            Some(2)
+        );
+        assert_eq!(
+            commits.get(1).and_then(|row| row.first()).map(
+                |&SpeculativeVerificationCommit {
+                     confirmed_token_count,
+                     ..
+                 }| confirmed_token_count
+            ),
+            Some(3)
+        );
+        assert_eq!(commits.get(2).map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn speculative_decoding_enforces_stop_single_use_and_constraint_boundaries() {
+        let backend = ScriptedSpeculativeBackend::new(
+            2,
+            vec![
+                vec![Some(sampled_tok(4))],
+                vec![Some(sampled_tok(9))],
+                vec![Some(sampled_tok(2))],
+                vec![Some(sampled_tok(3))],
+                vec![None],
+                vec![None],
+                vec![Some(sampled_tok(2))],
+            ],
+            vec![
+                vec![highest_output(2)],
+                vec![sampled_output(vec![
+                    accepted_tok(4),
+                    accepted_tok(9),
+                    sampled_tok(5),
+                ])],
+                vec![sampled_output(vec![sampled_tok(1)])],
+                vec![sampled_output(vec![accepted_tok(2), sampled_tok(3)])],
+                vec![sampled_output(vec![sampled_tok(4)])],
+                vec![sampled_output(vec![sampled_tok(1)])],
+                vec![empty_output()],
+                vec![sampled_output(vec![sampled_tok(1)])],
+                vec![sampled_output(vec![accepted_tok(2), sampled_tok(3)])],
+            ],
+        );
+        let plan = speculative_engine_plan();
+        let mut engine = InferenceEngine::<_, ScriptedConstraint>::new(backend, &plan).unwrap();
+
+        let seq0 = engine
+            .submit_generation(GenerationRequest {
+                prompt_token_ids: vec![1, 2],
+                max_generated_token_count: NonZeroUsize::new(6).unwrap(),
+                stop_token_ids: BTreeSet::from([9]),
+                disallowed_token_ids: Arc::default(),
+                single_use_token_ids: BTreeSet::from([4]),
+                sampler: Box::new(GreedySampler),
+                output_constraint: OutputConstraint::Unconstrained,
+                log_probability_request: LogProbabilityRequest::Omitted,
+            })
+            .unwrap()
+            .unwrap();
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        let stop_events = engine.step().unwrap().generation_events;
+        assert!(stop_events.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Finished {
+                    ending: GenerationEnding::StopTokenGenerated { .. },
+                },
+            } if *generation_id == seq0
+        )));
+
+        let seq1 = engine
+            .submit_generation(scripted_constrained_request(Some(3), None, 4))
+            .unwrap()
+            .unwrap();
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        assert_eq!(engine.step().unwrap().generation_events.len(), 2);
+        let seq1_events = engine.step().unwrap().generation_events;
+        assert!(seq1_events.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Finished {
+                    ending: GenerationEnding::MaxGeneratedTokenCountReached,
+                },
+            } if *generation_id == seq1
+        )));
+
+        let seq2 = engine
+            .submit_generation(scripted_constrained_request(Some(1), None, 4))
+            .unwrap()
+            .unwrap();
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        let seq2_events = engine.step().unwrap().generation_events;
+        assert!(seq2_events.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Failed {
+                    failure: GenerationFailure::TokenConstraint(_),
+                },
+            } if *generation_id == seq2
+        )));
+
+        let seq3 = engine
+            .submit_generation(scripted_constrained_request(None, Some(1), 4))
+            .unwrap()
+            .unwrap();
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        let seq3_events = engine.step().unwrap().generation_events;
+        assert!(seq3_events.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended {
+                generation_id,
+                outcome: GenerationOutcome::Failed {
+                    failure: GenerationFailure::TokenConstraint(_),
+                },
+            } if *generation_id == seq3
+        )));
+    }
+
+    #[test]
+    fn speculative_decoding_handles_verify_errors_and_empty_drafts() {
+        let backend = ScriptedSpeculativeBackend::new(
+            2,
+            vec![vec![None], vec![Some(sampled_tok(3))], vec![None]],
+            vec![
+                vec![highest_output(2)],
+                vec![highest_output(3)],
+                vec![highest_output(2)],
+                vec![sampled_output(vec![
+                    SampledTokenLogit::NonFinite {
+                        lowest_non_finite_token_id: 7,
+                    },
+                    sampled_tok(4),
+                ])],
+            ],
+        );
+        let plan = speculative_engine_plan();
+        let mut engine = InferenceEngine::<_, ScriptedConstraint>::new(backend, &plan).unwrap();
+
+        let seq0 = engine
+            .submit_generation(scripted_unconstrained_request(
+                2,
+                LogProbabilityRequest::Omitted,
+            ))
+            .unwrap()
+            .unwrap();
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        assert!(
+            engine
+                .step()
+                .unwrap()
+                .generation_events
+                .iter()
+                .any(|event| {
+                    matches!(
+                        event,
+                        GenerationEvent::Ended {
+                            generation_id,
+                            outcome: GenerationOutcome::Finished { .. },
+                        } if *generation_id == seq0
+                    )
+                })
+        );
+
+        let seq1 = engine
+            .submit_generation(scripted_unconstrained_request(
+                4,
+                LogProbabilityRequest::Omitted,
+            ))
+            .unwrap()
+            .unwrap();
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        assert!(
+            engine
+                .step()
+                .unwrap()
+                .generation_events
+                .iter()
+                .any(|event| {
+                    matches!(
+                        event,
+                        GenerationEvent::Ended {
+                            generation_id,
+                            outcome: GenerationOutcome::Failed {
+                                failure: GenerationFailure::SpeculativeVerification(
+                                    SpeculativeVerificationError::NonFiniteLogit { token_id: 7, .. }
+                                ),
+                            },
+                        } if *generation_id == seq1
+                    )
+                })
+        );
+    }
+
+    #[test]
+    fn speculative_decoding_falls_back_when_bonus_mask_pops_only_draft_or_logprobs_requested() {
+        let logprob_row = || SequenceReadoutOutput {
+            vectors: vec![vec![1.0; 16]],
+            highest_vocabulary_logits: Vec::new(),
+            sampled_token_logits: Vec::new(),
+        };
+        let backend = ScriptedSpeculativeBackend::new(
+            2,
+            vec![vec![Some(sampled_tok(3))], vec![None], vec![None]],
+            vec![
+                vec![sampled_output(vec![sampled_tok(2)])],
+                vec![sampled_output(vec![sampled_tok(3)])],
+                vec![empty_output()],
+                vec![logprob_row()],
+                vec![logprob_row()],
+            ],
+        );
+        let plan = speculative_engine_plan();
+        let mut engine = InferenceEngine::<_, ScriptedConstraint>::new(backend, &plan).unwrap();
+
+        let seq0 = engine
+            .submit_generation(scripted_constrained_request(Some(2), None, 3))
+            .unwrap()
+            .unwrap();
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        assert!(
+            engine
+                .step()
+                .unwrap()
+                .generation_events
+                .iter()
+                .any(|event| {
+                    matches!(
+                        event,
+                        GenerationEvent::Ended {
+                            generation_id,
+                            outcome: GenerationOutcome::Failed {
+                                failure: GenerationFailure::TokenConstraint(_),
+                            },
+                        } if *generation_id == seq0
+                    )
+                })
+        );
+
+        let seq1 = engine
+            .submit_generation(scripted_unconstrained_request(
+                2,
+                LogProbabilityRequest::Included { top_count: 1 },
+            ))
+            .unwrap()
+            .unwrap();
+        assert!(!engine.step().unwrap().generation_events.is_empty());
+        assert!(
+            engine
+                .step()
+                .unwrap()
+                .generation_events
+                .iter()
+                .any(|event| {
+                    matches!(
+                        event,
+                        GenerationEvent::Ended {
+                            generation_id,
+                            outcome: GenerationOutcome::Finished { .. },
+                        } if *generation_id == seq1
+                    )
+                })
+        );
+    }
+
+    #[test]
+    fn speculative_decoding_completes_constrained_and_mixed_budget_batch_mid_verify() {
+        let backend = ScriptedSpeculativeBackend::new(
+            2,
+            vec![
+                vec![Some(sampled_tok(3)), Some(sampled_tok(5))],
+                vec![Some(sampled_tok(4))],
+            ],
+            vec![
+                vec![sampled_output(vec![sampled_tok(1)]), highest_output(2)],
+                vec![
+                    sampled_output(vec![accepted_tok(3), accepted_tok(4), sampled_tok(6)]),
+                    sampled_output(vec![accepted_tok(5), sampled_tok(7)]),
+                ],
+            ],
+        );
+        let plan = speculative_engine_plan();
+        let mut engine = InferenceEngine::<_, ScriptedConstraint>::new(backend, &plan).unwrap();
+        let seq = engine
+            .submit_generation(scripted_constrained_request(None, None, 4))
+            .unwrap()
+            .unwrap();
+        let companion = engine
+            .submit_generation(scripted_unconstrained_request(
+                3,
+                LogProbabilityRequest::Omitted,
+            ))
+            .unwrap()
+            .unwrap();
+        assert_eq!(engine.step().unwrap().generation_events.len(), 2);
+        let ended = engine.step().unwrap().generation_events;
+        for id in [seq, companion] {
+            assert!(ended.iter().any(|event| matches!(
+                event,
+                GenerationEvent::Ended {
+                    generation_id,
+                    outcome: GenerationOutcome::Finished {
+                        ending: GenerationEnding::MaxGeneratedTokenCountReached,
+                    },
+                } if *generation_id == id
+            )));
+        }
+    }
+
+    #[test]
+    fn speculative_decoding_propagates_draft_and_commit_backend_errors() {
+        let plan = speculative_engine_plan();
+        let mut err_backend = ScriptedSpeculativeBackend::new(
+            2,
+            vec![],
+            vec![
+                vec![highest_output(2)],
+                vec![highest_output(2)],
+                vec![highest_output(2)],
+                vec![sampled_output(vec![accepted_tok(3), sampled_tok(4)])],
+            ],
+        );
+        err_backend.draft_responses = VecDeque::from([
+            Err("d1 failure"),
+            Ok(vec![Some(sampled_tok(3))]),
+            Err("d2 failure"),
+            Ok(vec![Some(sampled_tok(3))]),
+            Ok(vec![None]),
+        ]);
+        err_backend.fail_commit = true;
+        let mut err_engine =
+            InferenceEngine::<_, ScriptedConstraint>::new(err_backend, &plan).unwrap();
+        for should_cancel in [true, true, false] {
+            let gen_id = err_engine
+                .submit_generation(scripted_unconstrained_request(
+                    4,
+                    LogProbabilityRequest::Omitted,
+                ))
+                .unwrap()
+                .unwrap();
+            assert!(!err_engine.step().unwrap().generation_events.is_empty());
+            assert!(matches!(
+                err_engine.step(),
+                Err(InferenceEngineError::BackendStepFailed(_))
+            ));
+            if should_cancel {
+                err_engine.cancel_generation(gen_id).unwrap();
+            }
+        }
     }
 }

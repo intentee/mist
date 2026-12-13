@@ -3,6 +3,11 @@ use std::fmt;
 /// Named device-buffer argument checked before launching a Qwen4 PLE kernel.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4PleBufferArgument {
+    CommitConvAcceptedTokenCounts,
+    CommitConvInput,
+    CommitConvSequenceSlots,
+    CommitConvSequenceTokenStarts,
+    CommitConvStates,
     DequantizeFp8Bytes,
     DequantizeOutputRows,
     DilatedConvGatedValue,
@@ -22,6 +27,15 @@ pub enum Qwen4PleBufferArgument {
 impl fmt::Display for Qwen4PleBufferArgument {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::CommitConvAcceptedTokenCounts => {
+                "qwen4_ple_commit_conv_history.accepted_token_counts"
+            }
+            Self::CommitConvInput => "qwen4_ple_commit_conv_history.conv_input",
+            Self::CommitConvSequenceSlots => "qwen4_ple_commit_conv_history.sequence_slots",
+            Self::CommitConvSequenceTokenStarts => {
+                "qwen4_ple_commit_conv_history.sequence_token_starts"
+            }
+            Self::CommitConvStates => "qwen4_ple_commit_conv_history.conv_states",
             Self::DequantizeFp8Bytes => "qwen4_dequantize_fp8_ngram_rows.fp8_bytes",
             Self::DequantizeOutputRows => "qwen4_dequantize_fp8_ngram_rows.output_rows",
             Self::DilatedConvGatedValue => "qwen4_ple_dilated_conv1d_silu_add.gated_value",

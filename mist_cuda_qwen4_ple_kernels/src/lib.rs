@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+pub mod commit_ple_conv_history;
+#[cfg(feature = "cuda")]
 pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod dequantize_fp8_ngram_rows;

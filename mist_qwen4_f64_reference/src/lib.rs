@@ -1,4 +1,5 @@
 mod mixed_hyper_streams;
+pub mod mtp_forward_output;
 mod projected_qsa_inputs;
 pub mod qwen4_f64_reference_error;
 pub mod qwen4_reference_dimensions;
@@ -12,6 +13,7 @@ mod reference_hyper_connection;
 mod reference_hyper_mix;
 mod reference_matrix;
 mod reference_moe_layer;
+pub mod reference_mtp_module;
 mod reference_ple_layer;
 mod reference_qsa_layer;
 mod reference_tensor_decoder;

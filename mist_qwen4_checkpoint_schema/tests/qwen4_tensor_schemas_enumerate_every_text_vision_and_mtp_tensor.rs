@@ -8,10 +8,10 @@ fn qwen4_tensor_schemas_enumerate_every_text_vision_and_mtp_tensor() {
     let nvfp4 = Qwen4CheckpointPrecision::Nvfp4Mixed.tensor_schemas();
     let bf16 = Qwen4CheckpointPrecision::Bf16Reference.tensor_schemas();
 
-    assert_eq!(nvfp4.consumed.entries.len(), 123_903);
-    assert_eq!(nvfp4.ignored.entries.len(), 364);
-    assert_eq!(bf16.consumed.entries.len(), 1_102);
-    assert_eq!(bf16.ignored.entries.len(), 364);
+    assert_eq!(nvfp4.consumed.entries.len(), 123_934);
+    assert_eq!(nvfp4.ignored.entries.len(), 333);
+    assert_eq!(bf16.consumed.entries.len(), 1_133);
+    assert_eq!(bf16.ignored.entries.len(), 333);
 
     let nvfp4_unique: BTreeSet<&str> = nvfp4
         .consumed

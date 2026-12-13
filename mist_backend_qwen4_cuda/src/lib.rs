@@ -29,7 +29,11 @@ mod hyper_connection_weights;
 #[cfg(feature = "cuda")]
 mod moe_layer_weights;
 #[cfg(feature = "cuda")]
+mod mtp_layer_weights;
+#[cfg(feature = "cuda")]
 mod page_byte_slice;
+#[cfg(feature = "cuda")]
+mod pending_deferred_verify_state;
 #[cfg(feature = "cuda")]
 mod pending_final_round_readout;
 #[cfg(feature = "cuda")]

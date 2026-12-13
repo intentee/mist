@@ -18,10 +18,12 @@ constexpr std::uint32_t result_word_count = 4U;
 
 constexpr std::uint32_t flag_is_greedy = 1U << 0U;
 constexpr std::uint32_t flag_has_allowed_bitmask = 1U << 1U;
+constexpr std::uint32_t flag_speculative_verify = 1U << 2U;
 
 constexpr std::uint32_t status_sampled = 0U;
 constexpr std::uint32_t status_non_finite = 1U;
 constexpr std::uint32_t status_no_allowed_token = 2U;
+constexpr std::uint32_t status_speculative_draft_accepted = 3U;
 
 constexpr std::uint32_t smem_sort_capacity = 512U;
 constexpr std::uint32_t smem_disallowed_capacity = 64U;
@@ -53,12 +55,24 @@ struct RowSamplingConfig {
     std::uint32_t flags;
     std::uint32_t disallowed_offset;
     std::uint32_t disallowed_count;
-    std::uint32_t reserved;
+    std::uint32_t draft_token_id;
 };
 
 struct Candidate {
     float logit;
     std::uint32_t token_id;
+};
+
+struct SampleOutcome {
+    Candidate candidate;
+    std::uint32_t status;
+};
+
+struct PhiloxBlock {
+    std::uint32_t word0;
+    std::uint32_t word1;
+    std::uint32_t word2;
+    std::uint32_t word3;
 };
 
 struct Pass1Accumulator {
@@ -76,6 +90,7 @@ struct RowContext {
     const std::uint32_t* smem_disallowed_ids;
     std::uint32_t vocab_size;
     std::uint32_t disallowed_count;
+    std::uint32_t excluded_token_id;
     bool has_allowed_bitmask;
 };
 
@@ -164,7 +179,7 @@ __device__ inline bool candidate_outranks(const Candidate challenger, const Cand
         (challenger_ord == incumbent_ord && challenger.token_id < incumbent.token_id);
 }
 
-__device__ inline std::uint32_t philox4x32_10_first_word(const RowSamplingConfig& config)
+__device__ inline PhiloxBlock philox4x32_10_block(const RowSamplingConfig& config)
 {
     auto key_low = static_cast<std::uint32_t>(config.seed & u32_low_mask);
     auto key_high = static_cast<std::uint32_t>(config.seed >> u32_bit_width);
@@ -190,12 +205,11 @@ __device__ inline std::uint32_t philox4x32_10_first_word(const RowSamplingConfig
         key_high += philox_bump_b;
     }
 
-    return ctr0;
+    return PhiloxBlock {ctr0, ctr1, ctr2, ctr3};
 }
 
-__device__ inline double philox_uniform_draw(const RowSamplingConfig& config)
+__device__ inline double philox_word_to_unit_uniform(const std::uint32_t word)
 {
-    const std::uint32_t word = philox4x32_10_first_word(config);
     return static_cast<double>(word) / u32_draw_divisor;
 }
 
@@ -231,6 +245,9 @@ __device__ inline bool is_token_disallowed(const RowContext& ctx, const std::uin
 
 __device__ inline bool is_token_allowed(const RowContext& ctx, const std::uint32_t token_id)
 {
+    if (token_id == ctx.excluded_token_id) {
+        return false;
+    }
     const std::uint32_t word_idx = token_id / token_ids_per_bitmask_word;
     const std::uint32_t bit_mask = 1U << (token_id % token_ids_per_bitmask_word);
     if ((ctx.vocabulary_token_bits[word_idx] & bit_mask) == 0U) {
@@ -504,7 +521,56 @@ __device__ inline void bitonic_sort_candidates(
     }
 }
 
-__device__ inline Candidate sample_from_sorted_smem(
+struct SmemNucleusSummary {
+    Candidate highest_ranked;
+    double max_logit;
+    double nucleus_total;
+    std::uint32_t nucleus_len;
+};
+
+__device__ inline SampleOutcome verify_sorted_smem_speculative(
+    const RowSamplingConfig& config,
+    const SmemNucleusSummary& nucleus,
+    const PhiloxBlock rng,
+    const SharedScratch& scratch)
+{
+    std::uint32_t draft_idx = nucleus.nucleus_len;
+    double draft_weight = 0.0;
+    for (std::uint32_t idx = 0U; idx < nucleus.nucleus_len; ++idx) {
+        if (scratch.candidates[idx].token_id == config.draft_token_id) {
+            draft_idx = idx;
+            draft_weight =
+                exp((static_cast<double>(scratch.candidates[idx].logit) - nucleus.max_logit) / config.temperature);
+            break;
+        }
+    }
+    if (draft_weight > 0.0 && philox_word_to_unit_uniform(rng.word2) * nucleus.nucleus_total < draft_weight) {
+        return SampleOutcome {scratch.candidates[draft_idx], status_speculative_draft_accepted};
+    }
+
+    const double residual_total = nucleus.nucleus_total - draft_weight;
+    if (residual_total <= 0.0) {
+        return SampleOutcome {nucleus.highest_ranked, status_sampled};
+    }
+
+    const double target = philox_word_to_unit_uniform(rng.word3) * residual_total;
+    double cumulative = 0.0;
+    Candidate last_non_draft = nucleus.highest_ranked;
+    for (std::uint32_t idx = 0U; idx < nucleus.nucleus_len; ++idx) {
+        if (idx == draft_idx) {
+            continue;
+        }
+        last_non_draft = scratch.candidates[idx];
+        cumulative +=
+            exp((static_cast<double>(scratch.candidates[idx].logit) - nucleus.max_logit) / config.temperature);
+        if (cumulative > target) {
+            return SampleOutcome {scratch.candidates[idx], status_sampled};
+        }
+    }
+    return SampleOutcome {last_non_draft, status_sampled};
+}
+
+__device__ inline SampleOutcome sample_from_sorted_smem(
     const RowSamplingConfig& config,
     const std::uint32_t eff_k,
     const SharedScratch& scratch)
@@ -515,38 +581,39 @@ __device__ inline Candidate sample_from_sorted_smem(
 
     double total = 0.0;
     for (std::uint32_t idx = 0U; idx < eff_k; ++idx) {
-        const double weight = exp((static_cast<double>(scratch.candidates[idx].logit) - max_logit) / temperature);
-        total += weight;
+        total += exp((static_cast<double>(scratch.candidates[idx].logit) - max_logit) / temperature);
     }
 
     const double nucleus_mass = config.top_p * total;
     double preceding = 0.0;
     double nucleus_total = 0.0;
     std::uint32_t nucleus_len = 0U;
-    for (std::uint32_t idx = 0U; idx < eff_k; ++idx) {
-        if (preceding >= nucleus_mass) {
-            break;
-        }
+    for (std::uint32_t idx = 0U; idx < eff_k && preceding < nucleus_mass; ++idx) {
         const double weight = exp((static_cast<double>(scratch.candidates[idx].logit) - max_logit) / temperature);
         preceding += weight;
         nucleus_total += weight;
         nucleus_len += 1U;
     }
 
-    const double target = philox_uniform_draw(config) * nucleus_total;
+    const PhiloxBlock rng = philox4x32_10_block(config);
+    if ((config.flags & flag_speculative_verify) != 0U) {
+        return verify_sorted_smem_speculative(
+            config, SmemNucleusSummary {highest_ranked, max_logit, nucleus_total, nucleus_len}, rng, scratch);
+    }
+
+    const double target = philox_word_to_unit_uniform(rng.word0) * nucleus_total;
     double cumulative = 0.0;
     for (std::uint32_t idx = 0U; idx < nucleus_len; ++idx) {
-        const double weight = exp((static_cast<double>(scratch.candidates[idx].logit) - max_logit) / temperature);
-        cumulative += weight;
+        cumulative += exp((static_cast<double>(scratch.candidates[idx].logit) - max_logit) / temperature);
         if (cumulative > target) {
-            return scratch.candidates[idx];
+            return SampleOutcome {scratch.candidates[idx], status_sampled};
         }
     }
 
-    return highest_ranked;
+    return SampleOutcome {highest_ranked, status_sampled};
 }
 
-__device__ inline Candidate sample_small_k(
+__device__ inline SampleOutcome sample_small_k(
     const RowContext& ctx,
     const RowSamplingConfig& config,
     const SmallKSampleCounts counts,
@@ -595,11 +662,13 @@ __device__ inline Candidate sample_small_k(
     bitonic_sort_candidates(scratch.candidates, padded_count);
 
     if (tid == 0U) {
-        scratch.candidates[0] = sample_from_sorted_smem(config, counts.eff_k, scratch);
+        const SampleOutcome outcome = sample_from_sorted_smem(config, counts.eff_k, scratch);
+        scratch.candidates[0] = outcome.candidate;
+        scratch.scalar_u32[0] = outcome.status;
     }
     __syncthreads();
 
-    return scratch.candidates[0];
+    return SampleOutcome {scratch.candidates[0], scratch.scalar_u32[0]};
 }
 
 __device__ inline void accumulate_mass_radix_round(
@@ -705,7 +774,126 @@ __device__ inline RadixMassResult radix_select_mass_threshold(
     return RadixMassResult {prefix, static_cast<double>(strictly_above_fixed) * fixed_mass_inv_scale, at_cutoff};
 }
 
-__device__ inline Candidate sample_large_k(
+struct LargeKNucleus {
+    RadixMassResult cut;
+    float cut_logit;
+    double cut_weight;
+    double max_logit;
+    double nucleus_total;
+    std::uint32_t ties_in_nucleus;
+};
+
+struct LargeKDrawPlan {
+    RowContext ctx;
+    double above_mass;
+    double total_mass;
+    double uniform_draw;
+    std::uint32_t ties;
+    bool accepted;
+    Candidate accepted_candidate;
+};
+
+__device__ inline LargeKDrawPlan prepare_large_k_speculative_plan(
+    const RowContext& ctx,
+    const RowSamplingConfig& config,
+    const TopKFilter& filter,
+    const LargeKNucleus& nucleus,
+    const PhiloxBlock rng,
+    SharedScratch& scratch)
+{
+    LargeKDrawPlan plan {
+        ctx,
+        nucleus.cut.strictly_above_mass,
+        nucleus.nucleus_total,
+        philox_word_to_unit_uniform(rng.word3),
+        nucleus.ties_in_nucleus,
+        false,
+        Candidate {0.0F, 0U},
+    };
+    const std::uint32_t draft_id = config.draft_token_id;
+    if (draft_id >= ctx.vocab_size || !is_token_allowed(ctx, draft_id)) {
+        return plan;
+    }
+
+    const float draft_logit = ctx.logit_row[draft_id];
+    const std::uint32_t draft_ord = float_to_ordered_u32(draft_logit);
+    if (!passes_top_k_filter(filter, draft_ord, draft_id)) {
+        return plan;
+    }
+
+    bool in_nucleus = draft_ord > nucleus.cut.cutoff_ordered;
+    if (draft_ord == nucleus.cut.cutoff_ordered && nucleus.ties_in_nucleus > 0U) {
+        const std::uint32_t max_tie = find_nth_matching_token_id(
+            ctx, filter, TokenOrderMatchQuery {nucleus.cut.cutoff_ordered, nucleus.ties_in_nucleus - 1U}, scratch);
+        in_nucleus = max_tie != invalid_token_id && draft_id <= max_tie;
+    }
+    if (!in_nucleus) {
+        return plan;
+    }
+
+    const double draft_weight = exp((static_cast<double>(draft_logit) - nucleus.max_logit) / config.temperature);
+    if (draft_weight > 0.0 && philox_word_to_unit_uniform(rng.word2) * nucleus.nucleus_total < draft_weight) {
+        plan.accepted = true;
+        plan.accepted_candidate = Candidate {draft_logit, draft_id};
+        return plan;
+    }
+
+    if (nucleus.nucleus_total > draft_weight) {
+        plan.ctx.excluded_token_id = draft_id;
+        plan.total_mass = nucleus.nucleus_total - draft_weight;
+        if (draft_ord > nucleus.cut.cutoff_ordered) {
+            plan.above_mass = fmax(nucleus.cut.strictly_above_mass - draft_weight, 0.0);
+        } else if (nucleus.ties_in_nucleus > 0U) {
+            plan.ties = nucleus.ties_in_nucleus - 1U;
+        }
+    }
+    return plan;
+}
+
+__device__ inline SampleOutcome draw_from_large_k_plan(
+    const RowSamplingConfig& config,
+    const TopKFilter& filter,
+    const LargeKNucleus& nucleus,
+    const LargeKDrawPlan& plan,
+    const Candidate fallback,
+    SharedScratch& scratch)
+{
+    const double target = plan.uniform_draw * plan.total_mass;
+
+    if (target >= plan.above_mass && plan.ties > 0U) {
+        const double delta = target - plan.above_mass;
+        const std::uint32_t tie_index = nucleus.cut_weight > 0.0
+            ? min(static_cast<std::uint32_t>(floor(delta / nucleus.cut_weight)), plan.ties - 1U)
+            : 0U;
+        const std::uint32_t chosen_token = find_nth_matching_token_id(
+            plan.ctx, filter, TokenOrderMatchQuery {nucleus.cut.cutoff_ordered, tie_index}, scratch);
+        return SampleOutcome {
+            chosen_token == invalid_token_id ? fallback : Candidate {nucleus.cut_logit, chosen_token},
+            status_sampled,
+        };
+    }
+
+    const RadixMassResult draw_cut = radix_select_mass_threshold(
+        plan.ctx,
+        filter,
+        MassThresholdQuery {target, nucleus.max_logit, config.temperature, nucleus.cut.cutoff_ordered, true, true},
+        scratch);
+    const float chosen_logit = ordered_u32_to_float(draw_cut.cutoff_ordered);
+    const double chosen_weight = exp((static_cast<double>(chosen_logit) - nucleus.max_logit) / config.temperature);
+    const double draw_delta = fmax(target - draw_cut.strictly_above_mass, 0.0);
+    const std::uint32_t max_draw_tie = draw_cut.at_cutoff_count > 0U ? draw_cut.at_cutoff_count - 1U : 0U;
+    const std::uint32_t draw_tie_index = chosen_weight > 0.0
+        ? min(static_cast<std::uint32_t>(floor(draw_delta / chosen_weight)), max_draw_tie)
+        : 0U;
+    const std::uint32_t chosen_token = find_nth_matching_token_id(
+        plan.ctx, filter, TokenOrderMatchQuery {draw_cut.cutoff_ordered, draw_tie_index}, scratch);
+    return SampleOutcome {
+        chosen_token == invalid_token_id ? fallback : Candidate {chosen_logit, chosen_token},
+        status_sampled,
+    };
+}
+
+__device__ inline SampleOutcome sample_large_k(
     const RowContext& ctx,
     const RowSamplingConfig& config,
     const Pass1Accumulator& pass1,
@@ -752,35 +940,27 @@ __device__ inline Candidate sample_large_k(
         ties_in_nucleus = min(max(static_cast<std::uint32_t>(raw_ties), 1U), nucleus_cut.at_cutoff_count);
     }
     const double nucleus_total = nucleus_cut.strictly_above_mass + (static_cast<double>(ties_in_nucleus) * cut_weight);
-    const double target = philox_uniform_draw(config) * nucleus_total;
+    const LargeKNucleus nucleus {nucleus_cut, cut_logit, cut_weight, max_logit, nucleus_total, ties_in_nucleus};
+    const PhiloxBlock rng = philox4x32_10_block(config);
 
-    if (target >= nucleus_cut.strictly_above_mass) {
-        const double delta = target - nucleus_cut.strictly_above_mass;
-        const std::uint32_t tie_index =
-            cut_weight > 0.0 ? static_cast<std::uint32_t>(floor(delta / cut_weight)) : 0U;
-        if (tie_index >= ties_in_nucleus) {
-            return pass1.best;
+    if ((config.flags & flag_speculative_verify) != 0U) {
+        const LargeKDrawPlan plan = prepare_large_k_speculative_plan(ctx, config, filter, nucleus, rng, scratch);
+        if (plan.accepted) {
+            return SampleOutcome {plan.accepted_candidate, status_speculative_draft_accepted};
         }
-        const std::uint32_t chosen_token = find_nth_matching_token_id(
-            ctx, filter, TokenOrderMatchQuery {nucleus_cut.cutoff_ordered, tie_index}, scratch);
-        return chosen_token == invalid_token_id ? pass1.best : Candidate {cut_logit, chosen_token};
+        return draw_from_large_k_plan(config, filter, nucleus, plan, pass1.best, scratch);
     }
 
-    const RadixMassResult draw_cut = radix_select_mass_threshold(
+    const LargeKDrawPlan direct_plan {
         ctx,
-        filter,
-        MassThresholdQuery {target, max_logit, config.temperature, nucleus_cut.cutoff_ordered, true, true},
-        scratch);
-    const float chosen_logit = ordered_u32_to_float(draw_cut.cutoff_ordered);
-    const double chosen_weight = exp((static_cast<double>(chosen_logit) - max_logit) / config.temperature);
-    const double draw_delta = fmax(target - draw_cut.strictly_above_mass, 0.0);
-    const std::uint32_t max_draw_tie = draw_cut.at_cutoff_count > 0U ? draw_cut.at_cutoff_count - 1U : 0U;
-    const std::uint32_t draw_tie_index = chosen_weight > 0.0
-        ? min(static_cast<std::uint32_t>(floor(draw_delta / chosen_weight)), max_draw_tie)
-        : 0U;
-    const std::uint32_t chosen_token = find_nth_matching_token_id(
-        ctx, filter, TokenOrderMatchQuery {draw_cut.cutoff_ordered, draw_tie_index}, scratch);
-    return chosen_token == invalid_token_id ? pass1.best : Candidate {chosen_logit, chosen_token};
+        nucleus_cut.strictly_above_mass,
+        nucleus_total,
+        philox_word_to_unit_uniform(rng.word0),
+        ties_in_nucleus,
+        false,
+        Candidate {0.0F, 0U},
+    };
+    return draw_from_large_k_plan(config, filter, nucleus, direct_plan, pass1.best, scratch);
 }
 
 __device__ inline void write_result_record(
@@ -791,7 +971,9 @@ __device__ inline void write_result_record(
     std::uint32_t* const out = sampled_records + (static_cast<std::uint64_t>(target.row_index) * result_word_count);
     out[0] = target.status;
     out[1] = candidate.token_id;
-    out[2] = target.status == status_sampled ? __float_as_uint(candidate.logit) : 0U;
+    const bool has_logit =
+        target.status == status_sampled || target.status == status_speculative_draft_accepted;
+    out[2] = has_logit ? __float_as_uint(candidate.logit) : 0U;
     out[3] = 0U;
 }
 
@@ -850,6 +1032,7 @@ extern "C" __global__ void __launch_bounds__(sampling_block_threads) sample_logi
         &scratch.disallowed_ids[0],
         logit_row_width,
         config.disallowed_count,
+        invalid_token_id,
         (config.flags & flag_has_allowed_bitmask) != 0U,
     };
 
@@ -873,19 +1056,24 @@ extern "C" __global__ void __launch_bounds__(sampling_block_threads) sample_logi
     }
 
     const bool is_greedy = (config.flags & flag_is_greedy) != 0U;
+    const bool is_speculative_verify = (config.flags & flag_speculative_verify) != 0U;
     const std::uint32_t eff_k = min(config.top_k, pass1.allowed_count);
     if (is_greedy || eff_k <= 1U) {
         if (tid == 0U) {
-            write_result_record(sampled_records, OutputWriteTarget {row_index, status_sampled}, pass1.best);
+            const std::uint32_t greedy_status =
+                (is_speculative_verify && pass1.best.token_id == config.draft_token_id)
+                    ? status_speculative_draft_accepted
+                    : status_sampled;
+            write_result_record(sampled_records, OutputWriteTarget {row_index, greedy_status}, pass1.best);
         }
         return;
     }
 
-    const Candidate chosen = eff_k <= smem_sort_capacity
+    const SampleOutcome outcome = eff_k <= smem_sort_capacity
         ? sample_small_k(ctx, config, SmallKSampleCounts {pass1.allowed_count, eff_k}, scratch)
         : sample_large_k(ctx, config, pass1, eff_k, scratch);
 
     if (tid == 0U) {
-        write_result_record(sampled_records, OutputWriteTarget {row_index, status_sampled}, chosen);
+        write_result_record(sampled_records, OutputWriteTarget {row_index, outcome.status}, outcome.candidate);
     }
 }

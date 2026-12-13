@@ -107,6 +107,7 @@ struct FragmentSizes {
     open_chunk_keys: usize,
     ple_slot: usize,
     qsa_tail_slot: usize,
+    last_hyper_state: usize,
 }
 
 struct PackedRecurrentLayout {
@@ -117,6 +118,7 @@ struct PackedRecurrentLayout {
     layer_fragments: Vec<GdnLayerFragmentOffsets>,
     ple_snapshot_slices: Vec<PageByteSlice>,
     qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>>,
+    last_hyper_state_snapshot_slices: Vec<PageByteSlice>,
 }
 
 /// Deterministic page-major layout shared by QSA KV pages and recurrent state slots in one unified GPU pool.
@@ -133,8 +135,10 @@ pub struct UnifiedPageLayout {
     pub layer_fragments: Vec<GdnLayerFragmentOffsets>,
     pub ple_slot_bytes: usize,
     pub qsa_tail_slot_bytes: usize,
+    pub last_hyper_state_slot_bytes: usize,
     pub ple_snapshot_slices: Vec<PageByteSlice>,
     pub qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>>,
+    pub last_hyper_state_snapshot_slices: Vec<PageByteSlice>,
 }
 
 impl UnifiedPageLayout {
@@ -160,6 +164,7 @@ impl UnifiedPageLayout {
                              layer_fragments,
                              ple_snapshot_slices,
                              qsa_tail_snapshot_slices,
+                             last_hyper_state_snapshot_slices,
                          }| Self {
                             page_stride_bytes,
                             bytes_per_kv_page,
@@ -172,8 +177,10 @@ impl UnifiedPageLayout {
                             layer_fragments,
                             ple_slot_bytes: sizes.ple_slot,
                             qsa_tail_slot_bytes: sizes.qsa_tail_slot,
+                            last_hyper_state_slot_bytes: sizes.last_hyper_state,
                             ple_snapshot_slices,
                             qsa_tail_snapshot_slices,
+                            last_hyper_state_snapshot_slices,
                         },
                     )
                 })
@@ -237,16 +244,25 @@ impl UnifiedPageLayout {
                                         &[tail_len, dimensions.indexer_head_dim.get()],
                                         size_of::<u16>(),
                                     )
-                                    .map(|qsa_tail_slot| {
-                                        FragmentSizes {
-                                            conv_state,
-                                            value_head_state,
-                                            open_chunk_rows,
-                                            open_chunk_keys,
-                                            ple_slot,
-                                            qsa_tail_slot,
-                                        }
-                                    })
+                                    .and_then(
+                                        |qsa_tail_slot| {
+                                            ArenaBuilder::checked_product_bytes(
+                                                &[dimensions.hyper_width()],
+                                                size_of::<u16>(),
+                                            )
+                                            .map(
+                                                |last_hyper_state| FragmentSizes {
+                                                    conv_state,
+                                                    value_head_state,
+                                                    open_chunk_rows,
+                                                    open_chunk_keys,
+                                                    ple_slot,
+                                                    qsa_tail_slot,
+                                                    last_hyper_state,
+                                                },
+                                            )
+                                        },
+                                    )
                                 })
                             })
                         })
@@ -265,10 +281,11 @@ impl UnifiedPageLayout {
             open_chunk_keys,
             ple_slot,
             qsa_tail_slot,
+            last_hyper_state,
         }: &FragmentSizes,
     ) -> Result<PackedRecurrentLayout, Qwen4CudaBackendError> {
         let gdn_layers = dimensions.gdn_layer_count();
-        let qsa_layers = dimensions.qsa_layer_count();
+        let total_qsa_layers = dimensions.total_qsa_kv_layer_count();
         let value_heads = dimensions.linear_attention_value_head_count.get();
         let key_heads = dimensions.linear_attention_key_head_count.get();
 
@@ -297,9 +314,10 @@ impl UnifiedPageLayout {
             })
             .and_then(|()| {
                 let ple_snapshot_slices = packer.pack_slices(ple_slot);
-                let qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>> = (0..qsa_layers)
+                let qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>> = (0..total_qsa_layers)
                     .map(|_| packer.pack_slices(qsa_tail_slot))
                     .collect();
+                let last_hyper_state_snapshot_slices = packer.pack_slices(last_hyper_state);
                 let persistent_page_count = packer.page_count();
 
                 let mut layer_fragments = Vec::with_capacity(gdn_layers as usize);
@@ -352,6 +370,7 @@ impl UnifiedPageLayout {
                                     layer_fragments,
                                     ple_snapshot_slices,
                                     qsa_tail_snapshot_slices,
+                                    last_hyper_state_snapshot_slices,
                                 }
                             })
                     })
@@ -362,7 +381,7 @@ impl UnifiedPageLayout {
         dimensions: &Qwen4ModelDimensions,
         capacity: &Qwen4BackendCapacity,
     ) -> Result<PlannedQsaPage, Qwen4CudaBackendError> {
-        let qsa_layers = dimensions.qsa_layer_count();
+        let qsa_layers = dimensions.total_qsa_kv_layer_count();
         let kv_heads = dimensions.full_attention_kv_head_count.get();
         let tokens_per_page = capacity.tokens_per_kv_page.get();
         let head_dim = dimensions.full_attention_head_dim.get();

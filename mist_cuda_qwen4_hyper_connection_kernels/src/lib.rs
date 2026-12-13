@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+pub mod add_broadcast_to_hyper_streams;
+#[cfg(feature = "cuda")]
 pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod expand_hyper_streams;

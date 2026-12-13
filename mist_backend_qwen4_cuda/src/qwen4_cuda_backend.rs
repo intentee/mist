@@ -11,15 +11,26 @@ use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
+use mist_backend::mtp_draft_readout::MtpDraftReadout;
+use mist_backend::mtp_draft_sequence::MtpDraftSequence;
+use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_backend::speculative_verification_commit::SpeculativeVerificationCommit;
+use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_event::CudaEvent;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
+use mist_cuda_gated_delta_rule_kernels::commit_convolution_history::CommitConvolutionHistory;
+use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT;
 use mist_cuda_logit_sampling_kernels::sampled_logit_row::SampledLogitRow;
+use mist_cuda_qwen4_ple_kernels::commit_ple_conv_history::CommitPleConvHistory;
+use mist_cuda_qwen4_ple_kernels::qwen4_ple_launch::Qwen4PleLaunch;
+use mist_cuda_qwen4_sparse_attention_kernels::commit_qsa_tail_history::CommitQsaTailHistory;
+use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_launch::Qwen4SparseAttentionLaunch;
 use mist_qwen4_checkpoint_schema::constants::MAX_CONTEXT_TOKENS;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_qwen4_ngram_hash::qwen4_ngram_hash_parameters::Qwen4NgramHashParameters;
@@ -39,6 +50,7 @@ use crate::decode_graph_key::DecodeGraphKey;
 use crate::decode_graph_readout_kind::DecodeGraphReadoutKind;
 use crate::forward_context::ForwardContext;
 use crate::page_byte_slice::PageByteSlice;
+use crate::pending_deferred_verify_state::PendingDeferredVerifyState;
 use crate::pending_final_round_readout::PendingFinalRoundReadout;
 use crate::pending_qwen4_step::PendingQwen4Step;
 use crate::pending_readout_kind::PendingReadoutKind;
@@ -60,6 +72,7 @@ use crate::snapshot_save_op::SnapshotSaveOp;
 use crate::unified_pool_sizing::UnifiedPoolSizing;
 
 const DECODE_GRAPH_POOL_BYTES: u64 = 128 * 1024 * 1024;
+const DEFAULT_MAX_SPECULATIVE_DRAFT_TOKENS: u32 = 3;
 
 fn decode_graph_readout_kind(
     PreparedRound {
@@ -69,9 +82,13 @@ fn decode_graph_readout_kind(
         delta_rule_chunk_count,
         readout_kind,
         readout_row_indices,
+        defer_history_commit,
         ..
     }: &PreparedRound,
 ) -> Option<DecodeGraphReadoutKind> {
+    if *defer_history_commit {
+        return None;
+    }
     let tokens = token_count.get() as usize;
     let is_identity_decode = *token_count == *sequence_count
         && *conv_chunk_count == *token_count
@@ -248,6 +265,153 @@ fn build_backend_profile(
     }
 }
 
+struct MtpRoundBuilder {
+    token_ids: Vec<u32>,
+    token_positions: Vec<u32>,
+    token_pt_offsets: Vec<u32>,
+    page_tables: Vec<u32>,
+    seq_slots: Vec<u32>,
+    seq_starts: Vec<u32>,
+    seq_counts: Vec<u32>,
+    seq_past: Vec<u32>,
+    seq_pt_offsets: Vec<u32>,
+    readout_row_indices: Vec<u32>,
+    readout_destinations: Vec<ReadoutDestination>,
+}
+
+impl MtpRoundBuilder {
+    fn new(sequence_capacity: usize) -> Self {
+        Self {
+            token_ids: Vec::new(),
+            token_positions: Vec::new(),
+            token_pt_offsets: Vec::new(),
+            page_tables: Vec::new(),
+            seq_slots: Vec::with_capacity(sequence_capacity),
+            seq_starts: Vec::with_capacity(sequence_capacity),
+            seq_counts: Vec::with_capacity(sequence_capacity),
+            seq_past: Vec::with_capacity(sequence_capacity),
+            seq_pt_offsets: Vec::with_capacity(sequence_capacity),
+            readout_row_indices: Vec::new(),
+            readout_destinations: Vec::new(),
+        }
+    }
+
+    fn into_prepared_round(self) -> Option<PreparedRound> {
+        u32::try_from(self.token_ids.len())
+            .ok()
+            .and_then(NonZeroU32::new)
+            .and_then(|token_count| {
+                u32::try_from(self.seq_slots.len())
+                    .ok()
+                    .and_then(NonZeroU32::new)
+                    .map(|sequence_count| {
+                        let readout_kind = if self.readout_row_indices.is_empty() {
+                            RoundReadoutKind::None
+                        } else {
+                            RoundReadoutKind::GpuSampled
+                        };
+                        PreparedRound {
+                            slot_fragment_bindings: Vec::new(),
+                            preparations: Vec::new(),
+                            snapshot_saves: Vec::new(),
+                            token_count,
+                            sequence_count,
+                            decode_sequence_count: 0,
+                            conv_chunk_count: NonZeroU32::MIN,
+                            delta_rule_chunk_count: NonZeroU32::MIN,
+                            token_ids: self.token_ids,
+                            token_positions: self.token_positions,
+                            token_page_table_offsets: self.token_pt_offsets,
+                            page_tables: self.page_tables,
+                            sequence_slots: self.seq_slots,
+                            sequence_token_starts: self.seq_starts,
+                            prefill_sequence_token_starts: Vec::new(),
+                            sequence_token_counts: self.seq_counts,
+                            sequence_past_lengths: self.seq_past,
+                            sequence_page_table_offsets: self.seq_pt_offsets,
+                            conv_token_chunks: Vec::new(),
+                            delta_rule_chunks: Vec::new(),
+                            ple_row_ids: Vec::new(),
+                            readout_row_indices: self.readout_row_indices,
+                            readout_destinations: self.readout_destinations,
+                            readout_kind,
+                            defer_history_commit: false,
+                            pre_round_prev_two_tokens: Vec::new(),
+                        }
+                    })
+            })
+    }
+
+    fn push_draft_readout(
+        &mut self,
+        seq_index: usize,
+        token_start: u32,
+        seg_tokens: u32,
+        MtpDraftReadout {
+            allowed_token_mask,
+            disallowed_token_ids,
+        }: &MtpDraftReadout,
+    ) {
+        self.readout_row_indices
+            .push(token_start.saturating_add(seg_tokens.saturating_sub(1)));
+        self.readout_destinations.push(ReadoutDestination {
+            step_sequence_index: seq_index,
+            target: ReadoutTarget::SampledToken {
+                sampling: RowSamplingMode::Greedy,
+                allowed_token_mask: allowed_token_mask.as_ref().map(Arc::clone),
+                disallowed_token_ids: Arc::clone(disallowed_token_ids),
+                sequence_position: 0,
+                speculative_draft_token_id: None,
+            },
+        });
+    }
+
+    fn push_sequence(
+        &mut self,
+        slot: u32,
+        kv_pages: &[u32],
+        first_mtp_pos: u32,
+        tokens: &[u32],
+    ) -> Result<(), Qwen4CudaBackendError> {
+        u32::try_from(self.token_ids.len())
+            .ok()
+            .and_then(|token_start| {
+                u32::try_from(tokens.len()).ok().and_then(|count| {
+                    u32::try_from(self.page_tables.len())
+                        .ok()
+                        .map(|pt_offset| (token_start, count, pt_offset))
+                })
+            })
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .map(|(token_start, count, pt_offset)| {
+                self.page_tables.extend_from_slice(kv_pages);
+                for (offset, &tok_id) in tokens.iter().enumerate() {
+                    let offset_u32 = u32::try_from(offset).unwrap_or(0);
+                    self.token_ids.push(tok_id);
+                    self.token_positions
+                        .push(first_mtp_pos.saturating_add(offset_u32));
+                    self.token_pt_offsets.push(pt_offset);
+                }
+                self.seq_slots.push(slot);
+                self.seq_starts.push(token_start);
+                self.seq_counts.push(count);
+                self.seq_past.push(first_mtp_pos);
+                self.seq_pt_offsets.push(pt_offset);
+            })
+    }
+}
+
+struct PreparedMtpDraftRound {
+    round: PreparedRound,
+    use_speculative_tail_scratch: bool,
+}
+
+#[derive(Clone, Copy)]
+struct SlotMtpSyncedUpdate {
+    slot_idx: usize,
+    synced_len: u32,
+}
+
 #[derive(Clone, Copy)]
 enum RoundGraphPlan {
     Decode(DecodeGraphKey),
@@ -295,6 +459,10 @@ pub struct Qwen4CudaBackend {
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     slot_states: Vec<SlotResidentState>,
     snapshot_prev_two: Vec<[u32; 2]>,
+    slot_mtp_synced_len: Vec<u32>,
+    snapshot_mtp_synced_len: Vec<u32>,
+    pending_deferred_verify: Option<PendingDeferredVerifyState>,
+    max_speculative_draft_tokens: u32,
     dimensions: Qwen4ModelDimensions,
     capacity: Qwen4BackendCapacity,
     profile: BackendProfile,
@@ -373,11 +541,12 @@ impl Qwen4CudaBackend {
                 [dimensions.eos_token_id, dimensions.eos_token_id];
                 capacity.kv_page_count.get() as usize
             ];
+            let slot_mtp_synced_len = vec![0_u32; pools.total_active_slots.get() as usize];
+            let snapshot_mtp_synced_len = vec![0_u32; capacity.kv_page_count.get() as usize];
             let max_graph_batch_size = capacity
                 .max_sequences_per_step
                 .get()
-                .min(capacity.max_tokens_per_step.get())
-                .min(capacity.logit_readout_row_capacity.get());
+                .min(capacity.max_tokens_per_step.get());
             Self {
                 decode_graphs: DecodeGraphCache::with_max_batch_size(max_graph_batch_size),
                 piecewise_mixed_graphs: PiecewiseMixedGraphCache::with_max_token_count(
@@ -394,11 +563,23 @@ impl Qwen4CudaBackend {
                 vocabulary_token_ids,
                 slot_states,
                 snapshot_prev_two,
+                slot_mtp_synced_len,
+                snapshot_mtp_synced_len,
+                pending_deferred_verify: None,
+                max_speculative_draft_tokens: DEFAULT_MAX_SPECULATIVE_DRAFT_TOKENS,
                 dimensions,
                 capacity,
                 profile,
             }
         })
+    }
+
+    /// Overrides the maximum speculative draft depth (`0` disables MTP speculative drafting).
+    #[must_use]
+    pub fn with_max_speculative_draft_tokens(mut self, count: u32) -> Self {
+        self.max_speculative_draft_tokens =
+            count.min(Qwen4DevicePools::max_verify_tokens_per_slot().saturating_sub(1));
+        self
     }
 
     /// Derives the maximum deterministic unified-pool serving capacity for `Qwen4-35B-A3B` (`Nvfp4Mixed`) within `memory_budget_bytes`.
@@ -501,6 +682,164 @@ impl Qwen4CudaBackend {
             .map(|()| self.kernels)
     }
 
+    fn append_mtp_draft_sequence(
+        &mut self,
+        builder: &mut MtpRoundBuilder,
+        mtp_committed_tail: CudaDeviceRegion,
+        seq_index: usize,
+        MtpDraftSequence {
+            sequence_slot,
+            pages_source,
+            first_mtp_position,
+            token_ids,
+            reset_speculative_tail_from_committed,
+            draft_readout,
+            ..
+        }: &MtpDraftSequence,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let max_verify_tokens = Qwen4DevicePools::max_verify_tokens_per_slot();
+        let hyper_row_bytes = self.pools.last_hyper_state_slot_bytes;
+        let slot_stride = (max_verify_tokens as usize).saturating_mul(hyper_row_bytes);
+        let qsa_tail_slot_bytes = self.pools.qsa_tail_slot_bytes;
+
+        u32::try_from(token_ids.len())
+            .ok()
+            .filter(|&count| count > 0 && count <= max_verify_tokens)
+            .ok_or(Qwen4CudaBackendError::InvalidStep {
+                reason: "MTP draft sequence token count out of range",
+            })
+            .and_then(|token_count| {
+                let slot_idx = *sequence_slot as usize;
+                self.slot_states
+                    .get_mut(slot_idx)
+                    .ok_or(Qwen4CudaBackendError::InvalidStep {
+                        reason: "MTP draft sequence_slot out of range",
+                    })
+                    .map(
+                        |SlotResidentState {
+                             kv_pages: resident_pages,
+                             ..
+                         }| {
+                            if let SequencePagesSource::Assigned { kv_pages, .. } = pages_source {
+                                resident_pages.clone_from(kv_pages);
+                            }
+                            resident_pages.clone()
+                        },
+                    )
+                    .and_then(|kv_pages| {
+                        u32::try_from(builder.token_ids.len())
+                            .ok()
+                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                            .and_then(|token_start| {
+                                self.copy_region_slice_async(
+                                    self.pools.slot_hyper_states,
+                                    slot_idx.saturating_mul(slot_stride),
+                                    self.pools.workspace.ple_keys,
+                                    (token_start as usize).saturating_mul(hyper_row_bytes),
+                                    (token_count as usize).saturating_mul(hyper_row_bytes),
+                                )
+                                .and_then(|()| {
+                                    if *reset_speculative_tail_from_committed {
+                                        let tail_offset =
+                                            slot_idx.saturating_mul(qsa_tail_slot_bytes);
+                                        self.copy_region_slice_async(
+                                            mtp_committed_tail,
+                                            tail_offset,
+                                            self.pools.mtp_qsa_tail_scratch,
+                                            tail_offset,
+                                            qsa_tail_slot_bytes,
+                                        )
+                                    } else {
+                                        Ok(())
+                                    }
+                                })
+                                .and_then(|()| {
+                                    builder.push_sequence(
+                                        *sequence_slot,
+                                        &kv_pages,
+                                        *first_mtp_position,
+                                        token_ids,
+                                    )
+                                })
+                                .map(|()| {
+                                    if let Some(readout) = draft_readout {
+                                        builder.push_draft_readout(
+                                            seq_index,
+                                            token_start,
+                                            token_count,
+                                            readout,
+                                        );
+                                    }
+                                })
+                            })
+                    })
+            })
+    }
+
+    fn build_mtp_draft_round(
+        &mut self,
+        sequences: &[MtpDraftSequence],
+    ) -> Result<PreparedMtpDraftRound, Qwen4CudaBackendError> {
+        let mtp_tail_idx = self.dimensions.mtp_qsa_layer_index();
+        self.pools
+            .qsa_tail_states
+            .get(mtp_tail_idx)
+            .copied()
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|mtp_committed_tail| {
+                let mut builder = MtpRoundBuilder::new(sequences.len());
+                let any_speculative = sequences.iter().any(
+                    |MtpDraftSequence {
+                         is_true_pair_pass, ..
+                     }| !is_true_pair_pass,
+                );
+
+                sequences
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(seq_index, seq)| {
+                        self.append_mtp_draft_sequence(
+                            &mut builder,
+                            mtp_committed_tail,
+                            seq_index,
+                            seq,
+                        )
+                    })
+                    .and_then(|()| {
+                        builder
+                            .into_prepared_round()
+                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                            .map(|round| PreparedMtpDraftRound {
+                                round,
+                                use_speculative_tail_scratch: any_speculative,
+                            })
+                    })
+            })
+    }
+
+    fn copy_region_slice_async(
+        &self,
+        source_region: CudaDeviceRegion,
+        source_offset: usize,
+        destination_region: CudaDeviceRegion,
+        destination_offset: usize,
+        byte_count: usize,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        source_region
+            .sub_region(source_offset, byte_count)
+            .and_then(|src| {
+                destination_region
+                    .sub_region(destination_offset, byte_count)
+                    .map(|dst| (src, dst))
+            })
+            .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+            .and_then(|(src, dst)| {
+                self.compute_stream
+                    .copy_device_to_device_async(self.kernels.device(), &src, &dst)
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            })
+    }
+
     fn decode_full_logit_outputs(
         &self,
         bytes: &[u8],
@@ -563,6 +902,7 @@ impl Qwen4CudaBackend {
                                     allowed_token_mask,
                                     disallowed_token_ids,
                                     sequence_position,
+                                    ..
                                 } => sample_full_logits_on_cpu(
                                     logits,
                                     &self.vocabulary_token_ids,
@@ -612,7 +952,8 @@ impl Qwen4CudaBackend {
                                     ReadoutTarget::HighestLogit
                                     | ReadoutTarget::FilteredHighestLogit { .. }
                                     | ReadoutTarget::FullLogits => match sampled {
-                                        SampledTokenLogit::Sampled(token_logit) => {
+                                        SampledTokenLogit::AcceptedDraft(token_logit)
+                                        | SampledTokenLogit::Sampled(token_logit) => {
                                             highest_vocabulary_logits
                                                 .push(HighestLogit::Finite(token_logit));
                                             Ok(())
@@ -690,6 +1031,137 @@ impl Qwen4CudaBackend {
                     },
                 )
             })
+    }
+
+    fn enqueue_commit_deferred_history_kernels(
+        &self,
+        &PendingDeferredVerifyState {
+            token_count,
+            sequence_count,
+            ..
+        }: &PendingDeferredVerifyState,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        let total_slots = self.pools.total_active_slots;
+        let max_tokens = u64::from(self.capacity.max_tokens_per_step.get());
+
+        NonZeroU32::new(dims.gdn_qkv_width())
+            .and_then(|gdn_qkv_width| {
+                NonZeroU32::new(dims.gdn_layer_count()).and_then(|gdn_layer_count| {
+                    NonZeroU32::new(dims.qsa_layer_count()).and_then(|qsa_layer_count| {
+                        NonZeroU32::new(dims.hyper_width()).map(|hc_width| {
+                            (gdn_qkv_width, gdn_layer_count, qsa_layer_count, hc_width)
+                        })
+                    })
+                })
+            })
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(
+                |(gdn_qkv_width, gdn_layer_count, qsa_layer_count, hc_width)| {
+                    self.kernels
+                        .gated_delta_rule()
+                        .enqueue_commit_convolution_history_on_stream(
+                            device,
+                            &self.compute_stream,
+                            &CommitConvolutionHistory {
+                                saved_inputs: ws.verify_gdn_conv_inputs,
+                                sequences: SlottedSequences {
+                                    token_starts: ws.metadata.sequence_token_starts,
+                                    token_counts: ws.verify_accepted_counts,
+                                    sequence_slots: ws.metadata.sequence_slots,
+                                    sequence_count,
+                                },
+                                token_count,
+                                sequence_slot_count: total_slots,
+                                channel_count: gdn_qkv_width,
+                                kernel_size: dims.linear_attention_conv_kernel_size,
+                                recurrent_state_fragment_addresses: self
+                                    .pools
+                                    .gdn_fragment_addresses,
+                                fragments_per_sequence_slot: self.pools.gdn_fragments_per_slot,
+                                layer_conv_fragments: ws.verify_layer_conv_fragments,
+                                layer_count: gdn_layer_count,
+                                layer_input_stride_elements: max_tokens
+                                    .saturating_mul(u64::from(gdn_qkv_width.get())),
+                            },
+                        )
+                        .map_err(Qwen4CudaBackendError::GatedDeltaRuleKernel)
+                        .and_then(|()| {
+                            self.kernels
+                                .qwen4_ple()
+                                .launch_on_stream(
+                                    device,
+                                    &self.compute_stream,
+                                    &Qwen4PleLaunch::CommitPleConvHistory(CommitPleConvHistory {
+                                        conv_input: ws.ple_conv_input,
+                                        conv_states: self.pools.ple_conv_states,
+                                        sequence_slots: ws.metadata.sequence_slots,
+                                        sequence_token_starts: ws.metadata.sequence_token_starts,
+                                        accepted_token_counts: ws.verify_accepted_counts,
+                                        channel_count: hc_width,
+                                        kernel_size: dims.ple_conv_kernel_size,
+                                        dilation: dims.ple_conv_dilation,
+                                        slot_count: total_slots,
+                                        sequence_count,
+                                        total_token_count: token_count,
+                                    }),
+                                    DependentLaunch::AtCompletion,
+                                )
+                                .map_err(Qwen4CudaBackendError::PleKernel)
+                        })
+                        .and_then(|()| {
+                            self.enqueue_commit_qsa_tail_history(
+                                qsa_layer_count,
+                                sequence_count,
+                                token_count,
+                            )
+                        })
+                },
+            )
+    }
+
+    fn enqueue_commit_qsa_tail_history(
+        &self,
+        qsa_layer_count: NonZeroU32,
+        sequence_count: NonZeroU32,
+        token_count: NonZeroU32,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        let total_slots = self.pools.total_active_slots;
+        let max_tokens = u64::from(self.capacity.max_tokens_per_step.get());
+        let tail_len = u64::from(dims.indexer_compress_ratio.get().saturating_sub(1));
+        let tail_layer_stride = u64::from(total_slots.get())
+            .saturating_mul(tail_len)
+            .saturating_mul(u64::from(dims.indexer_head_dim.get()));
+        let qk_layer_stride = max_tokens.saturating_mul(u64::from(dims.qsa_indexer_qk_width()));
+        self.kernels
+            .qwen4_sparse_attention()
+            .launch_on_stream(
+                self.kernels.device(),
+                &self.compute_stream,
+                &Qwen4SparseAttentionLaunch::CommitQsaTailHistory(CommitQsaTailHistory {
+                    saved_index_qk_rows: ws.verify_qsa_index_qk,
+                    compression_tail_states: self.pools.backbone_qsa_tail_states,
+                    sequence_slots: ws.metadata.sequence_slots,
+                    sequence_token_starts: ws.metadata.sequence_token_starts,
+                    accepted_token_counts: ws.verify_accepted_counts,
+                    sequence_past_lengths: ws.metadata.sequence_past_lengths,
+                    indexer_query_head_count: dims.indexer_query_head_count,
+                    indexer_head_dim: dims.indexer_head_dim,
+                    compress_ratio: dims.indexer_compress_ratio,
+                    qk_layer_stride_elements: qk_layer_stride,
+                    tail_layer_stride_elements: tail_layer_stride,
+                    slot_count: total_slots,
+                    sequence_count,
+                    layer_count: qsa_layer_count,
+                    total_token_count: token_count,
+                }),
+                DependentLaunch::AtCompletion,
+            )
+            .map_err(Qwen4CudaBackendError::SparseAttentionKernel)
     }
 
     fn enqueue_copy_payload_slices(
@@ -775,6 +1247,10 @@ impl Qwen4CudaBackend {
     ) -> Result<(), Qwen4CudaBackendError> {
         let ple_slot_bytes = self.pools.ple_slot_bytes;
         let qsa_tail_slot_bytes = self.pools.qsa_tail_slot_bytes;
+        let hyper_slot_bytes = self.pools.last_hyper_state_slot_bytes;
+        let slot_hyper_offset = (slot as usize)
+            .saturating_mul(Qwen4DevicePools::max_verify_tokens_per_slot() as usize)
+            .saturating_mul(hyper_slot_bytes);
         self.pools
             .ple_conv_states
             .sub_region(
@@ -812,6 +1288,241 @@ impl Qwen4CudaBackend {
                             })
                     })
             })
+            .and_then(|()| {
+                self.pools
+                    .slot_hyper_states
+                    .sub_region(slot_hyper_offset, hyper_slot_bytes)
+                    .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                    .and_then(|hyper_region| {
+                        self.enqueue_copy_payload_slices(
+                            &hyper_region,
+                            snapshot_pages,
+                            &self.pools.last_hyper_state_snapshot_slices,
+                            slot_to_pages,
+                        )
+                    })
+            })
+    }
+
+    fn enqueue_mtp_warmup_round(
+        &mut self,
+        warmup_round: &PreparedRound,
+        synced_updates: &[SlotMtpSyncedUpdate],
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        self.pools
+            .upload_round_metadata_async(device, &self.compute_stream, warmup_round)
+            .and_then(|()| {
+                let forward_ctx = ForwardContext {
+                    kernels: &self.kernels,
+                    stream: &self.compute_stream,
+                    ple_fp8_weight_scale: self.host_ple_table.fp8_weight_scale(),
+                    dimensions: &self.dimensions,
+                    capacity: &self.capacity,
+                    weights: &self.weights,
+                    pools: &self.pools,
+                    vocabulary_token_bits: self.pools.vocabulary_token_bits,
+                    round: warmup_round,
+                    compute_token_count: warmup_round.token_count,
+                };
+                forward_ctx.enqueue_mtp_forward(false)
+            })
+            .map(|()| {
+                for &SlotMtpSyncedUpdate {
+                    slot_idx,
+                    synced_len,
+                } in synced_updates
+                {
+                    self.slot_mtp_synced_len
+                        .get_mut(slot_idx)
+                        .into_iter()
+                        .for_each(|entry| *entry = synced_len);
+                }
+            })
+    }
+
+    fn enqueue_mtp_warmup_sequence_copies(
+        &self,
+        slot_idx: usize,
+        token_start: u32,
+        seg_tokens: u32,
+        include_prev_saved: bool,
+        mtp_start: u32,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let hyper_row_bytes = self.pools.last_hyper_state_slot_bytes;
+        let slot_stride = (Qwen4DevicePools::max_verify_tokens_per_slot() as usize)
+            .saturating_mul(hyper_row_bytes);
+        let dst_row = mtp_start as usize;
+        let prev_result = if include_prev_saved {
+            self.copy_region_slice_async(
+                self.pools.slot_hyper_states,
+                slot_idx.saturating_mul(slot_stride),
+                self.pools.workspace.ple_keys,
+                dst_row.saturating_mul(hyper_row_bytes),
+                hyper_row_bytes,
+            )
+            .map(|()| dst_row.saturating_add(1))
+        } else {
+            Ok(dst_row)
+        };
+        prev_result.and_then(|next_dst_row| {
+            let inner_rows = seg_tokens.saturating_sub(1) as usize;
+            if inner_rows > 0 {
+                self.copy_region_slice_async(
+                    self.pools.workspace.hyper_states,
+                    (token_start as usize).saturating_mul(hyper_row_bytes),
+                    self.pools.workspace.ple_keys,
+                    next_dst_row.saturating_mul(hyper_row_bytes),
+                    inner_rows.saturating_mul(hyper_row_bytes),
+                )
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    fn enqueue_non_deferred_mtp_warmup(
+        &mut self,
+        PreparedRound {
+            sequence_slots,
+            sequence_token_starts,
+            sequence_token_counts,
+            sequence_past_lengths,
+            token_ids,
+            ..
+        }: &PreparedRound,
+        hyper_row_bytes: usize,
+        slot_stride: usize,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let dummy_slot = self.pools.dummy_active_slot;
+        let run_mtp_warmup = self.max_speculative_draft_tokens > 0;
+
+        let mut warmup = MtpRoundBuilder::new(sequence_slots.len());
+        let mut synced_updates: Vec<SlotMtpSyncedUpdate> = Vec::new();
+
+        sequence_slots
+            .iter()
+            .zip(sequence_token_starts)
+            .zip(sequence_token_counts)
+            .zip(sequence_past_lengths)
+            .filter(|&(((&slot, _), _), _)| slot != dummy_slot)
+            .try_for_each(|(((&slot, &token_start), &seg_tokens), &first_pos)| {
+                let slot_idx = slot as usize;
+                let synced = self.slot_mtp_synced_len.get(slot_idx).copied().unwrap_or(0);
+                let target_mtp_len = first_pos.saturating_add(seg_tokens.saturating_sub(1));
+
+                let warmup_res = if run_mtp_warmup && synced < target_mtp_len {
+                    u32::try_from(warmup.token_ids.len())
+                        .ok()
+                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                        .and_then(|mtp_start| {
+                            self.slot_states
+                                .get(slot_idx)
+                                .ok_or(Qwen4CudaBackendError::InvalidStep {
+                                    reason: "sequence_slot out of range",
+                                })
+                                .and_then(|SlotResidentState { kv_pages, .. }| {
+                                    let include_prev_saved =
+                                        first_pos > 0 && synced == first_pos.saturating_sub(1);
+                                    let (pair_count, first_mtp_pos, first_tok_offset) =
+                                        if include_prev_saved {
+                                            (seg_tokens, first_pos.saturating_sub(1), 0_u32)
+                                        } else {
+                                            (seg_tokens.saturating_sub(1), first_pos, 1_u32)
+                                        };
+                                    self.enqueue_mtp_warmup_sequence_copies(
+                                        slot_idx,
+                                        token_start,
+                                        seg_tokens,
+                                        include_prev_saved,
+                                        mtp_start,
+                                    )
+                                    .and_then(|()| {
+                                        let tok_slice_start =
+                                            token_start.saturating_add(first_tok_offset) as usize;
+                                        let tok_slice_end =
+                                            tok_slice_start.saturating_add(pair_count as usize);
+                                        token_ids
+                                            .get(tok_slice_start..tok_slice_end)
+                                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                            .and_then(|pair_tokens| {
+                                                warmup.push_sequence(
+                                                    slot,
+                                                    kv_pages,
+                                                    first_mtp_pos,
+                                                    pair_tokens,
+                                                )
+                                            })
+                                    })
+                                })
+                        })
+                        .map(|()| {
+                            synced_updates.push(SlotMtpSyncedUpdate {
+                                slot_idx,
+                                synced_len: target_mtp_len,
+                            });
+                        })
+                } else {
+                    Ok(())
+                };
+
+                warmup_res.and_then(|()| {
+                    let last_row =
+                        token_start.saturating_add(seg_tokens.saturating_sub(1)) as usize;
+                    self.copy_region_slice_async(
+                        self.pools.workspace.hyper_states,
+                        last_row.saturating_mul(hyper_row_bytes),
+                        self.pools.slot_hyper_states,
+                        slot_idx.saturating_mul(slot_stride),
+                        hyper_row_bytes,
+                    )
+                })
+            })
+            .and_then(|()| {
+                warmup.into_prepared_round().map_or(Ok(()), |warmup_round| {
+                    self.enqueue_mtp_warmup_round(&warmup_round, &synced_updates)
+                })
+            })
+    }
+
+    fn enqueue_post_round_mtp_sync(
+        &mut self,
+        round: &mut PreparedRound,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let hyper_row_bytes = self.pools.last_hyper_state_slot_bytes;
+        let slot_stride = (Qwen4DevicePools::max_verify_tokens_per_slot() as usize)
+            .saturating_mul(hyper_row_bytes);
+
+        if round.defer_history_commit {
+            return round
+                .sequence_slots
+                .iter()
+                .zip(&round.sequence_token_starts)
+                .zip(&round.sequence_token_counts)
+                .try_for_each(|((&slot, &token_start), &token_count)| {
+                    self.copy_region_slice_async(
+                        self.pools.workspace.hyper_states,
+                        (token_start as usize).saturating_mul(hyper_row_bytes),
+                        self.pools.slot_hyper_states,
+                        (slot as usize).saturating_mul(slot_stride),
+                        (token_count as usize).saturating_mul(hyper_row_bytes),
+                    )
+                })
+                .map(|()| {
+                    self.pending_deferred_verify = Some(PendingDeferredVerifyState {
+                        token_count: round.token_count,
+                        sequence_count: round.sequence_count,
+                        sequence_slots: round.sequence_slots.clone(),
+                        sequence_token_starts: round.sequence_token_starts.clone(),
+                        sequence_token_counts: round.sequence_token_counts.clone(),
+                        token_ids: round.token_ids.clone(),
+                        pre_round_prev_two_tokens: round.pre_round_prev_two_tokens.clone(),
+                        snapshot_saves: mem::take(&mut round.snapshot_saves),
+                    });
+                });
+        }
+
+        self.enqueue_non_deferred_mtp_warmup(round, hyper_row_bytes, slot_stride)
     }
 
     fn enqueue_round_compute(
@@ -851,8 +1562,15 @@ impl Qwen4CudaBackend {
             .upload_round_metadata_async(device, &self.compute_stream, round)
             .and_then(|()| self.enqueue_slot_preparations(&round.preparations))
             .and_then(|()| self.enqueue_round_forward_graph(round, graph_plan))
-            .and_then(|()| self.enqueue_snapshot_saves(&round.snapshot_saves))
             .and_then(|()| self.enqueue_round_readout_copy(round))
+            .and_then(|pending_readout| {
+                self.enqueue_post_round_mtp_sync(round)
+                    .and_then(|()| {
+                        let saves = mem::take(&mut round.snapshot_saves);
+                        self.enqueue_snapshot_saves(&saves)
+                    })
+                    .map(|()| pending_readout)
+            })
             .inspect_err(|_| {
                 let device = self.kernels.device();
                 let _: Result<(), CudaDriverError> = self.compute_stream.synchronize(device);
@@ -980,12 +1698,17 @@ impl Qwen4CudaBackend {
     }
 
     fn enqueue_slot_preparations(
-        &self,
+        &mut self,
         preparations: &[SlotPreparation],
     ) -> Result<(), Qwen4CudaBackendError> {
+        self.sync_slot_mtp_lengths_for_preparations(preparations);
+
         let device = self.kernels.device();
         let ple_slot_bytes = self.pools.ple_slot_bytes;
         let qsa_tail_slot_bytes = self.pools.qsa_tail_slot_bytes;
+        let hyper_slot_bytes = self.pools.last_hyper_state_slot_bytes;
+        let slot_hyper_stride = (Qwen4DevicePools::max_verify_tokens_per_slot() as usize)
+            .saturating_mul(hyper_slot_bytes);
         let persistent_count = self.pools.persistent_page_count;
 
         preparations.iter().try_for_each(|prep| match prep {
@@ -1032,6 +1755,20 @@ impl Qwen4CudaBackend {
                                     .map_err(Qwen4CudaBackendError::CudaDriver)
                             })
                     })
+                })
+                .and_then(|()| {
+                    self.pools
+                        .slot_hyper_states
+                        .sub_region(
+                            (*slot as usize).saturating_mul(slot_hyper_stride),
+                            hyper_slot_bytes,
+                        )
+                        .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                        .and_then(|hyper_region| {
+                            self.compute_stream
+                                .zero_memory_async(device, &hyper_region)
+                                .map_err(Qwen4CudaBackendError::CudaDriver)
+                        })
                 }),
             SlotPreparation::CopyFromSnapshot {
                 destination_slot,
@@ -1046,7 +1783,7 @@ impl Qwen4CudaBackend {
     }
 
     fn enqueue_snapshot_saves(
-        &self,
+        &mut self,
         saves: &[SnapshotSaveOp],
     ) -> Result<(), Qwen4CudaBackendError> {
         saves.iter().try_for_each(
@@ -1055,6 +1792,21 @@ impl Qwen4CudaBackend {
                  source_pages,
                  snapshot_pages,
              }| {
+                snapshot_pages
+                    .first()
+                    .and_then(|&first_snap_page| {
+                        self.slot_mtp_synced_len
+                            .get(*source_slot as usize)
+                            .copied()
+                            .map(|slot_synced| (first_snap_page, slot_synced))
+                    })
+                    .into_iter()
+                    .for_each(|(first_snap_page, slot_synced)| {
+                        self.snapshot_mtp_synced_len
+                            .get_mut(first_snap_page as usize)
+                            .into_iter()
+                            .for_each(|snap_synced| *snap_synced = slot_synced);
+                    });
                 self.enqueue_copy_persistent_pages(source_pages, snapshot_pages)
                     .and_then(|()| {
                         self.enqueue_copy_slot_side_states(*source_slot, snapshot_pages, true)
@@ -1108,11 +1860,137 @@ impl Qwen4CudaBackend {
                 let _: Result<(), CudaDriverError> = self.transfer_stream.synchronize(device);
             })
     }
+
+    fn sync_slot_mtp_lengths_for_preparations(&mut self, preparations: &[SlotPreparation]) {
+        for prep in preparations {
+            match prep {
+                SlotPreparation::Zero { slot, .. } => {
+                    self.slot_mtp_synced_len
+                        .get_mut(*slot as usize)
+                        .into_iter()
+                        .for_each(|synced| *synced = 0);
+                }
+                SlotPreparation::CopyFromSnapshot {
+                    destination_slot,
+                    snapshot_pages,
+                    ..
+                } => {
+                    snapshot_pages
+                        .first()
+                        .and_then(|&first_snap_page| {
+                            self.snapshot_mtp_synced_len.get(first_snap_page as usize)
+                        })
+                        .copied()
+                        .into_iter()
+                        .for_each(|snap_synced| {
+                            self.slot_mtp_synced_len
+                                .get_mut(*destination_slot as usize)
+                                .into_iter()
+                                .for_each(|slot_synced| *slot_synced = snap_synced);
+                        });
+                }
+            }
+        }
+    }
 }
 
 impl Backend for Qwen4CudaBackend {
     type Error = Qwen4CudaBackendError;
     type PendingStep = PendingQwen4Step;
+
+    fn commit_speculative_verification(
+        &mut self,
+        commits: &[SpeculativeVerificationCommit],
+    ) -> Result<(), Self::Error> {
+        let Some(pending) = self.pending_deferred_verify.take() else {
+            return if commits.is_empty() {
+                Ok(())
+            } else {
+                Err(Qwen4CudaBackendError::InvalidStep {
+                    reason: "no deferred verification step pending to commit",
+                })
+            };
+        };
+
+        let mut accepted_counts = Vec::with_capacity(pending.sequence_slots.len());
+        for (idx, &slot) in pending.sequence_slots.iter().enumerate() {
+            let max_tokens = pending.sequence_token_counts.get(idx).copied().unwrap_or(1);
+            let confirmed = commits
+                .iter()
+                .find(|&&SpeculativeVerificationCommit { sequence_slot, .. }| sequence_slot == slot)
+                .map_or(
+                    max_tokens,
+                    |&SpeculativeVerificationCommit {
+                         confirmed_token_count,
+                         ..
+                     }| confirmed_token_count,
+                );
+            if confirmed == 0 || confirmed > max_tokens {
+                return Err(Qwen4CudaBackendError::InvalidStep {
+                    reason: "confirmed token count outside deferred verify range",
+                });
+            }
+            accepted_counts.push(confirmed);
+
+            pending
+                .sequence_token_starts
+                .get(idx)
+                .copied()
+                .zip(pending.pre_round_prev_two_tokens.get(idx).copied())
+                .into_iter()
+                .for_each(|(token_start, pre_two)| {
+                    self.slot_states
+                        .get_mut(slot as usize)
+                        .into_iter()
+                        .for_each(
+                            |SlotResidentState {
+                                 prev_two_tokens, ..
+                             }| {
+                                let slice_start = token_start as usize;
+                                let slice_end = slice_start.saturating_add(confirmed as usize);
+                                let mut prev = pre_two;
+                                for &tok in pending
+                                    .token_ids
+                                    .get(slice_start..slice_end)
+                                    .unwrap_or_default()
+                                {
+                                    prev = [prev[1], tok];
+                                }
+                                *prev_two_tokens = prev;
+                            },
+                        );
+                });
+        }
+
+        let device = self.kernels.device();
+        let accepted_bytes: Vec<u8> = accepted_counts
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        let accepted_len = accepted_bytes.len();
+        self.pools
+            .pinned_host_staging
+            .as_mut_slice()
+            .get_mut(..accepted_len)
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .map(|dst| {
+                dst.copy_from_slice(&accepted_bytes);
+            })
+            .and_then(|()| {
+                self.compute_stream
+                    .copy_pinned_host_to_device_async(
+                        device,
+                        &self.pools.pinned_host_staging,
+                        0,
+                        &self.pools.workspace.verify_accepted_counts,
+                        0,
+                        accepted_len,
+                    )
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            })
+            .and_then(|()| self.enqueue_commit_deferred_history_kernels(&pending))
+            .and_then(|()| self.enqueue_snapshot_saves(&pending.snapshot_saves))
+    }
 
     fn complete_step(
         &mut self,
@@ -1166,8 +2044,103 @@ impl Backend for Qwen4CudaBackend {
         })
     }
 
+    fn max_speculative_draft_tokens(&self) -> u32 {
+        self.max_speculative_draft_tokens
+    }
+
     fn profile(&self) -> BackendProfile {
         self.profile
+    }
+
+    fn run_mtp_draft_step(
+        &mut self,
+        sequences: &[MtpDraftSequence],
+    ) -> Result<Vec<Option<SampledTokenLogit>>, Self::Error> {
+        if sequences.is_empty() {
+            return Ok(Vec::new());
+        }
+        let hyper_row_bytes = self.pools.last_hyper_state_slot_bytes;
+        let slot_stride = (Qwen4DevicePools::max_verify_tokens_per_slot() as usize)
+            .saturating_mul(hyper_row_bytes);
+
+        self.build_mtp_draft_round(sequences).and_then(
+            |PreparedMtpDraftRound {
+                 round: mut mtp_round,
+                 use_speculative_tail_scratch,
+             }| {
+                let device = self.kernels.device();
+                self.pools
+                    .upload_round_metadata_async(device, &self.compute_stream, &mtp_round)
+                    .and_then(|()| {
+                        let forward_ctx = ForwardContext {
+                            kernels: &self.kernels,
+                            stream: &self.compute_stream,
+                            ple_fp8_weight_scale: self.host_ple_table.fp8_weight_scale(),
+                            dimensions: &self.dimensions,
+                            capacity: &self.capacity,
+                            weights: &self.weights,
+                            pools: &self.pools,
+                            vocabulary_token_bits: self.pools.vocabulary_token_bits,
+                            round: &mtp_round,
+                            compute_token_count: mtp_round.token_count,
+                        };
+                        forward_ctx.enqueue_mtp_forward(use_speculative_tail_scratch)
+                    })
+                    .and_then(|()| {
+                        sequences
+                            .iter()
+                            .zip(&mtp_round.sequence_token_starts)
+                            .zip(&mtp_round.sequence_token_counts)
+                            .try_for_each(|((seq, &token_start), &seg_tokens)| {
+                                let last_row = token_start
+                                    .saturating_add(seg_tokens.saturating_sub(1))
+                                    as usize;
+                                self.copy_region_slice_async(
+                                    self.pools.workspace.hyper_states,
+                                    last_row.saturating_mul(hyper_row_bytes),
+                                    self.pools.slot_hyper_states,
+                                    (seq.sequence_slot as usize).saturating_mul(slot_stride),
+                                    hyper_row_bytes,
+                                )
+                                .map(|()| {
+                                    if seq.is_true_pair_pass {
+                                        self.slot_mtp_synced_len
+                                            .get_mut(seq.sequence_slot as usize)
+                                            .into_iter()
+                                            .for_each(|synced| {
+                                                *synced = seq
+                                                    .first_mtp_position
+                                                    .saturating_add(seg_tokens);
+                                            });
+                                    }
+                                })
+                            })
+                    })
+                    .and_then(|()| self.enqueue_round_readout_copy(&mut mtp_round))
+                    .and_then(|pending_readout| {
+                        let mut results = vec![None; sequences.len()];
+                        if pending_readout.is_some() {
+                            let mut outputs: Vec<SequenceReadoutOutput> = sequences
+                                .iter()
+                                .map(|_| SequenceReadoutOutput {
+                                    vectors: Vec::new(),
+                                    highest_vocabulary_logits: Vec::new(),
+                                    sampled_token_logits: Vec::new(),
+                                })
+                                .collect();
+                            self.finish_round_readout(pending_readout, &mut outputs)
+                                .map(|()| {
+                                    for (dst, mut seq_out) in results.iter_mut().zip(outputs) {
+                                        *dst = seq_out.sampled_token_logits.pop();
+                                    }
+                                    results
+                                })
+                        } else {
+                            Ok(results)
+                        }
+                    })
+            },
+        )
     }
 
     fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {

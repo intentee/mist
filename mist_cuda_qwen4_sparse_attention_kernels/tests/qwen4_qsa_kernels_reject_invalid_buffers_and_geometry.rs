@@ -4,6 +4,7 @@ use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
+use mist_cuda_qwen4_sparse_attention_kernels::commit_qsa_tail_history::CommitQsaTailHistory;
 use mist_cuda_qwen4_sparse_attention_kernels::compress_index_keys::CompressIndexKeys;
 use mist_cuda_qwen4_sparse_attention_kernels::prepare_index_queries::PrepareIndexQueries;
 use mist_cuda_qwen4_sparse_attention_kernels::prepare_qkv_and_write_kv_pages::PrepareQkvAndWriteKvPages;
@@ -76,7 +77,7 @@ fn undersized_attention_launches(
 fn undersized_launches(
     tiny: CudaDeviceRegion,
     big: CudaDeviceRegion,
-) -> [Qwen4SparseAttentionLaunch; 5] {
+) -> [Qwen4SparseAttentionLaunch; 6] {
     let [n1, n2, n4, n8, n16] = [nz(1), nz(2), nz(4), nz(8), nz(16)];
     let [prep, attend] = undersized_attention_launches(tiny, big);
     [
@@ -91,6 +92,23 @@ fn undersized_launches(
             rotary_dim: n4,
             token_count: n4,
             prepared_indexer_queries: big,
+        }),
+        Qwen4SparseAttentionLaunch::CommitQsaTailHistory(CommitQsaTailHistory {
+            saved_index_qk_rows: tiny,
+            compression_tail_states: big,
+            sequence_slots: big,
+            sequence_token_starts: big,
+            accepted_token_counts: big,
+            sequence_past_lengths: big,
+            indexer_query_head_count: n2,
+            indexer_head_dim: n8,
+            compress_ratio: n4,
+            qk_layer_stride_elements: 0,
+            tail_layer_stride_elements: 0,
+            slot_count: n1,
+            sequence_count: n1,
+            layer_count: n1,
+            total_token_count: n4,
         }),
         Qwen4SparseAttentionLaunch::CompressIndexKeys(CompressIndexKeys {
             index_qk_rows: tiny,
@@ -115,6 +133,7 @@ fn undersized_launches(
             slot_count: n1,
             sequence_count: n1,
             total_token_count: n4,
+            defer_tail_update: false,
         }),
         Qwen4SparseAttentionLaunch::ScoreAndSelectKeyBlocks(ScoreAndSelectKeyBlocks {
             prepared_indexer_queries: tiny,
@@ -138,8 +157,25 @@ fn undersized_launches(
     ]
 }
 
-fn bad_indexer_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttentionLaunch; 4] {
+fn bad_indexer_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttentionLaunch; 5] {
     [
+        Qwen4SparseAttentionLaunch::CommitQsaTailHistory(CommitQsaTailHistory {
+            saved_index_qk_rows: big,
+            compression_tail_states: big,
+            sequence_slots: big,
+            sequence_token_starts: big,
+            accepted_token_counts: big,
+            sequence_past_lengths: big,
+            indexer_query_head_count: nz(2),
+            indexer_head_dim: nz(8),
+            compress_ratio: nz(1),
+            qk_layer_stride_elements: 0,
+            tail_layer_stride_elements: 0,
+            slot_count: nz(1),
+            sequence_count: nz(1),
+            layer_count: nz(1),
+            total_token_count: nz(4),
+        }),
         Qwen4SparseAttentionLaunch::PrepareIndexQueries(PrepareIndexQueries {
             index_qk_rows: big,
             query_norm_weight: big,
@@ -187,6 +223,7 @@ fn bad_indexer_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttention
             slot_count: nz(1),
             sequence_count: nz(1),
             total_token_count: nz(4),
+            defer_tail_update: false,
         }),
         Qwen4SparseAttentionLaunch::ScoreAndSelectKeyBlocks(ScoreAndSelectKeyBlocks {
             prepared_indexer_queries: big,

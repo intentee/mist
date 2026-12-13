@@ -4,6 +4,7 @@ use crate::token_logit::TokenLogit;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SampledTokenLogit {
+    AcceptedDraft(TokenLogit),
     Sampled(TokenLogit),
     NonFinite { lowest_non_finite_token_id: u32 },
     NoAllowedTokenId,
@@ -16,7 +17,9 @@ impl SampledTokenLogit {
     /// [`FiniteLogitsError::NoAllowedTokenId`] when no vocabulary token satisfied the active mask.
     pub const fn into_finite_logits(self) -> Result<FiniteLogits, FiniteLogitsError> {
         match self {
-            Self::Sampled(token_logit) => FiniteLogits::of_single_token(token_logit),
+            Self::AcceptedDraft(token_logit) | Self::Sampled(token_logit) => {
+                FiniteLogits::of_single_token(token_logit)
+            }
             Self::NonFinite {
                 lowest_non_finite_token_id,
             } => Err(FiniteLogitsError::NonFiniteLogit {
@@ -35,6 +38,20 @@ mod tests {
 
     #[test]
     fn sampled_token_logit_variants_convert_to_expected_finite_logits_results() {
+        let accepted = SampledTokenLogit::AcceptedDraft(TokenLogit {
+            token_id: 9,
+            logit: 2.0,
+        })
+        .into_finite_logits()
+        .unwrap();
+        assert_eq!(
+            accepted.first(),
+            TokenLogit {
+                token_id: 9,
+                logit: 2.0,
+            }
+        );
+
         let sampled = SampledTokenLogit::Sampled(TokenLogit {
             token_id: 5,
             logit: 1.5,

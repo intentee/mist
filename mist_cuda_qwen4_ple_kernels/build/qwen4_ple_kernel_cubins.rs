@@ -5,8 +5,9 @@ use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 
 use crate::qwen4_ple_kernel_build_script_error::Qwen4PleKernelBuildScriptError;
 
-const KERNEL_NAMES: [&str; 3] = [
+const KERNEL_NAMES: [&str; 4] = [
     "qwen4_dequantize_fp8_ngram_rows",
+    "qwen4_ple_commit_conv_history",
     "qwen4_ple_dilated_conv1d_silu_add",
     "qwen4_ple_signed_sqrt_gate",
 ];

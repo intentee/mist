@@ -63,14 +63,19 @@ thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 mist_backend = { workspace = true }
+mist_continuous_batching_engine = { workspace = true }
 mist_cuda_generation_http_server = { workspace = true }
 mist_cuda_loaded_engine = { workspace = true }
 mist_cuda_opened_device_with_kernels = { workspace = true }
 mist_device_profile = { workspace = true }
 mist_http_test_client = { workspace = true }
 mist_qwen4_fidelity_metrics = { workspace = true }
+mist_serving_capacity_plan = { workspace = true }
 mist_supported_devices = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true }
 mist_token_sampler = { workspace = true }
+mist_token_sampler_greedy = { workspace = true }
+mist_token_sampler_top_k_top_p = { workspace = true }
 mist_tokenizer = { workspace = true }
 mist_tokenizer_fixtures = { workspace = true }
 serde_json = { workspace = true }

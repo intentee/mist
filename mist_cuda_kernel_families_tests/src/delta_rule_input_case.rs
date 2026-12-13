@@ -314,6 +314,7 @@ impl DeltaRuleInputCase {
                         states.fragments.fragments_per_sequence_slot,
                     )?,
                 outputs: *outputs,
+                defer_state_update: false,
             },
             token_gates,
         })

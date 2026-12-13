@@ -25,6 +25,10 @@ struct PleConvDilation {
     std::uint32_t value;
 };
 
+struct PleDeferStateUpdate {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct PleKeyNormed {
     Element* elements;

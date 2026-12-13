@@ -305,6 +305,25 @@ impl ReferenceBackend {
                 Ok(Self::vectors_output(last_new_token_logits().collect()))
             }
             SequenceReadout::Nothing => Ok(Self::vectors_output(Vec::new())),
+            SequenceReadout::EveryNewTokenSpeculativeVerify { rows } => new_final_hidden_states
+                .iter()
+                .zip(rows)
+                .map(|(final_hidden_state, row)| {
+                    Self::sample_reference_logits(
+                        transformer.logits_of_final_hidden_state(final_hidden_state),
+                        vocabulary_token_ids,
+                        row.allowed_token_mask.as_deref(),
+                        &row.disallowed_token_ids,
+                        row.sampling,
+                        row.sequence_position,
+                    )
+                })
+                .collect::<Result<Vec<SampledTokenLogit>, ReferenceBackendError>>()
+                .map(|sampled_token_logits| SequenceReadoutOutput {
+                    vectors: Vec::new(),
+                    highest_vocabulary_logits: Vec::new(),
+                    sampled_token_logits,
+                }),
             SequenceReadout::EveryNewTokenLogits => Ok(Self::vectors_output(
                 new_final_hidden_states
                     .iter()
@@ -594,12 +613,14 @@ mod tests {
     use mist_backend::sequence_pages_source::SequencePagesSource;
     use mist_backend::sequence_readout::SequenceReadout;
     use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+    use mist_backend::speculative_verify_row::SpeculativeVerifyRow;
     use mist_decoder_layout_fixtures::synthetic_decoder_spec::SyntheticDecoderSpec;
     use mist_decoder_layout_fixtures::tiny_full_attention_decoder::tiny_full_attention_decoder;
     use mist_decoder_layout_fixtures::tiny_hybrid_decoder::tiny_hybrid_decoder;
     use mist_f64_transformer::reference_tensor_values::ReferenceTensorValues;
     use mist_f64_transformer::reference_transformer::ReferenceTransformer;
     use mist_token_sampler::highest_logit::HighestLogit;
+    use mist_token_sampler::row_sampling_mode::RowSamplingMode;
     use mist_token_sampler::token_logit::TokenLogit;
     use mist_transformer_decoder_tensor_inventory::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 
@@ -811,6 +832,37 @@ mod tests {
                 .unwrap()
                 .vectors,
             whole_sequence_logits(&[3, 7, 11])
+        );
+    }
+
+    #[test]
+    fn speculative_verify_readout_samples_every_verify_row() {
+        let rows = vec![
+            SpeculativeVerifyRow {
+                sampling: RowSamplingMode::Greedy,
+                allowed_token_mask: None,
+                disallowed_token_ids: Arc::new(BTreeSet::new()),
+                sequence_position: 0,
+                draft_token_id: Some(7),
+            },
+            SpeculativeVerifyRow {
+                sampling: RowSamplingMode::Greedy,
+                allowed_token_mask: None,
+                disallowed_token_ids: Arc::new(BTreeSet::new()),
+                sequence_position: 1,
+                draft_token_id: None,
+            },
+        ];
+        let output = reference_backend(tiny_hybrid_transformer())
+            .run_step(&step(
+                0,
+                vec![3, 7],
+                SequenceReadout::EveryNewTokenSpeculativeVerify { rows },
+            ))
+            .unwrap();
+        assert_eq!(
+            output.sequences.first().unwrap().sampled_token_logits.len(),
+            2
         );
     }
 

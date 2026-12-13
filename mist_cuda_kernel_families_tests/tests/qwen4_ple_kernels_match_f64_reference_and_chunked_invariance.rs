@@ -100,6 +100,7 @@ fn run_conv_chunk(
             sequence_count: NonZeroU32::new(1).ok_or("zero seqs")?,
             total_token_count: NonZeroU32::new(chunk_tokens).ok_or("zero tokens")?,
             residual_hidden_states: *hidden_dev,
+            defer_state_update: false,
         }),
         DependentLaunch::AtCompletion,
     )?;

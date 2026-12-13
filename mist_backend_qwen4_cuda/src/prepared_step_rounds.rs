@@ -275,6 +275,9 @@ fn insert_gdn_chunk_cuts(first_new_token_position: u32, cut_points: &mut BTreeSe
 fn segment_readout(readout: &SequenceReadout, is_last: bool) -> SequenceReadout {
     match readout {
         SequenceReadout::EveryNewTokenLogits => SequenceReadout::EveryNewTokenLogits,
+        SequenceReadout::EveryNewTokenSpeculativeVerify { rows } if is_last => {
+            SequenceReadout::EveryNewTokenSpeculativeVerify { rows: rows.clone() }
+        }
         SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
             disallowed_token_ids,
         } if is_last => SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
@@ -296,6 +299,7 @@ fn segment_readout(readout: &SequenceReadout, is_last: bool) -> SequenceReadout 
         },
         SequenceReadout::LastNewTokenLogits if is_last => SequenceReadout::LastNewTokenLogits,
         SequenceReadout::Nothing
+        | SequenceReadout::EveryNewTokenSpeculativeVerify { .. }
         | SequenceReadout::LastNewTokenFilteredArgmaxAndLogit { .. }
         | SequenceReadout::LastNewTokenHighestVocabularyLogit
         | SequenceReadout::LastNewTokenSampled { .. }
@@ -486,6 +490,7 @@ fn append_segment_to_round(
                         acc.sequence_token_counts.push(seg_tokens);
                         acc.sequence_past_lengths.push(segment.first_position);
                         acc.sequence_page_table_offsets.push(pt_offset);
+                        acc.pre_round_prev_two_tokens.push(*prev_two_tokens);
 
                         let ple_start = acc.ple_row_ids.len();
                         acc.ple_row_ids.resize(
@@ -577,8 +582,15 @@ fn build_prepared_round(
             )
         })
         .and_then(|()| {
+            let max_readouts = if acc.readout_kind == RoundReadoutKind::FullLogits {
+                logit_readout_row_capacity.get() as usize
+            } else {
+                max_tokens_per_step
+                    .get()
+                    .max(logit_readout_row_capacity.get()) as usize
+            };
             let within_budget = acc.token_ids.len() <= max_tokens_per_step.get() as usize
-                && acc.readout_row_indices.len() <= logit_readout_row_capacity.get() as usize;
+                && acc.readout_row_indices.len() <= max_readouts;
             within_budget
                 .then_some(())
                 .ok_or(Qwen4CudaBackendError::InvalidStep {
@@ -631,6 +643,8 @@ fn build_prepared_round(
                             readout_row_indices: acc.readout_row_indices,
                             readout_destinations: acc.readout_destinations,
                             readout_kind: acc.readout_kind,
+                            defer_history_commit: acc.defer_history_commit,
+                            pre_round_prev_two_tokens: acc.pre_round_prev_two_tokens,
                         }
                     },
                 )
@@ -688,6 +702,8 @@ struct RoundAccumulators {
     readout_row_indices: Vec<u32>,
     readout_destinations: Vec<ReadoutDestination>,
     readout_kind: RoundReadoutKind,
+    defer_history_commit: bool,
+    pre_round_prev_two_tokens: Vec<[u32; 2]>,
 }
 
 impl RoundAccumulators {
@@ -712,6 +728,8 @@ impl RoundAccumulators {
             readout_row_indices: Vec::new(),
             readout_destinations: Vec::new(),
             readout_kind: RoundReadoutKind::None,
+            defer_history_commit: false,
+            pre_round_prev_two_tokens: Vec::with_capacity(sequence_count),
         }
     }
 
@@ -754,6 +772,25 @@ impl RoundAccumulators {
                     target: ReadoutTarget::HighestLogit,
                 });
             }
+            SequenceReadout::EveryNewTokenSpeculativeVerify { rows } => {
+                self.defer_history_commit = true;
+                self.readout_kind = RoundReadoutKind::GpuSampled;
+                for (offset, row) in rows.iter().enumerate() {
+                    let offset_u32 = u32::try_from(offset).unwrap_or(0);
+                    self.readout_row_indices
+                        .push(token_start.saturating_add(offset_u32));
+                    self.readout_destinations.push(ReadoutDestination {
+                        step_sequence_index,
+                        target: ReadoutTarget::SampledToken {
+                            sampling: row.sampling,
+                            allowed_token_mask: row.allowed_token_mask.as_ref().map(Arc::clone),
+                            disallowed_token_ids: Arc::clone(&row.disallowed_token_ids),
+                            sequence_position: row.sequence_position,
+                            speculative_draft_token_id: row.draft_token_id,
+                        },
+                    });
+                }
+            }
             SequenceReadout::LastNewTokenSampled {
                 sampling,
                 allowed_token_mask,
@@ -772,6 +809,7 @@ impl RoundAccumulators {
                         allowed_token_mask: allowed_token_mask.as_ref().map(Arc::clone),
                         disallowed_token_ids: Arc::clone(disallowed_token_ids),
                         sequence_position: *sequence_position,
+                        speculative_draft_token_id: None,
                     },
                 });
             }

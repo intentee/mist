@@ -7,4 +7,5 @@ pub struct PendingEngineStep<TPendingBackendStep> {
     pub(crate) pending_backend_step: TPendingBackendStep,
     pub(crate) scheduled_commits: Vec<StepParticipation>,
     pub(crate) requested_readout_shapes: Vec<SequenceReadoutShape>,
+    pub(crate) is_deferred_verify_step: bool,
 }

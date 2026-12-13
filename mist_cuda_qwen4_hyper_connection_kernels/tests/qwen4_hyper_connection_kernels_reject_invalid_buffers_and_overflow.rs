@@ -4,6 +4,7 @@ use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
+use mist_cuda_qwen4_hyper_connection_kernels::add_broadcast_to_hyper_streams::AddBroadcastToHyperStreams;
 use mist_cuda_qwen4_hyper_connection_kernels::expand_hyper_streams::ExpandHyperStreams;
 use mist_cuda_qwen4_hyper_connection_kernels::grouped_zero_centered_rms_norm_rows::GroupedZeroCenteredRmsNormRows;
 use mist_cuda_qwen4_hyper_connection_kernels::hyper_mix_down_silu::HyperMixDownSilu;
@@ -21,8 +22,16 @@ const fn undersized_launches(
     big: CudaDeviceRegion,
     four: NonZeroU32,
     eight: NonZeroU32,
-) -> [Qwen4HyperConnectionLaunch; 7] {
+) -> [Qwen4HyperConnectionLaunch; 8] {
     [
+        Qwen4HyperConnectionLaunch::AddBroadcastToHyperStreams(AddBroadcastToHyperStreams {
+            stream_rows: tiny,
+            broadcast_rows: big,
+            stream_count: four,
+            hidden_size: eight,
+            token_count: four,
+            output_rows: big,
+        }),
         Qwen4HyperConnectionLaunch::ExpandHyperStreams(ExpandHyperStreams {
             input_rows: tiny,
             stream_count: four,
@@ -91,6 +100,9 @@ const fn undersized_launches(
 #[test]
 fn qwen4_hyper_connection_buffer_argument_names_are_non_empty() {
     for argument in [
+        Qwen4HyperConnectionBufferArgument::AddBroadcastOutputRows,
+        Qwen4HyperConnectionBufferArgument::AddBroadcastRows,
+        Qwen4HyperConnectionBufferArgument::AddBroadcastStreamRows,
         Qwen4HyperConnectionBufferArgument::ExpandInputRows,
         Qwen4HyperConnectionBufferArgument::ExpandOutputRows,
         Qwen4HyperConnectionBufferArgument::GroupedZeroCenteredRmsNormInputRows,

@@ -25,6 +25,7 @@ pub struct DilatedConv1dSiluAdd {
     pub sequence_count: NonZeroU32,
     pub total_token_count: NonZeroU32,
     pub residual_hidden_states: CudaDeviceRegion,
+    pub defer_state_update: bool,
 }
 
 impl DilatedConv1dSiluAdd {
@@ -44,6 +45,7 @@ impl DilatedConv1dSiluAdd {
             sequence_count,
             total_token_count,
             residual_hidden_states,
+            ..
         } = self;
 
         let state_length = kernel_size

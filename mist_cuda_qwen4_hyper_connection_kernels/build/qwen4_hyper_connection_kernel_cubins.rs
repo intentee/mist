@@ -5,7 +5,8 @@ use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 
 use crate::qwen4_hyper_connection_kernel_build_script_error::Qwen4HyperConnectionKernelBuildScriptError;
 
-const KERNEL_NAMES: [&str; 7] = [
+const KERNEL_NAMES: [&str; 8] = [
+    "qwen4_add_broadcast_to_hyper_streams",
     "qwen4_expand_hyper_streams",
     "qwen4_grouped_rms_norm_rows",
     "qwen4_hyper_mix_down_silu",

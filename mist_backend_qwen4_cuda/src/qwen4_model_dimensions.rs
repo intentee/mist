@@ -207,10 +207,18 @@ impl Qwen4ModelDimensions {
         count
     }
 
+    pub(crate) const fn mtp_qsa_layer_index(&self) -> usize {
+        self.qsa_layer_count() as usize
+    }
+
     pub(crate) const fn qsa_layer_count(&self) -> u32 {
         self.layer_count
             .get()
             .saturating_sub(self.gdn_layer_count())
+    }
+
+    pub(crate) const fn total_qsa_kv_layer_count(&self) -> u32 {
+        self.qsa_layer_count().saturating_add(1)
     }
 
     pub(crate) fn validate(&self) -> Result<(), Qwen4CudaBackendError> {

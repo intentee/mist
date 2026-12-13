@@ -35,6 +35,7 @@ pub struct CompressIndexKeys {
     pub slot_count: NonZeroU32,
     pub sequence_count: NonZeroU32,
     pub total_token_count: NonZeroU32,
+    pub defer_tail_update: bool,
 }
 
 impl CompressIndexKeys {

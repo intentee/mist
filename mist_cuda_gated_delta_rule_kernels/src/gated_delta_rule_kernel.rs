@@ -33,6 +33,7 @@ macro_rules! gated_delta_rule_kernel_family {
 }
 
 gated_delta_rule_kernel_family!([
+    CommitConvolutionHistory => "commit_convolution_history",
     ConvolveChannelsAndDeriveTokenGates => "convolve_channels_and_derive_token_gates",
     DeriveDeltaRuleInputsOfOneNewTokenPerSequence => "derive_delta_rule_inputs_of_one_new_token_per_sequence",
     GatedDeltaRuleHeads => "gated_delta_rule_heads",
@@ -44,6 +45,7 @@ gated_delta_rule_kernel_family!([
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GatedDeltaRuleKernel {
+    CommitConvolutionHistory,
     ConvolveChannelsAndDeriveTokenGates,
     DeriveDeltaRuleInputsOfOneNewTokenPerSequence,
     GatedDeltaRuleHeads,

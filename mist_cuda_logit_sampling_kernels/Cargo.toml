@@ -32,6 +32,7 @@ mist_token_sampler = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
+mist_speculative_verification = { workspace = true }
 mist_token_sampler_top_k_top_p = { workspace = true }
 
 [build-dependencies]

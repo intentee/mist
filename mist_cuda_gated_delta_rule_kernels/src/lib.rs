@@ -1,6 +1,8 @@
 #[cfg(feature = "cuda")]
 pub mod causal_convolve_channels;
 #[cfg(feature = "cuda")]
+pub mod commit_convolution_history;
+#[cfg(feature = "cuda")]
 pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod convolution_states;

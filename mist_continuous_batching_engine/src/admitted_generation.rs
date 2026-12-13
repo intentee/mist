@@ -1,12 +1,16 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::error::Error;
+use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+use mist_backend::mtp_draft_readout::MtpDraftReadout;
+use mist_backend::mtp_draft_sequence::MtpDraftSequence;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_backend::speculative_verify_row::SpeculativeVerifyRow;
 use mist_kv_memory::kv_memory::KvMemory;
 use mist_kv_memory::sequence_memory::SequenceMemory;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
@@ -38,8 +42,11 @@ use crate::pending_sequence::PendingSequence;
 use crate::preempted_generation::PreemptedGeneration;
 use crate::preempted_sequence::PreemptedSequence;
 use crate::releasable_sequence_memory::ReleasableSequenceMemory;
+use crate::resolved_speculative_outcome::ResolvedSpeculativeOutcome;
 use crate::sequence_advance::SequenceAdvance;
+use crate::sequence_draft_state::SequenceDraftState;
 use crate::sequence_step_commit::SequenceStepCommit;
+use crate::sequence_step_output::SequenceStepOutput;
 use crate::sequence_step_plan::SequenceStepPlan;
 use crate::token_generation::TokenGeneration;
 use crate::token_sampling_outcome::TokenSamplingOutcome;
@@ -59,6 +66,7 @@ pub struct AdmittedGeneration<TTokenConstraint: TokenConstraint> {
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     reported_grammar_capture_count: usize,
     pending_constraint_error: Option<TTokenConstraint::Error>,
+    pending_mtp_confirmed_tokens: Vec<u32>,
 }
 
 impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
@@ -94,6 +102,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             vocabulary_token_ids,
             reported_grammar_capture_count,
             pending_constraint_error: None,
+            pending_mtp_confirmed_tokens: Vec::new(),
         }
     }
 
@@ -127,22 +136,39 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             vocabulary_token_ids,
             reported_grammar_capture_count: 0,
             pending_constraint_error: None,
+            pending_mtp_confirmed_tokens: Vec::new(),
         }
     }
 
     pub fn advance<TBackendError: Error + 'static>(
         mut self,
-        SequenceStepCommit {
-            next_cached_token_count,
-            next_token_position,
-            planned_state_snapshots,
-        }: SequenceStepCommit,
-        readout_output: SequenceReadoutOutput,
+        SequenceStepOutput {
+            commit:
+                SequenceStepCommit {
+                    next_cached_token_count,
+                    next_token_position,
+                    planned_state_snapshots,
+                    ..
+                },
+            readout_output,
+            speculative_outcome,
+            ..
+        }: SequenceStepOutput,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
         generation_events: &mut Vec<GenerationEvent<TTokenConstraint::Error>>,
         released_duplicate_kv_pages: &mut bool,
     ) -> Result<SequenceAdvance<Self>, InferenceEngineError<TBackendError>> {
+        if let Some(speculative_outcome) = speculative_outcome {
+            return self.advance_speculative(
+                speculative_outcome,
+                kv_memory,
+                tokens_per_kv_page,
+                generation_events,
+                released_duplicate_kv_pages,
+            );
+        }
+
         self.admitted_sequence_memory
             .advance(
                 next_cached_token_count,
@@ -171,6 +197,70 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         self.admitted_sequence_memory.append_kv_page(kv_page);
     }
 
+    pub fn build_mtp_true_pair_request(
+        &mut self,
+        draft_readout: Option<MtpDraftReadout>,
+    ) -> MtpDraftSequence {
+        let token_ids = mem::take(&mut self.pending_mtp_confirmed_tokens);
+        let first_mtp_pos = self
+            .admitted_sequence_memory
+            .cached_token_count()
+            .saturating_sub(token_ids.len());
+        let first_mtp_position = u32::try_from(first_mtp_pos).unwrap_or(0);
+        MtpDraftSequence {
+            sequence_slot: self.admitted_sequence_memory.sequence_slot(),
+            pages_source: self.admitted_sequence_memory.pages_source(),
+            first_mtp_position,
+            token_ids,
+            is_true_pair_pass: true,
+            reset_speculative_tail_from_committed: false,
+            draft_readout,
+        }
+    }
+
+    pub fn build_speculative_draft_state(
+        &self,
+        sequence_index: usize,
+        draft_budget: usize,
+        sampling_mode: RowSamplingMode,
+    ) -> SequenceDraftState<TTokenConstraint> {
+        let base_cached_tokens =
+            u32::try_from(self.admitted_sequence_memory.cached_token_count()).unwrap_or(0);
+        let constraint = match &self.output_constraint {
+            OutputConstraint::Unconstrained => OutputConstraint::Unconstrained,
+            OutputConstraint::Constrained { token_constraint } => OutputConstraint::Constrained {
+                token_constraint: token_constraint.independent_copy(),
+            },
+        };
+        SequenceDraftState {
+            sequence_index,
+            sequence_slot: self.admitted_sequence_memory.sequence_slot(),
+            pages_source: self.admitted_sequence_memory.pages_source(),
+            base_cached_tokens,
+            sampling_mode,
+            stop_token_ids: self.stop_token_ids.clone(),
+            constraint,
+            disallowed_token_ids: Arc::clone(&self.disallowed_token_ids),
+            single_use_token_ids: self.single_use_token_ids.clone(),
+            draft_budget,
+            draft_token_ids: Vec::with_capacity(draft_budget),
+            row_masks: Vec::with_capacity(draft_budget),
+            row_disalloweds: Vec::with_capacity(draft_budget),
+            stopped_drafting: false,
+        }
+    }
+
+    pub fn gpu_speculative_sampling_mode(&self) -> Option<RowSamplingMode> {
+        self.pending_constraint_error
+            .is_none()
+            .then(|| self.gpu_sampling_mode())
+            .flatten()
+    }
+
+    pub const fn has_pending_mtp_confirmed_tokens(&self) -> bool {
+        !self.pending_mtp_confirmed_tokens.is_empty()
+    }
+
     pub fn into_preempted(self) -> PreemptedSequence<TTokenConstraint> {
         let current_token_count = self.known_token_ids.len();
         let releasable_memory = self.admitted_sequence_memory.end();
@@ -197,6 +287,23 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
 
     pub fn into_releasable_sequence_memory(self) -> ReleasableSequenceMemory {
         self.admitted_sequence_memory.end()
+    }
+
+    pub fn plan_speculative_verify_step<TBackendError: Error + 'static>(
+        &self,
+        draft_token_ids: Vec<u32>,
+        verify_rows: Vec<SpeculativeVerifyRow>,
+    ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
+        let confirmed_token_id = self
+            .known_token_ids
+            .get(self.admitted_sequence_memory.cached_token_count())
+            .copied()
+            .unwrap_or(0);
+        self.admitted_sequence_memory.plan_speculative_verify_step(
+            confirmed_token_id,
+            draft_token_ids,
+            verify_rows,
+        )
     }
 
     pub fn plan_step<TBackendError: Error + 'static>(
@@ -255,11 +362,137 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             .div_ceil(tokens_per_kv_page.get())
     }
 
+    pub fn speculative_draft_budget(
+        &self,
+        max_draft: u32,
+        tokens_per_kv_page: NonZeroUsize,
+    ) -> usize {
+        let cached = self.admitted_sequence_memory.cached_token_count();
+        let chunk_limit = 14_usize.saturating_sub(cached % 16);
+        let remaining_gen = self
+            .max_generated_token_count
+            .get()
+            .saturating_sub(self.generated_token_count());
+        let gen_limit = remaining_gen.saturating_sub(1);
+        let page_capacity_tokens = self
+            .admitted_sequence_memory
+            .allocated_kv_page_count()
+            .saturating_mul(tokens_per_kv_page.get());
+        let page_limit = page_capacity_tokens.saturating_sub(cached.saturating_add(1));
+        (max_draft as usize)
+            .min(chunk_limit)
+            .min(gen_limit)
+            .min(page_limit)
+    }
+
     pub const fn token_counts(&self) -> SequenceTokenCounts {
         SequenceTokenCounts {
             prompt: self.prompt_token_count,
             known: self.known_token_ids.len(),
             cached: self.admitted_sequence_memory.cached_token_count(),
+        }
+    }
+
+    fn advance_speculative<TBackendError: Error + 'static>(
+        mut self,
+        speculative_outcome: ResolvedSpeculativeOutcome,
+        kv_memory: &mut KvMemory,
+        tokens_per_kv_page: NonZeroUsize,
+        generation_events: &mut Vec<GenerationEvent<TTokenConstraint::Error>>,
+        released_duplicate_kv_pages: &mut bool,
+    ) -> Result<SequenceAdvance<Self>, InferenceEngineError<TBackendError>> {
+        let generation_id = self.generation_id;
+        let outcome = match speculative_outcome {
+            ResolvedSpeculativeOutcome::Verified(outcome) => outcome,
+            ResolvedSpeculativeOutcome::Failed(error) => {
+                generation_events.push(GenerationEvent::Ended {
+                    generation_id,
+                    outcome: GenerationOutcome::Failed {
+                        failure: GenerationFailure::SpeculativeVerification(error),
+                    },
+                });
+                return Ok(SequenceAdvance::Ended(self.admitted_sequence_memory.end()));
+            }
+        };
+
+        let confirmed_count = outcome.accepted_draft_count.saturating_add(1);
+        let next_cached = self
+            .admitted_sequence_memory
+            .cached_token_count()
+            .saturating_add(confirmed_count);
+
+        let mut emitted_ids = Vec::with_capacity(outcome.emitted_tokens.len());
+        let mut ended = false;
+        for token_logit in outcome.emitted_tokens {
+            let generated_token = GeneratedToken {
+                token_id: token_logit.token_id,
+                log_probabilities: GeneratedTokenLogProbabilities::Omitted,
+            };
+            match self.apply_generated_token(generated_token) {
+                TokenSamplingOutcome::Failed(failure) => {
+                    generation_events.push(GenerationEvent::Ended {
+                        generation_id,
+                        outcome: GenerationOutcome::Failed { failure },
+                    });
+                    ended = true;
+                    break;
+                }
+                TokenSamplingOutcome::Sampled {
+                    token_generation: TokenGeneration::Stop { stop_token },
+                } => {
+                    generation_events.push(GenerationEvent::Ended {
+                        generation_id,
+                        outcome: GenerationOutcome::Finished {
+                            ending: GenerationEnding::StopTokenGenerated { stop_token },
+                        },
+                    });
+                    ended = true;
+                    break;
+                }
+                TokenSamplingOutcome::Sampled {
+                    token_generation: TokenGeneration::Output(output_token),
+                } => {
+                    let token_id = output_token.generated_token.token_id;
+                    self.known_token_ids.push(token_id);
+                    emitted_ids.push(token_id);
+                    self.reported_grammar_capture_count = self
+                        .reported_grammar_capture_count
+                        .saturating_add(output_token.completed_grammar_captures.len());
+                    generation_events.push(GenerationEvent::TokenGenerated {
+                        generation_id,
+                        output_token,
+                    });
+                    if self.generated_token_count() >= self.max_generated_token_count.get() {
+                        generation_events.push(GenerationEvent::Ended {
+                            generation_id,
+                            outcome: GenerationOutcome::Finished {
+                                ending: GenerationEnding::MaxGeneratedTokenCountReached,
+                            },
+                        });
+                        ended = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ended {
+            Ok(SequenceAdvance::Ended(self.admitted_sequence_memory.end()))
+        } else {
+            self.pending_mtp_confirmed_tokens = emitted_ids;
+            self.admitted_sequence_memory
+                .advance(
+                    next_cached,
+                    &self.known_token_ids,
+                    next_cached,
+                    Vec::new(),
+                    kv_memory,
+                    tokens_per_kv_page,
+                )
+                .map(|released_any| {
+                    *released_duplicate_kv_pages |= released_any;
+                    SequenceAdvance::Continuing(self)
+                })
         }
     }
 
@@ -334,8 +567,9 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             TokenSamplingOutcome::Sampled {
                 token_generation: TokenGeneration::Output(output_token),
             } => {
-                self.known_token_ids
-                    .push(output_token.generated_token.token_id);
+                let token_id = output_token.generated_token.token_id;
+                self.known_token_ids.push(token_id);
+                self.pending_mtp_confirmed_tokens = vec![token_id];
                 self.reported_grammar_capture_count = self
                     .reported_grammar_capture_count
                     .saturating_add(output_token.completed_grammar_captures.len());
@@ -360,10 +594,59 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         }
     }
 
+    fn apply_generated_token(
+        &mut self,
+        generated_token: GeneratedToken,
+    ) -> TokenSamplingOutcome<TTokenConstraint::Error> {
+        if self.stop_token_ids.contains(&generated_token.token_id) {
+            return TokenSamplingOutcome::Sampled {
+                token_generation: TokenGeneration::Stop {
+                    stop_token: generated_token,
+                },
+            };
+        }
+
+        if self.single_use_token_ids.remove(&generated_token.token_id) {
+            Arc::make_mut(&mut self.disallowed_token_ids).insert(generated_token.token_id);
+        }
+
+        match &mut self.output_constraint {
+            OutputConstraint::Constrained { token_constraint } => token_constraint
+                .consume_token_id(generated_token.token_id)
+                .map(|()| {
+                    TokenGeneration::Output(OutputToken {
+                        generated_token,
+                        completed_grammar_captures: token_constraint
+                            .captures_after(self.reported_grammar_capture_count),
+                    })
+                })
+                .map_err(GenerationFailure::TokenConstraint),
+            OutputConstraint::Unconstrained => Ok(TokenGeneration::Output(OutputToken {
+                generated_token,
+                completed_grammar_captures: Vec::new(),
+            })),
+        }
+        .map_or_else(TokenSamplingOutcome::Failed, |token_generation| {
+            TokenSamplingOutcome::Sampled { token_generation }
+        })
+    }
+
     const fn generated_token_count(&self) -> usize {
         self.known_token_ids
             .len()
             .saturating_sub(self.prompt_token_count)
+    }
+
+    fn gpu_sampling_mode(&self) -> Option<RowSamplingMode> {
+        match (self.sampler.logit_readout(), self.log_probability_request) {
+            (SamplerLogitReadout::HighestAllowedLogit, LogProbabilityRequest::Omitted) => {
+                Some(RowSamplingMode::Greedy)
+            }
+            (SamplerLogitReadout::TopKTopPSampled(spec), LogProbabilityRequest::Omitted) => {
+                Some(RowSamplingMode::TopKTopP(spec))
+            }
+            _ => None,
+        }
     }
 
     fn log_probabilities_of(
@@ -497,37 +780,8 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 }),
         };
 
-        generated_token
-            .and_then(|generated_token| {
-                if self.stop_token_ids.contains(&generated_token.token_id) {
-                    return Ok(TokenGeneration::Stop {
-                        stop_token: generated_token,
-                    });
-                }
-
-                if self.single_use_token_ids.remove(&generated_token.token_id) {
-                    Arc::make_mut(&mut self.disallowed_token_ids).insert(generated_token.token_id);
-                }
-
-                match &mut self.output_constraint {
-                    OutputConstraint::Constrained { token_constraint } => token_constraint
-                        .consume_token_id(generated_token.token_id)
-                        .map(|()| {
-                            TokenGeneration::Output(OutputToken {
-                                generated_token,
-                                completed_grammar_captures: token_constraint
-                                    .captures_after(self.reported_grammar_capture_count),
-                            })
-                        })
-                        .map_err(GenerationFailure::TokenConstraint),
-                    OutputConstraint::Unconstrained => Ok(TokenGeneration::Output(OutputToken {
-                        generated_token,
-                        completed_grammar_captures: Vec::new(),
-                    })),
-                }
-            })
-            .map_or_else(TokenSamplingOutcome::Failed, |token_generation| {
-                TokenSamplingOutcome::Sampled { token_generation }
-            })
+        generated_token.map_or_else(TokenSamplingOutcome::Failed, |token| {
+            self.apply_generated_token(token)
+        })
     }
 }

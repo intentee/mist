@@ -17,6 +17,23 @@ constexpr std::uint32_t convolution_max_kernel_size = MIST_CONVOLUTION_MAX_KERNE
 
 static_assert(convolution_max_kernel_size - 1 <= convolution_token_chunk_tokens);
 
+struct ConvolutionDeferStateUpdate {
+    std::uint32_t value;
+};
+
+struct ConvolutionLayerCount {
+    std::uint32_t value;
+};
+
+struct ConvolutionLayerInputStrideElements {
+    std::uint64_t value;
+};
+
+template <typename Element>
+struct LayerConvolutionFragments {
+    Element* elements;
+};
+
 struct ConvolutionHistorySource {
     const __nv_bfloat16* round_inputs;
     std::uint64_t segment_first_round_token;
@@ -114,6 +131,7 @@ __device__ inline void convolve_sequence_channel(
     __nv_bfloat16* const outputs,
     const SegmentChunk segment_token_chunk,
     const std::uint32_t channel,
+    const bool defer_state_update,
     const OptionalMidSegmentConvolutionSnapshotSaves&... optional_mid_segment_convolution_snapshot_saves)
 {
     if (channel >= channel_count.value) {
@@ -190,7 +208,9 @@ __device__ inline void convolve_sequence_channel(
     (store_mid_segment_convolution_snapshots(
          history_source, ConvolutionSegment {segment_token_chunk.sequence, sequence_token_count}, optional_mid_segment_convolution_snapshot_saves),
      ...);
-    store_convolution_history_before(history_source, state, sequence_token_count);
+    if (!defer_state_update) {
+        store_convolution_history_before(history_source, state, sequence_token_count);
+    }
 }
 
 }

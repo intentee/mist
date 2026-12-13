@@ -668,6 +668,78 @@ fn push_global_tensors(
     );
 }
 
+fn push_mtp_tensors(
+    rng: &mut SplitMix64,
+    entries: &mut Vec<TensorSchemaEntry>,
+    tensors: &mut Vec<NamedTensorBytes>,
+    dimensions: &Qwen4ModelDimensions,
+) {
+    let hidden = u64::from(dimensions.hidden_size.get());
+    let hyper_width = u64::from(dimensions.hyper_width());
+    push_bf16_matrix(
+        rng,
+        entries,
+        tensors,
+        "mtp.fc_embedding.weight",
+        &[hidden, hidden],
+        0.1,
+    );
+    push_bf16_matrix(
+        rng,
+        entries,
+        tensors,
+        "mtp.fc_hidden.weight",
+        &[hidden, hidden],
+        0.1,
+    );
+    push_bf16_matrix(
+        rng,
+        entries,
+        tensors,
+        "mtp.pre_fc_norm_embedding.weight",
+        &[hidden],
+        0.05,
+    );
+    push_bf16_matrix(
+        rng,
+        entries,
+        tensors,
+        "mtp.pre_fc_norm_hidden.weight",
+        &[hyper_width],
+        0.05,
+    );
+    push_hc_mix(
+        rng,
+        entries,
+        tensors,
+        dimensions,
+        "mtp.hyper_connection_mixer",
+    );
+    push_hc(
+        rng,
+        entries,
+        tensors,
+        dimensions,
+        "mtp.layers.0.attn_hyper_connection",
+    );
+    push_hc(
+        rng,
+        entries,
+        tensors,
+        dimensions,
+        "mtp.layers.0.mlp_hyper_connection",
+    );
+    push_qsa(rng, entries, tensors, dimensions, "mtp.layers.0");
+    push_moe(
+        rng,
+        entries,
+        tensors,
+        dimensions,
+        Qwen4CheckpointPrecision::Bf16Reference,
+        "mtp.layers.0",
+    );
+}
+
 fn push_layer_tensors(
     rng: &mut SplitMix64,
     entries: &mut Vec<TensorSchemaEntry>,
@@ -811,6 +883,7 @@ impl SyntheticQwen4Checkpoint {
 
         push_global_tensors(&mut rng, &mut entries, &mut tensors, dimensions);
         push_layer_tensors(&mut rng, &mut entries, &mut tensors, dimensions, precision);
+        push_mtp_tensors(&mut rng, &mut entries, &mut tensors, dimensions);
         if let Some(target_mutation) = mutation {
             apply_mutation(&mut entries, &mut tensors, target_mutation);
         }

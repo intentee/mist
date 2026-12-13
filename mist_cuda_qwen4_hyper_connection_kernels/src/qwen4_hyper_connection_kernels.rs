@@ -8,6 +8,7 @@ use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
+use crate::add_broadcast_to_hyper_streams::AddBroadcastToHyperStreams;
 use crate::expand_hyper_streams::ExpandHyperStreams;
 use crate::grouped_zero_centered_rms_norm_rows::GroupedZeroCenteredRmsNormRows;
 use crate::hyper_mix_down_silu::HyperMixDownSilu;
@@ -61,6 +62,8 @@ impl Qwen4HyperConnectionKernels {
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4HyperConnectionKernelsError> {
         match *launch {
+            Qwen4HyperConnectionLaunch::AddBroadcastToHyperStreams(arguments) => self
+                .launch_add_broadcast_to_hyper_streams(device, stream, arguments, dependent_launch),
             Qwen4HyperConnectionLaunch::ExpandHyperStreams(arguments) => {
                 self.launch_expand_hyper_streams(device, stream, arguments, dependent_launch)
             }
@@ -97,6 +100,52 @@ impl Qwen4HyperConnectionKernels {
         self.kernels
             .unload(device)
             .map_err(Qwen4HyperConnectionKernelsError::KernelsNotUnloaded)
+    }
+
+    fn launch_add_broadcast_to_hyper_streams(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: AddBroadcastToHyperStreams,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), Qwen4HyperConnectionKernelsError> {
+        arguments.validate()?;
+        let AddBroadcastToHyperStreams {
+            stream_rows,
+            broadcast_rows,
+            stream_count,
+            hidden_size,
+            token_count,
+            output_rows,
+        } = arguments;
+        let mut stream_pointer = stream_rows.device_pointer;
+        let mut broadcast_pointer = broadcast_rows.device_pointer;
+        let mut output_pointer = output_rows.device_pointer;
+        let mut counts = [stream_count.get(), hidden_size.get(), token_count.get()];
+        let [stream_count_arg, hidden_size_arg, token_count_arg] = &mut counts;
+        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+
+        self.launch_kernel_on_stream(
+            device,
+            stream,
+            PlannedKernelLaunch {
+                kernel: Qwen4HyperConnectionKernel::AddBroadcastToHyperStreams,
+                shape: GridAndBlockDimensions {
+                    block_count_x: token_count.get(),
+                    block_count_y: 1,
+                    threads_per_block: BLOCK_THREADS,
+                },
+            },
+            &mut [
+                (&raw mut stream_pointer).cast(),
+                (&raw mut broadcast_pointer).cast(),
+                ptr::from_mut(stream_count_arg).cast(),
+                ptr::from_mut(hidden_size_arg).cast(),
+                ptr::from_mut(token_count_arg).cast(),
+                (&raw mut output_pointer).cast(),
+                (&raw mut dependent_launch_arg).cast(),
+            ],
+        )
     }
 
     fn launch_expand_hyper_streams(

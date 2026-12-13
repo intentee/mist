@@ -3,6 +3,9 @@ use std::fmt;
 /// Named device-buffer argument checked before launching a Qwen4 hyper-connection kernel.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4HyperConnectionBufferArgument {
+    AddBroadcastOutputRows,
+    AddBroadcastRows,
+    AddBroadcastStreamRows,
     ExpandInputRows,
     ExpandOutputRows,
     GroupedZeroCenteredRmsNormInputRows,
@@ -30,6 +33,9 @@ pub enum Qwen4HyperConnectionBufferArgument {
 impl fmt::Display for Qwen4HyperConnectionBufferArgument {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::AddBroadcastOutputRows => "qwen4_add_broadcast_to_hyper_streams.output_rows",
+            Self::AddBroadcastRows => "qwen4_add_broadcast_to_hyper_streams.broadcast_rows",
+            Self::AddBroadcastStreamRows => "qwen4_add_broadcast_to_hyper_streams.stream_rows",
             Self::ExpandInputRows => "qwen4_expand_hyper_streams.input_rows",
             Self::ExpandOutputRows => "qwen4_expand_hyper_streams.output_rows",
             Self::GroupedZeroCenteredRmsNormInputRows => "qwen4_grouped_rms_norm_rows.input_rows",

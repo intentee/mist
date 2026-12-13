@@ -16,6 +16,7 @@ mist_kv_memory = { workspace = true }
 mist_prefix_cache = { workspace = true }
 mist_sequence_memory_reservations = { workspace = true }
 mist_serving_capacity_plan = { workspace = true }
+mist_speculative_verification = { workspace = true }
 mist_step_scheduler = { workspace = true }
 mist_token_constraint = { workspace = true }
 mist_token_sampler = { workspace = true }
