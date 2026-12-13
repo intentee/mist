@@ -2,9 +2,12 @@ use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 use std::thread;
 
+use mist_cuda_activation_quantization_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernel_families::kernel_families::KernelFamilies;
+use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_nvfp4_activation_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_activation_quantization::nvfp4_token_row::Nvfp4TokenRow;
@@ -24,6 +27,7 @@ use crate::hyper_connection_mix_weights::HyperConnectionMixWeights;
 use crate::hyper_connection_weights::HyperConnectionWeights;
 use crate::moe_layer_weights::MoeLayerWeights;
 use crate::mtp_layer_weights::MtpLayerWeights;
+use crate::nvfp4_dense_weight::Nvfp4DenseWeight;
 use crate::ple_layer_weights::PleLayerWeights;
 use crate::qsa_layer_weights::QsaLayerWeights;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
@@ -237,6 +241,25 @@ fn plan_weights(
 
     let embed_tokens = builder.reserve_elements(&[vocab, hidden], size_of::<u16>());
     let lm_head = builder.reserve_elements(&[vocab, hidden], size_of::<u16>());
+    let mtp_draft_lm_head = (precision == Qwen4CheckpointPrecision::Nvfp4Mixed)
+        .then(|| {
+            Nvfp4RowBytes::of_input_columns(dimensions.hidden_size).map(|row_bytes| {
+                PlannedNvfp4DenseWeight {
+                    packed_rows: builder.reserve_elements(
+                        &[vocab, row_bytes.packed_byte_count().get()],
+                        size_of::<u8>(),
+                    ),
+                    block_scale_rows: builder.reserve_elements(
+                        &[vocab, row_bytes.block_scale_byte_count().get()],
+                        size_of::<u8>(),
+                    ),
+                    input_global_scale: builder.reserve(size_of::<Nvfp4InputGlobalScale>()),
+                    accumulator_scale: builder.reserve(size_of::<f32>()),
+                    row_bytes,
+                }
+            })
+        })
+        .flatten();
     let final_hc_mixer = plan_hyper_mix(&mut builder, dimensions);
     let rotary_inv_freq_f32 = builder.reserve_elements(
         &[dimensions.full_attention_rotary_dim.get() / 2],
@@ -289,6 +312,7 @@ fn plan_weights(
                     total_bytes,
                     embed_tokens,
                     lm_head,
+                    mtp_draft_lm_head,
                     final_hc_mixer,
                     rotary_inv_freq_f32,
                     layers,
@@ -1196,13 +1220,163 @@ fn upload_mtp(
     }
 }
 
-fn upload_planned_weights(
+fn bf16_bytes_absmax_parallel(bf16_bytes: &[u8]) -> f32 {
+    let worker_count = thread::available_parallelism()
+        .map_or(1, NonZeroUsize::get)
+        .min(8);
+    let chunk_bytes = bf16_bytes
+        .len()
+        .div_ceil(worker_count)
+        .next_multiple_of(size_of::<u16>())
+        .max(size_of::<u16>());
+    let mut chunk_maxima = vec![0.0_f32; worker_count];
+
+    thread::scope(|scope| {
+        for (slot, chunk) in chunk_maxima.iter_mut().zip(bf16_bytes.chunks(chunk_bytes)) {
+            scope.spawn(move || {
+                *slot = chunk
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&pair| Bf16Dtype::value_of_bits(u16::from_le_bytes(pair)).abs())
+                    .fold(0.0_f32, f32::max);
+            });
+        }
+    });
+
+    chunk_maxima.into_iter().fold(0.0_f32, f32::max)
+}
+
+fn upload_lm_head_and_draft_nvfp4(
+    kernels: &KernelFamilies,
+    uploader: &mut WeightUploader<'_>,
+    vocabulary_size: NonZeroU32,
+    lm_head_plan: ArenaSlicePlan,
+    draft_plan: Option<PlannedNvfp4DenseWeight>,
+) -> Result<UploadedLmHead, Qwen4CudaBackendError> {
+    let Some(PlannedNvfp4DenseWeight {
+        packed_rows,
+        block_scale_rows,
+        input_global_scale,
+        accumulator_scale,
+        row_bytes,
+    }) = draft_plan
+    else {
+        return Ok(UploadedLmHead {
+            lm_head: uploader.upload_raw(lm_head_plan, "lm_head.weight"),
+            mtp_draft_lm_head: None,
+        });
+    };
+
+    read_tensor_bytes(uploader.checkpoint, "lm_head.weight").and_then(|bytes| {
+        uploader
+            .upload_checked_bytes(lm_head_plan, "lm_head.weight", &bytes)
+            .and_then(|lm_head_region| {
+                let absmax = bf16_bytes_absmax_parallel(&bytes);
+                let w2_scale = (absmax / NVFP4_MAX_FINITE_PRODUCT).max(f32::MIN_POSITIVE);
+                let mut carver = ArenaCarver::new(uploader.arena);
+                let packed_region = carver.carve(packed_rows);
+                let scale_region = carver.carve(block_scale_rows);
+                let input_scale_region = carver.carve(input_global_scale);
+                let acc_scale_region = carver.carve(accumulator_scale);
+
+                carver
+                    .finish()
+                    .and_then(|()| {
+                        uploader
+                            .device
+                            .copy_to_device(
+                                &input_scale_region,
+                                0,
+                                &encode_input_global_scale_bytes(w2_scale),
+                            )
+                            .map_err(Qwen4CudaBackendError::CudaDriver)
+                    })
+                    .and_then(|()| {
+                        kernels
+                            .activation_quantization()
+                            .quantize_nvfp4_token_rows(
+                                uploader.device,
+                                QuantizeNvfp4TokenRows {
+                                    input_rows: lm_head_region,
+                                    token_count: vocabulary_size,
+                                    row_bytes,
+                                    input_global_scale: input_scale_region,
+                                    quantized_rows: Nvfp4ActivationRowsAndBlockScales {
+                                        packed_code_rows: packed_region,
+                                        block_scale_rows: scale_region,
+                                    },
+                                },
+                            )
+                            .map_err(Qwen4CudaBackendError::ActivationQuantizationKernel)
+                    })
+                    .and_then(|()| {
+                        uploader
+                            .device
+                            .copy_to_device(
+                                &input_scale_region,
+                                0,
+                                &encode_input_global_scale_bytes(MTP_NVFP4_INPUT_SCALE),
+                            )
+                            .and_then(|()| {
+                                uploader.device.copy_to_device(
+                                    &acc_scale_region,
+                                    0,
+                                    &(MTP_NVFP4_INPUT_SCALE * w2_scale).to_le_bytes(),
+                                )
+                            })
+                            .map_err(Qwen4CudaBackendError::CudaDriver)
+                    })
+                    .map(|()| UploadedLmHead {
+                        lm_head: lm_head_region,
+                        mtp_draft_lm_head: Some(Nvfp4DenseWeight {
+                            packed_rows: packed_region,
+                            block_scale_rows: scale_region,
+                            input_global_scale: input_scale_region,
+                            accumulator_scale: acc_scale_region,
+                            row_bytes,
+                        }),
+                    })
+            })
+    })
+}
+
+fn upload_rotary_inv_freq(
     device: &CudaDevice,
+    &Qwen4ModelDimensions {
+        full_attention_rotary_dim,
+        rope_theta,
+        ..
+    }: &Qwen4ModelDimensions,
+    rotary_inv_freq_f32: ArenaSlicePlan,
+    arena: &CudaDeviceRegion,
+) -> Result<CudaDeviceRegion, Qwen4CudaBackendError> {
+    let rotary_dim_u16 = u16::try_from(full_attention_rotary_dim.get()).unwrap_or(0);
+    let rotary_width_float = f32::from(rotary_dim_u16);
+    let inv_freq_bytes: Vec<u8> = (0..rotary_dim_u16)
+        .step_by(2)
+        .flat_map(|even_dim| {
+            rope_theta
+                .powf(-f32::from(even_dim) / rotary_width_float)
+                .to_le_bytes()
+        })
+        .collect();
+    rotary_inv_freq_f32.carve(arena).and_then(|region| {
+        device
+            .copy_to_device(&region, 0, &inv_freq_bytes)
+            .map_err(Qwen4CudaBackendError::CudaDriver)
+            .map(|()| region)
+    })
+}
+
+fn upload_planned_weights(
+    kernels: &KernelFamilies,
     checkpoint: &ValidatedSafetensorsCheckpoint,
     dimensions: &Qwen4ModelDimensions,
     PlannedWeights {
         embed_tokens,
         lm_head,
+        mtp_draft_lm_head,
         final_hc_mixer,
         rotary_inv_freq_f32,
         layers: planned_layers,
@@ -1211,33 +1385,24 @@ fn upload_planned_weights(
     }: &PlannedWeights,
     arena: &CudaDeviceRegion,
 ) -> Result<UploadedWeights, Qwen4CudaBackendError> {
+    let device = kernels.device();
     let mut uploader = WeightUploader::new(device, checkpoint, arena);
     let embed_tokens =
         uploader.upload_raw(*embed_tokens, "model.language_model.embed_tokens.weight");
-    let lm_head = uploader.upload_raw(*lm_head, "lm_head.weight");
+    let lm_head_result = upload_lm_head_and_draft_nvfp4(
+        kernels,
+        &mut uploader,
+        dimensions.vocabulary_size,
+        *lm_head,
+        *mtp_draft_lm_head,
+    );
     let final_hc_mixer = upload_hyper_mix(
         &mut uploader,
         final_hc_mixer,
         "model.language_model.hyper_connection_mixer",
     );
 
-    let rotary_dim_u16 = u16::try_from(dimensions.full_attention_rotary_dim.get()).unwrap_or(0);
-    let rotary_width_float = f32::from(rotary_dim_u16);
-    let inv_freq_bytes: Vec<u8> = (0..rotary_dim_u16)
-        .step_by(2)
-        .flat_map(|even_dim| {
-            dimensions
-                .rope_theta
-                .powf(-f32::from(even_dim) / rotary_width_float)
-                .to_le_bytes()
-        })
-        .collect();
-    let rotary_result = rotary_inv_freq_f32.carve(arena).and_then(|region| {
-        device
-            .copy_to_device(&region, 0, &inv_freq_bytes)
-            .map_err(Qwen4CudaBackendError::CudaDriver)
-            .map(|()| region)
-    });
+    let rotary_result = upload_rotary_inv_freq(device, dimensions, *rotary_inv_freq_f32, arena);
 
     let mut layers = Vec::with_capacity(planned_layers.len());
     for (layer_index, layer_plan) in planned_layers.iter().enumerate() {
@@ -1285,16 +1450,31 @@ fn upload_planned_weights(
 
     let mtp = upload_mtp(&mut uploader, dimensions, planned_mtp);
 
-    rotary_result.and_then(|rotary_inv_freq_f32| {
-        uploader.finish().map(|()| UploadedWeights {
-            embed_tokens,
-            lm_head,
-            final_hc_mixer,
-            rotary_inv_freq_f32,
-            layers,
-            mtp,
-        })
-    })
+    lm_head_result.and_then(
+        |UploadedLmHead {
+             lm_head,
+             mtp_draft_lm_head,
+         }| {
+            rotary_result.and_then(|rotary_inv_freq_f32| {
+                uploader
+                    .finish()
+                    .and_then(|()| {
+                        device
+                            .synchronize()
+                            .map_err(Qwen4CudaBackendError::CudaDriver)
+                    })
+                    .map(|()| UploadedWeights {
+                        embed_tokens,
+                        lm_head,
+                        mtp_draft_lm_head,
+                        final_hc_mixer,
+                        rotary_inv_freq_f32,
+                        layers,
+                        mtp,
+                    })
+            })
+        },
+    )
 }
 
 struct Bf16ExpertChunkDimensions {
@@ -1543,19 +1723,35 @@ struct PlannedMtp {
     final_hc_mixer: PlannedHyperMix,
 }
 
+#[derive(Clone, Copy)]
+struct PlannedNvfp4DenseWeight {
+    packed_rows: ArenaSlicePlan,
+    block_scale_rows: ArenaSlicePlan,
+    input_global_scale: ArenaSlicePlan,
+    accumulator_scale: ArenaSlicePlan,
+    row_bytes: Nvfp4RowBytes,
+}
+
 struct PlannedWeights {
     total_bytes: usize,
     embed_tokens: ArenaSlicePlan,
     lm_head: ArenaSlicePlan,
+    mtp_draft_lm_head: Option<PlannedNvfp4DenseWeight>,
     final_hc_mixer: PlannedHyperMix,
     rotary_inv_freq_f32: ArenaSlicePlan,
     layers: Vec<PlannedLayer>,
     mtp: PlannedMtp,
 }
 
+struct UploadedLmHead {
+    lm_head: CudaDeviceRegion,
+    mtp_draft_lm_head: Option<Nvfp4DenseWeight>,
+}
+
 struct UploadedWeights {
     embed_tokens: CudaDeviceRegion,
     lm_head: CudaDeviceRegion,
+    mtp_draft_lm_head: Option<Nvfp4DenseWeight>,
     final_hc_mixer: HyperConnectionMixWeights,
     rotary_inv_freq_f32: CudaDeviceRegion,
     layers: Vec<DecoderLayerWeights>,
@@ -1637,6 +1833,7 @@ pub struct Qwen4DeviceWeights {
     allocation: CudaDeviceAllocation,
     pub embed_tokens: CudaDeviceRegion,
     pub lm_head: CudaDeviceRegion,
+    pub mtp_draft_lm_head: Option<Nvfp4DenseWeight>,
     pub final_hc_mixer: HyperConnectionMixWeights,
     pub rotary_inv_freq_f32: CudaDeviceRegion,
     pub layers: Vec<DecoderLayerWeights>,
@@ -1645,18 +1842,19 @@ pub struct Qwen4DeviceWeights {
 
 impl Qwen4DeviceWeights {
     pub fn load_from_checkpoint(
-        device: &CudaDevice,
+        kernels: &KernelFamilies,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         dimensions: &Qwen4ModelDimensions,
         precision: Qwen4CheckpointPrecision,
     ) -> Result<Self, Qwen4CudaBackendError> {
+        let device = kernels.device();
         plan_weights(dimensions, precision).and_then(|planned| {
             device
                 .allocate_memory(planned.total_bytes)
                 .map_err(Qwen4CudaBackendError::CudaDriver)
                 .and_then(|allocation| {
                     match upload_planned_weights(
-                        device,
+                        kernels,
                         checkpoint,
                         dimensions,
                         &planned,
@@ -1665,6 +1863,7 @@ impl Qwen4DeviceWeights {
                         Ok(UploadedWeights {
                             embed_tokens,
                             lm_head,
+                            mtp_draft_lm_head,
                             final_hc_mixer,
                             rotary_inv_freq_f32,
                             layers,
@@ -1673,6 +1872,7 @@ impl Qwen4DeviceWeights {
                             allocation,
                             embed_tokens,
                             lm_head,
+                            mtp_draft_lm_head,
                             final_hc_mixer,
                             rotary_inv_freq_f32,
                             layers,

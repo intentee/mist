@@ -49,30 +49,30 @@ impl Nvfp4LinearRows {
         &self,
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch<DenseProjectionKernel> {
-        if self.row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
-            fixed_shape.planned_launch(DenseProjectionKernel::Nvfp4LinearMmaShortTiles, 1)
-        } else if self.row_count.get() <= MMA_TALL_TILES_MAX_CALL_ROWS {
-            fixed_shape.planned_launch(
+        self.planned_launch_for_kernels(
+            fixed_shape,
+            [
+                DenseProjectionKernel::Nvfp4LinearMmaShortTiles,
                 DenseProjectionKernel::Nvfp4LinearMmaTallTiles,
-                self.row_count
-                    .get()
-                    .div_ceil(PROJECTION_TILE.mma_tall_tile_rows),
-            )
-        } else if self.operand_rows_admit_tensor_maps() {
-            PROJECTION_TILE
-                .mma_large_row_grid_tile_staged_by_tma
-                .planned_launch(
-                    DenseProjectionKernel::Nvfp4LinearMmaRowGridTilesStagedByTma,
-                    self.row_count,
-                    self.output_column_count,
-                )
-        } else {
-            PROJECTION_TILE.mma_large_row_grid_tile.planned_launch(
+                DenseProjectionKernel::Nvfp4LinearMmaRowGridTilesStagedByTma,
                 DenseProjectionKernel::Nvfp4LinearMmaRowGridTiles,
-                self.row_count,
-                self.output_column_count,
-            )
-        }
+            ],
+        )
+    }
+
+    pub(crate) const fn planned_logit_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch<DenseProjectionKernel> {
+        self.planned_launch_for_kernels(
+            fixed_shape,
+            [
+                DenseProjectionKernel::Nvfp4LogitMmaShortTiles,
+                DenseProjectionKernel::Nvfp4LogitMmaTallTiles,
+                DenseProjectionKernel::Nvfp4LogitMmaRowGridTilesStagedByTma,
+                DenseProjectionKernel::Nvfp4LogitMmaRowGridTiles,
+            ],
+        )
     }
 
     pub(crate) fn tensor_maps(
@@ -161,42 +161,27 @@ impl Nvfp4LinearRows {
         &self,
         fixed_shape: FixedLaunchShape,
     ) -> Result<(), DenseProjectionKernelsError> {
-        let kernel = self.planned_launch(fixed_shape).kernel;
+        self.validate_for_output(
+            fixed_shape,
+            self.planned_launch(fixed_shape).kernel,
+            size_of::<u16>(),
+        )
+    }
 
-        PROJECTION_TILE
-            .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
-            .map_err(DenseProjectionKernelsError::LaunchOutsideTileShapes)
-            .and_then(|()| {
-                ProjectionGrid {
-                    kernel,
-                    fixed_shape,
-                }
-                .ensure_within_grid_limit()
-                .map_err(DenseProjectionKernelsError::LaunchOutsideTileShapes)
-            })
-            .and_then(|()| {
-                MmaOperandStartAlignment {
-                    kernel,
-                    operands: [
-                        self.input_rows.packed_code_rows,
-                        self.input_rows.block_scale_rows,
-                        self.weight.packed_rows,
-                        self.weight.block_scale_rows,
-                    ],
-                }
-                .ensure_starts_on_sixteen_byte_boundaries()
-                .map_err(DenseProjectionKernelsError::LaunchOutsideTileShapes)
-            })
-            .and_then(|()| {
-                self.buffer_requirements()
-                    .into_iter()
-                    .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
-                    .map_err(DenseProjectionKernelsError::BufferArgumentRejected)
-            })
+    pub(crate) fn validate_logits(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        self.validate_for_output(
+            fixed_shape,
+            self.planned_logit_launch(fixed_shape).kernel,
+            size_of::<f32>(),
+        )
     }
 
     fn buffer_requirements(
         &self,
+        output_element_bytes: usize,
     ) -> [BufferArgumentRequiredBytes<DenseProjectionBufferArgument>; 6] {
         let &Self {
             input_rows:
@@ -267,7 +252,7 @@ impl Nvfp4LinearRows {
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
                     &[row_count.get(), output_column_count.get()],
-                    size_of::<u16>(),
+                    output_element_bytes,
                 ),
             },
         ]
@@ -283,5 +268,79 @@ impl Nvfp4LinearRows {
                 .block_scale_byte_count()
                 .get()
                 .is_multiple_of(TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES.get())
+    }
+
+    const fn planned_launch_for_kernels(
+        &self,
+        fixed_shape: FixedLaunchShape,
+        [
+            short_kernel,
+            tall_kernel,
+            row_grid_tma_kernel,
+            row_grid_kernel,
+        ]: [DenseProjectionKernel; 4],
+    ) -> PlannedKernelLaunch<DenseProjectionKernel> {
+        if self.row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
+            fixed_shape.planned_launch(short_kernel, 1)
+        } else if self.row_count.get() <= MMA_TALL_TILES_MAX_CALL_ROWS {
+            fixed_shape.planned_launch(
+                tall_kernel,
+                self.row_count
+                    .get()
+                    .div_ceil(PROJECTION_TILE.mma_tall_tile_rows),
+            )
+        } else if self.operand_rows_admit_tensor_maps() {
+            PROJECTION_TILE
+                .mma_large_row_grid_tile_staged_by_tma
+                .planned_launch(
+                    row_grid_tma_kernel,
+                    self.row_count,
+                    self.output_column_count,
+                )
+        } else {
+            PROJECTION_TILE.mma_large_row_grid_tile.planned_launch(
+                row_grid_kernel,
+                self.row_count,
+                self.output_column_count,
+            )
+        }
+    }
+
+    fn validate_for_output(
+        &self,
+        fixed_shape: FixedLaunchShape,
+        kernel: DenseProjectionKernel,
+        output_element_bytes: usize,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        PROJECTION_TILE
+            .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
+            .map_err(DenseProjectionKernelsError::LaunchOutsideTileShapes)
+            .and_then(|()| {
+                ProjectionGrid {
+                    kernel,
+                    fixed_shape,
+                }
+                .ensure_within_grid_limit()
+                .map_err(DenseProjectionKernelsError::LaunchOutsideTileShapes)
+            })
+            .and_then(|()| {
+                MmaOperandStartAlignment {
+                    kernel,
+                    operands: [
+                        self.input_rows.packed_code_rows,
+                        self.input_rows.block_scale_rows,
+                        self.weight.packed_rows,
+                        self.weight.block_scale_rows,
+                    ],
+                }
+                .ensure_starts_on_sixteen_byte_boundaries()
+                .map_err(DenseProjectionKernelsError::LaunchOutsideTileShapes)
+            })
+            .and_then(|()| {
+                self.buffer_requirements(output_element_bytes)
+                    .into_iter()
+                    .try_for_each(BufferArgumentRequiredBytes::ensure_satisfied)
+                    .map_err(DenseProjectionKernelsError::BufferArgumentRejected)
+            })
     }
 }

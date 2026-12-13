@@ -7,7 +7,9 @@ use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 
 const SERVING_TOKENS_PER_KV_PAGE: u32 = 64;
 const SERVING_MAX_TOKENS_PER_STEP: u32 = 512;
-const SERVING_LOGIT_READOUT_ROW_CAPACITY: u32 = 64;
+const SERVING_MIN_LOGIT_READOUT_ROW_CAPACITY: u32 = 64;
+const SERVING_MAX_LOGIT_READOUT_ROW_CAPACITY: u32 = 256;
+const SERVING_MAX_VERIFY_TOKENS_PER_SLOT: u32 = 4;
 
 /// Static device and host pool capacities for [`crate::qwen4_cuda_backend::Qwen4CudaBackend`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,10 +30,15 @@ impl Qwen4BackendCapacity {
         kv_page_count: NonZeroU32,
         max_kv_pages_per_sequence: NonZeroU32,
     ) -> Self {
-        let readout_rows = if active_slots.get() > SERVING_LOGIT_READOUT_ROW_CAPACITY {
-            active_slots.get()
+        let verify_rows = active_slots
+            .get()
+            .saturating_mul(SERVING_MAX_VERIFY_TOKENS_PER_SLOT);
+        let readout_rows = if verify_rows < SERVING_MIN_LOGIT_READOUT_ROW_CAPACITY {
+            SERVING_MIN_LOGIT_READOUT_ROW_CAPACITY
+        } else if verify_rows > SERVING_MAX_LOGIT_READOUT_ROW_CAPACITY {
+            SERVING_MAX_LOGIT_READOUT_ROW_CAPACITY
         } else {
-            SERVING_LOGIT_READOUT_ROW_CAPACITY
+            verify_rows
         };
         Self {
             max_tokens_per_step: NonZeroU32::MIN

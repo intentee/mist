@@ -575,7 +575,7 @@ impl Qwen4CudaBackend {
                 .and_then(|host_ple_table| {
                     StreamBundle::new(device).and_then(|streams| {
                         Qwen4DeviceWeights::load_from_checkpoint(
-                            device,
+                            &kernels,
                             checkpoint,
                             &dimensions,
                             precision,
@@ -1785,6 +1785,7 @@ impl Qwen4CudaBackend {
                     device,
                     &self.compute_stream,
                     bucket_tokens,
+                    round.defer_history_commit,
                     segment_count,
                     |piece| forward_ctx.enqueue_piecewise_forward(piece, &mut gather_and_wait_ple),
                 )

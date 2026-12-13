@@ -12,10 +12,16 @@ use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 const PIECEWISE_MIXED_GRAPH_BUCKETS: [u32; 12] =
     [4, 8, 16, 32, 48, 64, 96, 128, 192, 256, 384, 512];
 
-/// Bucketed cache of piecewise CUDA graphs for mixed and prefill rounds keyed by padded token count.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct PiecewiseMixedGraphKey {
+    bucket_tokens: NonZeroU32,
+    defer_history_commit: bool,
+}
+
+/// Bucketed cache of piecewise CUDA graphs for mixed and prefill rounds keyed by padded token count and verify mode.
 #[derive(Debug)]
 pub struct PiecewiseMixedGraphCache {
-    graphs: BTreeMap<NonZeroU32, Vec<CudaExecutableGraph>>,
+    graphs: BTreeMap<PiecewiseMixedGraphKey, Vec<CudaExecutableGraph>>,
     max_token_count: NonZeroU32,
 }
 
@@ -61,6 +67,7 @@ impl PiecewiseMixedGraphCache {
         device: &CudaDevice,
         stream: &CudaStream,
         bucket_tokens: NonZeroU32,
+        defer_history_commit: bool,
         segment_count: usize,
         mut run_with_piece: impl FnMut(
             &mut dyn FnMut(
@@ -69,7 +76,11 @@ impl PiecewiseMixedGraphCache {
             ) -> Result<(), Qwen4CudaBackendError>,
         ) -> Result<(), Qwen4CudaBackendError>,
     ) -> Result<(), Qwen4CudaBackendError> {
-        if let Some(segments) = self.graphs.get(&bucket_tokens) {
+        let key = PiecewiseMixedGraphKey {
+            bucket_tokens,
+            defer_history_commit,
+        };
+        if let Some(segments) = self.graphs.get(&key) {
             return run_with_piece(&mut |segment_index, _| {
                 segments
                     .get(segment_index)
@@ -95,7 +106,7 @@ impl PiecewiseMixedGraphCache {
 
         match outcome {
             Ok(()) => {
-                self.graphs.insert(bucket_tokens, captured);
+                self.graphs.insert(key, captured);
                 Ok(())
             }
             Err(error) => {
@@ -138,7 +149,7 @@ mod tests {
         let bucket_eight = NonZeroU32::new(8).unwrap();
         let mut eager_calls = 0_u32;
         cache
-            .execute_or_capture(&device, &stream, bucket_eight, 2, |piece| {
+            .execute_or_capture(&device, &stream, bucket_eight, false, 2, |piece| {
                 piece(0, &mut || {
                     stream
                         .zero_memory_async(&device, &allocation.region)
@@ -154,7 +165,7 @@ mod tests {
             .unwrap();
 
         cache
-            .execute_or_capture(&device, &stream, bucket_eight, 2, |piece| {
+            .execute_or_capture(&device, &stream, bucket_eight, false, 2, |piece| {
                 piece(0, &mut || Err(Qwen4CudaBackendError::ByteSizeOverflow))?;
                 eager_calls = eager_calls.saturating_add(1);
                 piece(1, &mut || Err(Qwen4CudaBackendError::ByteSizeOverflow))
@@ -164,7 +175,7 @@ mod tests {
 
         let bucket_sixteen = NonZeroU32::new(16).unwrap();
         let partial_failure =
-            cache.execute_or_capture(&device, &stream, bucket_sixteen, 2, |piece| {
+            cache.execute_or_capture(&device, &stream, bucket_sixteen, false, 2, |piece| {
                 piece(0, &mut || {
                     stream
                         .zero_memory_async(&device, &allocation.region)

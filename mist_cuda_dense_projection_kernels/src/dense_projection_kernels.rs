@@ -78,7 +78,7 @@ impl DenseProjectionKernels {
 
         projection
             .validate(fixed_shape)
-            .and_then(|()| self.launch_projection(device, Some(stream), projection.rows, planned))
+            .and_then(|()| self.launch_linear_rows(device, Some(stream), projection.rows, planned))
     }
 
     /// # Errors
@@ -405,7 +405,11 @@ impl DenseProjectionKernels {
         arguments: LinearRows,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
-        if planned.kernel == DenseProjectionKernel::LinearMmaLargeRowGridTilesStagedByTma {
+        if matches!(
+            planned.kernel,
+            DenseProjectionKernel::LinearMmaLargeRowGridTilesStagedByTma
+                | DenseProjectionKernel::LogitMmaLargeRowGridTilesStagedByTma
+        ) {
             let LinearRows {
                 input_column_count,
                 output_column_count,
@@ -600,7 +604,11 @@ impl DenseProjectionKernels {
         let mut row_count_argument = row_count.get();
         let mut output_rows_pointer = output_rows.device_pointer;
 
-        if planned.kernel == DenseProjectionKernel::Nvfp4LinearMmaRowGridTilesStagedByTma {
+        if matches!(
+            planned.kernel,
+            DenseProjectionKernel::Nvfp4LinearMmaRowGridTilesStagedByTma
+                | DenseProjectionKernel::Nvfp4LogitMmaRowGridTilesStagedByTma
+        ) {
             arguments.tensor_maps(TensorMapLayout::encoded).and_then(
                 |Nvfp4LinearTensorMaps {
                      input: mut input_maps,
@@ -676,7 +684,8 @@ impl DenseProjectionKernels {
             DenseProjectionLaunch::RouterLogitRows(arguments) => {
                 self.launch_projection(device, stream, arguments, planned)
             }
-            DenseProjectionLaunch::Nvfp4LinearRows(arguments) => {
+            DenseProjectionLaunch::Nvfp4LinearRows(arguments)
+            | DenseProjectionLaunch::Nvfp4LogitRows(arguments) => {
                 self.launch_nvfp4_linear_rows(device, stream, arguments, planned)
             }
             DenseProjectionLaunch::SplitOutputLinearRows(arguments) => {

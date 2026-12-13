@@ -26,6 +26,7 @@ pub enum DenseProjectionLaunch {
     RouterAndSplitOutputLinearRows(RouterAndSplitOutputLinearRows),
     RouterLogitRows(LinearRows),
     Nvfp4LinearRows(Nvfp4LinearRows),
+    Nvfp4LogitRows(Nvfp4LinearRows),
     SplitOutputLinearRows(SplitOutputLinearRows),
 }
 
@@ -40,7 +41,9 @@ impl DenseProjectionLaunch {
             Self::LinearScaleSiluRows(arguments) => arguments.fixed_launch_shape(),
             Self::LinearStreamMixRows(arguments) => arguments.fixed_launch_shape(),
             Self::RouterAndSplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
-            Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
+            Self::Nvfp4LinearRows(arguments) | Self::Nvfp4LogitRows(arguments) => {
+                arguments.fixed_launch_shape()
+            }
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.fixed_launch_shape(),
@@ -71,6 +74,7 @@ impl DenseProjectionLaunch {
                 arguments.planned_launch(fixed_shape)
             }
             Self::Nvfp4LinearRows(arguments) => arguments.planned_launch(fixed_shape),
+            Self::Nvfp4LogitRows(arguments) => arguments.planned_logit_launch(fixed_shape),
             Self::SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
         }
     }
@@ -94,6 +98,7 @@ impl DenseProjectionLaunch {
             Self::LinearStreamMixRows(arguments) => arguments.validate(fixed_shape),
             Self::RouterAndSplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
+            Self::Nvfp4LogitRows(arguments) => arguments.validate_logits(fixed_shape),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
         }
     }

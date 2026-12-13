@@ -38,10 +38,15 @@ kernel_cubins_and_function_names!([
     LinearMmaTallTiles => "linear_mma_tall_tiles",
     LogitMmaShortTiles => "logit_mma_short_tiles",
     LogitMmaRowGridTiles => "logit_mma_row_grid_tiles",
+    LogitMmaLargeRowGridTilesStagedByTma => "logit_mma_large_row_grid_tiles_staged_by_tma",
     LogitMmaTallTiles => "logit_mma_tall_tiles",
     Nvfp4LinearMmaShortTiles => "nvfp4_linear_mma_short_tiles",
     Nvfp4LinearMmaRowGridTiles => "nvfp4_linear_mma_row_grid_tiles",
     Nvfp4LinearMmaTallTiles => "nvfp4_linear_mma_tall_tiles",
+    Nvfp4LogitMmaShortTiles => "nvfp4_logit_mma_short_tiles",
+    Nvfp4LogitMmaRowGridTiles => "nvfp4_logit_mma_row_grid_tiles",
+    Nvfp4LogitMmaRowGridTilesStagedByTma => "nvfp4_logit_mma_row_grid_tiles_staged_by_tma",
+    Nvfp4LogitMmaTallTiles => "nvfp4_logit_mma_tall_tiles",
     PairedFp8E4m3AndBf16ProjectionsMmaShortTiles => "paired_fp8_e4m3_and_bf16_projections_mma_short_tiles",
     PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma => "paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles_staged_by_tma",
     PairedFp8E4m3AndBf16ProjectionsMmaTallTiles => "paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles",
@@ -75,10 +80,15 @@ pub enum DenseProjectionKernel {
     LinearMmaTallTiles,
     LogitMmaShortTiles,
     LogitMmaRowGridTiles,
+    LogitMmaLargeRowGridTilesStagedByTma,
     LogitMmaTallTiles,
     Nvfp4LinearMmaShortTiles,
     Nvfp4LinearMmaRowGridTiles,
     Nvfp4LinearMmaTallTiles,
+    Nvfp4LogitMmaShortTiles,
+    Nvfp4LogitMmaRowGridTiles,
+    Nvfp4LogitMmaRowGridTilesStagedByTma,
+    Nvfp4LogitMmaTallTiles,
     PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
     PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma,
     PairedFp8E4m3AndBf16ProjectionsMmaTallTiles,
@@ -108,8 +118,11 @@ impl DenseProjectionKernel {
                 | Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles
                 | Self::LinearMmaRowGridTiles
                 | Self::LogitMmaRowGridTiles
+                | Self::LogitMmaLargeRowGridTilesStagedByTma
                 | Self::Nvfp4LinearMmaRowGridTiles
                 | Self::Nvfp4LinearMmaRowGridTilesStagedByTma
+                | Self::Nvfp4LogitMmaRowGridTiles
+                | Self::Nvfp4LogitMmaRowGridTilesStagedByTma
                 | Self::Fp8E4m3LinearMmaRowGridTilesStagedByTma
                 | Self::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma
                 | Self::SplitOutputLinearMmaRowGridTiles
@@ -161,6 +174,11 @@ impl CudaKernelFamily for DenseProjectionKernel {
             Self::RouterAndSplitOutputLinearMmaTallTiles,
             Self::LinearScaleSiluMmaSplitKTiles,
             Self::ReduceScaleSiluSplitKRows,
+            Self::LogitMmaLargeRowGridTilesStagedByTma,
+            Self::Nvfp4LogitMmaShortTiles,
+            Self::Nvfp4LogitMmaRowGridTiles,
+            Self::Nvfp4LogitMmaRowGridTilesStagedByTma,
+            Self::Nvfp4LogitMmaTallTiles,
         ]
     }
 
@@ -207,6 +225,11 @@ impl CudaKernelFamily for DenseProjectionKernel {
             Self::RouterAndSplitOutputLinearMmaTallTiles => 30,
             Self::LinearScaleSiluMmaSplitKTiles => 31,
             Self::ReduceScaleSiluSplitKRows => 32,
+            Self::LogitMmaLargeRowGridTilesStagedByTma => 33,
+            Self::Nvfp4LogitMmaShortTiles => 34,
+            Self::Nvfp4LogitMmaRowGridTiles => 35,
+            Self::Nvfp4LogitMmaRowGridTilesStagedByTma => 36,
+            Self::Nvfp4LogitMmaTallTiles => 37,
         }
     }
 }

@@ -7,6 +7,8 @@ use mist_cuda_dense_projection_kernels::dense_projection_launch::DenseProjection
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_dense_projection_kernels::linear_scale_silu_rows::LinearScaleSiluRows;
 use mist_cuda_dense_projection_kernels::linear_stream_mix_rows::LinearStreamMixRows;
+use mist_cuda_dense_projection_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
+use mist_cuda_dense_projection_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_dense_projection_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_dense_projection_kernels::projection_output_segments::ProjectionOutputSegments;
 use mist_cuda_dense_projection_kernels::router_and_split_output_linear_rows::RouterAndSplitOutputLinearRows;
@@ -85,6 +87,7 @@ use crate::gdn_layer_weights::GdnLayerWeights;
 use crate::hyper_connection_mix_weights::HyperConnectionMixWeights;
 use crate::hyper_connection_weights::HyperConnectionWeights;
 use crate::moe_layer_weights::MoeLayerWeights;
+use crate::nvfp4_dense_weight::Nvfp4DenseWeight;
 use crate::ple_layer_weights::PleLayerWeights;
 use crate::prepared_round::PreparedRound;
 use crate::qsa_layer_kv_pages::QsaLayerKvPages;
@@ -170,19 +173,25 @@ impl ForwardContext<'_> {
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|stream_rows| self.enqueue_mtp_input_fusion(tokens, stream_rows))
             .and_then(|()| self.enqueue_hc_mix(&mtp.attn_hc.mix, ws.block_input, tokens))
-            .and_then(|()| self.enqueue_qsa_projections(&mtp.qsa))
+            .and_then(|()| self.enqueue_qsa_projections(&mtp.qsa, None))
             .and_then(|()| {
                 let mtp_qsa_index = dims.mtp_qsa_layer_index();
                 let tail_override =
                     use_speculative_tail_scratch.then_some(self.pools.mtp_qsa_tail_scratch);
-                self.enqueue_qsa_attention_core_with_tail(mtp_qsa_index, &mtp.qsa, tail_override, 1)
+                self.enqueue_qsa_attention_core_with_tail(
+                    mtp_qsa_index,
+                    &mtp.qsa,
+                    tail_override,
+                    None,
+                    1,
+                )
             })
             .and_then(|()| self.enqueue_qsa_post_attn(&mtp.qsa))
             .and_then(|()| self.enqueue_hc_inject(&mtp.attn_hc))
             .and_then(|()| self.enqueue_hc_mix(&mtp.mlp_hc.mix, ws.block_input, tokens))
             .and_then(|()| self.enqueue_moe_layer(&mtp.moe))
             .and_then(|()| self.enqueue_hc_inject(&mtp.mlp_hc))
-            .and_then(|()| self.enqueue_final_readout_with_mixer(&mtp.final_hc_mixer))
+            .and_then(|()| self.enqueue_final_readout_with_mixer(&mtp.final_hc_mixer, true))
     }
 
     /// Runs a mixed or prefill forward pass by delegating token-only compute segments to `run_piece`
@@ -574,12 +583,13 @@ impl ForwardContext<'_> {
     }
 
     fn enqueue_final_readout(&self) -> Result<(), Qwen4CudaBackendError> {
-        self.enqueue_final_readout_with_mixer(&self.weights.final_hc_mixer)
+        self.enqueue_final_readout_with_mixer(&self.weights.final_hc_mixer, false)
     }
 
     fn enqueue_final_readout_with_mixer(
         &self,
         final_mixer: &HyperConnectionMixWeights,
+        use_draft_nvfp4_lm_head: bool,
     ) -> Result<(), Qwen4CudaBackendError> {
         if self.round.readout_kind == RoundReadoutKind::None {
             return Ok(());
@@ -632,46 +642,36 @@ impl ForwardContext<'_> {
                         let hidden_row_bytes =
                             (dims.hidden_size.get() as usize).saturating_mul(size_of::<u16>());
 
-                        (0..total_rows).step_by(chunk_cap).try_for_each(|row_offset| {
-                            let chunk_rows_usize =
-                                total_rows.saturating_sub(row_offset).min(chunk_cap);
-                            u32::try_from(chunk_rows_usize)
-                                .ok()
-                                .and_then(NonZeroU32::new)
-                                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                .and_then(|chunk_rows| {
-                                    lm_head_input
-                                        .sub_region(
-                                            row_offset.saturating_mul(hidden_row_bytes),
-                                            chunk_rows_usize.saturating_mul(hidden_row_bytes),
-                                        )
-                                        .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
-                                        .and_then(|input_chunk| {
-                                            self.kernels
-                                                .dense_projection()
-                                                .enqueue_vocabulary_logit_projection_on_stream(
-                                                    device,
-                                                    self.stream,
-                                                    &VocabularyLogitProjection {
-                                                        rows: LinearRows {
-                                                            input_rows: input_chunk,
-                                                            weight: self.weights.lm_head,
-                                                            row_count: chunk_rows,
-                                                            input_column_count: dims.hidden_size,
-                                                            output_column_count: dims.vocabulary_size,
-                                                            output_rows: ws.logits_f32,
-                                                        },
-                                                    },
-                                                )
-                                                .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
-                                        })
-                                        .and_then(|()| {
-                                            self.enqueue_readout_reduction_chunk(
-                                                row_offset, chunk_rows,
+                        (0..total_rows)
+                            .step_by(chunk_cap)
+                            .try_for_each(|row_offset| {
+                                let chunk_rows_usize =
+                                    total_rows.saturating_sub(row_offset).min(chunk_cap);
+                                u32::try_from(chunk_rows_usize)
+                                    .ok()
+                                    .and_then(NonZeroU32::new)
+                                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                    .and_then(|chunk_rows| {
+                                        lm_head_input
+                                            .sub_region(
+                                                row_offset.saturating_mul(hidden_row_bytes),
+                                                chunk_rows_usize.saturating_mul(hidden_row_bytes),
                                             )
-                                        })
-                                })
-                        })
+                                            .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                                            .and_then(|input_chunk| {
+                                                self.enqueue_logit_projection_chunk(
+                                                    input_chunk,
+                                                    chunk_rows,
+                                                    use_draft_nvfp4_lm_head,
+                                                )
+                                            })
+                                            .and_then(|()| {
+                                                self.enqueue_readout_reduction_chunk(
+                                                    row_offset, chunk_rows,
+                                                )
+                                            })
+                                    })
+                            })
                     })
             })
     }
@@ -721,13 +721,20 @@ impl ForwardContext<'_> {
             })
     }
 
-    fn enqueue_gdn_pre_attn(&self, gdn: &GdnLayerWeights) -> Result<(), Qwen4CudaBackendError> {
+    fn enqueue_gdn_pre_attn(
+        &self,
+        gdn_layer_index: usize,
+        gdn: &GdnLayerWeights,
+    ) -> Result<(), Qwen4CudaBackendError> {
         let dims = self.dimensions;
         NonZeroU32::new(dims.gdn_qkv_width())
             .zip(NonZeroU32::new(dims.gdn_value_width()))
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|(qkv_width, value_width)| {
-                self.enqueue_gdn_projections(gdn, qkv_width, value_width)
+                self.gdn_qkv_region(gdn_layer_index, qkv_width)
+                    .and_then(|qkv_output| {
+                        self.enqueue_gdn_projections(gdn, qkv_width, value_width, qkv_output)
+                    })
             })
     }
 
@@ -739,6 +746,7 @@ impl ForwardContext<'_> {
         }: &GdnLayerWeights,
         qkv_width: NonZeroU32,
         value_width: NonZeroU32,
+        qkv_output: CudaDeviceRegion,
     ) -> Result<(), Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
@@ -752,7 +760,7 @@ impl ForwardContext<'_> {
             ProjectionOutputSegments::Four([
                 ProjectionOutputSegment {
                     output_column_count: qkv_width,
-                    output_rows: ws.gdn_qkv,
+                    output_rows: qkv_output,
                 },
                 ProjectionOutputSegment {
                     output_column_count: value_width,
@@ -782,9 +790,12 @@ impl ForwardContext<'_> {
             .zip(NonZeroU32::new(dims.gdn_value_width()))
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|(qkv_width, value_width)| {
-                self.maybe_save_gdn_verify_conv_input(gdn_layer_index, qkv_width)
-                    .and_then(|()| self.build_gdn_launch_parts(gdn_layer_index, qkv_width))
-                    .and_then(|parts| {
+                self.gdn_qkv_region(gdn_layer_index, qkv_width)
+                    .and_then(|qkv_region| {
+                        self.build_gdn_launch_parts(gdn_layer_index, qkv_width)
+                            .map(|parts| (qkv_region, parts))
+                    })
+                    .and_then(|(qkv_region, parts)| {
                         let decode_count = self.round.decode_sequence_count;
                         let total_sequences = self.round.sequence_count.get();
 
@@ -793,7 +804,7 @@ impl ForwardContext<'_> {
                                 gdn,
                                 &parts,
                                 &GdnSliceInputs {
-                                    qkv: ws.gdn_qkv,
+                                    qkv: qkv_region,
                                     decay_a: ws.gdn_a,
                                     beta_b: ws.gdn_b,
                                     token_positions: ws.metadata.token_positions,
@@ -1096,10 +1107,14 @@ impl ForwardContext<'_> {
         let ws = &self.pools.workspace;
         self.enqueue_hc_mix(&attn_hc.mix, ws.block_input, self.compute_token_count)
             .and_then(|()| match *attention {
-                AttentionLayerWeights::Gdn { weights, .. } => self.enqueue_gdn_pre_attn(&weights),
-                AttentionLayerWeights::Qsa { weights, .. } => {
-                    self.enqueue_qsa_projections(&weights)
-                }
+                AttentionLayerWeights::Gdn {
+                    gdn_layer_index,
+                    weights,
+                } => self.enqueue_gdn_pre_attn(gdn_layer_index, &weights),
+                AttentionLayerWeights::Qsa {
+                    qsa_layer_index,
+                    weights,
+                } => self.enqueue_qsa_projections(&weights, Some(qsa_layer_index)),
             })
     }
 
@@ -1125,6 +1140,88 @@ impl ForwardContext<'_> {
                     output_column_count,
                     output_rows,
                 }),
+            )
+            .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+    }
+
+    fn enqueue_logit_projection_chunk(
+        &self,
+        input_chunk: CudaDeviceRegion,
+        chunk_rows: NonZeroU32,
+        use_draft_nvfp4_lm_head: bool,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+
+        if use_draft_nvfp4_lm_head
+            && let Some(Nvfp4DenseWeight {
+                packed_rows,
+                block_scale_rows,
+                input_global_scale,
+                accumulator_scale,
+                row_bytes,
+            }) = self.weights.mtp_draft_lm_head
+        {
+            let quantized_rows = Nvfp4ActivationRowsAndBlockScales {
+                packed_code_rows: ws.moe_quantized_input_packed,
+                block_scale_rows: ws.moe_quantized_input_scales,
+            };
+            return self
+                .kernels
+                .activation_quantization()
+                .enqueue_on_stream(
+                    device,
+                    self.stream,
+                    &ActivationQuantizationLaunch::QuantizeNvfp4TokenRows(QuantizeNvfp4TokenRows {
+                        input_rows: input_chunk,
+                        token_count: chunk_rows,
+                        row_bytes,
+                        input_global_scale,
+                        quantized_rows,
+                    }),
+                    DependentLaunch::for_round_token_count(chunk_rows),
+                )
+                .map_err(Qwen4CudaBackendError::ActivationQuantizationKernel)
+                .and_then(|()| {
+                    self.kernels
+                        .dense_projection()
+                        .enqueue_on_stream(
+                            device,
+                            self.stream,
+                            &DenseProjectionLaunch::Nvfp4LogitRows(Nvfp4LinearRows {
+                                input_rows: quantized_rows,
+                                weight: Nvfp4Weight {
+                                    packed_rows,
+                                    block_scale_rows,
+                                },
+                                accumulator_scales: accumulator_scale,
+                                output_columns_per_accumulator_scale: dims.vocabulary_size,
+                                row_count: chunk_rows,
+                                input_row_bytes: row_bytes,
+                                output_column_count: dims.vocabulary_size,
+                                output_rows: ws.logits_f32,
+                            }),
+                        )
+                        .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+                });
+        }
+
+        self.kernels
+            .dense_projection()
+            .enqueue_vocabulary_logit_projection_on_stream(
+                device,
+                self.stream,
+                &VocabularyLogitProjection {
+                    rows: LinearRows {
+                        input_rows: input_chunk,
+                        weight: self.weights.lm_head,
+                        row_count: chunk_rows,
+                        input_column_count: dims.hidden_size,
+                        output_column_count: dims.vocabulary_size,
+                        output_rows: ws.logits_f32,
+                    },
+                },
             )
             .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
     }
@@ -1532,37 +1629,13 @@ impl ForwardContext<'_> {
         qsa_layer_index: usize,
         qsa: &QsaLayerWeights,
     ) -> Result<(), Qwen4CudaBackendError> {
-        let save_qk = if self.round.defer_history_commit {
-            let ws = &self.pools.workspace;
-            let qk_width = self.dimensions.qsa_indexer_qk_width() as usize;
-            let max_tokens = self.capacity.max_tokens_per_step.get() as usize;
-            let layer_stride_bytes = max_tokens
-                .saturating_mul(qk_width)
-                .saturating_mul(size_of::<u16>());
-            let copy_bytes = (self.round.token_count.get() as usize)
-                .saturating_mul(qk_width)
-                .saturating_mul(size_of::<u16>());
-            ws.qsa_index_qk
-                .sub_region(0, copy_bytes)
-                .and_then(|src| {
-                    ws.verify_qsa_index_qk
-                        .sub_region(
-                            qsa_layer_index.saturating_mul(layer_stride_bytes),
-                            copy_bytes,
-                        )
-                        .map(|dst| (src, dst))
-                })
-                .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
-                .and_then(|(src, dst)| {
-                    self.stream
-                        .copy_device_to_device_async(self.kernels.device(), &src, &dst)
-                        .map_err(Qwen4CudaBackendError::CudaDriver)
-                })
-        } else {
-            Ok(())
-        };
-        save_qk
-            .and_then(|()| self.enqueue_qsa_attention_core_with_tail(qsa_layer_index, qsa, None, 0))
+        self.enqueue_qsa_attention_core_with_tail(
+            qsa_layer_index,
+            qsa,
+            None,
+            Some(qsa_layer_index),
+            0,
+        )
     }
 
     fn enqueue_qsa_attention_core_with_tail(
@@ -1570,29 +1643,34 @@ impl ForwardContext<'_> {
         qsa_layer_index: usize,
         qsa: &QsaLayerWeights,
         tail_override: Option<CudaDeviceRegion>,
+        verify_qsa_layer_index: Option<usize>,
         kv_position_offset: u32,
     ) -> Result<(), Qwen4CudaBackendError> {
         let dims = self.dimensions;
         let cap = self.capacity;
-        let total_slots = self.pools.total_active_slots;
 
         NonZeroU32::new(cap.key_blocks_per_kv_page(dims))
             .zip(self.pools.kv_layers.get(qsa_layer_index).copied())
             .zip(tail_override.or_else(|| self.pools.qsa_tail_states.get(qsa_layer_index).copied()))
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|((key_blocks_per_page, kv_pages), tail_states)| {
-                self.enqueue_qsa_prep_qkv(qsa, kv_pages, kv_position_offset)
-                    .and_then(|()| {
-                        self.enqueue_qsa_indexer(
-                            qsa,
-                            kv_pages,
-                            tail_states,
-                            key_blocks_per_page,
-                            total_slots,
-                            kv_position_offset,
-                        )
+                self.qsa_index_qk_region(verify_qsa_layer_index)
+                    .and_then(|index_qk_rows| {
+                        self.enqueue_qsa_prep_qkv(qsa, kv_pages, kv_position_offset)
+                            .and_then(|()| {
+                                self.enqueue_qsa_indexer(
+                                    qsa,
+                                    index_qk_rows,
+                                    kv_pages,
+                                    tail_states,
+                                    key_blocks_per_page,
+                                    kv_position_offset,
+                                )
+                            })
+                            .and_then(|()| {
+                                self.enqueue_qsa_sparse_attend(kv_pages, kv_position_offset)
+                            })
                     })
-                    .and_then(|()| self.enqueue_qsa_sparse_attend(kv_pages, kv_position_offset))
             })
     }
 
@@ -1603,12 +1681,12 @@ impl ForwardContext<'_> {
             indexer_k_norm,
             ..
         }: &QsaLayerWeights,
+        index_qk_rows: CudaDeviceRegion,
         QsaLayerKvPages {
             compressed_keys, ..
         }: QsaLayerKvPages,
         tail_states: CudaDeviceRegion,
         key_blocks_per_page: NonZeroU32,
-        total_slots: NonZeroU32,
         kv_position_offset: u32,
     ) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
@@ -1622,7 +1700,7 @@ impl ForwardContext<'_> {
                 device,
                 self.stream,
                 &Qwen4SparseAttentionLaunch::PrepareIndexQueries(PrepareIndexQueries {
-                    index_qk_rows: ws.qsa_index_qk,
+                    index_qk_rows,
                     query_norm_weight: indexer_q_norm,
                     rotary_inv_freq: self.weights.rotary_inv_freq_f32,
                     token_positions: ws.metadata.token_positions,
@@ -1643,7 +1721,7 @@ impl ForwardContext<'_> {
                         device,
                         self.stream,
                         &Qwen4SparseAttentionLaunch::CompressIndexKeys(CompressIndexKeys {
-                            index_qk_rows: ws.qsa_index_qk,
+                            index_qk_rows,
                             key_norm_weight: indexer_k_norm,
                             rotary_inv_freq: self.weights.rotary_inv_freq_f32,
                             epsilon: f64::from(dims.rms_norm_epsilon),
@@ -1664,7 +1742,7 @@ impl ForwardContext<'_> {
                                 .pools
                                 .page_stride_bf16_elements,
                             page_count: self.pools.total_kv_pages,
-                            slot_count: total_slots,
+                            slot_count: self.pools.total_active_slots,
                             sequence_count: self.round.sequence_count,
                             total_token_count: tokens,
                             defer_tail_update: self.round.defer_history_commit,
@@ -1779,6 +1857,7 @@ impl ForwardContext<'_> {
             in_proj_qkv_indexer,
             ..
         }: &QsaLayerWeights,
+        verify_qsa_layer_index: Option<usize>,
     ) -> Result<(), Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
@@ -1789,30 +1868,33 @@ impl ForwardContext<'_> {
             .zip(NonZeroU32::new(dims.qsa_indexer_qk_width()))
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|((q_gate_width, kv_width), idx_qk_width)| {
-                self.enqueue_split_linear(
-                    ws.block_input,
-                    in_proj_qkv_indexer,
-                    tokens,
-                    dims.hidden_size,
-                    ProjectionOutputSegments::Four([
-                        ProjectionOutputSegment {
-                            output_column_count: q_gate_width,
-                            output_rows: ws.qsa_q_gate,
-                        },
-                        ProjectionOutputSegment {
-                            output_column_count: kv_width,
-                            output_rows: ws.qsa_k,
-                        },
-                        ProjectionOutputSegment {
-                            output_column_count: kv_width,
-                            output_rows: ws.qsa_v,
-                        },
-                        ProjectionOutputSegment {
-                            output_column_count: idx_qk_width,
-                            output_rows: ws.qsa_index_qk,
-                        },
-                    ]),
-                )
+                self.qsa_index_qk_region(verify_qsa_layer_index)
+                    .and_then(|index_qk_output| {
+                        self.enqueue_split_linear(
+                            ws.block_input,
+                            in_proj_qkv_indexer,
+                            tokens,
+                            dims.hidden_size,
+                            ProjectionOutputSegments::Four([
+                                ProjectionOutputSegment {
+                                    output_column_count: q_gate_width,
+                                    output_rows: ws.qsa_q_gate,
+                                },
+                                ProjectionOutputSegment {
+                                    output_column_count: kv_width,
+                                    output_rows: ws.qsa_k,
+                                },
+                                ProjectionOutputSegment {
+                                    output_column_count: kv_width,
+                                    output_rows: ws.qsa_v,
+                                },
+                                ProjectionOutputSegment {
+                                    output_column_count: idx_qk_width,
+                                    output_rows: index_qk_output,
+                                },
+                            ]),
+                        )
+                    })
             })
     }
 
@@ -2348,37 +2430,47 @@ impl ForwardContext<'_> {
             .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
     }
 
-    fn maybe_save_gdn_verify_conv_input(
+    fn gdn_qkv_region(
         &self,
         gdn_layer_index: usize,
         qkv_width: NonZeroU32,
-    ) -> Result<(), Qwen4CudaBackendError> {
-        if !self.round.defer_history_commit {
-            return Ok(());
-        }
+    ) -> Result<CudaDeviceRegion, Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
+        if !self.round.defer_history_commit {
+            return Ok(ws.gdn_qkv);
+        }
         let max_tokens = self.capacity.max_tokens_per_step.get() as usize;
         let layer_stride_bytes = max_tokens
             .saturating_mul(qkv_width.get() as usize)
             .saturating_mul(size_of::<u16>());
-        let copy_bytes = (self.round.token_count.get() as usize)
-            .saturating_mul(qkv_width.get() as usize)
-            .saturating_mul(size_of::<u16>());
-        ws.gdn_qkv
-            .sub_region(0, copy_bytes)
-            .and_then(|src| {
-                ws.verify_gdn_conv_inputs
-                    .sub_region(
-                        gdn_layer_index.saturating_mul(layer_stride_bytes),
-                        copy_bytes,
-                    )
-                    .map(|dst| (src, dst))
-            })
+        ws.verify_gdn_conv_inputs
+            .sub_region(
+                gdn_layer_index.saturating_mul(layer_stride_bytes),
+                layer_stride_bytes,
+            )
             .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
-            .and_then(|(src, dst)| {
-                self.stream
-                    .copy_device_to_device_async(self.kernels.device(), &src, &dst)
-                    .map_err(Qwen4CudaBackendError::CudaDriver)
-            })
+    }
+
+    fn qsa_index_qk_region(
+        &self,
+        verify_qsa_layer_index: Option<usize>,
+    ) -> Result<CudaDeviceRegion, Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        let Some(qsa_layer_index) =
+            verify_qsa_layer_index.filter(|_| self.round.defer_history_commit)
+        else {
+            return Ok(ws.qsa_index_qk);
+        };
+        let qk_width = self.dimensions.qsa_indexer_qk_width() as usize;
+        let max_tokens = self.capacity.max_tokens_per_step.get() as usize;
+        let layer_stride_bytes = max_tokens
+            .saturating_mul(qk_width)
+            .saturating_mul(size_of::<u16>());
+        ws.verify_qsa_index_qk
+            .sub_region(
+                qsa_layer_index.saturating_mul(layer_stride_bytes),
+                layer_stride_bytes,
+            )
+            .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
     }
 }

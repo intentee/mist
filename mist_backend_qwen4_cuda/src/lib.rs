@@ -33,6 +33,8 @@ mod mtp_draft_graph_key;
 #[cfg(feature = "cuda")]
 mod mtp_layer_weights;
 #[cfg(feature = "cuda")]
+mod nvfp4_dense_weight;
+#[cfg(feature = "cuda")]
 mod page_byte_slice;
 #[cfg(feature = "cuda")]
 mod pending_deferred_verify_state;

@@ -29,6 +29,13 @@ const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
         kernel: DenseProjectionKernel::SplitOutputLinearMmaLargeRowGridTilesStagedByTma,
         ..LINEAR_LARGE_CALL_ROW_GRID_TILES
     };
+const VOCABULARY_LOGIT_LARGE_CALL_ROW_GRID_MIN_CALL_ROWS: u32 = 128;
+const VOCABULARY_LOGIT_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
+    MmaLargeCallRowGridTiles {
+        kernel: DenseProjectionKernel::LogitMmaLargeRowGridTilesStagedByTma,
+        min_call_rows: VOCABULARY_LOGIT_LARGE_CALL_ROW_GRID_MIN_CALL_ROWS,
+        ..LINEAR_LARGE_CALL_ROW_GRID_TILES
+    };
 /// Bytes of one BF16 element, the 16-bit `__nv_bfloat16` of CUDA 13.2's `cuda_bf16.h`.
 pub(crate) const BF16_ELEMENT_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add(1);
 /// The alignment of a tensor map's row stride, which must be a multiple of 16 bytes (`globalStrides` of `cuTensorMapEncodeTiled` in CUDA 13.2's `cuda.h`).
@@ -190,7 +197,7 @@ pub(crate) const VOCABULARY_LOGIT_ROWS_KIND: DenseProjectionKind = DenseProjecti
         tall_tiles_kernel: DenseProjectionKernel::LogitMmaTallTiles,
         row_grid_tiles_kernel: DenseProjectionKernel::LogitMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
-        large_call_row_grid_tiles: None,
+        large_call_row_grid_tiles: Some(&VOCABULARY_LOGIT_LARGE_CALL_ROW_GRID_TILES),
         tall_tiles_call_rows: MmaTallTilesCallRows::TallTileRows,
     },
     ..ROUTER_LOGIT_ROWS_KIND

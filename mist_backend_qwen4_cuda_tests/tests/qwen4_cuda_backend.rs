@@ -1525,19 +1525,26 @@ fn loaded_cuda_engine_unloads_cleanly_when_capacity_plan_rejects_budget() -> Tes
 
 #[test]
 fn qwen4_35b_capacity_scales_readout_rows_across_memory_budgets() -> TestResult {
-    let tight = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(25_500_000_000)?;
+    let tight = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(25_900_000_000)?;
     ensure(
-        tight.recurrent_state_slot_count.get() < 64 && tight.logit_readout_row_capacity.get() == 64,
-        "tight budget must clamp logit readout capacity to 64",
+        tight.recurrent_state_slot_count.get() < 16 && tight.logit_readout_row_capacity.get() == 64,
+        &format!("tight budget must clamp logit readout capacity to 64: {tight:?}"),
+    )?;
+    let mid = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(27_000_000_000)?;
+    ensure(
+        mid.recurrent_state_slot_count.get() >= 16
+            && mid.recurrent_state_slot_count.get() < 64
+            && mid.logit_readout_row_capacity.get() == mid.recurrent_state_slot_count.get() * 4,
+        &format!("mid budget must size logit readout capacity to 4x slots: {mid:?}"),
     )?;
     let rtx_5090 = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(32_749_125_632)?;
     ensure(
         rtx_5090.recurrent_state_slot_count.get() == 128
-            && rtx_5090.logit_readout_row_capacity == rtx_5090.recurrent_state_slot_count
-            && rtx_5090.kv_page_count.get() >= 5_000
+            && rtx_5090.logit_readout_row_capacity.get() == 256
+            && rtx_5090.kv_page_count.get() >= 4_700
             && rtx_5090.max_kv_pages_per_sequence.get() >= 4_096,
         &format!(
-            "RTX 5090 budget must unlock 128 slots, >= 5000 unified pages, and >= 262K max context: {rtx_5090:?}"
+            "RTX 5090 budget must unlock 128 slots, 256 logit readout rows, >= 4700 unified pages, and >= 262K max context: {rtx_5090:?}"
         ),
     )?;
     ensure(
