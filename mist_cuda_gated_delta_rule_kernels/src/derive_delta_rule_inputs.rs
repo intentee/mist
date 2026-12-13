@@ -24,7 +24,7 @@ pub struct DeriveDeltaRuleInputs {
 }
 
 impl DeriveDeltaRuleInputs {
-    pub(crate) const fn each_sequence_has_one_new_token(&self) -> bool {
+    pub(crate) const fn can_use_one_new_token_per_sequence_kernel(&self) -> bool {
         !self
             .convolution_and_token_gates
             .convolution

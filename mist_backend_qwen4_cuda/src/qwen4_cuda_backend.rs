@@ -26,8 +26,8 @@ use mist_cuda_gated_delta_rule_kernels::commit_convolution_history::CommitConvol
 use mist_cuda_gated_delta_rule_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT;
-use mist_cuda_logit_sampling_kernels::sampled_logit_row::SampledLogitRow;
-use mist_cuda_qwen4_ple_kernels::commit_ple_conv_history::CommitPleConvHistory;
+use mist_cuda_logit_sampling_kernels::sampled_logit_record_decoder::SampledLogitRecordDecoder;
+use mist_cuda_qwen4_ple_kernels::commit_ple_convolution_history::CommitPleConvolutionHistory;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_launch::Qwen4PleLaunch;
 use mist_cuda_qwen4_sparse_attention_kernels::commit_qsa_tail_history::CommitQsaTailHistory;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_launch::Qwen4SparseAttentionLaunch;
@@ -243,7 +243,7 @@ fn build_backend_profile(
         .byte_count()
         .saturating_add(pools.fixed_device_overhead_bytes());
     let host_pinned_memory_bytes = host_ple_table
-        .total_pinned_bytes()
+        .total_host_memory_bytes()
         .saturating_add(pools.pinned_host_bytes());
 
     BackendProfile {
@@ -440,11 +440,12 @@ impl StreamBundle {
     }
 }
 
-/// Single-model Qwen4 CUDA inference backend with dual-pool device memory and host-pinned PLE n-gram streaming.
+/// Single-model Qwen4 CUDA inference backend with unified KV/state device memory and host-RAM PLE n-gram streaming.
 ///
 /// Field declaration order matters for `Drop`: `compute_stream` and `transfer_stream` drop first
 /// (synchronizing all queued GPU work on the owning context), then `ple_ready_event`, `decode_graphs`,
-/// `pools`, `host_ple_table`, and `weights`, and finally `kernels` (which releases the primary context).
+/// `piecewise_mixed_graphs`, `pools`, `host_ple_table`, and `weights`, and finally `kernels` (which
+/// releases the primary context).
 #[derive(Debug)]
 pub struct Qwen4CudaBackend {
     compute_stream: CudaStream,
@@ -470,7 +471,7 @@ pub struct Qwen4CudaBackend {
 }
 
 impl Qwen4CudaBackend {
-    /// Loads all Qwen4 weights, host-pinned PLE n-gram shards, and static dual-pool GPU arenas.
+    /// Loads all Qwen4 weights, host-RAM PLE n-gram shards, and static unified GPU arenas.
     ///
     /// # Errors
     ///
@@ -790,8 +791,8 @@ impl Qwen4CudaBackend {
                 let mut builder = MtpRoundBuilder::new(sequences.len());
                 let any_speculative = sequences.iter().any(
                     |MtpDraftSequence {
-                         is_true_pair_pass, ..
-                     }| !is_true_pair_pass,
+                         commits_mtp_state, ..
+                     }| !commits_mtp_state,
                 );
 
                 sequences
@@ -925,7 +926,7 @@ impl Qwen4CudaBackend {
         readout_destinations: &[ReadoutDestination],
         outputs: &mut [SequenceReadoutOutput],
     ) -> Result<(), Qwen4CudaBackendError> {
-        SampledLogitRow::decoded_rows(bytes)
+        SampledLogitRecordDecoder::decoded_rows(bytes)
             .map_err(Qwen4CudaBackendError::LogitSamplingKernel)
             .and_then(|rows| {
                 rows.into_iter().zip(readout_destinations).try_for_each(
@@ -1094,19 +1095,23 @@ impl Qwen4CudaBackend {
                                 .launch_on_stream(
                                     device,
                                     &self.compute_stream,
-                                    &Qwen4PleLaunch::CommitPleConvHistory(CommitPleConvHistory {
-                                        conv_input: ws.ple_conv_input,
-                                        conv_states: self.pools.ple_conv_states,
-                                        sequence_slots: ws.metadata.sequence_slots,
-                                        sequence_token_starts: ws.metadata.sequence_token_starts,
-                                        accepted_token_counts: ws.verify_accepted_counts,
-                                        channel_count: hc_width,
-                                        kernel_size: dims.ple_conv_kernel_size,
-                                        dilation: dims.ple_conv_dilation,
-                                        slot_count: total_slots,
-                                        sequence_count,
-                                        total_token_count: token_count,
-                                    }),
+                                    &Qwen4PleLaunch::CommitPleConvolutionHistory(
+                                        CommitPleConvolutionHistory {
+                                            conv_input: ws.ple_conv_input,
+                                            conv_states: self.pools.ple_conv_states,
+                                            sequence_slots: ws.metadata.sequence_slots,
+                                            sequence_token_starts: ws
+                                                .metadata
+                                                .sequence_token_starts,
+                                            accepted_token_counts: ws.verify_accepted_counts,
+                                            channel_count: hc_width,
+                                            kernel_size: dims.ple_conv_kernel_size,
+                                            dilation: dims.ple_conv_dilation,
+                                            slot_count: total_slots,
+                                            sequence_count,
+                                            total_token_count: token_count,
+                                        },
+                                    ),
                                     DependentLaunch::AtCompletion,
                                 )
                                 .map_err(Qwen4CudaBackendError::PleKernel)
@@ -1968,10 +1973,12 @@ impl Backend for Qwen4CudaBackend {
             .flat_map(u32::to_le_bytes)
             .collect();
         let accepted_len = accepted_bytes.len();
+        let commit_offset = self.pools.pinned_verify_commit_offset_bytes;
+        let commit_end = commit_offset.saturating_add(accepted_len);
         self.pools
             .pinned_host_staging
             .as_mut_slice()
-            .get_mut(..accepted_len)
+            .get_mut(commit_offset..commit_end)
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .map(|dst| {
                 dst.copy_from_slice(&accepted_bytes);
@@ -1981,7 +1988,7 @@ impl Backend for Qwen4CudaBackend {
                     .copy_pinned_host_to_device_async(
                         device,
                         &self.pools.pinned_host_staging,
-                        0,
+                        commit_offset,
                         &self.pools.workspace.verify_accepted_counts,
                         0,
                         accepted_len,
@@ -2103,7 +2110,7 @@ impl Backend for Qwen4CudaBackend {
                                     hyper_row_bytes,
                                 )
                                 .map(|()| {
-                                    if seq.is_true_pair_pass {
+                                    if seq.commits_mtp_state {
                                         self.slot_mtp_synced_len
                                             .get_mut(seq.sequence_slot as usize)
                                             .into_iter()

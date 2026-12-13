@@ -1,3 +1,4 @@
+/// Output row counts expected or returned per readout channel for one sequence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SequenceReadoutShape {
     pub vectors: usize,

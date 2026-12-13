@@ -164,7 +164,7 @@ impl ForwardContext<'_> {
                 let mtp_qsa_index = dims.mtp_qsa_layer_index();
                 let tail_override =
                     use_speculative_tail_scratch.then_some(self.pools.mtp_qsa_tail_scratch);
-                self.enqueue_qsa_attention_core_with_tail(mtp_qsa_index, &mtp.qsa, tail_override)
+                self.enqueue_qsa_attention_core_with_tail(mtp_qsa_index, &mtp.qsa, tail_override, 1)
             })
             .and_then(|()| self.enqueue_qsa_post_attn(&mtp.qsa))
             .and_then(|()| self.enqueue_hc_inject(&mtp.attn_hc))
@@ -1549,7 +1549,8 @@ impl ForwardContext<'_> {
         } else {
             Ok(())
         };
-        save_qk.and_then(|()| self.enqueue_qsa_attention_core_with_tail(qsa_layer_index, qsa, None))
+        save_qk
+            .and_then(|()| self.enqueue_qsa_attention_core_with_tail(qsa_layer_index, qsa, None, 0))
     }
 
     fn enqueue_qsa_attention_core_with_tail(
@@ -1557,6 +1558,7 @@ impl ForwardContext<'_> {
         qsa_layer_index: usize,
         qsa: &QsaLayerWeights,
         tail_override: Option<CudaDeviceRegion>,
+        kv_position_offset: u32,
     ) -> Result<(), Qwen4CudaBackendError> {
         let dims = self.dimensions;
         let cap = self.capacity;
@@ -1567,7 +1569,7 @@ impl ForwardContext<'_> {
             .zip(tail_override.or_else(|| self.pools.qsa_tail_states.get(qsa_layer_index).copied()))
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|((key_blocks_per_page, kv_pages), tail_states)| {
-                self.enqueue_qsa_prep_qkv(qsa, kv_pages)
+                self.enqueue_qsa_prep_qkv(qsa, kv_pages, kv_position_offset)
                     .and_then(|()| {
                         self.enqueue_qsa_indexer(
                             qsa,
@@ -1575,9 +1577,10 @@ impl ForwardContext<'_> {
                             tail_states,
                             key_blocks_per_page,
                             total_slots,
+                            kv_position_offset,
                         )
                     })
-                    .and_then(|()| self.enqueue_qsa_sparse_attend(kv_pages))
+                    .and_then(|()| self.enqueue_qsa_sparse_attend(kv_pages, kv_position_offset))
             })
     }
 
@@ -1594,6 +1597,7 @@ impl ForwardContext<'_> {
         tail_states: CudaDeviceRegion,
         key_blocks_per_page: NonZeroU32,
         total_slots: NonZeroU32,
+        kv_position_offset: u32,
     ) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
         let ws = &self.pools.workspace;
@@ -1652,6 +1656,7 @@ impl ForwardContext<'_> {
                             sequence_count: self.round.sequence_count,
                             total_token_count: tokens,
                             defer_tail_update: self.round.defer_history_commit,
+                            kv_position_offset,
                         }),
                         DependentLaunch::for_round_token_count(self.round.token_count),
                     )
@@ -1682,6 +1687,7 @@ impl ForwardContext<'_> {
                                 token_count: tokens,
                                 selected_key_block_counts: ws.qsa_selected_counts,
                                 selected_key_block_indices: ws.qsa_selected_indices,
+                                kv_position_offset,
                             },
                         ),
                         DependentLaunch::for_round_token_count(self.round.token_count),
@@ -1714,6 +1720,7 @@ impl ForwardContext<'_> {
         &self,
         &QsaLayerWeights { q_norm, k_norm, .. }: &QsaLayerWeights,
         QsaLayerKvPages { keys, values, .. }: QsaLayerKvPages,
+        kv_position_offset: u32,
     ) -> Result<(), Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
@@ -1747,6 +1754,7 @@ impl ForwardContext<'_> {
                     attention_gate_rows: ws.qsa_gate,
                     key_pages: keys,
                     value_pages: values,
+                    kv_position_offset,
                 }),
                 DependentLaunch::for_round_token_count(self.round.token_count),
             )
@@ -1799,6 +1807,7 @@ impl ForwardContext<'_> {
     fn enqueue_qsa_sparse_attend(
         &self,
         QsaLayerKvPages { keys, values, .. }: QsaLayerKvPages,
+        kv_position_offset: u32,
     ) -> Result<(), Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
@@ -1830,6 +1839,7 @@ impl ForwardContext<'_> {
                     page_count: self.pools.total_kv_pages,
                     token_count: self.round.token_count,
                     attention_output: ws.qsa_attn_out,
+                    kv_position_offset,
                 }),
                 DependentLaunch::for_round_token_count(self.round.token_count),
             )

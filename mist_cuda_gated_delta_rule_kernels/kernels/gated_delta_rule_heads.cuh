@@ -322,14 +322,15 @@ __device__ inline void store_state_quad(float* const ptr, const float4 cells)
     std::memcpy(__builtin_assume_aligned(ptr, sizeof(float4)), &cells, sizeof(cells));
 }
 
+__device__ inline float clamp_fp16_preserving_nan(const float value)
+{
+    return isnan(value) ? value : fminf(fmaxf(value, -fp16_max_finite), fp16_max_finite);
+}
+
 __device__ inline void store_state_quad(__half* const ptr, const float4 cells)
 {
-    const float2 low = make_float2(
-        fminf(fmaxf(cells.x, -fp16_max_finite), fp16_max_finite),
-        fminf(fmaxf(cells.y, -fp16_max_finite), fp16_max_finite));
-    const float2 high = make_float2(
-        fminf(fmaxf(cells.z, -fp16_max_finite), fp16_max_finite),
-        fminf(fmaxf(cells.w, -fp16_max_finite), fp16_max_finite));
+    const float2 low = make_float2(clamp_fp16_preserving_nan(cells.x), clamp_fp16_preserving_nan(cells.y));
+    const float2 high = make_float2(clamp_fp16_preserving_nan(cells.z), clamp_fp16_preserving_nan(cells.w));
     const __half2 low_pair = __float22half2_rn(low);
     const __half2 high_pair = __float22half2_rn(high);
     uint2 raw {};
@@ -345,9 +346,7 @@ __device__ inline void store_state_pair(float* const ptr, const float2 cells)
 
 __device__ inline void store_state_pair(__half* const ptr, const float2 cells)
 {
-    const float2 clamped = make_float2(
-        fminf(fmaxf(cells.x, -fp16_max_finite), fp16_max_finite),
-        fminf(fmaxf(cells.y, -fp16_max_finite), fp16_max_finite));
+    const float2 clamped = make_float2(clamp_fp16_preserving_nan(cells.x), clamp_fp16_preserving_nan(cells.y));
     const __half2 pair = __float22half2_rn(clamped);
     std::uint32_t raw {};
     std::memcpy(&raw, &pair, sizeof(pair));

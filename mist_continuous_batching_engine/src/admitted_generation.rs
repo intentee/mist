@@ -197,7 +197,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         self.admitted_sequence_memory.append_kv_page(kv_page);
     }
 
-    pub fn build_mtp_true_pair_request(
+    pub fn build_committed_mtp_draft_request(
         &mut self,
         draft_readout: Option<MtpDraftReadout>,
     ) -> MtpDraftSequence {
@@ -212,7 +212,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             pages_source: self.admitted_sequence_memory.pages_source(),
             first_mtp_position,
             token_ids,
-            is_true_pair_pass: true,
+            commits_mtp_state: true,
             reset_speculative_tail_from_committed: false,
             draft_readout,
         }
@@ -244,9 +244,11 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             single_use_token_ids: self.single_use_token_ids.clone(),
             draft_budget,
             draft_token_ids: Vec::with_capacity(draft_budget),
-            row_masks: Vec::with_capacity(draft_budget),
-            row_disalloweds: Vec::with_capacity(draft_budget),
+            row_allowed_token_masks: Vec::with_capacity(draft_budget),
+            row_disallowed_token_ids: Vec::with_capacity(draft_budget),
+            pending_readout: None,
             stopped_drafting: false,
+            stopped_on_constraint_error: false,
         }
     }
 

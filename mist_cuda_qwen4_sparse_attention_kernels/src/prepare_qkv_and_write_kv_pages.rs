@@ -33,6 +33,7 @@ pub struct PrepareQkvAndWriteKvPages {
     pub attention_gate_rows: CudaDeviceRegion,
     pub key_pages: CudaDeviceRegion,
     pub value_pages: CudaDeviceRegion,
+    pub kv_position_offset: u32,
 }
 
 impl PrepareQkvAndWriteKvPages {

@@ -14,7 +14,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 
-fn read_bf16_shards_into_pinned(
+fn read_bf16_shards_into_host_buffer(
     shards: &[&LocatedTensor],
     table_slice: &mut [u8],
 ) -> Result<(), Qwen4CudaBackendError> {
@@ -139,7 +139,7 @@ impl Bf16HostNgramTable {
                                     .map_err(Qwen4CudaBackendError::CudaDriver)
                                     .and_then(|pinned_staging| {
                                         let mut table_bytes = vec![0_u8; table_byte_count];
-                                        match read_bf16_shards_into_pinned(
+                                        match read_bf16_shards_into_host_buffer(
                                             &shards,
                                             &mut table_bytes,
                                         ) {
@@ -237,7 +237,7 @@ enum HostPleStorage {
     Bf16(Bf16HostNgramTable),
 }
 
-/// Host-pinned PLE n-gram lookup table in either FP8 E4M3 (`Nvfp4Mixed`) or BF16 (`Bf16Reference`).
+/// Host-RAM resident PLE n-gram lookup table with double-buffered page-locked H2D staging in either FP8 E4M3 (`Nvfp4Mixed`) or BF16 (`Bf16Reference`).
 #[derive(Debug)]
 pub struct Qwen4HostPleTable {
     storage: HostPleStorage,
@@ -345,9 +345,9 @@ impl Qwen4HostPleTable {
         }
     }
 
-    pub fn total_pinned_bytes(&self) -> u64 {
+    pub fn total_host_memory_bytes(&self) -> u64 {
         match &self.storage {
-            HostPleStorage::Fp8(table) => table.total_pinned_bytes() as u64,
+            HostPleStorage::Fp8(table) => table.total_host_memory_bytes() as u64,
             HostPleStorage::Bf16(table) => table
                 .table_bytes
                 .len()

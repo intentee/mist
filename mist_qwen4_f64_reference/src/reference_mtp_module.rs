@@ -99,14 +99,14 @@ impl ReferenceMtpModule {
         })
     }
 
-    /// Evaluates one MTP forward pass over paired `(hidden_states[i], next_token_ids[i])` rows.
+    /// Evaluates one MTP forward pass over paired `(hyper_states[i], next_token_ids[i])` rows.
     ///
     /// # Errors
     ///
     /// Returns [`Qwen4F64ReferenceError`] if any token ID exceeds the vocabulary size.
     pub fn forward_sequence(
         &self,
-        hidden_states: &[Vec<f64>],
+        hyper_states: &[Vec<f64>],
         next_token_ids: &[u32],
     ) -> Result<MtpForwardOutput, Qwen4F64ReferenceError> {
         let vocab = self.dims.vocabulary_size.get() as usize;
@@ -114,8 +114,8 @@ impl ReferenceMtpModule {
         let streams = self.dims.hyper_connection_stream_count.get() as usize;
         let eps = self.dims.rms_norm_epsilon;
 
-        let mut mtp_states = Vec::with_capacity(hidden_states.len().min(next_token_ids.len()));
-        for (hidden_state, &next_token_id) in hidden_states.iter().zip(next_token_ids) {
+        let mut mtp_states = Vec::with_capacity(hyper_states.len().min(next_token_ids.len()));
+        for (hyper_state, &next_token_id) in hyper_states.iter().zip(next_token_ids) {
             let token_index = usize::try_from(next_token_id).unwrap_or(usize::MAX);
             if token_index >= vocab {
                 return Err(Qwen4F64ReferenceError::TokenOutOfVocabulary {
@@ -137,7 +137,7 @@ impl ReferenceMtpModule {
             );
             let e_proj = self.fc_embedding.matvec(&e_norm);
             let h_norm = Qwen4ReferenceMath::grouped_zero_centered_rms_norm(
-                hidden_state,
+                hyper_state,
                 &self.pre_fc_norm_hidden,
                 streams,
                 hidden,
@@ -202,7 +202,7 @@ impl ReferenceMtpModule {
             .collect();
 
         Ok(MtpForwardOutput {
-            hidden_states: mtp_states,
+            hyper_states: mtp_states,
             logits,
         })
     }

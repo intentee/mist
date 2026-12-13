@@ -8,7 +8,7 @@ use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
-use crate::commit_ple_conv_history::CommitPleConvHistory;
+use crate::commit_ple_convolution_history::CommitPleConvolutionHistory;
 use crate::dequantize_fp8_ngram_rows::DequantizeFp8NgramRows;
 use crate::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use crate::qwen4_ple_kernel::Qwen4PleKernel;
@@ -48,9 +48,8 @@ impl Qwen4PleKernels {
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4PleKernelsError> {
         match *launch {
-            Qwen4PleLaunch::CommitPleConvHistory(arguments) => {
-                self.launch_commit_ple_conv_history(device, stream, arguments, dependent_launch)
-            }
+            Qwen4PleLaunch::CommitPleConvolutionHistory(arguments) => self
+                .launch_commit_ple_convolution_history(device, stream, arguments, dependent_launch),
             Qwen4PleLaunch::DequantizeFp8NgramRows(arguments) => {
                 self.launch_dequantize_fp8_ngram_rows(device, stream, arguments, dependent_launch)
             }
@@ -74,15 +73,15 @@ impl Qwen4PleKernels {
             .map_err(Qwen4PleKernelsError::KernelsNotUnloaded)
     }
 
-    fn launch_commit_ple_conv_history(
+    fn launch_commit_ple_convolution_history(
         &self,
         device: &CudaDevice,
         stream: &CudaStream,
-        arguments: CommitPleConvHistory,
+        arguments: CommitPleConvolutionHistory,
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4PleKernelsError> {
         arguments.validate()?;
-        let CommitPleConvHistory {
+        let CommitPleConvolutionHistory {
             conv_input,
             conv_states,
             sequence_slots,
@@ -118,7 +117,7 @@ impl Qwen4PleKernels {
             device,
             stream,
             PlannedKernelLaunch {
-                kernel: Qwen4PleKernel::CommitPleConvHistory,
+                kernel: Qwen4PleKernel::CommitPleConvolutionHistory,
                 shape: GridAndBlockDimensions {
                     block_count_x: channel_blocks,
                     block_count_y: sequence_count.get(),

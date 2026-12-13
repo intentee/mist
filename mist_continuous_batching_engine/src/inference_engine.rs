@@ -17,6 +17,7 @@ use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 use mist_step_scheduler::step_scheduler::StepScheduler;
 use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_sampler::row_sampling_mode::RowSamplingMode;
+use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
 
 use crate::admission_demand::AdmissionDemand;
 use crate::admitted_sequence::AdmittedSequence;
@@ -118,7 +119,16 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     Err(error) => {
                         Self::release_uncommitted_state_snapshots(
                             &mut self.admission_controller.kv_memory,
-                            scheduled_commits,
+                            scheduled_commits.into_iter().map(
+                                |StepParticipation {
+                                     commit:
+                                         SequenceStepCommit {
+                                             planned_state_snapshots,
+                                             ..
+                                         },
+                                     ..
+                                 }| planned_state_snapshots,
+                            ),
                         );
 
                         Err(error)
@@ -232,17 +242,42 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     readout_outputs,
                     is_deferred_verify_step,
                 );
-                if is_deferred_verify_step {
-                    self.backend
+                if is_deferred_verify_step
+                    && let Err(error) = self
+                        .backend
                         .commit_speculative_verification(&verify_commits)
-                        .map_err(InferenceEngineError::BackendStepFailed)?;
+                        .map_err(InferenceEngineError::BackendStepFailed)
+                {
+                    Self::release_uncommitted_state_snapshots(
+                        &mut self.admission_controller.kv_memory,
+                        sequence_step_outputs.into_iter().map(
+                            |SequenceStepOutput {
+                                 commit:
+                                     SequenceStepCommit {
+                                         planned_state_snapshots,
+                                         ..
+                                     },
+                                 ..
+                             }| planned_state_snapshots,
+                        ),
+                    );
+                    return Err(error);
                 }
                 self.advance_sequences(sequence_step_outputs)
             }
             Err(error) => {
                 Self::release_uncommitted_state_snapshots(
                     &mut self.admission_controller.kv_memory,
-                    scheduled_commits,
+                    scheduled_commits.into_iter().map(
+                        |StepParticipation {
+                             commit:
+                                 SequenceStepCommit {
+                                     planned_state_snapshots,
+                                     ..
+                                 },
+                             ..
+                         }| planned_state_snapshots,
+                    ),
                 );
 
                 Err(error)
@@ -588,17 +623,9 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     fn release_uncommitted_state_snapshots(
         kv_memory: &mut KvMemory,
-        scheduled_commits: Vec<StepParticipation>,
+        snapshot_batches: impl IntoIterator<Item = Vec<PlannedStateSnapshot>>,
     ) {
-        for StepParticipation {
-            commit:
-                SequenceStepCommit {
-                    planned_state_snapshots,
-                    ..
-                },
-            ..
-        } in scheduled_commits
-        {
+        for planned_state_snapshots in snapshot_batches {
             for PlannedStateSnapshot { snapshot_pages, .. } in planned_state_snapshots {
                 kv_memory.return_uncommitted_snapshot_storage(snapshot_pages);
             }
@@ -670,6 +697,34 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         }
     }
 
+    fn run_budgeted_mtp_draft_requests(
+        &mut self,
+        requests: &[MtpDraftSequence],
+    ) -> Result<Vec<Option<SampledTokenLogit>>, InferenceEngineError<TBackend::Error>> {
+        let mut outputs = Vec::with_capacity(requests.len());
+        let mut chunk_start = 0_usize;
+        while chunk_start < requests.len() {
+            let mut chunk_end = chunk_start;
+            let mut chunk_tokens = 0_usize;
+            for request in requests.get(chunk_start..).unwrap_or_default() {
+                let next_tokens = chunk_tokens.saturating_add(request.token_ids.len());
+                if chunk_end > chunk_start && next_tokens > self.step_token_budget {
+                    break;
+                }
+                chunk_tokens = next_tokens;
+                chunk_end = chunk_end.saturating_add(1);
+            }
+            let chunk = requests.get(chunk_start..chunk_end).unwrap_or_default();
+            outputs.extend(
+                self.backend
+                    .run_mtp_draft_step(chunk)
+                    .map_err(InferenceEngineError::BackendStepFailed)?,
+            );
+            chunk_start = chunk_end;
+        }
+        Ok(outputs)
+    }
+
     fn run_speculative_chain_passes(
         &mut self,
         max_draft: u32,
@@ -688,7 +743,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                         pages_source: state.pages_source.clone(),
                         first_mtp_position: state.base_cached_tokens.saturating_add(pos_offset),
                         token_ids: vec![last_draft],
-                        is_true_pair_pass: false,
+                        commits_mtp_state: false,
                         reset_speculative_tail_from_committed: depth == 2,
                         draft_readout: Some(readout),
                     });
@@ -728,11 +783,15 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .iter()
             .map(AdmittedSequence::gpu_speculative_sampling_mode)
             .collect();
-        let is_pure_decode = token_counts
+        let is_pure_decode = self
+            .admitted_sequences
             .iter()
+            .zip(token_counts)
             .zip(&sampling_modes)
-            .filter(|&(&count, _)| count > 0)
-            .all(|(&count, mode)| count == 1 && mode.is_some());
+            .filter(|&((_, &count), _)| count > 0)
+            .all(|((seq, &count), mode)| {
+                count == 1 && mode.is_some() && seq.has_pending_mtp_confirmed_tokens()
+            });
 
         let total_base_tokens: usize = token_counts.iter().copied().sum();
         let mut remaining_draft_budget = self.step_token_budget.saturating_sub(total_base_tokens);
@@ -772,7 +831,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 (None, None)
             };
 
-            d1_requests.push(seq.build_mtp_true_pair_request(draft_readout));
+            d1_requests.push(seq.build_committed_mtp_draft_request(draft_readout));
             d1_state_indices.push(state_slot);
         }
 
@@ -780,10 +839,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             return Ok(draft_plans);
         }
 
-        let d1_outputs = self
-            .backend
-            .run_mtp_draft_step(&d1_requests)
-            .map_err(InferenceEngineError::BackendStepFailed)?;
+        let d1_outputs = self.run_budgeted_mtp_draft_requests(&d1_requests)?;
         for (state_idx_opt, output) in d1_state_indices.into_iter().zip(d1_outputs) {
             if let Some(state_idx) = state_idx_opt
                 && let Some(state) = draft_states.get_mut(state_idx)
@@ -947,6 +1003,7 @@ mod tests {
     use mist_backend::backend_step_output::BackendStepOutput;
     use mist_backend::mtp_draft_sequence::MtpDraftSequence;
     use mist_backend::scheduled_sequence::ScheduledSequence;
+    use mist_backend::sequence_pages_source::SequencePagesSource;
     use mist_backend::sequence_readout::SequenceReadout;
     use mist_backend::sequence_readout_output::SequenceReadoutOutput;
     use mist_backend::speculative_verification_commit::SpeculativeVerificationCommit;
@@ -2248,7 +2305,7 @@ mod tests {
     }
 
     #[test]
-    fn unaligned_prompt_saves_mid_step_boundary_snapshot_and_decode_suppresses_tail_snapshots() {
+    fn unaligned_prompt_saves_and_reuses_mid_step_boundary_snapshot() {
         let capacity_plan = CapacityPlan {
             device_memory_budget_bytes: 10,
             kv_page_count: 10,
@@ -2504,6 +2561,8 @@ mod tests {
                 vec![None],
                 vec![None],
                 vec![Some(sampled_tok(2))],
+                vec![Some(sampled_tok(2))],
+                vec![Some(sampled_tok(3))],
             ],
             vec![
                 vec![highest_output(2)],
@@ -2517,6 +2576,8 @@ mod tests {
                 vec![sampled_output(vec![sampled_tok(4)])],
                 vec![sampled_output(vec![sampled_tok(1)])],
                 vec![empty_output()],
+                vec![sampled_output(vec![sampled_tok(1)])],
+                vec![sampled_output(vec![sampled_tok(2)])],
                 vec![sampled_output(vec![sampled_tok(1)])],
                 vec![sampled_output(vec![accepted_tok(2), sampled_tok(3)])],
             ],
@@ -2566,37 +2627,23 @@ mod tests {
             } if *generation_id == seq1
         )));
 
-        let seq2 = engine
-            .submit_generation(scripted_constrained_request(Some(1), None, 4))
-            .unwrap()
-            .unwrap();
-        assert!(!engine.step().unwrap().generation_events.is_empty());
-        let seq2_events = engine.step().unwrap().generation_events;
-        assert!(seq2_events.iter().any(|event| matches!(
-            event,
-            GenerationEvent::Ended {
-                generation_id,
-                outcome: GenerationOutcome::Failed {
-                    failure: GenerationFailure::TokenConstraint(_),
-                },
-            } if *generation_id == seq2
-        )));
-
-        let seq3 = engine
-            .submit_generation(scripted_constrained_request(None, Some(1), 4))
-            .unwrap()
-            .unwrap();
-        assert!(!engine.step().unwrap().generation_events.is_empty());
-        let seq3_events = engine.step().unwrap().generation_events;
-        assert!(seq3_events.iter().any(|event| matches!(
-            event,
-            GenerationEvent::Ended {
-                generation_id,
-                outcome: GenerationOutcome::Failed {
-                    failure: GenerationFailure::TokenConstraint(_),
-                },
-            } if *generation_id == seq3
-        )));
+        for (fail_compute, fail_consume) in [(Some(1), None), (None, Some(1)), (None, Some(2))] {
+            let seq = engine
+                .submit_generation(scripted_constrained_request(fail_compute, fail_consume, 4))
+                .unwrap()
+                .unwrap();
+            assert!(!engine.step().unwrap().generation_events.is_empty());
+            let events = engine.step().unwrap().generation_events;
+            assert!(events.iter().any(|event| matches!(
+                event,
+                GenerationEvent::Ended {
+                    generation_id,
+                    outcome: GenerationOutcome::Failed {
+                        failure: GenerationFailure::TokenConstraint(_),
+                    },
+                } if *generation_id == seq
+            )));
+        }
     }
 
     #[test]
@@ -2830,5 +2877,72 @@ mod tests {
                 err_engine.cancel_generation(gen_id).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn speculative_drafting_chunks_confirmed_passes_and_skips_defer_when_prefill_co_batched() {
+        let mut plan = speculative_engine_plan();
+        plan.capacity_plan.step_token_budget = 4;
+        plan.backend_profile.step_token_budget = NonZeroU64::MIN.saturating_add(3);
+        let mut backend = ScriptedSpeculativeBackend::new(
+            2,
+            vec![
+                vec![Some(sampled_tok(3)), None],
+                vec![Some(sampled_tok(4))],
+                vec![None, None],
+                vec![None],
+                vec![None],
+            ],
+            vec![
+                vec![highest_output(2), highest_output(2)],
+                vec![
+                    sampled_output(vec![accepted_tok(3), accepted_tok(4), sampled_tok(5)]),
+                    highest_output(6),
+                ],
+                vec![highest_output(2), highest_output(2), highest_output(2)],
+            ],
+        );
+        backend.profile.step_token_budget = NonZeroU64::MIN.saturating_add(3);
+        let mut engine = InferenceEngine::<_, ScriptedConstraint>::new(backend, &plan).unwrap();
+        let _: GenerationId = engine
+            .submit_generation(scripted_unconstrained_request(
+                8,
+                LogProbabilityRequest::Omitted,
+            ))
+            .unwrap()
+            .unwrap();
+        let _: GenerationId = engine
+            .submit_generation(scripted_unconstrained_request(
+                8,
+                LogProbabilityRequest::Omitted,
+            ))
+            .unwrap()
+            .unwrap();
+        assert_eq!(engine.step().unwrap().generation_events.len(), 2);
+        assert_eq!(engine.step().unwrap().generation_events.len(), 4);
+
+        let mut one_tok = scripted_unconstrained_request(4, LogProbabilityRequest::Omitted);
+        one_tok.prompt_token_ids = vec![1];
+        let _: GenerationId = engine.submit_generation(one_tok).unwrap().unwrap();
+        let step3_events = engine.step().unwrap().generation_events;
+        assert_eq!(step3_events.len(), 3);
+        let req_a = MtpDraftSequence {
+            sequence_slot: 0,
+            pages_source: SequencePagesSource::Resident,
+            first_mtp_position: 0,
+            token_ids: vec![1, 2, 3],
+            commits_mtp_state: true,
+            reset_speculative_tail_from_committed: false,
+            draft_readout: None,
+        };
+        let req_b = MtpDraftSequence {
+            sequence_slot: 1,
+            token_ids: vec![4, 5],
+            ..req_a.clone()
+        };
+        let chunked_out = engine
+            .run_budgeted_mtp_draft_requests(&[req_a, req_b])
+            .unwrap();
+        assert_eq!(chunked_out.len(), 2);
     }
 }

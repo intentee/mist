@@ -157,7 +157,7 @@ fn host_ngram_table_gathers_and_transfers_async_across_double_buffers() {
     assert_eq!(table.row_count(), 16);
     assert!((table.weight_scale() - 0.25_f32).abs() < f32::EPSILON);
     assert_eq!(
-        table.total_pinned_bytes(),
+        table.total_host_memory_bytes(),
         64 + 2 * 4 * PLE_NGRAM_HEAD_COUNT * row_width
     );
 

@@ -7,7 +7,7 @@ use std::thread;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_event::CudaEvent;
-use mist_cuda_driver_api::cuda_pinned_host_allocation::CudaPinnedHostAllocation;
+use mist_cuda_driver_api::cuda_pinned_host_atomic_buffer::CudaPinnedHostAtomicBuffer;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
@@ -25,7 +25,7 @@ const FP8_E4M3_NEGATIVE_NAN: u8 = 0xFF;
 
 struct PinnedStagingLayout {
     staging_slot_byte_count: usize,
-    total_pinned_staging_bytes: NonZeroUsize,
+    total_pinned_staging_words: NonZeroUsize,
 }
 
 /// Host-RAM resident FP8 E4M3 PLE n-gram table with double-buffered page-locked async H2D staging
@@ -33,7 +33,7 @@ struct PinnedStagingLayout {
 #[derive(Debug)]
 pub struct Qwen4HostNgramTable {
     gather_pool: PleGatherPool,
-    pinned_staging: Arc<CudaPinnedHostAllocation>,
+    pinned_staging: Arc<CudaPinnedHostAtomicBuffer>,
     staging_events: [CudaEvent; 2],
     staging_slot_in_flight: [bool; 2],
     table_byte_count: usize,
@@ -76,11 +76,11 @@ impl Qwen4HostNgramTable {
         let row_count = (table_byte_count / row_byte_width) as u64;
         let PinnedStagingLayout {
             staging_slot_byte_count,
-            total_pinned_staging_bytes,
+            total_pinned_staging_words,
         } = Self::checked_layout_bytes(table_byte_count, row_byte_width, max_tokens_per_step)?;
 
         let worker_count = thread::available_parallelism().map_or(1, NonZeroUsize::get);
-        let pinned_staging = CudaPinnedHostAllocation::new(device, total_pinned_staging_bytes)
+        let pinned_staging = CudaPinnedHostAtomicBuffer::new(device, total_pinned_staging_words)
             .map_err(Qwen4HostNgramTableError::CudaDriver)?;
 
         let mut table_bytes = vec![0_u8; table_byte_count];
@@ -202,22 +202,28 @@ impl Qwen4HostNgramTable {
         };
 
         sync_prior
+            .map_err(Qwen4HostNgramTableError::CudaDriver)
             .and_then(|()| {
                 if transfer_bytes > 0 {
-                    self.gather_pool.gather(source_offset_bytes, token_row_ids);
+                    self.gather_pool.gather(source_offset_bytes, token_row_ids)
+                } else {
+                    Ok(())
                 }
-                transfer_stream.copy_pinned_host_to_device_async(
-                    device,
-                    &self.pinned_staging,
-                    source_offset_bytes,
-                    destination_device_region,
-                    0,
-                    transfer_bytes,
-                )
             })
-            .and_then(|()| transfer_stream.record_event(device, slot_event))
-            .and_then(|()| transfer_stream.record_event(device, transfer_complete_event))
-            .map_err(Qwen4HostNgramTableError::CudaDriver)
+            .and_then(|()| {
+                transfer_stream
+                    .copy_pinned_atomic_host_to_device_async(
+                        device,
+                        &self.pinned_staging,
+                        source_offset_bytes,
+                        destination_device_region,
+                        0,
+                        transfer_bytes,
+                    )
+                    .and_then(|()| transfer_stream.record_event(device, slot_event))
+                    .and_then(|()| transfer_stream.record_event(device, transfer_complete_event))
+                    .map_err(Qwen4HostNgramTableError::CudaDriver)
+            })
             .map(|()| {
                 *slot_in_flight = true;
             })
@@ -231,7 +237,7 @@ impl Qwen4HostNgramTable {
 
     /// Returns the total host RAM bytes accounted for by the table and both page-locked staging slots.
     #[must_use]
-    pub fn total_pinned_bytes(&self) -> usize {
+    pub fn total_host_memory_bytes(&self) -> usize {
         self.table_byte_count
             .saturating_add(self.pinned_staging.byte_count())
     }
@@ -255,13 +261,15 @@ impl Qwen4HostNgramTable {
                 staging_slot_byte_count
                     .checked_mul(2)
                     .and_then(|staging_bytes| {
-                        table_byte_count
-                            .checked_add(staging_bytes)
-                            .and_then(|_| NonZeroUsize::new(staging_bytes))
+                        table_byte_count.checked_add(staging_bytes).and_then(|_| {
+                            staging_bytes
+                                .checked_div(size_of::<u64>())
+                                .and_then(NonZeroUsize::new)
+                        })
                     })
-                    .map(|total_pinned_staging_bytes| PinnedStagingLayout {
+                    .map(|total_pinned_staging_words| PinnedStagingLayout {
                         staging_slot_byte_count,
-                        total_pinned_staging_bytes,
+                        total_pinned_staging_words,
                     })
             })
             .ok_or(Qwen4HostNgramTableError::ByteSizeOverflow)

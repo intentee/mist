@@ -161,7 +161,7 @@ mod tests {
                 pages_source: SequencePagesSource::Resident,
                 first_mtp_position: 0,
                 token_ids: vec![1],
-                is_true_pair_pass: true,
+                commits_mtp_state: true,
                 reset_speculative_tail_from_committed: false,
                 draft_readout: None,
             }])

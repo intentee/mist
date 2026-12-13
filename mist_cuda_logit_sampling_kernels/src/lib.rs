@@ -13,4 +13,4 @@ pub mod row_sampling_config;
 #[cfg(feature = "cuda")]
 pub mod sample_logit_rows;
 #[cfg(feature = "cuda")]
-pub mod sampled_logit_row;
+pub mod sampled_logit_record_decoder;

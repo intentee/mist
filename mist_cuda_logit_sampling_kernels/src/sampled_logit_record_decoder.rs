@@ -10,9 +10,9 @@ const STATUS_NO_ALLOWED_TOKEN: u32 = 2;
 const STATUS_SPECULATIVE_DRAFT_ACCEPTED: u32 = 3;
 
 /// Decoder for the 16-byte device records written by `sample_logit_rows`.
-pub struct SampledLogitRow;
+pub struct SampledLogitRecordDecoder;
 
-impl SampledLogitRow {
+impl SampledLogitRecordDecoder {
     /// Decodes `bytes` into one [`SampledTokenLogit`] per 16-byte device record.
     ///
     /// # Errors
@@ -61,7 +61,7 @@ mod tests {
     use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
     use mist_token_sampler::token_logit::TokenLogit;
 
-    use super::SampledLogitRow;
+    use super::SampledLogitRecordDecoder;
     use crate::logit_sampling_kernels_error::LogitSamplingKernelsError;
 
     fn record_bytes(status: u32, token_id: u32, logit_bits: u32) -> Vec<u8> {
@@ -79,7 +79,7 @@ mod tests {
         raw.extend(record_bytes(1, 3, 0));
         raw.extend(record_bytes(2, 0, 0));
 
-        let decoded = SampledLogitRow::decoded_rows(&raw).unwrap();
+        let decoded = SampledLogitRecordDecoder::decoded_rows(&raw).unwrap();
         assert_eq!(
             decoded,
             vec![
@@ -99,11 +99,11 @@ mod tests {
         );
 
         assert!(matches!(
-            SampledLogitRow::decoded_rows(&[0_u8; 5]),
+            SampledLogitRecordDecoder::decoded_rows(&[0_u8; 5]),
             Err(LogitSamplingKernelsError::InvalidSampledRecord { status: u32::MAX })
         ));
         assert!(matches!(
-            SampledLogitRow::decoded_rows(&record_bytes(9, 0, 0)),
+            SampledLogitRecordDecoder::decoded_rows(&record_bytes(9, 0, 0)),
             Err(LogitSamplingKernelsError::InvalidSampledRecord { status: 9 })
         ));
     }

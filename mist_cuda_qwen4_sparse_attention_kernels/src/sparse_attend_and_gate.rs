@@ -38,6 +38,7 @@ pub struct SparseAttendAndGate {
     pub page_count: NonZeroU32,
     pub token_count: NonZeroU32,
     pub attention_output: CudaDeviceRegion,
+    pub kv_position_offset: u32,
 }
 
 impl SparseAttendAndGate {

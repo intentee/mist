@@ -410,6 +410,7 @@ fn verify_parallel_compression(
             sequence_count: nz(1),
             total_token_count: nz(13),
             defer_tail_update: false,
+            kv_position_offset: 0,
         }),
         DependentLaunch::AtCompletion,
     )?;
@@ -481,6 +482,7 @@ fn verify_coalesced_indexer_selection(
             token_count: nz(1),
             selected_key_block_counts: sel_cnt_buf.region,
             selected_key_block_indices: sel_idx_buf.region,
+            kv_position_offset: 0,
         }),
         DependentLaunch::AtCompletion,
     )?;
@@ -647,6 +649,7 @@ impl Gqa8DeviceBuffers {
             page_count: nz(4),
             token_count,
             attention_output: output,
+            kv_position_offset: 0,
         })
     }
 }
@@ -712,8 +715,8 @@ fn qsa_gqa8_split_k_matches_reference_and_is_batch_invariant() -> Result<(), Box
 }
 
 #[test]
-fn qsa_coalesced_indexer_and_parallel_key_compression_match_reference() -> Result<(), Box<dyn Error>>
-{
+fn qsa_coalesced_indexer_tie_breaking_and_parallel_key_compression_tail_update()
+-> Result<(), Box<dyn Error>> {
     let device = CudaDevice::open_only_visible()?;
     let stream = CudaStream::new(&device)?;
     let kernels = Qwen4SparseAttentionKernels::load(&device)?;

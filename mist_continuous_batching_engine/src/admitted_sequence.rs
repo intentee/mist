@@ -83,11 +83,12 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
         self.generation.append_kv_page(kv_page);
     }
 
-    pub fn build_mtp_true_pair_request(
+    pub fn build_committed_mtp_draft_request(
         &mut self,
         draft_readout: Option<MtpDraftReadout>,
     ) -> MtpDraftSequence {
-        self.generation.build_mtp_true_pair_request(draft_readout)
+        self.generation
+            .build_committed_mtp_draft_request(draft_readout)
     }
 
     pub fn build_speculative_draft_state(

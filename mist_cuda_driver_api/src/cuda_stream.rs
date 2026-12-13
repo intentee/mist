@@ -11,6 +11,7 @@ use crate::cuda_event::CudaEvent;
 use crate::cuda_executable_graph::CudaExecutableGraph;
 use crate::cuda_graph::CudaGraph;
 use crate::cuda_pinned_host_allocation::CudaPinnedHostAllocation;
+use crate::cuda_pinned_host_atomic_buffer::CudaPinnedHostAtomicBuffer;
 use crate::cuda_status::CudaStatus;
 
 /// `CU_STREAM_NON_BLOCKING` = `0x1` in CUDA 13.2's `cuda.h`.
@@ -200,6 +201,35 @@ impl CudaStream {
             )
     }
 
+    /// Queues an asynchronous pinned-atomic-host-to-device copy on this stream.
+    ///
+    /// The caller must keep `source` alive and unmodified in its source range until this stream or a recorded event synchronizes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CudaDriverError`] when either range is out of bounds, `device` cannot be made current, or enqueue fails.
+    pub fn copy_pinned_atomic_host_to_device_async(
+        &self,
+        device: &CudaDevice,
+        source: &CudaPinnedHostAtomicBuffer,
+        source_byte_offset: usize,
+        destination: &CudaDeviceRegion,
+        destination_byte_offset: usize,
+        byte_count: usize,
+    ) -> Result<(), CudaDriverError> {
+        source
+            .checked_byte_offset_pointer(source_byte_offset, byte_count)
+            .and_then(|source_host_pointer| {
+                self.enqueue_htod_async(
+                    device,
+                    source_host_pointer,
+                    destination,
+                    destination_byte_offset,
+                    byte_count,
+                )
+            })
+    }
+
     /// Queues an asynchronous pinned-host-to-device copy on this stream.
     ///
     /// The caller must keep `source` alive and unmodified in its source range until this stream or a recorded event synchronizes.
@@ -216,33 +246,17 @@ impl CudaStream {
         destination_byte_offset: usize,
         byte_count: usize,
     ) -> Result<(), CudaDriverError> {
-        destination
-            .sub_region(destination_byte_offset, byte_count)
-            .map_err(CudaDriverError::CopyToDeviceRangeNotCarved)
-            .and_then(
-                |CudaDeviceRegion {
-                     device_pointer: destination_device_pointer,
-                     ..
-                 }| {
-                    source
-                        .checked_byte_offset_pointer(source_byte_offset, byte_count)
-                        .and_then(|source_host_pointer| {
-                            device.make_current().and_then(|()| {
-                                CudaStatus::result_of(
-                                    unsafe {
-                                        cu_memcpy_htod_async(
-                                            destination_device_pointer,
-                                            source_host_pointer,
-                                            byte_count,
-                                            self.handle,
-                                        )
-                                    },
-                                    CudaDriverError::DeviceMemoryNotWritten,
-                                )
-                            })
-                        })
-                },
-            )
+        source
+            .checked_byte_offset_pointer(source_byte_offset, byte_count)
+            .and_then(|source_host_pointer| {
+                self.enqueue_htod_async(
+                    device,
+                    source_host_pointer,
+                    destination,
+                    destination_byte_offset,
+                    byte_count,
+                )
+            })
     }
 
     /// Destroys the stream on its owning `device` and returns any driver error.
@@ -369,6 +383,39 @@ impl CudaStream {
 
     pub(crate) const fn raw_handle(&self) -> *mut c_void {
         self.handle
+    }
+
+    fn enqueue_htod_async(
+        &self,
+        device: &CudaDevice,
+        source_host_pointer: *const c_void,
+        destination: &CudaDeviceRegion,
+        destination_byte_offset: usize,
+        byte_count: usize,
+    ) -> Result<(), CudaDriverError> {
+        destination
+            .sub_region(destination_byte_offset, byte_count)
+            .map_err(CudaDriverError::CopyToDeviceRangeNotCarved)
+            .and_then(
+                |CudaDeviceRegion {
+                     device_pointer: destination_device_pointer,
+                     ..
+                 }| {
+                    device.make_current().and_then(|()| {
+                        CudaStatus::result_of(
+                            unsafe {
+                                cu_memcpy_htod_async(
+                                    destination_device_pointer,
+                                    source_host_pointer,
+                                    byte_count,
+                                    self.handle,
+                                )
+                            },
+                            CudaDriverError::DeviceMemoryNotWritten,
+                        )
+                    })
+                },
+            )
     }
 }
 

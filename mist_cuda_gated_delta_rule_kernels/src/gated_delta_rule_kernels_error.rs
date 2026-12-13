@@ -95,6 +95,20 @@ pub enum GatedDeltaRuleKernelsError {
         max_kernel_size: u32,
     },
     #[error(
+        "commit_convolution_history needs {block_count_y} sequence-layer blocks along y, past the grid's y-dimension limit of {max_grid_block_count_y}"
+    )]
+    CommitConvolutionHistoryBlocksPastGridLimit {
+        block_count_y: u32,
+        max_grid_block_count_y: u32,
+    },
+    #[error(
+        "commit_convolution_history holds convolution kernels of at most {max_kernel_size} taps in registers, not {kernel_size}"
+    )]
+    CommitConvolutionHistoryKernelLongerThanItsMaximum {
+        kernel_size: u32,
+        max_kernel_size: u32,
+    },
+    #[error(
         "derive_delta_rule_inputs_of_one_new_token_per_sequence needs {block_count_y} blocks along y, above the grid limit of {max_grid_block_count_y}"
     )]
     DeriveDeltaRuleInputsBlocksPastGridLimit {

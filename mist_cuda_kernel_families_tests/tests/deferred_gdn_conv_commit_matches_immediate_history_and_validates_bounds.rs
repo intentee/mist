@@ -312,7 +312,7 @@ fn deferred_gdn_conv_commit_with_partial_accept_matches_immediate_and_validates_
                     ..valid_commit
                 },
             ),
-        Err(GatedDeltaRuleKernelsError::CausalConvolveChannelsKernelLongerThanItsMaximum { .. })
+        Err(GatedDeltaRuleKernelsError::CommitConvolutionHistoryKernelLongerThanItsMaximum { .. })
     ));
     assert!(matches!(
         kernels
@@ -325,7 +325,7 @@ fn deferred_gdn_conv_commit_with_partial_accept_matches_immediate_and_validates_
                     ..valid_commit
                 },
             ),
-        Err(GatedDeltaRuleKernelsError::CausalConvolveChannelsChannelBlocksPastGridLimit { .. })
+        Err(GatedDeltaRuleKernelsError::CommitConvolutionHistoryBlocksPastGridLimit { .. })
     ));
 
     free_gdn_commit_buffers(device, buffers).unwrap();

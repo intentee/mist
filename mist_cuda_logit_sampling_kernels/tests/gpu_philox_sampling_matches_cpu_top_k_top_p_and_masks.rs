@@ -9,7 +9,7 @@ use mist_cuda_logit_sampling_kernels::logit_sampling_kernels::LogitSamplingKerne
 use mist_cuda_logit_sampling_kernels::logit_sampling_kernels_error::LogitSamplingKernelsError;
 use mist_cuda_logit_sampling_kernels::row_sampling_config::RowSamplingConfig;
 use mist_cuda_logit_sampling_kernels::sample_logit_rows::SampleLogitRows;
-use mist_cuda_logit_sampling_kernels::sampled_logit_row::SampledLogitRow;
+use mist_cuda_logit_sampling_kernels::sampled_logit_record_decoder::SampledLogitRecordDecoder;
 use mist_speculative_verification::speculative_verifier::SpeculativeVerifier;
 use mist_token_sampler::finite_logits::FiniteLogits;
 use mist_token_sampler::row_sampling_mode::RowSamplingMode;
@@ -103,7 +103,7 @@ fn run_gpu_sampling(
 
     let mut host_out = vec![0_u8; out_bytes_len];
     device.copy_from_device(&out_buf, 0, &mut host_out)?;
-    let decoded = SampledLogitRow::decoded_rows(&host_out)?;
+    let decoded = SampledLogitRecordDecoder::decoded_rows(&host_out)?;
 
     for alloc in [
         out_buf,

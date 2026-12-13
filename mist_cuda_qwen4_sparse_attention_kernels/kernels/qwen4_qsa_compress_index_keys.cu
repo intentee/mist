@@ -19,6 +19,7 @@ struct GroupCompressionConfig {
     std::uint32_t groups_per_page;
     std::uint32_t page_stride_elements;
     std::uint32_t page_table_offset;
+    std::uint32_t kv_position_offset;
     double epsilon;
     const __nv_bfloat16* k_norm_weight;
     const float* rotary_inv_freq;
@@ -58,7 +59,9 @@ __device__ inline void emit_compressed_group(
     }
     __syncthreads();
 
-    const std::uint32_t group_start_position = group_index * config.compress_ratio;
+    const std::uint32_t raw_group_start = group_index * config.compress_ratio;
+    const std::uint32_t group_start_position =
+        raw_group_start > config.kv_position_offset ? raw_group_start - config.kv_position_offset : 0U;
     mist::apply_partial_rope_in_shared(
         group_key,
         config.rotary_inv_freq,
@@ -218,6 +221,7 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
     const mist::QsaPageStrideElements compressed_key_page_stride_elements,
     const mist::SequenceCount sequence_count,
     const mist::QsaDeferTailUpdate defer_tail_update,
+    const mist::QsaKvPositionOffset kv_position_offset,
     const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
@@ -242,7 +246,7 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
     }
 
     const std::uint32_t slot = sequence_slots.elements[sequence];
-    const std::uint32_t past_length = sequence_past_lengths.elements[sequence];
+    const std::uint32_t past_length = sequence_past_lengths.elements[sequence] + kv_position_offset.value;
     const std::uint32_t total_positions = past_length + token_count;
     const std::uint32_t first_group = past_length / compress_ratio.value;
     const std::uint32_t completed_groups = (total_positions / compress_ratio.value) - first_group;
@@ -254,6 +258,7 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
         groups_per_page.value,
         compressed_key_page_stride_elements.value,
         sequence_page_table_offsets.elements[sequence],
+        kv_position_offset.value,
         epsilon.value,
         k_norm_weight.elements,
         rotary_inv_freq.elements,

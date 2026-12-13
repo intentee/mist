@@ -48,6 +48,7 @@ fn undersized_attention_launches(
             attention_gate_rows: big,
             key_pages: big,
             value_pages: big,
+            kv_position_offset: 0,
         }),
         Qwen4SparseAttentionLaunch::SparseAttendAndGate(SparseAttendAndGate {
             prepared_queries: tiny,
@@ -70,6 +71,7 @@ fn undersized_attention_launches(
             page_count: n2,
             token_count: n4,
             attention_output: big,
+            kv_position_offset: 0,
         }),
     ]
 }
@@ -134,6 +136,7 @@ fn undersized_launches(
             sequence_count: n1,
             total_token_count: n4,
             defer_tail_update: false,
+            kv_position_offset: 0,
         }),
         Qwen4SparseAttentionLaunch::ScoreAndSelectKeyBlocks(ScoreAndSelectKeyBlocks {
             prepared_indexer_queries: tiny,
@@ -151,6 +154,7 @@ fn undersized_launches(
             token_count: n4,
             selected_key_block_counts: big,
             selected_key_block_indices: big,
+            kv_position_offset: 0,
         }),
         prep,
         attend,
@@ -224,6 +228,7 @@ fn bad_indexer_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttention
             sequence_count: nz(1),
             total_token_count: nz(4),
             defer_tail_update: false,
+            kv_position_offset: 0,
         }),
         Qwen4SparseAttentionLaunch::ScoreAndSelectKeyBlocks(ScoreAndSelectKeyBlocks {
             prepared_indexer_queries: big,
@@ -241,6 +246,7 @@ fn bad_indexer_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttention
             token_count: nz(4),
             selected_key_block_counts: big,
             selected_key_block_indices: big,
+            kv_position_offset: 0,
         }),
     ]
 }
@@ -270,6 +276,7 @@ fn bad_attention_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttenti
             attention_gate_rows: big,
             key_pages: big,
             value_pages: big,
+            kv_position_offset: 0,
         }),
         Qwen4SparseAttentionLaunch::SparseAttendAndGate(SparseAttendAndGate {
             prepared_queries: big,
@@ -292,6 +299,7 @@ fn bad_attention_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttenti
             page_count: nz(2),
             token_count: nz(4),
             attention_output: big,
+            kv_position_offset: 0,
         }),
     ]
 }

@@ -204,6 +204,7 @@ impl Qwen4SparseAttentionKernels {
             arguments.compressed_key_page_stride_elements.get(),
             arguments.sequence_count.get(),
             u32::from(arguments.defer_tail_update),
+            arguments.kv_position_offset,
         ];
         let [
             indexer_query_heads_arg,
@@ -214,6 +215,7 @@ impl Qwen4SparseAttentionKernels {
             compressed_key_page_stride_arg,
             sequence_count_arg,
             defer_tail_update_arg,
+            kv_position_offset_arg,
         ] = &mut dims;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
@@ -258,6 +260,7 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(compressed_key_page_stride_arg).cast(),
                 ptr::from_mut(sequence_count_arg).cast(),
                 ptr::from_mut(defer_tail_update_arg).cast(),
+                ptr::from_mut(kv_position_offset_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],
         )
@@ -397,6 +400,7 @@ impl Qwen4SparseAttentionKernels {
             arguments.tokens_per_page.get(),
             arguments.kv_page_stride_elements.get(),
             arguments.token_count.get(),
+            arguments.kv_position_offset,
         ];
         let [
             query_heads_arg,
@@ -406,6 +410,7 @@ impl Qwen4SparseAttentionKernels {
             tokens_per_page_arg,
             kv_page_stride_arg,
             token_count_arg,
+            kv_position_offset_arg,
         ] = &mut dims;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
@@ -442,6 +447,7 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(gate_output_ptr).cast(),
                 ptr::from_mut(key_pages_ptr).cast(),
                 ptr::from_mut(value_pages_ptr).cast(),
+                ptr::from_mut(kv_position_offset_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],
         )
@@ -470,6 +476,7 @@ impl Qwen4SparseAttentionKernels {
             token_count,
             selected_key_block_counts,
             selected_key_block_indices,
+            kv_position_offset,
             ..
         } = arguments;
         let mut pointers = [
@@ -498,6 +505,7 @@ impl Qwen4SparseAttentionKernels {
             key_blocks_per_page.get(),
             compressed_key_page_stride_elements.get(),
             token_count.get(),
+            kv_position_offset,
         ];
         let [
             indexer_query_heads_arg,
@@ -507,6 +515,7 @@ impl Qwen4SparseAttentionKernels {
             key_blocks_per_page_arg,
             compressed_key_page_stride_arg,
             token_count_arg,
+            kv_position_offset_arg,
         ] = &mut dims;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
@@ -536,6 +545,7 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(token_count_arg).cast(),
                 ptr::from_mut(selected_counts_ptr).cast(),
                 ptr::from_mut(selected_indices_ptr).cast(),
+                ptr::from_mut(kv_position_offset_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],
         )
@@ -592,6 +602,7 @@ impl Qwen4SparseAttentionKernels {
             arguments.tokens_per_page.get(),
             arguments.kv_page_stride_elements.get(),
             arguments.token_count.get(),
+            arguments.kv_position_offset,
         ];
         let [
             query_heads_arg,
@@ -602,6 +613,7 @@ impl Qwen4SparseAttentionKernels {
             tokens_per_page_arg,
             kv_page_stride_arg,
             token_count_arg,
+            kv_position_offset_arg,
         ] = &mut dims;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
@@ -635,6 +647,7 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(kv_page_stride_arg).cast(),
                 ptr::from_mut(token_count_arg).cast(),
                 ptr::from_mut(output_ptr).cast(),
+                ptr::from_mut(kv_position_offset_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],
         )
@@ -681,6 +694,7 @@ impl Qwen4SparseAttentionKernels {
             arguments.tokens_per_page.get(),
             arguments.kv_page_stride_elements.get(),
             arguments.token_count.get(),
+            arguments.kv_position_offset,
         ];
         let [
             query_heads_arg,
@@ -689,6 +703,7 @@ impl Qwen4SparseAttentionKernels {
             tokens_per_page_arg,
             kv_page_stride_arg,
             token_count_arg,
+            kv_position_offset_arg,
         ] = &mut split_dims;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
@@ -719,6 +734,7 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(kv_page_stride_arg).cast(),
                 ptr::from_mut(token_count_arg).cast(),
                 ptr::from_mut(split_scratch_ptr).cast(),
+                ptr::from_mut(kv_position_offset_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],
         )

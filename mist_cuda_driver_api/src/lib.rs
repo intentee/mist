@@ -25,6 +25,8 @@ pub mod cuda_module;
 #[cfg(feature = "cuda")]
 pub mod cuda_pinned_host_allocation;
 #[cfg(feature = "cuda")]
+pub mod cuda_pinned_host_atomic_buffer;
+#[cfg(feature = "cuda")]
 pub mod cuda_status;
 #[cfg(feature = "cuda")]
 pub mod cuda_stream;

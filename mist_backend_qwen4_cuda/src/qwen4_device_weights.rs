@@ -827,6 +827,21 @@ fn encode_mtp_nvfp4_layer_scales(
     }
 }
 
+fn read_checked_bf16_tensor_bytes(
+    checkpoint: &ValidatedSafetensorsCheckpoint,
+    name: &str,
+    expected_bytes: usize,
+) -> Result<Vec<u8>, Qwen4CudaBackendError> {
+    read_tensor_bytes(checkpoint, name).and_then(|bytes| {
+        (bytes.len() == expected_bytes)
+            .then_some(bytes)
+            .ok_or_else(|| Qwen4CudaBackendError::CheckpointTensorInvalid {
+                name: name.to_owned(),
+                reason: "BF16 routed expert tensor byte length mismatch",
+            })
+    })
+}
+
 fn stage_bf16_experts_as_nvfp4(
     checkpoint: &ValidatedSafetensorsCheckpoint,
     &Qwen4ModelDimensions {
@@ -866,76 +881,81 @@ fn stage_bf16_experts_as_nvfp4(
         down_scale_stride: *down_scale_stride,
     };
 
-    read_tensor_bytes(checkpoint, &format!("{mlp_prefix}.experts.gate_up_proj")).and_then(
-        |gate_up_bf16| {
-            read_tensor_bytes(checkpoint, &format!("{mlp_prefix}.experts.down_proj")).map(
-                |down_bf16| {
-                    let mut gate_w2_scales = vec![1.0_f32; experts];
-                    let mut up_w2_scales = vec![1.0_f32; experts];
-                    let mut down_w2_scales = vec![1.0_f32; experts];
-                    let worker_count = thread::available_parallelism()
-                        .map_or(1, NonZeroUsize::get)
-                        .min(experts.max(1));
-                    let per_worker = experts.div_ceil(worker_count);
-
-                    thread::scope(|scope| {
-                        for (
-                            (
-                                (
-                                    (
-                                        ((((gu_raw, down_raw), gu_packed), gu_scales), down_packed),
-                                        down_scales,
-                                    ),
-                                    gate_w2,
-                                ),
-                                up_w2,
-                            ),
-                            down_w2,
-                        ) in
-                            gate_up_bf16
-                                .chunks(per_worker.saturating_mul(chunk_dims.gu_bf16_bytes))
-                                .zip(
-                                    down_bf16.chunks(
-                                        per_worker.saturating_mul(chunk_dims.down_bf16_bytes),
-                                    ),
-                                )
-                                .zip(gate_up_packed.chunks_mut(
-                                    per_worker.saturating_mul(chunk_dims.gu_packed_stride),
-                                ))
-                                .zip(gate_up_block_scales.chunks_mut(
-                                    per_worker.saturating_mul(chunk_dims.gu_scale_stride),
-                                ))
-                                .zip(down_packed.chunks_mut(
-                                    per_worker.saturating_mul(chunk_dims.down_packed_stride),
-                                ))
-                                .zip(down_block_scales.chunks_mut(
-                                    per_worker.saturating_mul(chunk_dims.down_scale_stride),
-                                ))
-                                .zip(gate_w2_scales.chunks_mut(per_worker))
-                                .zip(up_w2_scales.chunks_mut(per_worker))
-                                .zip(down_w2_scales.chunks_mut(per_worker))
-                        {
-                            let dims_ref = &chunk_dims;
-                            let slices = Bf16ExpertChunkSlices {
-                                gu_raw,
-                                down_raw,
-                                gu_packed,
-                                gu_scales,
-                                down_packed,
-                                down_scales,
-                                gate_w2,
-                                up_w2,
-                                down_w2,
-                            };
-                            scope.spawn(move || quantize_bf16_expert_chunk(dims_ref, slices));
-                        }
-                    });
-
-                    encode_mtp_nvfp4_layer_scales(&gate_w2_scales, &up_w2_scales, &down_w2_scales)
-                },
-            )
-        },
+    read_checked_bf16_tensor_bytes(
+        checkpoint,
+        &format!("{mlp_prefix}.experts.gate_up_proj"),
+        experts.saturating_mul(chunk_dims.gu_bf16_bytes),
     )
+    .and_then(|gate_up_bf16| {
+        read_checked_bf16_tensor_bytes(
+            checkpoint,
+            &format!("{mlp_prefix}.experts.down_proj"),
+            experts.saturating_mul(chunk_dims.down_bf16_bytes),
+        )
+        .map(|down_bf16| {
+            let mut gate_w2_scales = vec![1.0_f32; experts];
+            let mut up_w2_scales = vec![1.0_f32; experts];
+            let mut down_w2_scales = vec![1.0_f32; experts];
+            let worker_count = thread::available_parallelism()
+                .map_or(1, NonZeroUsize::get)
+                .min(experts.max(1));
+            let per_worker = experts.div_ceil(worker_count);
+
+            thread::scope(|scope| {
+                for (
+                    (
+                        (
+                            (
+                                ((((gu_raw, down_raw), gu_packed), gu_scales), down_packed),
+                                down_scales,
+                            ),
+                            gate_w2,
+                        ),
+                        up_w2,
+                    ),
+                    down_w2,
+                ) in gate_up_bf16
+                    .chunks(per_worker.saturating_mul(chunk_dims.gu_bf16_bytes))
+                    .zip(down_bf16.chunks(per_worker.saturating_mul(chunk_dims.down_bf16_bytes)))
+                    .zip(
+                        gate_up_packed
+                            .chunks_mut(per_worker.saturating_mul(chunk_dims.gu_packed_stride)),
+                    )
+                    .zip(
+                        gate_up_block_scales
+                            .chunks_mut(per_worker.saturating_mul(chunk_dims.gu_scale_stride)),
+                    )
+                    .zip(
+                        down_packed
+                            .chunks_mut(per_worker.saturating_mul(chunk_dims.down_packed_stride)),
+                    )
+                    .zip(
+                        down_block_scales
+                            .chunks_mut(per_worker.saturating_mul(chunk_dims.down_scale_stride)),
+                    )
+                    .zip(gate_w2_scales.chunks_mut(per_worker))
+                    .zip(up_w2_scales.chunks_mut(per_worker))
+                    .zip(down_w2_scales.chunks_mut(per_worker))
+                {
+                    let dims_ref = &chunk_dims;
+                    let slices = Bf16ExpertChunkSlices {
+                        gu_raw,
+                        down_raw,
+                        gu_packed,
+                        gu_scales,
+                        down_packed,
+                        down_scales,
+                        gate_w2,
+                        up_w2,
+                        down_w2,
+                    };
+                    scope.spawn(move || quantize_bf16_expert_chunk(dims_ref, slices));
+                }
+            });
+
+            encode_mtp_nvfp4_layer_scales(&gate_w2_scales, &up_w2_scales, &down_w2_scales)
+        })
+    })
 }
 
 fn upload_nvfp4_routed_experts_from_staging(

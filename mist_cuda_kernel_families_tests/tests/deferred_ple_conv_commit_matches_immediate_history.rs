@@ -7,7 +7,7 @@ use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_kernel_families_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
-use mist_cuda_qwen4_ple_kernels::commit_ple_conv_history::CommitPleConvHistory;
+use mist_cuda_qwen4_ple_kernels::commit_ple_convolution_history::CommitPleConvolutionHistory;
 use mist_cuda_qwen4_ple_kernels::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_launch::Qwen4PleLaunch;
 use mist_dtype::dtype::Dtype;
@@ -114,7 +114,7 @@ fn deferred_ple_conv_commit_with_partial_accept_matches_immediate_execution() {
             defer_state_update: true,
             ..base_conv
         }),
-        Qwen4PleLaunch::CommitPleConvHistory(CommitPleConvHistory {
+        Qwen4PleLaunch::CommitPleConvolutionHistory(CommitPleConvolutionHistory {
             conv_input: *buffers.input,
             conv_states: *buffers.def_states,
             sequence_slots: *buffers.slots,

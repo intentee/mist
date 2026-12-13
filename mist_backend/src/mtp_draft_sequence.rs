@@ -7,7 +7,7 @@ pub struct MtpDraftSequence {
     pub pages_source: SequencePagesSource,
     pub first_mtp_position: u32,
     pub token_ids: Vec<u32>,
-    pub is_true_pair_pass: bool,
+    pub commits_mtp_state: bool,
     pub reset_speculative_tail_from_committed: bool,
     pub draft_readout: Option<MtpDraftReadout>,
 }

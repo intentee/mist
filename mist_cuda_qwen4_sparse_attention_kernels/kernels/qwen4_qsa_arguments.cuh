@@ -53,6 +53,10 @@ struct QsaDeferTailUpdate {
     std::uint32_t value;
 };
 
+struct QsaKvPositionOffset {
+    std::uint32_t value;
+};
+
 struct QsaLayerCount {
     std::uint32_t value;
 };

@@ -146,6 +146,7 @@ fn deferred_qsa_tail_commit_with_partial_accept_matches_immediate_execution() {
             sequence_count: NonZeroU32::MIN,
             total_token_count: NonZeroU32::new(4).unwrap(),
             defer_tail_update: false,
+            kv_position_offset: 0,
         };
         for launch in [
             Qwen4SparseAttentionLaunch::CompressIndexKeys(base_compress),

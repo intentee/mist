@@ -18,6 +18,7 @@ use mist_qwen4_ngram_hash::qwen4_ngram_hash_parameters::Qwen4NgramHashParameters
 use crate::prepared_round::PreparedRound;
 use crate::qwen4_backend_capacity::Qwen4BackendCapacity;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+use crate::qwen4_device_pools::Qwen4DevicePools;
 use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 use crate::readout_destination::ReadoutDestination;
 use crate::readout_target::ReadoutTarget;
@@ -591,10 +592,16 @@ fn build_prepared_round(
             };
             let within_budget = acc.token_ids.len() <= max_tokens_per_step.get() as usize
                 && acc.readout_row_indices.len() <= max_readouts;
-            within_budget
+            let verify_valid = !acc.defer_history_commit
+                || (acc.readout_kind != RoundReadoutKind::FullLogits
+                    && acc
+                        .sequence_token_counts
+                        .iter()
+                        .all(|&count| count <= Qwen4DevicePools::max_verify_tokens_per_slot()));
+            (within_budget && verify_valid)
                 .then_some(())
                 .ok_or(Qwen4CudaBackendError::InvalidStep {
-                    reason: "step token or readout count exceeds backend capacity",
+                    reason: "step token, readout, or speculative verify configuration exceeds backend invariants",
                 })
         })
         .and_then(|()| {
@@ -774,7 +781,9 @@ impl RoundAccumulators {
             }
             SequenceReadout::EveryNewTokenSpeculativeVerify { rows } => {
                 self.defer_history_commit = true;
-                self.readout_kind = RoundReadoutKind::GpuSampled;
+                if self.readout_kind != RoundReadoutKind::FullLogits {
+                    self.readout_kind = RoundReadoutKind::GpuSampled;
+                }
                 for (offset, row) in rows.iter().enumerate() {
                     let offset_u32 = u32::try_from(offset).unwrap_or(0);
                     self.readout_row_indices
@@ -857,6 +866,8 @@ impl PreparedStepRounds {
         if sequences.is_empty() {
             return Ok(Self { rounds: Vec::new() });
         }
+        let mut working_slot_states = slot_states.to_vec();
+        let mut working_snapshot_prev_two = snapshot_prev_two.to_vec();
         (sequences.len() <= capacity.max_sequences_per_step.get() as usize)
             .then_some(())
             .ok_or(Qwen4CudaBackendError::InvalidStep {
@@ -873,8 +884,8 @@ impl PreparedStepRounds {
                             dimensions,
                             capacity,
                             kv_pages_per_recurrent_state,
-                            slot_states,
-                            snapshot_prev_two,
+                            &mut working_slot_states,
+                            &working_snapshot_prev_two,
                         )
                     })
                     .collect::<Result<Vec<Vec<SequenceSubSegment>>, Qwen4CudaBackendError>>()
@@ -898,12 +909,22 @@ impl PreparedStepRounds {
                             &active_segments,
                             capacity,
                             ngram_hash,
-                            slot_states,
-                            snapshot_prev_two,
+                            &mut working_slot_states,
+                            &mut working_snapshot_prev_two,
                         )
                     })
                     .collect::<Result<Vec<PreparedRound>, Qwen4CudaBackendError>>()
-                    .map(|rounds| Self { rounds })
+                    .map(|rounds| {
+                        for (dst, src) in slot_states.iter_mut().zip(working_slot_states) {
+                            *dst = src;
+                        }
+                        for (dst, src) in
+                            snapshot_prev_two.iter_mut().zip(working_snapshot_prev_two)
+                        {
+                            *dst = src;
+                        }
+                        Self { rounds }
+                    })
             })
     }
 }

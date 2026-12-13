@@ -74,6 +74,82 @@ use mist_token_sampler_top_k_top_p::top_k_top_p_sampler::TopKTopPSampler;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
+fn assert_invalid_speculative_verify_steps_rejected(backend: &mut Qwen4CudaBackend) -> TestResult {
+    let slot0_pages = recurrent_pages_for_group(backend, 0);
+    let slot1_pages = recurrent_pages_for_group(backend, 1);
+    let make_verify_row = |pos, draft| SpeculativeVerifyRow {
+        sampling: RowSamplingMode::Greedy,
+        allowed_token_mask: None,
+        disallowed_token_ids: Arc::default(),
+        sequence_position: pos,
+        draft_token_id: draft,
+    };
+    ensure(
+        matches!(
+            backend.run_step(&BackendStep {
+                sequences: vec![
+                    ScheduledSequence {
+                        sequence_slot: 0,
+                        pages_source: SequencePagesSource::Assigned {
+                            kv_pages: vec![0],
+                            recurrent_state_pages: slot0_pages.clone(),
+                        },
+                        first_new_token_position: 0,
+                        new_token_ids: vec![1, 2],
+                        readout: SequenceReadout::EveryNewTokenSpeculativeVerify {
+                            rows: vec![make_verify_row(1, Some(2)), make_verify_row(2, None)],
+                        },
+                        recurrent_state_source: RecurrentStateSource::Zeroed,
+                        recurrent_state_snapshot_saves: Vec::new(),
+                    },
+                    ScheduledSequence {
+                        sequence_slot: 1,
+                        pages_source: SequencePagesSource::Assigned {
+                            kv_pages: vec![1],
+                            recurrent_state_pages: slot1_pages,
+                        },
+                        first_new_token_position: 0,
+                        new_token_ids: vec![1],
+                        readout: SequenceReadout::LastNewTokenLogits,
+                        recurrent_state_source: RecurrentStateSource::Zeroed,
+                        recurrent_state_snapshot_saves: Vec::new(),
+                    },
+                ],
+            }),
+            Err(Qwen4CudaBackendError::InvalidStep { .. })
+        ),
+        "mixing speculative verify with FullLogits must fail",
+    )?;
+    ensure(
+        matches!(
+            backend.run_step(&BackendStep {
+                sequences: vec![ScheduledSequence {
+                    sequence_slot: 0,
+                    pages_source: SequencePagesSource::Assigned {
+                        kv_pages: vec![0],
+                        recurrent_state_pages: slot0_pages,
+                    },
+                    first_new_token_position: 0,
+                    new_token_ids: vec![1, 2, 3, 4, 5],
+                    readout: SequenceReadout::EveryNewTokenSpeculativeVerify {
+                        rows: vec![
+                            make_verify_row(1, Some(2)),
+                            make_verify_row(2, Some(3)),
+                            make_verify_row(3, Some(4)),
+                            make_verify_row(4, Some(5)),
+                            make_verify_row(5, None),
+                        ],
+                    },
+                    recurrent_state_source: RecurrentStateSource::Zeroed,
+                    recurrent_state_snapshot_saves: Vec::new(),
+                }],
+            }),
+            Err(Qwen4CudaBackendError::InvalidStep { .. })
+        ),
+        "speculative verify with more than 4 tokens per slot must fail",
+    )
+}
+
 fn build_ascii_synthetic_checkpoint(
     dims: &Qwen4ModelDimensions,
     precision: Qwen4CheckpointPrecision,
@@ -637,7 +713,7 @@ fn run_cuda_mtp_draft_token(
     backend: &mut Qwen4CudaBackend,
     first_mtp_position: u32,
     token_id: u32,
-    is_true_pair_pass: bool,
+    commits_mtp_state: bool,
     reset_speculative_tail_from_committed: bool,
 ) -> Result<u32, Box<dyn Error>> {
     let out = backend.run_mtp_draft_step(&[MtpDraftSequence {
@@ -645,7 +721,7 @@ fn run_cuda_mtp_draft_token(
         pages_source: SequencePagesSource::Resident,
         first_mtp_position,
         token_ids: vec![token_id],
-        is_true_pair_pass,
+        commits_mtp_state,
         reset_speculative_tail_from_committed,
         draft_readout: Some(MtpDraftReadout {
             allowed_token_mask: None,
@@ -1201,7 +1277,7 @@ fn corrupt_ple_checkpoints_fail_cleanly_and_release_all_gpu_memory() -> TestResu
 fn corrupt_weight_checkpoints_fail_cleanly_and_release_all_gpu_memory() -> TestResult {
     let bf16 = Qwen4CheckpointPrecision::Bf16Reference;
     let nvfp4 = Qwen4CheckpointPrecision::Nvfp4Mixed;
-    let cases: [(Qwen4CheckpointPrecision, SyntheticTensorMutation, &str); 5] = [
+    let cases: [(Qwen4CheckpointPrecision, SyntheticTensorMutation, &str); 6] = [
         (
             bf16,
             SyntheticTensorMutation::Replace {
@@ -1248,6 +1324,16 @@ fn corrupt_weight_checkpoints_fail_cleanly_and_release_all_gpu_memory() -> TestR
                 bytes: vec![0, 1],
             },
             "mismatched nvfp4 expert weight triggers rollback",
+        ),
+        (
+            nvfp4,
+            SyntheticTensorMutation::Replace {
+                name: "mtp.layers.0.mlp.experts.gate_up_proj",
+                shape: vec![2],
+                dtype: &U8Dtype,
+                bytes: vec![0, 1],
+            },
+            "mismatched bf16 MTP expert gate_up_proj byte length triggers rollback",
         ),
     ];
 
@@ -1635,7 +1721,7 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
 }
 
 #[test]
-fn qwen4_gpu_sampling_bucketed_graphs_match_masks_and_reject_overflow() -> TestResult {
+fn qwen4_gpu_sampling_bucketed_graphs_apply_masks_and_mixed_readouts() -> TestResult {
     let LoadedTinyQwen4Backend {
         synthetic,
         mut backend,
@@ -1991,10 +2077,10 @@ fn mtp_draft_step_matches_f64_reference_module_on_synthetic_bf16_checkpoint() ->
     let cuda_d1 = run_cuda_mtp_draft_token(&mut backend, 3, next_tok, true, false)?;
     let cuda_d2 = run_cuda_mtp_draft_token(&mut backend, 4, cuda_d1, false, true)?;
 
-    let hidden_states = ref_model.forward_sequence_hidden_states(&prompt)?;
+    let hyper_states = ref_model.forward_sequence_hyper_states(&prompt)?;
     let mut d1_tokens = prompt.get(1..).ok_or("missing shifted prompt")?.to_vec();
     d1_tokens.push(next_tok);
-    let ref_d1_out = ref_mtp.forward_sequence(&hidden_states, &d1_tokens)?;
+    let ref_d1_out = ref_mtp.forward_sequence(&hyper_states, &d1_tokens)?;
     let ref_d1 = argmax_f64_row(ref_d1_out.logits.last().ok_or("missing ref d1 logits")?)?;
     ensure_eq(
         &cuda_d1,
@@ -2002,16 +2088,16 @@ fn mtp_draft_step_matches_f64_reference_module_on_synthetic_bf16_checkpoint() ->
         "CUDA MTP d1 draft must match f64 reference",
     )?;
 
-    let mut d2_hidden = hidden_states;
-    d2_hidden.push(
+    let mut d2_hyper = hyper_states;
+    d2_hyper.push(
         ref_d1_out
-            .hidden_states
+            .hyper_states
             .last()
             .cloned()
-            .ok_or("missing ref d1 hidden")?,
+            .ok_or("missing ref d1 hyper state")?,
     );
     d1_tokens.push(ref_d1);
-    let ref_d2_out = ref_mtp.forward_sequence(&d2_hidden, &d1_tokens)?;
+    let ref_d2_out = ref_mtp.forward_sequence(&d2_hyper, &d1_tokens)?;
     let ref_d2 = argmax_f64_row(ref_d2_out.logits.last().ok_or("missing ref d2 logits")?)?;
     ensure_eq(
         &cuda_d2,
@@ -2020,7 +2106,7 @@ fn mtp_draft_step_matches_f64_reference_module_on_synthetic_bf16_checkpoint() ->
     )?;
     ensure(
         matches!(
-            ref_mtp.forward_sequence(&d2_hidden, &[999]),
+            ref_mtp.forward_sequence(&d2_hyper, &[999]),
             Err(Qwen4F64ReferenceError::TokenOutOfVocabulary { .. })
         ),
         "out of vocabulary token must be rejected by ReferenceMtpModule",
@@ -2120,7 +2206,7 @@ fn mtp_draft_and_verify_commit_error_paths_fail_cleanly_without_leaking() -> Tes
                 pages_source: SequencePagesSource::Resident,
                 first_mtp_position: 0,
                 token_ids: Vec::new(),
-                is_true_pair_pass: true,
+                commits_mtp_state: true,
                 reset_speculative_tail_from_committed: false,
                 draft_readout: None,
             }]),
@@ -2135,7 +2221,7 @@ fn mtp_draft_and_verify_commit_error_paths_fail_cleanly_without_leaking() -> Tes
                 pages_source: SequencePagesSource::Resident,
                 first_mtp_position: 0,
                 token_ids: vec![1],
-                is_true_pair_pass: true,
+                commits_mtp_state: true,
                 reset_speculative_tail_from_committed: false,
                 draft_readout: None,
             }]),
@@ -2144,7 +2230,15 @@ fn mtp_draft_and_verify_commit_error_paths_fail_cleanly_without_leaking() -> Tes
         "out-of-range MTP draft slot must fail",
     )?;
 
+    assert_invalid_speculative_verify_steps_rejected(&mut backend)?;
     let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let make_verify_row = |pos, draft| SpeculativeVerifyRow {
+        sampling: RowSamplingMode::Greedy,
+        allowed_token_mask: None,
+        disallowed_token_ids: Arc::default(),
+        sequence_position: pos,
+        draft_token_id: draft,
+    };
     let verify_out = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
@@ -2155,22 +2249,7 @@ fn mtp_draft_and_verify_commit_error_paths_fail_cleanly_without_leaking() -> Tes
             first_new_token_position: 0,
             new_token_ids: vec![1, 2],
             readout: SequenceReadout::EveryNewTokenSpeculativeVerify {
-                rows: vec![
-                    SpeculativeVerifyRow {
-                        sampling: RowSamplingMode::Greedy,
-                        allowed_token_mask: None,
-                        disallowed_token_ids: Arc::default(),
-                        sequence_position: 1,
-                        draft_token_id: Some(2),
-                    },
-                    SpeculativeVerifyRow {
-                        sampling: RowSamplingMode::Greedy,
-                        allowed_token_mask: None,
-                        disallowed_token_ids: Arc::default(),
-                        sequence_position: 2,
-                        draft_token_id: None,
-                    },
-                ],
+                rows: vec![make_verify_row(1, Some(2)), make_verify_row(2, None)],
             },
             recurrent_state_source: RecurrentStateSource::Zeroed,
             recurrent_state_snapshot_saves: Vec::new(),

@@ -50,7 +50,7 @@ impl CommitConvolutionHistory {
         let kernel_size = self.kernel_size.get();
         if kernel_size > CONVOLUTION_MAX_KERNEL_SIZE {
             return Err(
-                GatedDeltaRuleKernelsError::CausalConvolveChannelsKernelLongerThanItsMaximum {
+                GatedDeltaRuleKernelsError::CommitConvolutionHistoryKernelLongerThanItsMaximum {
                     kernel_size,
                     max_kernel_size: CONVOLUTION_MAX_KERNEL_SIZE,
                 },
@@ -63,8 +63,8 @@ impl CommitConvolutionHistory {
             .saturating_mul(self.layer_count.get());
         if combined_y > MAX_GRID_BLOCK_COUNT_Y {
             return Err(
-                GatedDeltaRuleKernelsError::CausalConvolveChannelsChannelBlocksPastGridLimit {
-                    channel_block_count: combined_y,
+                GatedDeltaRuleKernelsError::CommitConvolutionHistoryBlocksPastGridLimit {
+                    block_count_y: combined_y,
                     max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
                 },
             );
@@ -94,33 +94,33 @@ impl CommitConvolutionHistory {
 
         [
             BufferArgumentRequiredBytes {
-                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsInputs,
+                argument: GatedDeltaRuleBufferArgument::CommitConvolutionHistorySavedInputs,
                 allocation: self.saved_inputs,
                 required_byte_count: saved_inputs_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsSequenceTokenStarts,
+                argument: GatedDeltaRuleBufferArgument::CommitConvolutionHistorySequenceTokenStarts,
                 allocation: self.sequences.token_starts,
                 required_byte_count: seq_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsSequenceTokenCounts,
+                argument: GatedDeltaRuleBufferArgument::CommitConvolutionHistorySequenceTokenCounts,
                 allocation: self.sequences.token_counts,
                 required_byte_count: seq_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsSequenceSlots,
+                argument: GatedDeltaRuleBufferArgument::CommitConvolutionHistorySequenceSlots,
                 allocation: self.sequences.sequence_slots,
                 required_byte_count: seq_bytes,
             },
             BufferArgumentRequiredBytes {
                 argument:
-                    GatedDeltaRuleBufferArgument::CausalConvolveChannelsStateFragmentAddresses,
+                    GatedDeltaRuleBufferArgument::CommitConvolutionHistoryStateFragmentAddresses,
                 allocation: self.recurrent_state_fragment_addresses,
                 required_byte_count: frag_bytes,
             },
             BufferArgumentRequiredBytes {
-                argument: GatedDeltaRuleBufferArgument::CausalConvolveChannelsSegmentChunks,
+                argument: GatedDeltaRuleBufferArgument::CommitConvolutionHistoryLayerConvFragments,
                 allocation: self.layer_conv_fragments,
                 required_byte_count: layer_frag_bytes,
             },

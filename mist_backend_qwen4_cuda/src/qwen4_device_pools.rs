@@ -47,6 +47,7 @@ use crate::unified_page_layout::UnifiedPageLayout;
 use crate::unified_pool_sizing::UnifiedPoolSizing;
 
 const METADATA_UPLOAD_SLICE_COUNT: usize = 13;
+const METADATA_UPLOAD_RING_SLOTS: usize = 4;
 const MAX_VERIFY_TOKENS_PER_SLOT: u32 = 4;
 
 fn initialize_or_free_device_allocation<TValue>(
@@ -498,21 +499,31 @@ fn plan_pinned_and_device_sizes(
                 .and_then(|bytes| bytes.checked_next_multiple_of(256))
         })
         .and_then(|pinned_upload_slot| {
-            (kv_page_count.get() as usize)
-                .checked_mul(page_stride_bytes)
-                .and_then(|allocatable_kv_bytes| {
-                    pinned_upload_slot
-                        .checked_mul(2)
-                        .and_then(|pinned_readout_offset| {
-                            pinned_readout_offset
-                                .checked_add(readout_bytes)
-                                .and_then(NonZeroUsize::new)
-                                .map(|pinned_total| PinnedAndDeviceByteCounts {
-                                    fixed_device_overhead: total_device_bytes
-                                        .saturating_sub(allocatable_kv_bytes),
-                                    pinned_upload_slot,
-                                    pinned_readout_offset,
-                                    pinned_total,
+            (max_sequences_per_step.get() as usize)
+                .checked_mul(size_of::<u32>())
+                .and_then(|bytes| bytes.checked_next_multiple_of(256))
+                .and_then(|verify_commit_bytes| {
+                    (kv_page_count.get() as usize)
+                        .checked_mul(page_stride_bytes)
+                        .and_then(|allocatable_kv_bytes| {
+                            pinned_upload_slot
+                                .checked_mul(METADATA_UPLOAD_RING_SLOTS)
+                                .and_then(|pinned_verify_commit_offset| {
+                                    pinned_verify_commit_offset
+                                        .checked_add(verify_commit_bytes)
+                                        .and_then(|pinned_readout_offset| {
+                                            pinned_readout_offset
+                                                .checked_add(readout_bytes)
+                                                .and_then(NonZeroUsize::new)
+                                                .map(|pinned_total| PinnedAndDeviceByteCounts {
+                                                    fixed_device_overhead: total_device_bytes
+                                                        .saturating_sub(allocatable_kv_bytes),
+                                                    pinned_upload_slot,
+                                                    pinned_verify_commit_offset,
+                                                    pinned_readout_offset,
+                                                    pinned_total,
+                                                })
+                                        })
                                 })
                         })
                 })
@@ -557,6 +568,7 @@ fn plan_all_pools(
                                     |PinnedAndDeviceByteCounts {
                                          fixed_device_overhead,
                                          pinned_upload_slot,
+                                         pinned_verify_commit_offset,
                                          pinned_readout_offset,
                                          pinned_total,
                                      }| AllPoolsPlan {
@@ -565,6 +577,8 @@ fn plan_all_pools(
                                         total_unified_pages,
                                         total_active_slots,
                                         pinned_upload_slot_bytes: pinned_upload_slot,
+                                        pinned_verify_commit_offset_bytes:
+                                            pinned_verify_commit_offset,
                                         pinned_readout_offset_bytes: pinned_readout_offset,
                                         pinned_total_bytes: pinned_total,
                                         layout,
@@ -1046,6 +1060,7 @@ struct InitializedPinnedAllocation<TValue> {
 struct PinnedAndDeviceByteCounts {
     fixed_device_overhead: usize,
     pinned_upload_slot: usize,
+    pinned_verify_commit_offset: usize,
     pinned_readout_offset: usize,
     pinned_total: NonZeroUsize,
 }
@@ -1197,6 +1212,7 @@ struct AllPoolsPlan {
     total_unified_pages: NonZeroU32,
     total_active_slots: NonZeroU32,
     pinned_upload_slot_bytes: usize,
+    pinned_verify_commit_offset_bytes: usize,
     pinned_readout_offset_bytes: usize,
     pinned_total_bytes: NonZeroUsize,
     layout: UnifiedPageLayout,
@@ -1231,7 +1247,7 @@ struct StagedSamplingUpload {
 }
 
 /// Unified dynamic KV and recurrent-state device arena, pre-sized step workspace, and
-/// double-buffered pinned host staging for round metadata, GPU sampling, and logit readouts.
+/// ring-buffered pinned host staging for round metadata, verify commits, GPU sampling, and readouts.
 #[derive(Debug)]
 pub struct Qwen4DevicePools {
     device_allocation: CudaDeviceAllocation,
@@ -1269,6 +1285,7 @@ pub struct Qwen4DevicePools {
     pub vocabulary_bitmask_words: usize,
     pub workspace: StepWorkspaceRegions,
     pub pinned_upload_slot_bytes: usize,
+    pub pinned_verify_commit_offset_bytes: usize,
     pub pinned_readout_offset_bytes: usize,
     active_upload_slot: usize,
 }
@@ -1373,6 +1390,7 @@ impl Qwen4DevicePools {
                     vocabulary_bitmask_words,
                     workspace,
                     pinned_upload_slot_bytes: plan.pinned_upload_slot_bytes,
+                    pinned_verify_commit_offset_bytes: plan.pinned_verify_commit_offset_bytes,
                     pinned_readout_offset_bytes: plan.pinned_readout_offset_bytes,
                     active_upload_slot: 0,
                 },
@@ -1434,7 +1452,7 @@ impl Qwen4DevicePools {
             })
     }
 
-    /// Copies per-round metadata and optional GPU sampling inputs into the active double-buffered
+    /// Copies per-round metadata and optional GPU sampling inputs into the active ring-buffered
     /// pinned host slot and queues asynchronous H2D copies on `stream`.
     pub fn upload_round_metadata_async(
         &mut self,
@@ -1445,7 +1463,8 @@ impl Qwen4DevicePools {
         let slot_base = self
             .active_upload_slot
             .saturating_mul(self.pinned_upload_slot_bytes);
-        self.active_upload_slot = usize::from(self.active_upload_slot == 0);
+        self.active_upload_slot =
+            self.active_upload_slot.saturating_add(1) % METADATA_UPLOAD_RING_SLOTS;
         let slot_end = slot_base.saturating_add(self.pinned_upload_slot_bytes);
 
         let uploads = Self::metadata_upload_slices(self.workspace.metadata, round);
@@ -1549,7 +1568,7 @@ impl Qwen4DevicePools {
             .try_for_each(
                 |(row_index, ReadoutDestination { target, .. })| match target {
                     ReadoutTarget::HighestLogit | ReadoutTarget::FullLogits => {
-                        configs.push(RowSamplingConfig::greedy_dummy());
+                        configs.push(RowSamplingConfig::unmasked_greedy());
                         Ok(())
                     }
                     ReadoutTarget::FilteredHighestLogit {
@@ -1601,7 +1620,7 @@ impl Qwen4DevicePools {
             )
             .and_then(|()| {
                 while configs.len() < total_rows {
-                    configs.push(RowSamplingConfig::greedy_dummy());
+                    configs.push(RowSamplingConfig::unmasked_greedy());
                 }
                 if disallowed_words.is_empty() {
                     disallowed_words.push(0);

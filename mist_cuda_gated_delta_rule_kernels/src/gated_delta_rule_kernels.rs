@@ -175,7 +175,7 @@ impl GatedDeltaRuleKernels {
         stream: &CudaStream,
         arguments: &DeriveDeltaRuleInputs,
     ) -> Result<(), GatedDeltaRuleKernelsError> {
-        if arguments.each_sequence_has_one_new_token() {
+        if arguments.can_use_one_new_token_per_sequence_kernel() {
             let fixed_shape = arguments.fixed_launch_shape();
             let planned = arguments.planned_launch(fixed_shape);
 

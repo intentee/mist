@@ -54,6 +54,7 @@ struct Gqa8SplitContext {
     std::uint32_t tokens_per_page;
     std::uint32_t kv_page_stride_elements;
     std::uint32_t query_position;
+    std::uint32_t first_valid_kv_position;
     std::uint32_t selected_group_count;
     std::uint64_t selected_group_indices_offset;
     float attention_scale;
@@ -114,13 +115,16 @@ __device__ inline void stage_kv_tokens_async(
 __device__ inline void attend_staged_tokens(
     const KvGroupStage& stage,
     const Gqa8SplitContext& ctx,
-    const std::uint32_t token_count_in_group,
+    const KvGroupSpan span,
     const float (&query_regs)[bf16_per_uint4],
     WarpSoftmaxState& state)
 {
     const std::uint32_t lane_col_base = ctx.lane * bf16_per_uint4;
 
-    for (std::uint32_t tok = 0U; tok < token_count_in_group; ++tok) {
+    for (std::uint32_t tok = 0U; tok < span.token_count_in_group; ++tok) {
+        if (span.first_kv_position + tok < ctx.first_valid_kv_position) {
+            continue;
+        }
         float key_vals[bf16_per_uint4];
         unpack_uint4_bf16(&stage.keys[tok][lane_col_base], key_vals);
 
@@ -162,15 +166,16 @@ __device__ inline void run_split_groups(
         return;
     }
 
-    const std::uint32_t first_group_start =
+    std::uint32_t current_group_start =
         ctx.selected_group_indices[ctx.selected_group_indices_offset + ctx.split_id] * gqa8_compress_ratio;
-    stage_kv_tokens_async(stages[0], ctx, KvGroupSpan {first_group_start, gqa8_compress_ratio});
+    stage_kv_tokens_async(stages[0], ctx, KvGroupSpan {current_group_start, gqa8_compress_ratio});
     __pipeline_commit();
 
     for (std::uint32_t step = 0U; step < my_group_count; ++step) {
+        std::uint32_t next_group_start = 0U;
         if (step + 1U < my_group_count) {
             const std::uint32_t next_idx = ctx.split_id + ((step + 1U) * gqa8_split_k);
-            const std::uint32_t next_group_start =
+            next_group_start =
                 ctx.selected_group_indices[ctx.selected_group_indices_offset + next_idx] * gqa8_compress_ratio;
             stage_kv_tokens_async(
                 stages[(step + 1U) & 1U], ctx, KvGroupSpan {next_group_start, gqa8_compress_ratio});
@@ -181,8 +186,10 @@ __device__ inline void run_split_groups(
         }
 
         __syncthreads();
-        attend_staged_tokens(stages[step & 1U], ctx, gqa8_compress_ratio, query_regs, state);
+        attend_staged_tokens(
+            stages[step & 1U], ctx, KvGroupSpan {current_group_start, gqa8_compress_ratio}, query_regs, state);
         __syncthreads();
+        current_group_start = next_group_start;
     }
 }
 
@@ -225,6 +232,7 @@ extern "C" __global__ void __launch_bounds__(gqa8_block_threads) qwen4_qsa_spars
     const mist::QsaPageStrideElements kv_page_stride_elements,
     const mist::TokenCount token_count,
     float* const split_k_scratch,
+    const mist::QsaKvPositionOffset kv_position_offset,
     const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
@@ -262,7 +270,8 @@ extern "C" __global__ void __launch_bounds__(gqa8_block_threads) qwen4_qsa_spars
         kv_head_count.value,
         tokens_per_page.value,
         kv_page_stride_elements.value,
-        token_positions.elements[token],
+        token_positions.elements[token] + kv_position_offset.value,
+        kv_position_offset.value,
         selected_group_counts.elements[token],
         token * group_budget.value,
         __fdiv_rn(1.0F, __fsqrt_rn(static_cast<float>(gqa8_head_dim))),
@@ -287,11 +296,12 @@ extern "C" __global__ void __launch_bounds__(gqa8_block_threads) qwen4_qsa_spars
         const std::uint32_t tail_count = tail_start <= ctx.query_position ? (ctx.query_position - tail_start) + 1U : 0U;
 
         if (tail_count > 0U) {
-            stage_kv_tokens_async(stages[0], ctx, KvGroupSpan {tail_start, tail_count});
+            const KvGroupSpan tail_span {tail_start, tail_count};
+            stage_kv_tokens_async(stages[0], ctx, tail_span);
             __pipeline_commit();
             __pipeline_wait_prior(0);
             __syncthreads();
-            attend_staged_tokens(stages[0], ctx, tail_count, query_regs, state);
+            attend_staged_tokens(stages[0], ctx, tail_span, query_regs, state);
         }
     }
 

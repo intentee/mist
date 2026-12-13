@@ -85,8 +85,9 @@ impl SpeculativeVerifier {
     /// # Errors
     ///
     /// Returns [`SpeculativeVerificationError::VerificationRowCountMismatch`] when
-    /// `verified_rows.len() != draft_count + 1` or when a verified row reports a non-finite or
-    /// empty-allowed-set failure.
+    /// `verified_rows.len() != draft_count + 1`, [`SpeculativeVerificationError::NonFiniteLogits`]
+    /// when a verified row reports non-finite logits, or
+    /// [`SpeculativeVerificationError::NoAllowedTokenId`] when a verified row has no allowed token.
     pub fn resolve_sampled_verification_rows(
         draft_count: usize,
         verified_rows: &[SampledTokenLogit],

@@ -19,7 +19,7 @@ pub struct RowSamplingConfig {
 
 impl RowSamplingConfig {
     #[must_use]
-    pub const fn greedy_dummy() -> Self {
+    pub const fn unmasked_greedy() -> Self {
         Self {
             mode: RowSamplingMode::Greedy,
             sequence_position: 0,

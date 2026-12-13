@@ -10,7 +10,7 @@ use crate::qwen4_ple_buffer_argument::Qwen4PleBufferArgument;
 use crate::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CommitPleConvHistory {
+pub struct CommitPleConvolutionHistory {
     pub conv_input: CudaDeviceRegion,
     pub conv_states: CudaDeviceRegion,
     pub sequence_slots: CudaDeviceRegion,
@@ -24,7 +24,7 @@ pub struct CommitPleConvHistory {
     pub total_token_count: NonZeroU32,
 }
 
-impl CommitPleConvHistory {
+impl CommitPleConvolutionHistory {
     pub(crate) fn validate(&self) -> Result<(), Qwen4PleKernelsError> {
         let &Self {
             conv_input,

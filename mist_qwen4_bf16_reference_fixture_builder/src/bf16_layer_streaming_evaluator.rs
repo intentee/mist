@@ -1007,6 +1007,7 @@ impl StreamingPass<'_> {
                     sequence_count: meta.sequence_count,
                     total_token_count: meta.token_count,
                     defer_tail_update: false,
+                    kv_position_offset: 0,
                 }),
                 DependentLaunch::AtCompletion,
             )
@@ -1037,6 +1038,7 @@ impl StreamingPass<'_> {
                     token_count: meta.token_count,
                     selected_key_block_counts: arenas.ws.qsa_selected_counts,
                     selected_key_block_indices: arenas.ws.qsa_selected_indices,
+                    kv_position_offset: 0,
                 }),
                 DependentLaunch::AtCompletion,
             )
@@ -1084,6 +1086,7 @@ impl StreamingPass<'_> {
                     attention_gate_rows: arenas.ws.qsa_gate,
                     key_pages: arenas.state.qsa_key_pages,
                     value_pages: arenas.state.qsa_value_pages,
+                    kv_position_offset: 0,
                 }),
                 DependentLaunch::AtCompletion,
             )
@@ -1202,6 +1205,7 @@ impl StreamingPass<'_> {
                     page_count: arenas.state.kv_page_count,
                     token_count: self.meta.token_count,
                     attention_output: arenas.ws.qsa_attn_out,
+                    kv_position_offset: 0,
                 }),
                 DependentLaunch::AtCompletion,
             )

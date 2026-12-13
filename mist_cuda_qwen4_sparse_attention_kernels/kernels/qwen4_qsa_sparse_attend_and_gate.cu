@@ -46,6 +46,7 @@ struct WarpAttendContext {
     std::uint32_t head_dim {};
     std::uint32_t compress_ratio {};
     std::uint32_t query_position {};
+    std::uint32_t first_valid_kv_position {};
     std::uint32_t selected_group_count {};
     std::uint64_t selected_group_indices_offset {};
     float attention_scale {};
@@ -115,6 +116,22 @@ __device__ inline void attend_kv_token_vectorized(
     state.running_max_score = next_max;
 }
 
+struct KvTokenTarget {
+    std::uint32_t kv_position;
+    std::uint64_t kv_element_offset;
+};
+
+__device__ inline void attend_if_valid_vectorized(
+    const WarpAttendContext& ctx,
+    const float (&query_regs)[bf16_per_uint4],
+    const KvTokenTarget target,
+    WarpSoftmaxState& state)
+{
+    if (target.kv_position >= ctx.first_valid_kv_position) {
+        attend_kv_token_vectorized(ctx, query_regs, target.kv_element_offset, state);
+    }
+}
+
 __device__ inline void attend_kv_token_general(
     const WarpAttendContext& ctx,
     const float (&query_regs)[max_elements_per_lane],
@@ -150,6 +167,17 @@ __device__ inline void attend_kv_token_general(
     state.running_max_score = next_max;
 }
 
+__device__ inline void attend_if_valid_general(
+    const WarpAttendContext& ctx,
+    const float (&query_regs)[max_elements_per_lane],
+    const KvTokenTarget target,
+    WarpSoftmaxState& state)
+{
+    if (target.kv_position >= ctx.first_valid_kv_position) {
+        attend_kv_token_general(ctx, query_regs, target.kv_element_offset, state);
+    }
+}
+
 __device__ inline void accumulate_warp_attention_vectorized(
     const WarpAttendContext& ctx,
     const HeadIoRows& rows,
@@ -176,16 +204,25 @@ __device__ inline void accumulate_warp_attention_vectorized(
         if (page_aligned_groups) {
             const std::uint64_t group_base = kv_token_element_offset(ctx, group_start);
             for (std::uint32_t offset = 0U; offset < ctx.compress_ratio; ++offset) {
-                attend_kv_token_vectorized(
+                attend_if_valid_vectorized(
                     ctx,
                     query_regs,
-                    group_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                    KvTokenTarget {
+                        group_start + offset,
+                        group_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                    },
                     state);
             }
         } else {
             for (std::uint32_t offset = 0U; offset < ctx.compress_ratio; ++offset) {
-                attend_kv_token_vectorized(
-                    ctx, query_regs, kv_token_element_offset(ctx, group_start + offset), state);
+                attend_if_valid_vectorized(
+                    ctx,
+                    query_regs,
+                    KvTokenTarget {
+                        group_start + offset,
+                        kv_token_element_offset(ctx, group_start + offset),
+                    },
+                    state);
             }
         }
     }
@@ -193,16 +230,25 @@ __device__ inline void accumulate_warp_attention_vectorized(
     if (tail_count > 0U && page_aligned_groups) {
         const std::uint64_t tail_base = kv_token_element_offset(ctx, tail_start);
         for (std::uint32_t offset = ctx.warp_id; offset < tail_count; offset += attend_warps_per_block) {
-            attend_kv_token_vectorized(
+            attend_if_valid_vectorized(
                 ctx,
                 query_regs,
-                tail_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                KvTokenTarget {
+                    tail_start + offset,
+                    tail_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                },
                 state);
         }
     } else {
         for (std::uint32_t offset = ctx.warp_id; offset < tail_count; offset += attend_warps_per_block) {
-            attend_kv_token_vectorized(
-                ctx, query_regs, kv_token_element_offset(ctx, tail_start + offset), state);
+            attend_if_valid_vectorized(
+                ctx,
+                query_regs,
+                KvTokenTarget {
+                    tail_start + offset,
+                    kv_token_element_offset(ctx, tail_start + offset),
+                },
+                state);
         }
     }
 
@@ -247,16 +293,25 @@ __device__ inline void accumulate_warp_attention_general(
         if (page_aligned_groups) {
             const std::uint64_t group_base = kv_token_element_offset(ctx, group_start);
             for (std::uint32_t offset = 0U; offset < ctx.compress_ratio; ++offset) {
-                attend_kv_token_general(
+                attend_if_valid_general(
                     ctx,
                     query_regs,
-                    group_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                    KvTokenTarget {
+                        group_start + offset,
+                        group_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                    },
                     state);
             }
         } else {
             for (std::uint32_t offset = 0U; offset < ctx.compress_ratio; ++offset) {
-                attend_kv_token_general(
-                    ctx, query_regs, kv_token_element_offset(ctx, group_start + offset), state);
+                attend_if_valid_general(
+                    ctx,
+                    query_regs,
+                    KvTokenTarget {
+                        group_start + offset,
+                        kv_token_element_offset(ctx, group_start + offset),
+                    },
+                    state);
             }
         }
     }
@@ -264,16 +319,25 @@ __device__ inline void accumulate_warp_attention_general(
     if (tail_count > 0U && page_aligned_groups) {
         const std::uint64_t tail_base = kv_token_element_offset(ctx, tail_start);
         for (std::uint32_t offset = ctx.warp_id; offset < tail_count; offset += attend_warps_per_block) {
-            attend_kv_token_general(
+            attend_if_valid_general(
                 ctx,
                 query_regs,
-                tail_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                KvTokenTarget {
+                    tail_start + offset,
+                    tail_base + (static_cast<std::uint64_t>(offset) * ctx.head_dim),
+                },
                 state);
         }
     } else {
         for (std::uint32_t offset = ctx.warp_id; offset < tail_count; offset += attend_warps_per_block) {
-            attend_kv_token_general(
-                ctx, query_regs, kv_token_element_offset(ctx, tail_start + offset), state);
+            attend_if_valid_general(
+                ctx,
+                query_regs,
+                KvTokenTarget {
+                    tail_start + offset,
+                    kv_token_element_offset(ctx, tail_start + offset),
+                },
+                state);
         }
     }
 
@@ -345,6 +409,7 @@ extern "C" __global__ void __launch_bounds__(attend_block_threads) qwen4_qsa_spa
     const mist::QsaPageStrideElements kv_page_stride_elements,
     const mist::TokenCount token_count,
     const mist::QsaAttentionOutput<__nv_bfloat16> attention_output,
+    const mist::QsaKvPositionOffset kv_position_offset,
     const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
@@ -381,7 +446,8 @@ extern "C" __global__ void __launch_bounds__(attend_block_threads) qwen4_qsa_spa
         kv_page_stride_elements.value,
         head_dim.value,
         compress_ratio.value,
-        token_positions.elements[token],
+        token_positions.elements[token] + kv_position_offset.value,
+        kv_position_offset.value,
         selected_group_counts.elements[token],
         token * group_budget.value,
         __fdiv_rn(1.0F, __fsqrt_rn(static_cast<float>(head_dim.value))),

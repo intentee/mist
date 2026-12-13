@@ -307,6 +307,7 @@ extern "C" __global__ void qwen4_qsa_score_and_select_groups(
     const mist::TokenCount token_count,
     const mist::QsaSelectedGroupCounts<std::uint32_t> selected_group_counts,
     const mist::QsaSelectedGroupIndices<std::uint32_t> selected_group_indices,
+    const mist::QsaKvPositionOffset kv_position_offset,
     const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
@@ -329,7 +330,7 @@ extern "C" __global__ void qwen4_qsa_score_and_select_groups(
 
     const std::uint32_t bounded_budget =
         group_budget.value < selection_wave_size ? group_budget.value : selection_wave_size;
-    const std::uint32_t position = token_positions.elements[token];
+    const std::uint32_t position = token_positions.elements[token] + kv_position_offset.value;
     const std::uint32_t complete_groups = (position + 1U) / compress_ratio.value;
     const std::uint64_t output_base = static_cast<std::uint64_t>(token) * bounded_budget;
 

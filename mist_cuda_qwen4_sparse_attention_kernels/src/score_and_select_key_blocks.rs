@@ -28,6 +28,7 @@ pub struct ScoreAndSelectKeyBlocks {
     pub token_count: NonZeroU32,
     pub selected_key_block_counts: CudaDeviceRegion,
     pub selected_key_block_indices: CudaDeviceRegion,
+    pub kv_position_offset: u32,
 }
 
 impl ScoreAndSelectKeyBlocks {

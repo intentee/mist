@@ -130,7 +130,7 @@ mod tests {
                     vectors,
                     highest_vocabulary_logits,
                     sampled_token_logits,
-                }
+                },
             )
         );
     }

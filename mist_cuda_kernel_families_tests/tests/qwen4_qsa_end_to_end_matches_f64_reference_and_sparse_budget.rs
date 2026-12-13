@@ -109,6 +109,7 @@ fn run_indexer_compression(
                 sequence_count: NonZeroU32::new(1).ok_or("zero")?,
                 total_token_count: NonZeroU32::new(18).ok_or("zero")?,
                 defer_tail_update: false,
+                kv_position_offset: 0,
             }),
             DependentLaunch::AtCompletion,
         )?;
@@ -294,6 +295,7 @@ fn build_qkv_and_attend_launches(
             attention_gate_rows: **gate_out,
             key_pages: **key_pages,
             value_pages: **value_pages,
+            kv_position_offset: 0,
         }),
         Qwen4SparseAttentionLaunch::SparseAttendAndGate(SparseAttendAndGate {
             prepared_queries: **prepared_q,
@@ -316,6 +318,7 @@ fn build_qkv_and_attend_launches(
             page_count: NonZeroU32::new(3).unwrap_or(NonZeroU32::MIN),
             token_count: NonZeroU32::new(11).unwrap_or(NonZeroU32::MIN),
             attention_output: **attn_out,
+            kv_position_offset: 0,
         }),
     ]
 }
@@ -649,6 +652,7 @@ fn qsa_indexer_compression_chunked_invariance_and_sparse_budget_selection_are_ex
             token_count: NonZeroU32::new(18).unwrap(),
             selected_key_block_counts: *selected_counts_dev,
             selected_key_block_indices: *selected_indices_dev,
+            kv_position_offset: 0,
         }),
         DependentLaunch::AtCompletion,
     )
@@ -828,6 +832,7 @@ fn qsa_sparse_attend_head_dim_256_fast_path_matches_f64_reference() {
                 page_count: NonZeroU32::MIN,
                 token_count: NonZeroU32::new(11).unwrap(),
                 attention_output: *out_dev,
+                kv_position_offset: 0,
             }),
             DependentLaunch::AtCompletion,
         )

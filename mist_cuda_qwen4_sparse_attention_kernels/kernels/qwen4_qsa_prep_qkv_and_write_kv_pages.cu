@@ -32,6 +32,7 @@ extern "C" __global__ void qwen4_qsa_prep_qkv_and_write_kv_pages(
     const mist::QsaGateOutput<__nv_bfloat16> gate_output,
     const mist::QsaKeyPages<__nv_bfloat16> key_pages,
     const mist::QsaValuePages<__nv_bfloat16> value_pages,
+    const mist::QsaKvPositionOffset kv_position_offset,
     const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
@@ -124,10 +125,11 @@ extern "C" __global__ void qwen4_qsa_prep_qkv_and_write_kv_pages(
     __syncthreads();
 
     if (col < head_dim.value) {
+        const std::uint32_t kv_position = position + kv_position_offset.value;
         const std::uint32_t page_table_offset = token_page_table_offsets.elements[token];
         const std::uint32_t physical_page =
-            page_tables.elements[page_table_offset + (position / tokens_per_page.value)];
-        const std::uint32_t slot_in_page = position % tokens_per_page.value;
+            page_tables.elements[page_table_offset + (kv_position / tokens_per_page.value)];
+        const std::uint32_t slot_in_page = kv_position % tokens_per_page.value;
         const std::uint64_t page_cell_base =
             (static_cast<std::uint64_t>(physical_page) * kv_page_stride_elements.value) +
             (((static_cast<std::uint64_t>(kv_head) * tokens_per_page.value) + slot_in_page) * head_dim.value);

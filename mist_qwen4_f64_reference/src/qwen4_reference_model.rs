@@ -67,7 +67,7 @@ impl Qwen4ReferenceModel {
     /// # Errors
     ///
     /// Returns [`Qwen4F64ReferenceError`] if any token ID exceeds the vocabulary size or n-gram hashing fails.
-    pub fn forward_sequence_hidden_states(
+    pub fn forward_sequence_hyper_states(
         &self,
         token_ids: &[u32],
     ) -> Result<Vec<Vec<f64>>, Qwen4F64ReferenceError> {
@@ -109,7 +109,7 @@ impl Qwen4ReferenceModel {
         &self,
         token_ids: &[u32],
     ) -> Result<Vec<Vec<f64>>, Qwen4F64ReferenceError> {
-        self.forward_sequence_hidden_states(token_ids)
+        self.forward_sequence_hyper_states(token_ids)
             .map(|hyper_states| {
                 hyper_states
                     .iter()

@@ -1,5 +1,5 @@
 #[cfg(feature = "cuda")]
-pub mod commit_ple_conv_history;
+pub mod commit_ple_convolution_history;
 #[cfg(feature = "cuda")]
 pub mod constants;
 #[cfg(feature = "cuda")]
