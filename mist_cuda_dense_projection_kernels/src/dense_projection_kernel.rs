@@ -53,7 +53,9 @@ kernel_cubins_and_function_names!([
     Nvfp4LinearMmaRowGridTilesStagedByTma => "nvfp4_linear_mma_row_grid_tiles_staged_by_tma",
     LinearScaleSiluMmaShortTiles => "linear_scale_silu_mma_short_tiles",
     LinearScaleSiluMmaRowGridTiles => "linear_scale_silu_mma_row_grid_tiles",
+    LinearScaleSiluMmaSplitKTiles => "linear_scale_silu_mma_split_k_tiles",
     LinearScaleSiluMmaTallTiles => "linear_scale_silu_mma_tall_tiles",
+    ReduceScaleSiluSplitKRows => "reduce_scale_silu_split_k_rows",
     LinearStreamMixMmaTiles => "linear_stream_mix_mma_tiles",
     RouterAndSplitOutputLinearMmaShortTiles => "router_and_split_output_linear_mma_short_tiles",
     RouterAndSplitOutputLinearMmaRowGridTiles => "router_and_split_output_linear_mma_row_grid_tiles",
@@ -88,7 +90,9 @@ pub enum DenseProjectionKernel {
     Nvfp4LinearMmaRowGridTilesStagedByTma,
     LinearScaleSiluMmaShortTiles,
     LinearScaleSiluMmaRowGridTiles,
+    LinearScaleSiluMmaSplitKTiles,
     LinearScaleSiluMmaTallTiles,
+    ReduceScaleSiluSplitKRows,
     LinearStreamMixMmaTiles,
     RouterAndSplitOutputLinearMmaShortTiles,
     RouterAndSplitOutputLinearMmaRowGridTiles,
@@ -155,6 +159,8 @@ impl CudaKernelFamily for DenseProjectionKernel {
             Self::RouterAndSplitOutputLinearMmaShortTiles,
             Self::RouterAndSplitOutputLinearMmaRowGridTiles,
             Self::RouterAndSplitOutputLinearMmaTallTiles,
+            Self::LinearScaleSiluMmaSplitKTiles,
+            Self::ReduceScaleSiluSplitKRows,
         ]
     }
 
@@ -199,6 +205,8 @@ impl CudaKernelFamily for DenseProjectionKernel {
             Self::RouterAndSplitOutputLinearMmaShortTiles => 28,
             Self::RouterAndSplitOutputLinearMmaRowGridTiles => 29,
             Self::RouterAndSplitOutputLinearMmaTallTiles => 30,
+            Self::LinearScaleSiluMmaSplitKTiles => 31,
+            Self::ReduceScaleSiluSplitKRows => 32,
         }
     }
 }

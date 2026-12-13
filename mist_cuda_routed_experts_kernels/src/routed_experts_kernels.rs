@@ -16,6 +16,7 @@ use crate::constants::MULTI_BLOCK_EXPERT_GROUPING_THREADS;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::group_expert_assignments::GroupExpertAssignments;
+use crate::nvfp4_expert_gate_up_swiglu_quantize_rows::Nvfp4ExpertGateUpSwigluQuantizeRows;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
@@ -378,6 +379,83 @@ impl RoutedExpertsKernels {
             .map_err(RoutedExpertsKernelsError::KernelNotRun)
     }
 
+    fn launch_nvfp4_expert_gate_up_swiglu_quantize_rows(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        Nvfp4ExpertGateUpSwigluQuantizeRows {
+            token_rows:
+                Nvfp4ActivationRowsAndBlockScales {
+                    packed_code_rows: input_packed,
+                    block_scale_rows: input_scales,
+                },
+            grouped_row_token_indices,
+            weights:
+                Nvfp4ExpertWeights {
+                    packed_rows,
+                    block_scale_rows,
+                    accumulator_scales,
+                    ..
+                },
+            expert_down_input_global_scales,
+            expert_tiles:
+                ExpertTiles {
+                    experts: tile_experts,
+                    first_rows: tile_first_rows,
+                    row_counts: tile_row_counts,
+                    count: tile_count,
+                },
+            input_row_bytes,
+            intermediate_row_bytes,
+            quantized_rows:
+                Nvfp4ActivationRowsAndBlockScales {
+                    packed_code_rows: output_packed,
+                    block_scale_rows: output_scales,
+                },
+            ..
+        }: Nvfp4ExpertGateUpSwigluQuantizeRows,
+        planned: PlannedKernelLaunch<RoutedExpertsKernel>,
+    ) -> Result<(), RoutedExpertsKernelsError> {
+        let mut input_packed_pointer = input_packed.device_pointer;
+        let mut input_scales_pointer = input_scales.device_pointer;
+        let mut grouped_row_token_indices_pointer = grouped_row_token_indices.device_pointer;
+        let mut weight_packed_pointer = packed_rows.device_pointer;
+        let mut weight_scales_pointer = block_scale_rows.device_pointer;
+        let mut accumulator_scales_pointer = accumulator_scales.device_pointer;
+        let mut down_input_global_scales_pointer = expert_down_input_global_scales.device_pointer;
+        let mut tile_experts_pointer = tile_experts.device_pointer;
+        let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
+        let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
+        let mut tile_count_pointer = tile_count.device_pointer;
+        let mut input_column_count_argument = input_row_bytes.columns().get();
+        let mut intermediate_column_count_argument = intermediate_row_bytes.columns().get();
+        let mut output_packed_pointer = output_packed.device_pointer;
+        let mut output_scales_pointer = output_scales.device_pointer;
+
+        self.launch_kernel(
+            device,
+            stream,
+            planned,
+            &mut [
+                (&raw mut input_packed_pointer).cast(),
+                (&raw mut input_scales_pointer).cast(),
+                (&raw mut grouped_row_token_indices_pointer).cast(),
+                (&raw mut weight_packed_pointer).cast(),
+                (&raw mut weight_scales_pointer).cast(),
+                (&raw mut accumulator_scales_pointer).cast(),
+                (&raw mut down_input_global_scales_pointer).cast(),
+                (&raw mut tile_experts_pointer).cast(),
+                (&raw mut tile_first_rows_pointer).cast(),
+                (&raw mut tile_row_counts_pointer).cast(),
+                (&raw mut tile_count_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut intermediate_column_count_argument).cast(),
+                (&raw mut output_packed_pointer).cast(),
+                (&raw mut output_scales_pointer).cast(),
+            ],
+        )
+    }
+
     fn launch_nvfp4_expert_linear_rows(
         &self,
         device: &CudaDevice,
@@ -601,6 +679,10 @@ impl RoutedExpertsKernels {
             RoutedExpertsLaunch::GroupExpertAssignments(arguments) => {
                 self.launch_group_expert_assignments(device, stream, arguments, planned)
             }
+            RoutedExpertsLaunch::Nvfp4ExpertGateUpSwigluQuantizeRows(arguments) => self
+                .launch_nvfp4_expert_gate_up_swiglu_quantize_rows(
+                    device, stream, arguments, planned,
+                ),
             RoutedExpertsLaunch::Nvfp4ExpertLinearRows(arguments) => {
                 self.launch_nvfp4_expert_linear_rows(device, stream, arguments, planned)
             }

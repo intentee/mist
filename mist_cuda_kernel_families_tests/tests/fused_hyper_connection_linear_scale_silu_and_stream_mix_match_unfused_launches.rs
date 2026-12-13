@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_dense_projection_kernels::constants::LINEAR_SCALE_SILU_SPLIT_K_FACTOR;
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_dense_projection_kernels::linear_scale_silu_rows::LinearScaleSiluRows;
 use mist_cuda_dense_projection_kernels::linear_stream_mix_rows::LinearStreamMixRows;
@@ -61,6 +62,7 @@ fn linear_scale_silu_rows_match_unfused_linear_and_scale_silu_bit_for_bit() {
                         output_rows: d_fused.region,
                     },
                     pre_silu_scale,
+                    split_k_partials: None,
                 },
             )
             .unwrap();
@@ -215,6 +217,107 @@ fn linear_stream_mix_rows_match_unfused_linear_and_stream_mix_bit_for_bit() {
         assert_eq!(
             mem.downloaded_bytes(&d_fused).unwrap(),
             mem.downloaded_bytes(&d_unfused).unwrap(),
+        );
+    }
+
+    stream.destroy(device).unwrap();
+}
+
+#[test]
+fn linear_scale_silu_split_k_matches_unfused_reference_bit_for_bit() {
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
+    let device = kernels.device();
+    let mem = KernelCaseDeviceMemory { device };
+    let stream = CudaStream::new(device).unwrap();
+    let output_cols = NonZeroU32::new(256).unwrap();
+    let pre_silu_scale = 0.25_f32;
+
+    for (input_cols_u32, row_count) in [
+        (2_048_u32, 1_u32),
+        (2_048, 13),
+        (2_048, 35),
+        (8_192, 6),
+        (8_192, 39),
+        (8_192, 64),
+    ] {
+        let input_cols = NonZeroU32::new(input_cols_u32).unwrap();
+        let rows = NonZeroU32::new(row_count).unwrap();
+        let d_input = mem
+            .uploaded(&Bf16Rounding::deterministic_bytes(
+                (row_count.saturating_mul(input_cols.get())) as usize,
+                0x601_u64.saturating_add(u64::from(row_count)),
+            ))
+            .unwrap();
+        let d_weight = mem
+            .uploaded(&Bf16Rounding::deterministic_bytes(
+                (output_cols.get().saturating_mul(input_cols.get())) as usize,
+                0x702,
+            ))
+            .unwrap();
+        let out_byte_count =
+            (row_count.saturating_mul(output_cols.get()) as usize).saturating_mul(size_of::<u16>());
+        let partials_byte_count = (LINEAR_SCALE_SILU_SPLIT_K_FACTOR as usize)
+            .saturating_mul(row_count as usize)
+            .saturating_mul(output_cols.get() as usize)
+            .saturating_mul(size_of::<f32>());
+        let d_partials = mem.allocated(partials_byte_count).unwrap();
+        let d_fused = mem.allocated(out_byte_count).unwrap();
+        let d_unfused = mem.allocated(out_byte_count).unwrap();
+
+        kernels
+            .dense_projection()
+            .linear_scale_silu_rows(
+                device,
+                LinearScaleSiluRows {
+                    rows: LinearRows {
+                        input_rows: d_input.region,
+                        weight: d_weight.region,
+                        row_count: rows,
+                        input_column_count: input_cols,
+                        output_column_count: output_cols,
+                        output_rows: d_fused.region,
+                    },
+                    pre_silu_scale,
+                    split_k_partials: Some(d_partials.region),
+                },
+            )
+            .unwrap();
+        kernels
+            .dense_projection()
+            .linear_rows(
+                device,
+                LinearRows {
+                    input_rows: d_input.region,
+                    weight: d_weight.region,
+                    row_count: rows,
+                    input_column_count: input_cols,
+                    output_column_count: output_cols,
+                    output_rows: d_unfused.region,
+                },
+            )
+            .unwrap();
+        kernels
+            .qwen4_hyper_connection()
+            .launch_on_stream(
+                device,
+                &stream,
+                &Qwen4HyperConnectionLaunch::ScaleSiluRows(ScaleSiluRows {
+                    input_rows: d_unfused.region,
+                    pre_silu_scale,
+                    column_count: output_cols,
+                    token_count: rows,
+                    output_rows: d_unfused.region,
+                }),
+                DependentLaunch::for_round_token_count(rows),
+            )
+            .unwrap();
+        stream.synchronize(device).unwrap();
+
+        let fused_bytes = mem.downloaded_bytes(&d_fused).unwrap();
+        let unfused_bytes = mem.downloaded_bytes(&d_unfused).unwrap();
+        assert_eq!(
+            fused_bytes, unfused_bytes,
+            "canonical 8-segment split-K must match unfused reference bit-for-bit for K={input_cols_u32}, M={row_count}"
         );
     }
 

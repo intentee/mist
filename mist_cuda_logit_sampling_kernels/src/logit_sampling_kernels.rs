@@ -37,12 +37,14 @@ impl LogitSamplingKernels {
         arguments: SampleLogitRows,
     ) -> Result<(), LogitSamplingKernelsError> {
         arguments.validate().and_then(|()| {
+            let split_count = arguments.pass1_split_count();
             let SampleLogitRows {
                 logit_rows,
                 vocabulary_token_bits,
                 row_allowed_bitmasks,
                 row_disallowed_token_ids,
                 row_configs,
+                pass1_partials,
                 row_count,
                 logit_row_width,
                 sampled_records,
@@ -53,32 +55,85 @@ impl LogitSamplingKernels {
             let mut row_masks_ptr = row_allowed_bitmasks.device_pointer;
             let mut disallowed_ptr = row_disallowed_token_ids.device_pointer;
             let mut configs_ptr = row_configs.device_pointer;
+            let mut partials_ptr = pass1_partials.device_pointer;
+            let mut split_count_arg = split_count;
             let mut width_arg = logit_row_width.get();
             let mut sampled_records_ptr = sampled_records.device_pointer;
 
-            self.kernels
-                .launch_on_optional_stream(
-                    device,
-                    Some(stream),
-                    PlannedKernelLaunch {
-                        kernel: LogitSamplingKernel::SampleLogitRows,
-                        shape: GridAndBlockDimensions {
-                            block_count_x: row_count.get(),
-                            block_count_y: 1,
-                            threads_per_block: SAMPLING_BLOCK_THREADS,
+            if split_count > 1 {
+                self.kernels
+                    .launch_on_optional_stream(
+                        device,
+                        Some(stream),
+                        PlannedKernelLaunch {
+                            kernel: LogitSamplingKernel::SampleLogitRowsSplitPass1,
+                            shape: GridAndBlockDimensions {
+                                block_count_x: row_count.get(),
+                                block_count_y: split_count,
+                                threads_per_block: SAMPLING_BLOCK_THREADS,
+                            },
                         },
-                    },
-                    &mut [
-                        (&raw mut logit_rows_ptr).cast(),
-                        (&raw mut vocab_bits_ptr).cast(),
-                        (&raw mut row_masks_ptr).cast(),
-                        (&raw mut disallowed_ptr).cast(),
-                        (&raw mut configs_ptr).cast(),
-                        (&raw mut width_arg).cast(),
-                        (&raw mut sampled_records_ptr).cast(),
-                    ],
-                )
-                .map_err(LogitSamplingKernelsError::KernelNotRun)
+                        &mut [
+                            (&raw mut logit_rows_ptr).cast(),
+                            (&raw mut vocab_bits_ptr).cast(),
+                            (&raw mut row_masks_ptr).cast(),
+                            (&raw mut disallowed_ptr).cast(),
+                            (&raw mut configs_ptr).cast(),
+                            (&raw mut width_arg).cast(),
+                            (&raw mut partials_ptr).cast(),
+                        ],
+                    )
+                    .and_then(|()| {
+                        self.kernels.launch_on_optional_stream(
+                            device,
+                            Some(stream),
+                            PlannedKernelLaunch {
+                                kernel: LogitSamplingKernel::SampleLogitRowsFromPass1,
+                                shape: GridAndBlockDimensions {
+                                    block_count_x: row_count.get(),
+                                    block_count_y: 1,
+                                    threads_per_block: SAMPLING_BLOCK_THREADS,
+                                },
+                            },
+                            &mut [
+                                (&raw mut logit_rows_ptr).cast(),
+                                (&raw mut vocab_bits_ptr).cast(),
+                                (&raw mut row_masks_ptr).cast(),
+                                (&raw mut disallowed_ptr).cast(),
+                                (&raw mut configs_ptr).cast(),
+                                (&raw mut partials_ptr).cast(),
+                                (&raw mut split_count_arg).cast(),
+                                (&raw mut width_arg).cast(),
+                                (&raw mut sampled_records_ptr).cast(),
+                            ],
+                        )
+                    })
+                    .map_err(LogitSamplingKernelsError::KernelNotRun)
+            } else {
+                self.kernels
+                    .launch_on_optional_stream(
+                        device,
+                        Some(stream),
+                        PlannedKernelLaunch {
+                            kernel: LogitSamplingKernel::SampleLogitRows,
+                            shape: GridAndBlockDimensions {
+                                block_count_x: row_count.get(),
+                                block_count_y: 1,
+                                threads_per_block: SAMPLING_BLOCK_THREADS,
+                            },
+                        },
+                        &mut [
+                            (&raw mut logit_rows_ptr).cast(),
+                            (&raw mut vocab_bits_ptr).cast(),
+                            (&raw mut row_masks_ptr).cast(),
+                            (&raw mut disallowed_ptr).cast(),
+                            (&raw mut configs_ptr).cast(),
+                            (&raw mut width_arg).cast(),
+                            (&raw mut sampled_records_ptr).cast(),
+                        ],
+                    )
+                    .map_err(LogitSamplingKernelsError::KernelNotRun)
+            }
         })
     }
 

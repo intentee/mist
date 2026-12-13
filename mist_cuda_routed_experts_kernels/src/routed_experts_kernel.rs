@@ -38,6 +38,7 @@ routed_experts_kernel_family!([
     GroupExpertAssignmentsCountBlocks => "group_expert_assignments_count_blocks",
     GroupExpertAssignmentsScanBlocks => "group_expert_assignments_scan_blocks",
     GroupExpertAssignmentsScatterBlocks => "group_expert_assignments_scatter_blocks",
+    Nvfp4ExpertGateUpSwigluQuantizeSmallM => "nvfp4_expert_gate_up_swiglu_quantize_small_m",
     Nvfp4ExpertLinearMmaTiles => "nvfp4_expert_linear_mma_tiles",
     Nvfp4ExpertLinearMmaTilesGatheringTokenRows => "nvfp4_expert_linear_mma_tiles_gathering_token_rows",
     Nvfp4ExpertLinearMmaTilesGatheringTokenRowsStagedByTma => "nvfp4_expert_linear_mma_tiles_gathering_token_rows_staged_by_tma",
@@ -53,6 +54,7 @@ pub enum RoutedExpertsKernel {
     GroupExpertAssignmentsCountBlocks,
     GroupExpertAssignmentsScanBlocks,
     GroupExpertAssignmentsScatterBlocks,
+    Nvfp4ExpertGateUpSwigluQuantizeSmallM,
     Nvfp4ExpertLinearMmaTiles,
     Nvfp4ExpertLinearMmaTilesGatheringTokenRows,
     Nvfp4ExpertLinearMmaTilesGatheringTokenRowsStagedByTma,
@@ -64,9 +66,7 @@ pub enum RoutedExpertsKernel {
 impl RoutedExpertsKernel {
     const fn dynamic_shared_memory(self) -> DynamicSharedMemorySizing {
         match self {
-            Self::Nvfp4ExpertLinearMmaTiles
-            | Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
-            | Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRowsStagedByTma
+            Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRowsStagedByTma
             | Self::Nvfp4ExpertLinearMmaTilesStagedByTma => {
                 DynamicSharedMemorySizing::ReadFromModuleSymbol
             }
@@ -75,6 +75,9 @@ impl RoutedExpertsKernel {
             | Self::GroupExpertAssignmentsCountBlocks
             | Self::GroupExpertAssignmentsScanBlocks
             | Self::GroupExpertAssignmentsScatterBlocks
+            | Self::Nvfp4ExpertGateUpSwigluQuantizeSmallM
+            | Self::Nvfp4ExpertLinearMmaTiles
+            | Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
             | Self::RouteTokens
             | Self::SwigluAndQuantizeNvfp4GroupedRows => DynamicSharedMemorySizing::Unused,
         }

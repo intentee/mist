@@ -7,6 +7,7 @@ use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_quantized_activation_row_formats::fp8_e4m3_activation_rows_and_row_scales::Fp8E4m3ActivationRowsAndRowScales;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 
+use crate::constants::LINEAR_SCALE_SILU_SPLIT_K_FACTOR;
 use crate::dense_projection_kernel::DenseProjectionKernel;
 use crate::dense_projection_kernels_error::DenseProjectionKernelsError;
 use crate::dense_projection_launch::DenseProjectionLaunch;
@@ -442,7 +443,10 @@ impl DenseProjectionKernels {
         &self,
         device: &CudaDevice,
         stream: Option<&CudaStream>,
-        LinearScaleSiluRows {
+        arguments: LinearScaleSiluRows,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let LinearScaleSiluRows {
             rows:
                 LinearRows {
                     input_rows,
@@ -453,15 +457,51 @@ impl DenseProjectionKernels {
                     output_rows,
                 },
             mut pre_silu_scale,
-        }: LinearScaleSiluRows,
-        planned: PlannedKernelLaunch<DenseProjectionKernel>,
-    ) -> Result<(), DenseProjectionKernelsError> {
+            split_k_partials,
+        } = arguments;
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
         let mut output_column_count_argument = output_column_count.get();
         let mut row_count_argument = row_count.get();
         let mut output_rows_pointer = output_rows.device_pointer;
+
+        if planned.kernel == DenseProjectionKernel::LinearScaleSiluMmaSplitKTiles
+            && let Some(partials) = split_k_partials
+        {
+            let mut partials_pointer = partials.device_pointer;
+            let mut split_k_argument = LINEAR_SCALE_SILU_SPLIT_K_FACTOR;
+            return self
+                .launch_kernel(
+                    device,
+                    stream,
+                    planned,
+                    &mut [
+                        (&raw mut input_rows_pointer).cast(),
+                        (&raw mut weight_pointer).cast(),
+                        (&raw mut input_column_count_argument).cast(),
+                        (&raw mut output_column_count_argument).cast(),
+                        (&raw mut row_count_argument).cast(),
+                        (&raw mut split_k_argument).cast(),
+                        (&raw mut partials_pointer).cast(),
+                    ],
+                )
+                .and_then(|()| {
+                    self.launch_kernel(
+                        device,
+                        stream,
+                        arguments.reduce_planned_launch(),
+                        &mut [
+                            (&raw mut partials_pointer).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut row_count_argument).cast(),
+                            (&raw mut split_k_argument).cast(),
+                            (&raw mut pre_silu_scale).cast(),
+                            (&raw mut output_rows_pointer).cast(),
+                        ],
+                    )
+                });
+        }
 
         self.launch_kernel(
             device,

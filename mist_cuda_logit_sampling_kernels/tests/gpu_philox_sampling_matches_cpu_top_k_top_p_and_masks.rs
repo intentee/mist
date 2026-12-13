@@ -4,7 +4,9 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
+use mist_cuda_logit_sampling_kernels::constants::PASS1_PARTIAL_BYTE_COUNT;
 use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT;
+use mist_cuda_logit_sampling_kernels::constants::SAMPLING_PASS1_MAX_SPLIT_COUNT;
 use mist_cuda_logit_sampling_kernels::logit_sampling_kernels::LogitSamplingKernels;
 use mist_cuda_logit_sampling_kernels::logit_sampling_kernels_error::LogitSamplingKernelsError;
 use mist_cuda_logit_sampling_kernels::row_sampling_config::RowSamplingConfig;
@@ -82,6 +84,10 @@ fn run_gpu_sampling(
     let disallowed_buf = alloc_bytes(device, &encode_u32s(disallowed_ids))?;
     let config_buf = alloc_bytes(device, &encode_configs(configs))?;
     let out_bytes_len = row_count.saturating_mul(SAMPLED_LOGIT_RECORD_BYTE_COUNT);
+    let partials_bytes_len = row_count
+        .saturating_mul(SAMPLING_PASS1_MAX_SPLIT_COUNT as usize)
+        .saturating_mul(PASS1_PARTIAL_BYTE_COUNT);
+    let partials_buf = device.allocate_memory(partials_bytes_len.max(16))?;
     let out_buf = device.allocate_memory(out_bytes_len)?;
 
     kernels.enqueue_on_stream(
@@ -93,6 +99,7 @@ fn run_gpu_sampling(
             row_allowed_bitmasks: mask_buf.region,
             row_disallowed_token_ids: disallowed_buf.region,
             row_configs: config_buf.region,
+            pass1_partials: partials_buf.region,
             row_count: NonZeroU32::new(u32::try_from(row_count)?).ok_or("zero row count")?,
             logit_row_width: NonZeroU32::new(u32::try_from(vocab_size)?)
                 .ok_or("zero vocab size")?,
@@ -107,6 +114,7 @@ fn run_gpu_sampling(
 
     for alloc in [
         out_buf,
+        partials_buf,
         config_buf,
         disallowed_buf,
         mask_buf,
@@ -294,6 +302,7 @@ fn greedy_masks_disallowed_lists_non_finite_and_buffer_validation() -> Result<()
             row_allowed_bitmasks: tiny.region,
             row_disallowed_token_ids: tiny.region,
             row_configs: tiny.region,
+            pass1_partials: tiny.region,
             row_count: NonZeroU32::MIN,
             logit_row_width: NonZeroU32::new(128).ok_or("invalid width")?,
             sampled_records: tiny.region,
@@ -474,6 +483,108 @@ fn gpu_philox_top_k_top_p_matches_cpu_across_small_and_large_k_and_edge_temperat
             "GPU vs CPU TopKTopP mismatch:\n  gpu: {gpu_results:?}\n  cpu: {expected:?}"
         )
         .into());
+    }
+
+    stream.destroy(&device)?;
+    kernels.unload(&device)?;
+    device.close()?;
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn gpu_split_pass1_sampling_matches_cpu_on_large_vocab_with_disallowed_tokens()
+-> Result<(), Box<dyn Error>> {
+    let device = CudaDevice::open_only_visible()?;
+    let stream = CudaStream::new(&device)?;
+    let kernels = LogitSamplingKernels::load(&device)?;
+    let vocab_size = 16_384_usize;
+    let words_per_row = vocab_size.div_ceil(32);
+    let vocab_bits = full_bitmask(vocab_size);
+    let disallowed_ids: Vec<u32> = vec![16_380, 16_381, 16_382, 16_383];
+
+    let mut row_greedy: Vec<f32> = (0..vocab_size)
+        .map(|tok| deterministic_logit(tok.saturating_add(11)))
+        .collect();
+    if let Some(slot) = row_greedy.get_mut(16_383) {
+        *slot = 50.0;
+    }
+    if let Some(slot) = row_greedy.get_mut(12_345) {
+        *slot = 40.0;
+    }
+
+    let row_sampled: Vec<f32> = (0..vocab_size)
+        .map(|tok| deterministic_logit(tok.saturating_add(29)))
+        .collect();
+    let spec = TopKTopPSpec::new(0.8, NonZeroU32::new(64).ok_or("zero k")?, 0.9, 1337)
+        .ok_or("invalid spec")?;
+    let expected_sampled = cpu_sample_row(&row_sampled, spec, 9)?;
+
+    let mut row_nan = vec![0.0_f32; vocab_size];
+    if let Some(slot) = row_nan.get_mut(9_001) {
+        *slot = f32::NAN;
+    }
+
+    let mut all_logits = Vec::with_capacity(vocab_size.saturating_mul(3));
+    all_logits.extend_from_slice(&row_greedy);
+    all_logits.extend_from_slice(&row_sampled);
+    all_logits.extend_from_slice(&row_nan);
+
+    let configs = vec![
+        RowSamplingConfig {
+            mode: RowSamplingMode::Greedy,
+            sequence_position: 0,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: u32::try_from(disallowed_ids.len())?,
+            speculative_draft_token_id: None,
+        },
+        RowSamplingConfig {
+            mode: RowSamplingMode::TopKTopP(spec),
+            sequence_position: 9,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+            speculative_draft_token_id: None,
+        },
+        RowSamplingConfig {
+            mode: RowSamplingMode::Greedy,
+            sequence_position: 0,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+            speculative_draft_token_id: None,
+        },
+    ];
+    let row_masks = vec![0_u32; configs.len().saturating_mul(words_per_row)];
+    let results = run_gpu_sampling(
+        &device,
+        &stream,
+        &kernels,
+        &SamplingBatchInputs {
+            vocab_size,
+            logit_rows: &all_logits,
+            vocab_bits: &vocab_bits,
+            row_masks: &row_masks,
+            disallowed_ids: &disallowed_ids,
+            configs: &configs,
+        },
+    )?;
+
+    let expected = vec![
+        SampledTokenLogit::Sampled(TokenLogit {
+            token_id: 12_345,
+            logit: 40.0,
+        }),
+        expected_sampled,
+        SampledTokenLogit::NonFinite {
+            lowest_non_finite_token_id: 9_001,
+        },
+    ];
+    if results != expected {
+        return Err(
+            format!("split pass1 mismatch:\n  gpu: {results:?}\n  expected: {expected:?}").into(),
+        );
     }
 
     stream.destroy(&device)?;

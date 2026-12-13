@@ -5,6 +5,7 @@ use mist_cuda_cubin_kernel_launcher::planned_kernel_launch::PlannedKernelLaunch;
 
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::group_expert_assignments::GroupExpertAssignments;
+use crate::nvfp4_expert_gate_up_swiglu_quantize_rows::Nvfp4ExpertGateUpSwigluQuantizeRows;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::route_tokens::RouteTokens;
 use crate::routed_experts_kernel::RoutedExpertsKernel;
@@ -15,6 +16,7 @@ use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4Grouped
 pub enum RoutedExpertsLaunch {
     CombineExpertOutputs(CombineExpertOutputs),
     GroupExpertAssignments(GroupExpertAssignments),
+    Nvfp4ExpertGateUpSwigluQuantizeRows(Nvfp4ExpertGateUpSwigluQuantizeRows),
     Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows),
     RouteTokens(RouteTokens),
     SwigluAndQuantizeNvfp4GroupedRows(SwigluAndQuantizeNvfp4GroupedRows),
@@ -28,6 +30,7 @@ impl RoutedExpertsLaunch {
                 FixedLaunchShape::block_per_row(*column_count)
             }
             Self::GroupExpertAssignments(_) => FixedLaunchShape::elementwise(),
+            Self::Nvfp4ExpertGateUpSwigluQuantizeRows(arguments) => arguments.fixed_launch_shape(),
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::RouteTokens(_) => FixedLaunchShape::single_warp_blocks(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.fixed_launch_shape(),
@@ -54,6 +57,9 @@ impl RoutedExpertsLaunch {
                     )
                 }
             }
+            Self::Nvfp4ExpertGateUpSwigluQuantizeRows(arguments) => {
+                arguments.planned_launch(fixed_shape)
+            }
             Self::Nvfp4ExpertLinearRows(arguments) => {
                 arguments.planned_launch(fixed_shape, multiprocessor_count)
             }
@@ -73,6 +79,7 @@ impl RoutedExpertsLaunch {
         match self {
             Self::CombineExpertOutputs(arguments) => arguments.validate(),
             Self::GroupExpertAssignments(arguments) => arguments.validate(),
+            Self::Nvfp4ExpertGateUpSwigluQuantizeRows(arguments) => arguments.validate(fixed_shape),
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::RouteTokens(arguments) => arguments.validate(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.validate(),

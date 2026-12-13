@@ -5,7 +5,11 @@ use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 
 use crate::logit_sampling_kernel_build_script_error::LogitSamplingKernelBuildScriptError;
 
-const KERNEL_NAMES: [&str; 1] = ["sample_logit_rows"];
+const KERNEL_NAMES: [&str; 3] = [
+    "sample_logit_rows",
+    "sample_logit_rows_from_pass1",
+    "sample_logit_rows_split_pass1",
+];
 
 pub struct LogitSamplingKernelCubins {
     out_dir: PathBuf,

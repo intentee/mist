@@ -4,6 +4,8 @@ use std::num::NonZeroUsize;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
+use mist_cuda_dense_projection_kernels::constants::LINEAR_SCALE_SILU_SPLIT_K_FACTOR;
+use mist_cuda_dense_projection_kernels::constants::LINEAR_SCALE_SILU_SPLIT_K_MAX_ROWS;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
@@ -11,8 +13,10 @@ use mist_cuda_driver_api::cuda_pinned_host_allocation::CudaPinnedHostAllocation;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_gated_delta_rule_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_logit_sampling_kernels::constants::PASS1_PARTIAL_BYTE_COUNT;
 use mist_cuda_logit_sampling_kernels::constants::ROW_SAMPLING_CONFIG_BYTE_COUNT;
 use mist_cuda_logit_sampling_kernels::constants::SAMPLED_LOGIT_RECORD_BYTE_COUNT;
+use mist_cuda_logit_sampling_kernels::constants::SAMPLING_PASS1_MAX_SPLIT_COUNT;
 use mist_cuda_logit_sampling_kernels::row_sampling_config::RowSamplingConfig;
 use mist_cuda_qwen4_sparse_attention_kernels::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K;
 use mist_cuda_qwen4_sparse_attention_kernels::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K_STRIDE_ELEMENTS;
@@ -235,6 +239,14 @@ fn plan_workspace_attention(
         hyper_states: builder.reserve_elements(&[tokens, hc_width], size_of::<u16>()),
         hyper_normed: builder.reserve_elements(&[tokens, hc_width], size_of::<u16>()),
         hc_silu: builder.reserve_elements(&[tokens, hc_low], size_of::<u16>()),
+        hc_silu_split_k_partials: builder.reserve_elements(
+            &[
+                LINEAR_SCALE_SILU_SPLIT_K_FACTOR,
+                tokens.min(LINEAR_SCALE_SILU_SPLIT_K_MAX_ROWS),
+                hc_low,
+            ],
+            size_of::<f32>(),
+        ),
         block_input: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
         block_output: builder.reserve_elements(&[tokens, hidden], size_of::<u16>()),
         ple_fp8_staging: builder
@@ -321,6 +333,10 @@ fn plan_workspace_readout_and_verify(
         ),
         sampling_row_configs: builder
             .reserve_elements(&[readout_rows], ROW_SAMPLING_CONFIG_BYTE_COUNT),
+        sampling_pass1_partials: builder.reserve_elements(
+            &[readout_rows, SAMPLING_PASS1_MAX_SPLIT_COUNT],
+            PASS1_PARTIAL_BYTE_COUNT,
+        ),
         sampled_logit_records: builder
             .reserve_elements(&[readout_rows], SAMPLED_LOGIT_RECORD_BYTE_COUNT),
         verify_gdn_conv_inputs: builder.reserve_elements(
@@ -957,6 +973,7 @@ fn carve_workspace(
         hyper_states: c.carve(attn.hyper_states),
         hyper_normed: c.carve(attn.hyper_normed),
         hc_silu: c.carve(attn.hc_silu),
+        hc_silu_split_k_partials: c.carve(attn.hc_silu_split_k_partials),
         block_input: c.carve(attn.block_input),
         block_output: c.carve(attn.block_output),
         ple_fp8_staging: c.carve(attn.ple_fp8_staging),
@@ -1021,6 +1038,7 @@ fn carve_workspace(
         sampling_row_allowed_bitmasks: c.carve(moe.readout.sampling_row_allowed_bitmasks),
         sampling_row_disallowed_token_ids: c.carve(moe.readout.sampling_row_disallowed_token_ids),
         sampling_row_configs: c.carve(moe.readout.sampling_row_configs),
+        sampling_pass1_partials: c.carve(moe.readout.sampling_pass1_partials),
         sampled_logit_records: c.carve(moe.readout.sampled_logit_records),
         verify_gdn_conv_inputs: c.carve(moe.readout.verify_gdn_conv_inputs),
         verify_qsa_index_qk: c.carve(moe.readout.verify_qsa_index_qk),
@@ -1117,6 +1135,7 @@ struct WorkspaceAttentionPlan {
     hyper_states: ArenaSlicePlan,
     hyper_normed: ArenaSlicePlan,
     hc_silu: ArenaSlicePlan,
+    hc_silu_split_k_partials: ArenaSlicePlan,
     block_input: ArenaSlicePlan,
     block_output: ArenaSlicePlan,
     ple_fp8_staging: ArenaSlicePlan,
@@ -1161,6 +1180,7 @@ struct WorkspaceReadoutAndVerifyPlan {
     sampling_row_allowed_bitmasks: ArenaSlicePlan,
     sampling_row_disallowed_token_ids: ArenaSlicePlan,
     sampling_row_configs: ArenaSlicePlan,
+    sampling_pass1_partials: ArenaSlicePlan,
     sampled_logit_records: ArenaSlicePlan,
     verify_gdn_conv_inputs: ArenaSlicePlan,
     verify_qsa_index_qk: ArenaSlicePlan,

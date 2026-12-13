@@ -34,11 +34,15 @@ macro_rules! logit_sampling_kernel_family {
 
 logit_sampling_kernel_family!([
     SampleLogitRows => "sample_logit_rows",
+    SampleLogitRowsFromPass1 => "sample_logit_rows_from_pass1",
+    SampleLogitRowsSplitPass1 => "sample_logit_rows_split_pass1",
 ]);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LogitSamplingKernel {
     SampleLogitRows,
+    SampleLogitRowsFromPass1,
+    SampleLogitRowsSplitPass1,
 }
 
 #[cfg(test)]

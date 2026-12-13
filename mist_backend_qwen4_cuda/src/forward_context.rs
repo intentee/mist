@@ -64,9 +64,11 @@ use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_launch::Qwe
 use mist_cuda_qwen4_sparse_attention_kernels::score_and_select_key_blocks::ScoreAndSelectKeyBlocks;
 use mist_cuda_qwen4_sparse_attention_kernels::sparse_attend_and_gate::SparseAttendAndGate;
 use mist_cuda_routed_experts_kernels::combine_expert_outputs::CombineExpertOutputs;
+use mist_cuda_routed_experts_kernels::constants::NVFP4_EXPERT_TMA_MIN_ASSIGNMENT_COUNT;
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_cuda_routed_experts_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_routed_experts_kernels::group_expert_assignments::GroupExpertAssignments;
+use mist_cuda_routed_experts_kernels::nvfp4_expert_gate_up_swiglu_quantize_rows::Nvfp4ExpertGateUpSwigluQuantizeRows;
 use mist_cuda_routed_experts_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use mist_cuda_routed_experts_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use mist_cuda_routed_experts_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
@@ -114,6 +116,15 @@ struct GdnSliceInputs {
     sequences: SlottedSequences,
     conv_chunk_count: NonZeroU32,
     delta_rule_chunk_count: NonZeroU32,
+}
+
+#[derive(Clone, Copy)]
+struct Nvfp4GateUpSwigluLaunch {
+    quantized_input: Nvfp4ActivationRowsAndBlockScales,
+    quantized_swiglu: Nvfp4ActivationRowsAndBlockScales,
+    hidden_row_bytes: Nvfp4RowBytes,
+    inter_row_bytes: Nvfp4RowBytes,
+    two_inter: NonZeroU32,
 }
 
 #[derive(Clone, Copy)]
@@ -1014,6 +1025,7 @@ impl ForwardContext<'_> {
                         output_rows: ws.hc_silu,
                     },
                     pre_silu_scale: reciprocal_streams,
+                    split_k_partials: Some(ws.hc_silu_split_k_partials),
                 }),
             )
             .and_then(|()| {
@@ -1921,6 +1933,7 @@ impl ForwardContext<'_> {
                                     row_allowed_bitmasks: masks_chunk,
                                     row_disallowed_token_ids: ws.sampling_row_disallowed_token_ids,
                                     row_configs: configs_chunk,
+                                    pass1_partials: ws.sampling_pass1_partials,
                                     row_count: chunk_rows,
                                     logit_row_width: dims.vocabulary_size,
                                     sampled_records: records_chunk,
@@ -2033,16 +2046,23 @@ impl ForwardContext<'_> {
         let tokens = self.compute_token_count;
 
         Nvfp4RowBytes::of_input_columns(dims.hidden_size)
+            .zip(Nvfp4RowBytes::of_input_columns(
+                dims.routed_expert_intermediate_size,
+            ))
             .zip(NonZeroU32::new(
                 dims.routed_expert_intermediate_size.get().saturating_mul(2),
             ))
             .ok_or(Qwen4CudaBackendError::InvalidConfiguration {
-                reason: "hidden_size is not a valid NVFP4 row width",
+                reason: "MoE hidden or intermediate size is not a valid NVFP4 row width",
             })
-            .and_then(|(hidden_row_bytes, two_inter)| {
+            .and_then(|((hidden_row_bytes, inter_row_bytes), two_inter)| {
                 let quantized_input = Nvfp4ActivationRowsAndBlockScales {
                     packed_code_rows: ws.moe_quantized_input_packed,
                     block_scale_rows: ws.moe_quantized_input_scales,
+                };
+                let quantized_swiglu = Nvfp4ActivationRowsAndBlockScales {
+                    packed_code_rows: ws.moe_routed_swiglu_packed,
+                    block_scale_rows: ws.moe_routed_swiglu_scales,
                 };
                 self.kernels
                     .activation_quantization()
@@ -2062,49 +2082,34 @@ impl ForwardContext<'_> {
                     )
                     .map_err(Qwen4CudaBackendError::ActivationQuantizationKernel)
                     .and_then(|()| {
-                        self.kernels
-                            .routed_experts()
-                            .enqueue_on_stream(
-                                device,
-                                self.stream,
-                                &RoutedExpertsLaunch::Nvfp4ExpertLinearRows(
-                                    Nvfp4ExpertLinearRows {
-                                        input_rows: Nvfp4ExpertInputRows::TokenRows {
-                                            token_rows: quantized_input,
-                                            token_count: tokens,
-                                            grouped_row_token_indices: ws
-                                                .moe_grouped_row_token_indices,
-                                        },
-                                        weights: Nvfp4ExpertWeights {
-                                            packed_rows: args.gate_up_packed,
-                                            block_scale_rows: args.gate_up_block_scales,
-                                            accumulator_scales: args.gate_up_accumulator_scales,
-                                            output_columns_per_accumulator_scale: dims
-                                                .routed_expert_intermediate_size,
-                                        },
-                                        routing,
-                                        expert_tiles,
-                                        assignment_count,
-                                        input_row_bytes: hidden_row_bytes,
-                                        output_column_count: two_inter,
-                                        output_rows: ws.moe_routed_gate_up,
-                                    },
-                                ),
-                            )
-                            .map_err(Qwen4CudaBackendError::RoutedExpertsKernel)
-                    })
-                    .and_then(|()| {
-                        self.enqueue_routed_nvfp4_swiglu_and_down(
+                        self.enqueue_routed_nvfp4_gate_up_swiglu(
                             routing,
                             expert_tiles,
                             assignment_count,
                             args,
+                            &Nvfp4GateUpSwigluLaunch {
+                                quantized_input,
+                                quantized_swiglu,
+                                hidden_row_bytes,
+                                inter_row_bytes,
+                                two_inter,
+                            },
+                        )
+                    })
+                    .and_then(|()| {
+                        self.enqueue_routed_nvfp4_down(
+                            routing,
+                            expert_tiles,
+                            assignment_count,
+                            args,
+                            quantized_swiglu,
+                            inter_row_bytes,
                         )
                     })
             })
     }
 
-    fn enqueue_routed_nvfp4_swiglu_and_down(
+    fn enqueue_routed_nvfp4_down(
         &self,
         routing: ExpertRouting,
         expert_tiles: ExpertTiles,
@@ -2112,83 +2117,146 @@ impl ForwardContext<'_> {
         &Nvfp4RoutedArgs {
             down_packed,
             down_block_scales,
-            down_input_global_scales,
             down_accumulator_scales,
             ..
         }: &Nvfp4RoutedArgs,
+        quantized_swiglu: Nvfp4ActivationRowsAndBlockScales,
+        inter_row_bytes: Nvfp4RowBytes,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let dims = self.dimensions;
+        self.kernels
+            .routed_experts()
+            .enqueue_on_stream(
+                self.kernels.device(),
+                self.stream,
+                &RoutedExpertsLaunch::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
+                    input_rows: Nvfp4ExpertInputRows::GroupedRows(quantized_swiglu),
+                    weights: Nvfp4ExpertWeights {
+                        packed_rows: down_packed,
+                        block_scale_rows: down_block_scales,
+                        accumulator_scales: down_accumulator_scales,
+                        output_columns_per_accumulator_scale: dims.hidden_size,
+                    },
+                    routing,
+                    expert_tiles,
+                    assignment_count,
+                    input_row_bytes: inter_row_bytes,
+                    output_column_count: dims.hidden_size,
+                    output_rows: self.pools.workspace.moe_routed_down,
+                }),
+            )
+            .map_err(Qwen4CudaBackendError::RoutedExpertsKernel)
+    }
+
+    fn enqueue_routed_nvfp4_gate_up_swiglu(
+        &self,
+        routing: ExpertRouting,
+        expert_tiles: ExpertTiles,
+        assignment_count: NonZeroU32,
+        &Nvfp4RoutedArgs {
+            gate_up_packed,
+            gate_up_block_scales,
+            gate_up_accumulator_scales,
+            down_input_global_scales,
+            ..
+        }: &Nvfp4RoutedArgs,
+        &Nvfp4GateUpSwigluLaunch {
+            quantized_input,
+            quantized_swiglu,
+            hidden_row_bytes,
+            inter_row_bytes,
+            two_inter,
+        }: &Nvfp4GateUpSwigluLaunch,
     ) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
+        let tokens = self.compute_token_count;
 
-        Nvfp4RowBytes::of_input_columns(dims.routed_expert_intermediate_size)
-            .zip(NonZeroU32::new(
-                dims.routed_expert_intermediate_size.get().saturating_mul(2),
-            ))
-            .ok_or(Qwen4CudaBackendError::InvalidConfiguration {
-                reason: "routed_expert_intermediate_size is not a valid NVFP4 row width",
-            })
-            .and_then(|(inter_row_bytes, two_inter)| {
-                let quantized_swiglu = Nvfp4ActivationRowsAndBlockScales {
-                    packed_code_rows: ws.moe_routed_swiglu_packed,
-                    block_scale_rows: ws.moe_routed_swiglu_scales,
-                };
-                self.kernels
-                    .routed_experts()
-                    .enqueue_on_stream(
-                        device,
-                        self.stream,
-                        &RoutedExpertsLaunch::SwigluAndQuantizeNvfp4GroupedRows(
-                            SwigluAndQuantizeNvfp4GroupedRows {
-                                gate: TokenRowColumns {
-                                    rows: ws.moe_routed_gate_up,
-                                    row_column_count: two_inter,
-                                    first_column: 0,
-                                },
-                                up: TokenRowColumns {
-                                    rows: ws.moe_routed_gate_up,
-                                    row_column_count: two_inter,
-                                    first_column: dims.routed_expert_intermediate_size.get(),
-                                },
-                                row_bytes: inter_row_bytes,
-                                expert_down_input_global_scales: down_input_global_scales,
-                                routing,
-                                expert_tiles,
-                                assignment_count,
-                                quantized_rows: quantized_swiglu,
+        if assignment_count.get() < NVFP4_EXPERT_TMA_MIN_ASSIGNMENT_COUNT {
+            return self
+                .kernels
+                .routed_experts()
+                .enqueue_on_stream(
+                    device,
+                    self.stream,
+                    &RoutedExpertsLaunch::Nvfp4ExpertGateUpSwigluQuantizeRows(
+                        Nvfp4ExpertGateUpSwigluQuantizeRows {
+                            token_rows: quantized_input,
+                            token_count: tokens,
+                            grouped_row_token_indices: ws.moe_grouped_row_token_indices,
+                            weights: Nvfp4ExpertWeights {
+                                packed_rows: gate_up_packed,
+                                block_scale_rows: gate_up_block_scales,
+                                accumulator_scales: gate_up_accumulator_scales,
+                                output_columns_per_accumulator_scale: dims
+                                    .routed_expert_intermediate_size,
                             },
-                        ),
-                    )
-                    .map_err(Qwen4CudaBackendError::RoutedExpertsKernel)
-                    .and_then(|()| {
-                        self.kernels
-                            .routed_experts()
-                            .enqueue_on_stream(
-                                device,
-                                self.stream,
-                                &RoutedExpertsLaunch::Nvfp4ExpertLinearRows(
-                                    Nvfp4ExpertLinearRows {
-                                        input_rows: Nvfp4ExpertInputRows::GroupedRows(
-                                            quantized_swiglu,
-                                        ),
-                                        weights: Nvfp4ExpertWeights {
-                                            packed_rows: down_packed,
-                                            block_scale_rows: down_block_scales,
-                                            accumulator_scales: down_accumulator_scales,
-                                            output_columns_per_accumulator_scale: dims.hidden_size,
-                                        },
-                                        routing,
-                                        expert_tiles,
-                                        assignment_count,
-                                        input_row_bytes: inter_row_bytes,
-                                        output_column_count: dims.hidden_size,
-                                        output_rows: ws.moe_routed_down,
-                                    },
-                                ),
-                            )
-                            .map_err(Qwen4CudaBackendError::RoutedExpertsKernel)
-                    })
+                            expert_down_input_global_scales: down_input_global_scales,
+                            routing,
+                            expert_tiles,
+                            assignment_count,
+                            input_row_bytes: hidden_row_bytes,
+                            intermediate_row_bytes: inter_row_bytes,
+                            quantized_rows: quantized_swiglu,
+                        },
+                    ),
+                )
+                .map_err(Qwen4CudaBackendError::RoutedExpertsKernel);
+        }
+
+        self.kernels
+            .routed_experts()
+            .enqueue_on_stream(
+                device,
+                self.stream,
+                &RoutedExpertsLaunch::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
+                    input_rows: Nvfp4ExpertInputRows::TokenRows {
+                        token_rows: quantized_input,
+                        token_count: tokens,
+                        grouped_row_token_indices: ws.moe_grouped_row_token_indices,
+                    },
+                    weights: Nvfp4ExpertWeights {
+                        packed_rows: gate_up_packed,
+                        block_scale_rows: gate_up_block_scales,
+                        accumulator_scales: gate_up_accumulator_scales,
+                        output_columns_per_accumulator_scale: dims.routed_expert_intermediate_size,
+                    },
+                    routing,
+                    expert_tiles,
+                    assignment_count,
+                    input_row_bytes: hidden_row_bytes,
+                    output_column_count: two_inter,
+                    output_rows: ws.moe_routed_gate_up,
+                }),
+            )
+            .and_then(|()| {
+                self.kernels.routed_experts().enqueue_on_stream(
+                    device,
+                    self.stream,
+                    &RoutedExpertsLaunch::SwigluAndQuantizeNvfp4GroupedRows(
+                        SwigluAndQuantizeNvfp4GroupedRows {
+                            gate: TokenRowColumns {
+                                rows: ws.moe_routed_gate_up,
+                                row_column_count: two_inter,
+                                first_column: 0,
+                            },
+                            up: TokenRowColumns {
+                                rows: ws.moe_routed_gate_up,
+                                row_column_count: two_inter,
+                                first_column: dims.routed_expert_intermediate_size.get(),
+                            },
+                            row_bytes: inter_row_bytes,
+                            expert_down_input_global_scales: down_input_global_scales,
+                            routing,
+                            expert_tiles,
+                            assignment_count,
+                            quantized_rows: quantized_swiglu,
+                        },
+                    ),
+                )
             })
+            .map_err(Qwen4CudaBackendError::RoutedExpertsKernel)
     }
 
     fn enqueue_shared_expert_and_add(

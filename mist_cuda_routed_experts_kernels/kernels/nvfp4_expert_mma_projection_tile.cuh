@@ -134,6 +134,37 @@ __device__ inline Nvfp4RowOperands nvfp4_input_row_at(
     };
 }
 
+constexpr std::uint32_t nvfp4_expert_small_m_split_k_warps = mma_chain_segment_count;
+constexpr std::uint32_t nvfp4_expert_small_m_threads = nvfp4_expert_small_m_split_k_warps * threads_per_warp;
+constexpr std::uint32_t nvfp4_expert_small_m_col_fragments = 2U;
+constexpr std::uint32_t nvfp4_expert_small_m_columns = nvfp4_expert_small_m_col_fragments * mma_output_columns_per_warp;
+
+struct Nvfp4ExpertSmallMStaging {
+    float segment_sums[nvfp4_expert_small_m_split_k_warps][nvfp4_expert_small_m_col_fragments][threads_per_warp]
+                      [mma_fragment_accumulators_per_lane];
+};
+
+__device__ inline Nvfp4WeightLaneRows nvfp4_expert_small_m_weight_lane_rows(
+    const PackedWeightRows<const std::uint8_t> packed_weight_rows,
+    const BlockScaleRows<const std::uint8_t> weight_block_scale_rows,
+    const InputColumnCount input_column_count,
+    const std::uint64_t first_weight_row,
+    const std::uint32_t valid_column_count)
+{
+    const std::uint32_t lane = threadIdx.x % threads_per_warp;
+    const std::uint32_t quad = lane / mma_lanes_per_quad;
+    const std::uint64_t packed_row_bytes = input_column_count.value / nvfp4_elements_per_packed_byte;
+    const std::uint64_t block_scale_row_bytes = input_column_count.value / nvfp4_elements_per_block;
+    const std::uint32_t scale_col = lane_scale_factor_output_column_in_tile();
+    const std::uint32_t max_col = valid_column_count - 1U;
+
+    return Nvfp4WeightLaneRows {
+        packed_weight_rows.elements + ((first_weight_row + lesser(quad, max_col)) * packed_row_bytes),
+        packed_weight_rows.elements + ((first_weight_row + lesser(quad + mma_quads_per_warp, max_col)) * packed_row_bytes),
+        weight_block_scale_rows.elements + ((first_weight_row + lesser(scale_col, max_col)) * block_scale_row_bytes),
+    };
+}
+
 template <typename InputRowOf>
 __device__ inline void project_nvfp4_expert_mma_tile(
     const InputRowOf input_row_operands_of,
@@ -142,48 +173,124 @@ __device__ inline void project_nvfp4_expert_mma_tile(
     const InputColumnCount input_column_count,
     const OutputColumnCount output_column_count,
     __nv_bfloat16* const output_rows,
-    Nvfp4ExpertTileShape::Staging& staging)
+    Nvfp4ExpertSmallMStaging& staging)
 {
     cudaGridDependencySynchronize();
 
-    const std::uint32_t first_column = blockIdx.y * Nvfp4ExpertTileShape::columns;
+    const std::uint32_t first_column = blockIdx.y * nvfp4_expert_small_m_columns;
 
     if (blockIdx.x >= *tiles.count.elements || first_column >= output_column_count.value) {
         return;
     }
 
     const std::uint32_t expert = tiles.experts.elements[blockIdx.x];
-    const ProjectionTile tile {
-        tiles.first_rows.elements[blockIdx.x],
-        tiles.row_counts.elements[blockIdx.x],
-        first_column,
-        lesser(Nvfp4ExpertTileShape::columns, output_column_count.value - first_column),
-    };
+    const std::uint32_t first_row = tiles.first_rows.elements[blockIdx.x];
+    const std::uint32_t tile_row_count = tiles.row_counts.elements[blockIdx.x];
+    const std::uint32_t valid_columns = lesser(nvfp4_expert_small_m_columns, output_column_count.value - first_column);
+    const std::uint32_t frag0_cols = lesser(mma_output_columns_per_warp, valid_columns);
+    const bool has_frag1 = valid_columns > mma_output_columns_per_warp;
+    const std::uint32_t frag1_cols = has_frag1 ? (valid_columns - mma_output_columns_per_warp) : 1U;
+
+    const std::uint32_t warp = threadIdx.x / threads_per_warp;
+    const std::uint32_t lane = threadIdx.x % threads_per_warp;
+    const std::uint32_t quad = lane / mma_lanes_per_quad;
+    const std::uint32_t total_k_groups = input_column_count.value / nvfp4_k_group_input_columns;
+    const std::uint32_t k_groups_per_warp =
+        (total_k_groups + nvfp4_expert_small_m_split_k_warps - 1U) / nvfp4_expert_small_m_split_k_warps;
+    const std::uint32_t first_k_group = lesser(warp * k_groups_per_warp, total_k_groups);
+    const std::uint32_t end_k_group = lesser(first_k_group + k_groups_per_warp, total_k_groups);
+
+    const std::uint64_t expert_col_base = (static_cast<std::uint64_t>(expert) * output_column_count.value) + first_column;
+    const Nvfp4WeightLaneRows w0_rows = nvfp4_expert_small_m_weight_lane_rows(
+        weights.packed_rows, weights.block_scale_rows, input_column_count, expert_col_base, frag0_cols);
+    const Nvfp4WeightLaneRows w1_rows = nvfp4_expert_small_m_weight_lane_rows(
+        weights.packed_rows,
+        weights.block_scale_rows,
+        input_column_count,
+        expert_col_base + (has_frag1 ? mma_output_columns_per_warp : 0U),
+        frag1_cols);
     const float* const expert_accumulator_scales = weights.accumulator_scales.elements
         + (static_cast<std::uint64_t>(expert)
            * (output_column_count.value / weights.output_columns_per_accumulator_scale.value));
 
-    project_nvfp4_row_grid_tile_of_gathered_input_rows<Nvfp4ExpertTileShape>(
-        tile,
-        [&](const std::uint32_t tile_row) { return input_row_operands_of(tile.first_row + tile_row); },
-        nvfp4_weight_rows_from(
-            weights.packed_rows,
-            weights.block_scale_rows,
-            input_column_count,
-            (static_cast<std::uint64_t>(expert) * output_column_count.value) + first_column),
-        input_column_count,
-        output_column_count,
-        staging,
-        ProjectionOutputStore {
-            [expert_accumulator_scales, &weights](const ProjectionOutputElement element, const float sum) {
-                return __fmul_rn(
-                    expert_accumulator_scales[element.output_column / weights.output_columns_per_accumulator_scale.value],
-                    sum);
-            },
-            [output_rows](const ProjectionOutputElement element, const float value) {
-                output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
-            },
-        });
+    for (std::uint32_t row_base = 0U; row_base < tile_row_count; row_base += mma_activation_rows_per_fragment) {
+        const std::uint32_t sub_rows = lesser(mma_activation_rows_per_fragment, tile_row_count - row_base);
+        const Nvfp4RowOperands input_operands =
+            input_row_operands_of(first_row + row_base + lesser(quad, sub_rows - 1U));
+
+        float acc0[mma_fragment_accumulators_per_lane] {};
+        float acc1[mma_fragment_accumulators_per_lane] {};
+
+        if (first_k_group < end_k_group) {
+            Nvfp4KGroupWeights next_w0 = loaded_nvfp4_k_group_weights(w0_rows, first_k_group);
+            Nvfp4KGroupWeights next_w1 = has_frag1 ? loaded_nvfp4_k_group_weights(w1_rows, first_k_group) : Nvfp4KGroupWeights {};
+            Nvfp4KGroupInputs next_in = loaded_nvfp4_k_group_inputs(input_operands, first_k_group);
+
+            for (std::uint32_t k_group = first_k_group; k_group < end_k_group; ++k_group) {
+                const Nvfp4KGroupWeights w0 = next_w0;
+                const Nvfp4KGroupWeights w1 = next_w1;
+                const Nvfp4KGroupInputs in_k = next_in;
+
+                if (k_group + 1U < end_k_group) {
+                    next_w0 = loaded_nvfp4_k_group_weights(w0_rows, k_group + 1U);
+                    if (has_frag1) {
+                        next_w1 = loaded_nvfp4_k_group_weights(w1_rows, k_group + 1U);
+                    }
+                    next_in = loaded_nvfp4_k_group_inputs(input_operands, k_group + 1U);
+                }
+
+                multiply_accumulate_nvfp4_k_group(w0, in_k, acc0);
+                if (has_frag1) {
+                    multiply_accumulate_nvfp4_k_group(w1, in_k, acc1);
+                }
+            }
+        }
+
+#pragma unroll
+        for (std::uint32_t acc = 0U; acc < mma_fragment_accumulators_per_lane; ++acc) {
+            staging.segment_sums[warp][0][lane][acc] = acc0[acc];
+            staging.segment_sums[warp][1][lane][acc] = acc1[acc];
+        }
+        __syncthreads();
+
+        if (warp < nvfp4_expert_small_m_col_fragments && (warp == 0U || has_frag1)) {
+            float sums[mma_fragment_accumulators_per_lane] {};
+#pragma unroll
+            for (std::uint32_t split = 0U; split < nvfp4_expert_small_m_split_k_warps; ++split) {
+                if (split * k_groups_per_warp < total_k_groups) {
+#pragma unroll
+                    for (std::uint32_t acc = 0U; acc < mma_fragment_accumulators_per_lane; ++acc) {
+                        sums[acc] = __fadd_rn(sums[acc], staging.segment_sums[split][warp][lane][acc]);
+                    }
+                }
+            }
+            const ProjectionTile frag_tile {
+                first_row + row_base,
+                sub_rows,
+                first_column + (warp * mma_output_columns_per_warp),
+                warp == 0U ? frag0_cols : frag1_cols,
+            };
+            store_mma_fragment(
+                frag_tile,
+                output_column_count,
+                0U,
+                sums,
+                ProjectionOutputStore {
+                    [expert_accumulator_scales, &weights](const ProjectionOutputElement element, const float sum) {
+                        return __fmul_rn(
+                            expert_accumulator_scales[element.output_column / weights.output_columns_per_accumulator_scale.value],
+                            sum);
+                    },
+                    [output_rows](const ProjectionOutputElement element, const float value) {
+                        output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
+                    },
+                });
+        }
+
+        if (row_base + mma_activation_rows_per_fragment < tile_row_count) {
+            __syncthreads();
+        }
+    }
 }
 
 template <typename Shape>

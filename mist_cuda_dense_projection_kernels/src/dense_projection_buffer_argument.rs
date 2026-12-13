@@ -15,6 +15,7 @@ pub enum DenseProjectionBufferArgument {
     LinearRowsWeight,
     LinearScaleSiluRowsInputRows,
     LinearScaleSiluRowsOutputRows,
+    LinearScaleSiluRowsSplitKPartials,
     LinearScaleSiluRowsWeight,
     LinearStreamMixRowsInputRows,
     LinearStreamMixRowsNormedStreams,

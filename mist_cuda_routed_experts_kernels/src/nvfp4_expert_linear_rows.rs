@@ -13,10 +13,13 @@ use mist_cuda_projection_tile_shapes::projection_grid::ProjectionGrid;
 use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
+use crate::constants::NVFP4_EXPERT_SMALL_M_COLUMNS;
+use crate::constants::NVFP4_EXPERT_SMALL_M_THREADS;
 use crate::constants::NVFP4_EXPERT_TILE;
 use crate::constants::NVFP4_EXPERT_TMA_ALIGNMENT_BYTES;
 use crate::constants::NVFP4_EXPERT_TMA_CHUNK_PACKED_BYTES;
 use crate::constants::NVFP4_EXPERT_TMA_CHUNK_SCALE_BYTES;
+use crate::constants::NVFP4_EXPERT_TMA_MIN_ASSIGNMENT_COUNT;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
@@ -25,8 +28,6 @@ use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
 use crate::routed_experts_kernel::RoutedExpertsKernel;
 use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
-
-const NVFP4_EXPERT_TMA_MIN_ASSIGNMENT_COUNT: u32 = 1_024;
 
 const fn nvfp4_expert_tile_columns() -> u32 {
     PROJECTION_TILE
@@ -61,16 +62,33 @@ pub struct Nvfp4ExpertLinearRows {
 
 impl Nvfp4ExpertLinearRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        let threads = match self.kernel() {
-            RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesStagedByTma => NVFP4_EXPERT_TILE
-                .mma_warps
-                .saturating_add(1)
-                .saturating_mul(THREADS_PER_WARP),
-            _ => NVFP4_EXPERT_TILE
-                .warps_with_staging
-                .saturating_mul(THREADS_PER_WARP),
-        };
-        nvfp4_expert_tile_fixed_launch_shape(self.output_column_count, threads)
+        match self.kernel() {
+            RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesStagedByTma => {
+                nvfp4_expert_tile_fixed_launch_shape(
+                    self.output_column_count,
+                    NVFP4_EXPERT_TILE
+                        .mma_warps
+                        .saturating_add(1)
+                        .saturating_mul(THREADS_PER_WARP),
+                )
+            }
+            RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesGatheringTokenRowsStagedByTma => {
+                nvfp4_expert_tile_fixed_launch_shape(
+                    self.output_column_count,
+                    NVFP4_EXPERT_TILE
+                        .warps_with_staging
+                        .saturating_mul(THREADS_PER_WARP),
+                )
+            }
+            _ => FixedLaunchShape {
+                block_count_y: self
+                    .output_column_count
+                    .get()
+                    .div_ceil(NVFP4_EXPERT_SMALL_M_COLUMNS),
+                threads_per_block: NVFP4_EXPERT_SMALL_M_THREADS,
+                row_tiling: RowTiling::Unavailable,
+            },
+        }
     }
 
     pub(crate) fn input_tensor_maps(
