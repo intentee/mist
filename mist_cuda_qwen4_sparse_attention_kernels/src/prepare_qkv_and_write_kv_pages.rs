@@ -4,6 +4,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
+use crate::checked_strided_bf16_pages_bytes::checked_strided_bf16_pages_bytes;
 use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM;
 use crate::qwen4_sparse_attention_buffer_argument::Qwen4SparseAttentionBufferArgument;
 use crate::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
@@ -25,6 +26,7 @@ pub struct PrepareQkvAndWriteKvPages {
     pub head_dim: NonZeroU32,
     pub rotary_dim: NonZeroU32,
     pub tokens_per_page: NonZeroU32,
+    pub kv_page_stride_elements: NonZeroU32,
     pub page_count: NonZeroU32,
     pub token_count: NonZeroU32,
     pub prepared_queries: CudaDeviceRegion,
@@ -68,15 +70,16 @@ impl PrepareQkvAndWriteKvPages {
             checked_region_byte_count(&[tokens, q_heads, dim.saturating_mul(2)], size_of::<u16>());
         let kv_input_bytes = checked_region_byte_count(&[tokens, kv_heads, dim], size_of::<u16>());
         let norm_bytes = checked_region_byte_count(&[dim], size_of::<u16>());
-        let kv_pages_bytes = checked_region_byte_count(
-            &[
-                self.page_count.get(),
-                kv_heads,
-                self.tokens_per_page.get(),
-                dim,
-            ],
-            size_of::<u16>(),
-        );
+        let kv_page_elements = kv_heads
+            .checked_mul(self.tokens_per_page.get())
+            .and_then(|rows| rows.checked_mul(dim));
+        let kv_pages_bytes = kv_page_elements.and_then(|page_elements| {
+            checked_strided_bf16_pages_bytes(
+                self.page_count,
+                self.kv_page_stride_elements,
+                page_elements,
+            )
+        });
         let token_u32 = checked_region_byte_count(&[tokens], size_of::<u32>());
         let check = |argument, allocation, required_byte_count| BufferArgumentRequiredBytes {
             argument,

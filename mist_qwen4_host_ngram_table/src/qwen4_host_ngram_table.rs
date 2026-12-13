@@ -23,17 +23,17 @@ const FP8_E4M3_POSITIVE_NAN: u8 = 0x7F;
 /// FP8 E4M3 negative NaN encoding (`0b1111_1111`).
 const FP8_E4M3_NEGATIVE_NAN: u8 = 0xFF;
 
-struct PinnedTableLayout {
+struct PinnedStagingLayout {
     staging_slot_byte_count: usize,
-    total_pinned_bytes: NonZeroUsize,
+    total_pinned_staging_bytes: NonZeroUsize,
 }
 
-/// Page-locked host-RAM resident FP8 E4M3 PLE n-gram table with double-buffered async H2D staging
+/// Host-RAM resident FP8 E4M3 PLE n-gram table with double-buffered page-locked async H2D staging
 /// and a persistent worker pool for parallel host-side n-gram gathering.
 #[derive(Debug)]
 pub struct Qwen4HostNgramTable {
     gather_pool: PleGatherPool,
-    pinned_memory: Arc<CudaPinnedHostAllocation>,
+    pinned_staging: Arc<CudaPinnedHostAllocation>,
     staging_events: [CudaEvent; 2],
     staging_slot_in_flight: [bool; 2],
     table_byte_count: usize,
@@ -46,13 +46,13 @@ pub struct Qwen4HostNgramTable {
 }
 
 impl Qwen4HostNgramTable {
-    /// Loads and verifies all FP8 E4M3 n-gram shards directly into one page-locked host allocation
-    /// followed by two pinned transfer staging slots for overlap.
+    /// Loads and verifies all FP8 E4M3 n-gram shards into host RAM alongside two page-locked
+    /// transfer staging slots for overlapped async H2D copies.
     ///
     /// # Errors
     ///
     /// Returns [`Qwen4HostNgramTableError`] when any shard or scale tensor is missing, malformed,
-    /// contains an FP8 E4M3 NaN (`0x7F`/`0xFF`), or cannot be pinned in host RAM.
+    /// contains an FP8 E4M3 NaN (`0x7F`/`0xFF`), or staging cannot be pinned in host RAM.
     pub fn load_from_checkpoint(
         device: &CudaDevice,
         checkpoint: &ValidatedSafetensorsCheckpoint,
@@ -74,53 +74,58 @@ impl Qwen4HostNgramTable {
                     accumulator.saturating_add(usize::try_from(byte_range.length).unwrap_or(0))
                 });
         let row_count = (table_byte_count / row_byte_width) as u64;
-        let PinnedTableLayout {
+        let PinnedStagingLayout {
             staging_slot_byte_count,
-            total_pinned_bytes,
+            total_pinned_staging_bytes,
         } = Self::checked_layout_bytes(table_byte_count, row_byte_width, max_tokens_per_step)?;
 
         let worker_count = thread::available_parallelism().map_or(1, NonZeroUsize::get);
-        let mut pinned_memory = CudaPinnedHostAllocation::new(device, total_pinned_bytes)
+        let pinned_staging = CudaPinnedHostAllocation::new(device, total_pinned_staging_bytes)
             .map_err(Qwen4HostNgramTableError::CudaDriver)?;
 
-        let (table_slice, _) = pinned_memory
-            .as_mut_slice()
-            .split_at_mut_checked(table_byte_count)
-            .unwrap_or((&mut [], &mut []));
-        Self::stream_and_verify_shards(&shard_tensors, table_slice, worker_count)?;
-
-        CudaEvent::new(device)
-            .and_then(|first_event| {
-                CudaEvent::new(device).map(|second_event| [first_event, second_event])
-            })
-            .map_err(Qwen4HostNgramTableError::CudaDriver)
-            .map(|staging_events| {
-                let pinned_memory = Arc::new(pinned_memory);
-                let gather_pool = PleGatherPool::new(
-                    Arc::clone(&pinned_memory),
-                    table_byte_count,
-                    row_byte_width.get(),
-                    worker_count,
-                );
-
-                Self {
-                    gather_pool,
-                    pinned_memory,
-                    staging_events,
-                    staging_slot_in_flight: [false, false],
-                    table_byte_count,
-                    staging_slot_byte_count,
-                    active_staging_slot: StagingSlot::First,
-                    row_count,
-                    row_byte_width: row_byte_width.get(),
-                    weight_scale,
-                    max_tokens_per_step: max_tokens_per_step.get(),
+        let mut table_bytes = vec![0_u8; table_byte_count];
+        let staging_events =
+            match Self::stream_and_verify_shards(&shard_tensors, &mut table_bytes, worker_count)
+                .and_then(|()| {
+                    CudaEvent::new(device)
+                        .and_then(|first_event| {
+                            CudaEvent::new(device).map(|second_event| [first_event, second_event])
+                        })
+                        .map_err(Qwen4HostNgramTableError::CudaDriver)
+                }) {
+                Ok(events) => events,
+                Err(error) => {
+                    let _: Result<(), _> = pinned_staging.free(device);
+                    return Err(error);
                 }
-            })
+            };
+
+        let table_bytes = Arc::new(table_bytes);
+        let pinned_staging = Arc::new(pinned_staging);
+        let gather_pool = PleGatherPool::new(
+            table_bytes,
+            Arc::clone(&pinned_staging),
+            row_byte_width.get(),
+            worker_count,
+        );
+
+        Ok(Self {
+            gather_pool,
+            pinned_staging,
+            staging_events,
+            staging_slot_in_flight: [false, false],
+            table_byte_count,
+            staging_slot_byte_count,
+            active_staging_slot: StagingSlot::First,
+            row_count,
+            row_byte_width: row_byte_width.get(),
+            weight_scale,
+            max_tokens_per_step: max_tokens_per_step.get(),
+        })
     }
 
     /// Explicitly stops persistent gather workers, destroys staging events, and frees the
-    /// page-locked host allocation on `device`.
+    /// page-locked staging allocation on `device`.
     ///
     /// # Errors
     ///
@@ -135,7 +140,7 @@ impl Qwen4HostNgramTable {
         let second_destroy = second_event
             .destroy(device)
             .map_err(Qwen4HostNgramTableError::CudaDriver);
-        let free_pinned = Arc::try_unwrap(self.pinned_memory).map_or(Ok(()), |pinned| {
+        let free_pinned = Arc::try_unwrap(self.pinned_staging).map_or(Ok(()), |pinned| {
             pinned
                 .free(device)
                 .map_err(Qwen4HostNgramTableError::CudaDriver)
@@ -187,7 +192,7 @@ impl Qwen4HostNgramTable {
             StagingSlot::First => (first_event, first_in_flight, 0_usize),
             StagingSlot::Second => (second_event, second_in_flight, self.staging_slot_byte_count),
         };
-        let source_offset_bytes = self.table_byte_count.saturating_add(slot_offset_in_staging);
+        let source_offset_bytes = slot_offset_in_staging;
         self.active_staging_slot = self.active_staging_slot.toggled();
 
         let sync_prior = if *slot_in_flight {
@@ -203,7 +208,7 @@ impl Qwen4HostNgramTable {
                 }
                 transfer_stream.copy_pinned_host_to_device_async(
                     device,
-                    &self.pinned_memory,
+                    &self.pinned_staging,
                     source_offset_bytes,
                     destination_device_region,
                     0,
@@ -224,10 +229,11 @@ impl Qwen4HostNgramTable {
         self.row_count
     }
 
-    /// Returns the total pinned host bytes held by the table and both staging slots.
+    /// Returns the total host RAM bytes accounted for by the table and both page-locked staging slots.
     #[must_use]
     pub fn total_pinned_bytes(&self) -> usize {
-        self.pinned_memory.byte_count()
+        self.table_byte_count
+            .saturating_add(self.pinned_staging.byte_count())
     }
 
     /// Returns the validated FP8 dequantization weight scale.
@@ -240,7 +246,7 @@ impl Qwen4HostNgramTable {
         table_byte_count: usize,
         row_byte_width: NonZeroUsize,
         max_tokens_per_step: NonZeroUsize,
-    ) -> Result<PinnedTableLayout, Qwen4HostNgramTableError> {
+    ) -> Result<PinnedStagingLayout, Qwen4HostNgramTableError> {
         max_tokens_per_step
             .get()
             .checked_mul(PLE_NGRAM_HEAD_COUNT)
@@ -248,11 +254,14 @@ impl Qwen4HostNgramTable {
             .and_then(|staging_slot_byte_count| {
                 staging_slot_byte_count
                     .checked_mul(2)
-                    .and_then(|staging_bytes| table_byte_count.checked_add(staging_bytes))
-                    .and_then(NonZeroUsize::new)
-                    .map(|total_pinned_bytes| PinnedTableLayout {
+                    .and_then(|staging_bytes| {
+                        table_byte_count
+                            .checked_add(staging_bytes)
+                            .and_then(|_| NonZeroUsize::new(staging_bytes))
+                    })
+                    .map(|total_pinned_staging_bytes| PinnedStagingLayout {
                         staging_slot_byte_count,
-                        total_pinned_bytes,
+                        total_pinned_staging_bytes,
                     })
             })
             .ok_or(Qwen4HostNgramTableError::ByteSizeOverflow)

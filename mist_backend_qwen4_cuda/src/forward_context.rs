@@ -143,7 +143,7 @@ impl ForwardContext<'_> {
     pub fn enqueue_piecewise_forward<TRunPiece>(
         &self,
         mut run_piece: TRunPiece,
-        wait_ple: &dyn Fn() -> Result<(), Qwen4CudaBackendError>,
+        wait_ple: &mut dyn FnMut() -> Result<(), Qwen4CudaBackendError>,
     ) -> Result<(), Qwen4CudaBackendError>
     where
         TRunPiece: FnMut(
@@ -790,29 +790,33 @@ impl ForwardContext<'_> {
             .gated_delta_rule()
             .enqueue_delta_rule_inputs_on_stream(device, self.stream, &derive_inputs)
             .and_then(|()| {
-                self.kernels.gated_delta_rule().enqueue_on_stream(
-                    device,
-                    self.stream,
-                    &GatedDeltaRuleLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
-                        token_inputs: DeltaRuleTokenInputs {
-                            queries: ws.gdn_norm_q,
-                            keys: ws.gdn_norm_k,
-                            values: TokenRowColumns {
-                                rows: ws.gdn_convolved,
-                                row_column_count: parts.qkv_width,
-                                first_column: dims.gdn_key_width().saturating_mul(2),
-                            },
-                            token_gates: ws.gdn_token_gates,
-                            token_positions: slice.token_positions,
-                            token_count: slice.token_count,
+                let heads_args = GatedDeltaRuleHeads {
+                    token_inputs: DeltaRuleTokenInputs {
+                        queries: ws.gdn_norm_q,
+                        keys: ws.gdn_norm_k,
+                        values: TokenRowColumns {
+                            rows: ws.gdn_convolved,
+                            row_column_count: parts.qkv_width,
+                            first_column: dims.gdn_key_width().saturating_mul(2),
                         },
-                        chunk_coefficients: parts.chunk_coefficients,
-                        sequences: slice.sequences,
-                        states: parts.delta_rule_states,
-                        mid_segment_snapshot_saves: ws.empty_mid_segment_saves,
-                        outputs: slice.heads_out,
-                    }),
-                )
+                        token_gates: ws.gdn_token_gates,
+                        token_positions: slice.token_positions,
+                        token_count: slice.token_count,
+                    },
+                    chunk_coefficients: parts.chunk_coefficients,
+                    sequences: slice.sequences,
+                    states: parts.delta_rule_states,
+                    mid_segment_snapshot_saves: ws.empty_mid_segment_saves,
+                    outputs: slice.heads_out,
+                };
+                let launch = if self.pools.gdn_f16_state {
+                    GatedDeltaRuleLaunch::GatedDeltaRuleHeadsF16State(heads_args)
+                } else {
+                    GatedDeltaRuleLaunch::GatedDeltaRuleHeads(heads_args)
+                };
+                self.kernels
+                    .gated_delta_rule()
+                    .enqueue_on_stream(device, self.stream, &launch)
             })
             .map_err(Qwen4CudaBackendError::GatedDeltaRuleKernel)
     }
@@ -1287,7 +1291,7 @@ impl ForwardContext<'_> {
         let dims = self.dimensions;
         let tokens = self.round.token_count;
 
-        let total_slots = self.pools.total_recurrent_slots;
+        let total_slots = self.pools.total_active_slots;
         NonZeroU32::new(dims.hyper_width())
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|hc_width| {
@@ -1356,7 +1360,7 @@ impl ForwardContext<'_> {
     ) -> Result<(), Qwen4CudaBackendError> {
         let dims = self.dimensions;
         let cap = self.capacity;
-        let total_slots = self.pools.total_recurrent_slots;
+        let total_slots = self.pools.total_active_slots;
 
         NonZeroU32::new(cap.key_blocks_per_kv_page(dims))
             .zip(self.pools.kv_layers.get(qsa_layer_index).copied())
@@ -1440,6 +1444,9 @@ impl ForwardContext<'_> {
                             rotary_dim: dims.full_attention_rotary_dim,
                             compress_ratio: dims.indexer_compress_ratio,
                             key_blocks_per_page,
+                            compressed_key_page_stride_elements: self
+                                .pools
+                                .page_stride_bf16_elements,
                             page_count: self.pools.total_kv_pages,
                             slot_count: total_slots,
                             sequence_count: self.round.sequence_count,
@@ -1467,6 +1474,9 @@ impl ForwardContext<'_> {
                                 compress_ratio: dims.indexer_compress_ratio,
                                 key_block_budget: dims.indexer_key_block_budget,
                                 key_blocks_per_page,
+                                compressed_key_page_stride_elements: self
+                                    .pools
+                                    .page_stride_bf16_elements,
                                 page_count: self.pools.total_kv_pages,
                                 token_count: tokens,
                                 selected_key_block_counts: ws.qsa_selected_counts,
@@ -1529,6 +1539,7 @@ impl ForwardContext<'_> {
                     head_dim: dims.full_attention_head_dim,
                     rotary_dim: dims.full_attention_rotary_dim,
                     tokens_per_page: cap.tokens_per_kv_page,
+                    kv_page_stride_elements: self.pools.page_stride_bf16_elements,
                     page_count: self.pools.total_kv_pages,
                     token_count: self.round.token_count,
                     prepared_queries: ws.qsa_prepared_q,
@@ -1614,6 +1625,7 @@ impl ForwardContext<'_> {
                     compress_ratio: dims.indexer_compress_ratio,
                     key_block_budget: dims.indexer_key_block_budget,
                     tokens_per_page: cap.tokens_per_kv_page,
+                    kv_page_stride_elements: self.pools.page_stride_bf16_elements,
                     page_count: self.pools.total_kv_pages,
                     token_count: self.round.token_count,
                     attention_output: ws.qsa_attn_out,

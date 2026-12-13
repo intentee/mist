@@ -61,8 +61,8 @@ impl Bf16StagingSlot {
 
 #[derive(Debug)]
 struct Bf16HostNgramTable {
-    pinned_memory: CudaPinnedHostAllocation,
-    table_byte_count: usize,
+    table_bytes: Vec<u8>,
+    pinned_staging: CudaPinnedHostAllocation,
     staging_slot_byte_count: usize,
     active_staging_slot: Bf16StagingSlot,
     row_byte_width: usize,
@@ -124,8 +124,11 @@ impl Bf16HostNgramTable {
                             .and_then(|staging_slot_byte_count| {
                                 staging_slot_byte_count
                                     .checked_mul(2)
-                                    .and_then(|staging| table_byte_count.checked_add(staging))
-                                    .and_then(NonZeroUsize::new)
+                                    .and_then(|staging| {
+                                        table_byte_count
+                                            .checked_add(staging)
+                                            .and_then(|_| NonZeroUsize::new(staging))
+                                    })
                                     .map(|total_pinned_bytes| {
                                         (staging_slot_byte_count, total_pinned_bytes)
                                     })
@@ -134,21 +137,24 @@ impl Bf16HostNgramTable {
                             .and_then(|(staging_slot_byte_count, total_pinned_bytes)| {
                                 CudaPinnedHostAllocation::new(device, total_pinned_bytes)
                                     .map_err(Qwen4CudaBackendError::CudaDriver)
-                                    .and_then(|mut pinned_memory| {
-                                        pinned_memory
-                                            .as_mut_slice()
-                                            .split_at_mut_checked(table_byte_count)
-                                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                            .and_then(|(table_slice, _)| {
-                                                read_bf16_shards_into_pinned(&shards, table_slice)
-                                            })
-                                            .map(|()| Self {
-                                                pinned_memory,
-                                                table_byte_count,
+                                    .and_then(|pinned_staging| {
+                                        let mut table_bytes = vec![0_u8; table_byte_count];
+                                        match read_bf16_shards_into_pinned(
+                                            &shards,
+                                            &mut table_bytes,
+                                        ) {
+                                            Ok(()) => Ok(Self {
+                                                table_bytes,
+                                                pinned_staging,
                                                 staging_slot_byte_count,
                                                 active_staging_slot: Bf16StagingSlot::First,
                                                 row_byte_width: row_byte_width.get(),
-                                            })
+                                            }),
+                                            Err(error) => {
+                                                let _: Result<(), _> = pinned_staging.free(device);
+                                                Err(error)
+                                            }
+                                        }
                                     })
                             })
                     })
@@ -156,7 +162,7 @@ impl Bf16HostNgramTable {
     }
 
     fn free(self, device: &CudaDevice) -> Result<(), Qwen4CudaBackendError> {
-        self.pinned_memory
+        self.pinned_staging
             .free(device)
             .map_err(Qwen4CudaBackendError::CudaDriver)
     }
@@ -177,15 +183,13 @@ impl Bf16HostNgramTable {
             Bf16StagingSlot::First => 0,
             Bf16StagingSlot::Second => self.staging_slot_byte_count,
         };
-        let source_offset = self.table_byte_count.saturating_add(slot_offset);
+        let source_offset = slot_offset;
         self.active_staging_slot = self.active_staging_slot.toggled();
 
-        let (table_slice, staging_region) = self
-            .pinned_memory
+        let table_slice = self.table_bytes.as_slice();
+        let (_, slot_tail) = self
+            .pinned_staging
             .as_mut_slice()
-            .split_at_mut_checked(self.table_byte_count)
-            .unwrap_or((&mut [], &mut []));
-        let (_, slot_tail) = staging_region
             .split_at_mut_checked(slot_offset)
             .unwrap_or((&mut [], &mut []));
         let (staging_active, _) = slot_tail
@@ -215,7 +219,7 @@ impl Bf16HostNgramTable {
                 transfer_stream
                     .copy_pinned_host_to_device_async(
                         device,
-                        &self.pinned_memory,
+                        &self.pinned_staging,
                         source_offset,
                         destination,
                         0,
@@ -344,7 +348,11 @@ impl Qwen4HostPleTable {
     pub fn total_pinned_bytes(&self) -> u64 {
         match &self.storage {
             HostPleStorage::Fp8(table) => table.total_pinned_bytes() as u64,
-            HostPleStorage::Bf16(table) => table.pinned_memory.byte_count() as u64,
+            HostPleStorage::Bf16(table) => table
+                .table_bytes
+                .len()
+                .saturating_add(table.pinned_staging.byte_count())
+                as u64,
         }
     }
 }

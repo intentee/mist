@@ -34,6 +34,7 @@ struct ScoredGroup {
 struct GroupScoringContext {
     std::uint32_t page_table_offset;
     std::uint32_t groups_per_page;
+    std::uint32_t page_stride_elements;
     std::uint32_t index_n_heads;
     std::uint32_t index_head_dim;
     float score_divisor;
@@ -135,10 +136,12 @@ __device__ inline float score_one_group(
         ctx.page_tables[ctx.page_table_offset + (group_index / ctx.groups_per_page)];
     const std::uint32_t group_in_page = group_index % ctx.groups_per_page;
     const std::uint64_t key_base =
-        ((static_cast<std::uint64_t>(physical_page) * ctx.groups_per_page) + group_in_page) *
-        ctx.index_head_dim;
+        (static_cast<std::uint64_t>(physical_page) * ctx.page_stride_elements) +
+        (static_cast<std::uint64_t>(group_in_page) * ctx.index_head_dim);
     const bool aligned_vector_dim =
-        (ctx.index_head_dim % bf16_per_uint4) == 0U && mist::is_uint4_aligned(ctx.compressed_key_pages);
+        (ctx.index_head_dim % bf16_per_uint4) == 0U &&
+        (ctx.page_stride_elements % bf16_per_uint4) == 0U &&
+        mist::is_uint4_aligned(ctx.compressed_key_pages);
     float score_sum = 0.0F;
 
     for (std::uint32_t head = 0U; head < ctx.index_n_heads; ++head) {
@@ -222,8 +225,8 @@ __device__ inline void score_wave_coalesced_4x128(
                 ctx.page_tables[ctx.page_table_offset + (group_index / ctx.groups_per_page)];
             const std::uint32_t group_in_page = group_index % ctx.groups_per_page;
             const std::uint64_t key_base =
-                ((static_cast<std::uint64_t>(physical_page) * ctx.groups_per_page) + group_in_page) *
-                coalesced_index_head_dim;
+                (static_cast<std::uint64_t>(physical_page) * ctx.page_stride_elements) +
+                (static_cast<std::uint64_t>(group_in_page) * coalesced_index_head_dim);
 
             float key_vals[bf16_per_uint4];
             unpack_uint4_bf16(&ctx.compressed_key_pages[key_base + lane_col], key_vals);
@@ -261,6 +264,7 @@ __device__ inline void score_and_merge_wave(
     const bool use_coalesced =
         ctx.index_n_heads == coalesced_index_heads &&
         ctx.index_head_dim == coalesced_index_head_dim &&
+        (ctx.page_stride_elements % bf16_per_uint4) == 0U &&
         mist::is_uint4_aligned(ctx.compressed_key_pages);
 
     if (use_coalesced) {
@@ -299,6 +303,7 @@ extern "C" __global__ void qwen4_qsa_score_and_select_groups(
     const mist::QsaCompressRatio compress_ratio,
     const mist::QsaGroupBudget group_budget,
     const mist::QsaGroupsPerPage groups_per_page,
+    const mist::QsaPageStrideElements compressed_key_page_stride_elements,
     const mist::TokenCount token_count,
     const mist::QsaSelectedGroupCounts<std::uint32_t> selected_group_counts,
     const mist::QsaSelectedGroupIndices<std::uint32_t> selected_group_indices,
@@ -354,6 +359,7 @@ extern "C" __global__ void qwen4_qsa_score_and_select_groups(
     const GroupScoringContext ctx {
         token_page_table_offsets.elements[token],
         groups_per_page.value,
+        compressed_key_page_stride_elements.value,
         index_n_heads.value,
         index_head_dim.value,
         __fsqrt_rn(static_cast<float>(index_head_dim.value)),

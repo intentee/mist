@@ -34,6 +34,14 @@ pub struct GatedDeltaRuleHeads {
 }
 
 impl GatedDeltaRuleHeads {
+    pub(crate) fn f16_kernel(&self) -> GatedDeltaRuleKernel {
+        if self.token_inputs.token_count == self.sequences.sequence_count {
+            GatedDeltaRuleKernel::GatedDeltaRuleHeadsOfOneNewTokenPerSequenceF16State
+        } else {
+            GatedDeltaRuleKernel::GatedDeltaRuleHeadsF16State
+        }
+    }
+
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
         let DeltaRuleStates {
             value_head_count,

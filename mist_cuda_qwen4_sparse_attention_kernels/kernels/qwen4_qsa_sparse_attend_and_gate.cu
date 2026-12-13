@@ -42,6 +42,7 @@ struct WarpAttendContext {
     std::uint32_t kv_head {};
     std::uint32_t kv_head_count {};
     std::uint32_t tokens_per_page {};
+    std::uint32_t kv_page_stride_elements {};
     std::uint32_t head_dim {};
     std::uint32_t compress_ratio {};
     std::uint32_t query_position {};
@@ -77,9 +78,8 @@ __device__ inline std::uint64_t kv_token_element_offset(const WarpAttendContext&
 {
     const std::uint32_t physical_page = ctx.page_tables[ctx.page_table_offset + (kv_position / ctx.tokens_per_page)];
     const std::uint32_t slot_in_page = kv_position % ctx.tokens_per_page;
-    return ((((static_cast<std::uint64_t>(physical_page) * ctx.kv_head_count) + ctx.kv_head) * ctx.tokens_per_page) +
-            slot_in_page) *
-        ctx.head_dim;
+    return (static_cast<std::uint64_t>(physical_page) * ctx.kv_page_stride_elements) +
+        (((static_cast<std::uint64_t>(ctx.kv_head) * ctx.tokens_per_page) + slot_in_page) * ctx.head_dim);
 }
 
 __device__ inline void attend_kv_token_vectorized(
@@ -342,6 +342,7 @@ extern "C" __global__ void __launch_bounds__(attend_block_threads) qwen4_qsa_spa
     const mist::QsaCompressRatio compress_ratio,
     const mist::QsaGroupBudget group_budget,
     const mist::TokensPerPage tokens_per_page,
+    const mist::QsaPageStrideElements kv_page_stride_elements,
     const mist::TokenCount token_count,
     const mist::QsaAttentionOutput<__nv_bfloat16> attention_output,
     const mist::DependentLaunch dependent_launch)
@@ -377,6 +378,7 @@ extern "C" __global__ void __launch_bounds__(attend_block_threads) qwen4_qsa_spa
         kv_head,
         kv_head_count.value,
         tokens_per_page.value,
+        kv_page_stride_elements.value,
         head_dim.value,
         compress_ratio.value,
         token_positions.elements[token],
@@ -394,7 +396,9 @@ extern "C" __global__ void __launch_bounds__(attend_block_threads) qwen4_qsa_spa
         &attention_output.elements[q_base],
     };
 
-    if (head_dim.value == single_uint4_per_lane_head_dim && mist::is_uint4_aligned(rows.query_row) &&
+    if (head_dim.value == single_uint4_per_lane_head_dim &&
+        (kv_page_stride_elements.value % bf16_per_uint4) == 0U &&
+        mist::is_uint4_aligned(rows.query_row) &&
         mist::is_uint4_aligned(key_pages.elements) && mist::is_uint4_aligned(value_pages.elements)) {
         accumulate_warp_attention_vectorized(context, rows, scratch);
     } else {

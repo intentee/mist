@@ -29,6 +29,8 @@ mod hyper_connection_weights;
 #[cfg(feature = "cuda")]
 mod moe_layer_weights;
 #[cfg(feature = "cuda")]
+mod page_byte_slice;
+#[cfg(feature = "cuda")]
 mod pending_final_round_readout;
 #[cfg(feature = "cuda")]
 pub mod pending_qwen4_step;
@@ -44,6 +46,8 @@ mod prepared_round;
 mod prepared_step_rounds;
 #[cfg(feature = "cuda")]
 mod qsa_layer_kv_pages;
+#[cfg(feature = "cuda")]
+mod qsa_layer_page_offsets;
 #[cfg(feature = "cuda")]
 mod qsa_layer_weights;
 #[cfg(feature = "cuda")]
@@ -69,6 +73,8 @@ mod round_readout_kind;
 #[cfg(feature = "cuda")]
 mod routed_expert_weights;
 #[cfg(feature = "cuda")]
+mod slot_fragment_binding;
+#[cfg(feature = "cuda")]
 mod slot_preparation;
 #[cfg(feature = "cuda")]
 mod slot_resident_state;
@@ -78,3 +84,9 @@ mod snapshot_save_op;
 mod step_metadata_device_regions;
 #[cfg(feature = "cuda")]
 mod step_workspace_regions;
+#[cfg(feature = "cuda")]
+mod unified_fragment_location;
+#[cfg(feature = "cuda")]
+mod unified_page_layout;
+#[cfg(feature = "cuda")]
+mod unified_pool_sizing;

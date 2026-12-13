@@ -4,6 +4,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
+use crate::checked_strided_bf16_pages_bytes::checked_strided_bf16_pages_bytes;
 use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM;
 use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_INDEXER_QUERY_HEAD_COUNT;
 use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_KEY_BLOCK_BUDGET;
@@ -22,6 +23,7 @@ pub struct ScoreAndSelectKeyBlocks {
     pub compress_ratio: NonZeroU32,
     pub key_block_budget: NonZeroU32,
     pub key_blocks_per_page: NonZeroU32,
+    pub compressed_key_page_stride_elements: NonZeroU32,
     pub page_count: NonZeroU32,
     pub token_count: NonZeroU32,
     pub selected_key_block_counts: CudaDeviceRegion,
@@ -40,6 +42,7 @@ impl ScoreAndSelectKeyBlocks {
             indexer_head_dim,
             key_block_budget,
             key_blocks_per_page,
+            compressed_key_page_stride_elements,
             page_count,
             token_count,
             selected_key_block_counts,
@@ -74,14 +77,16 @@ impl ScoreAndSelectKeyBlocks {
             BufferArgumentRequiredBytes {
                 argument: Qwen4SparseAttentionBufferArgument::CompressedKeyPages,
                 allocation: compressed_key_pages,
-                required_byte_count: checked_region_byte_count(
-                    &[
-                        page_count.get(),
-                        key_blocks_per_page.get(),
-                        indexer_head_dim.get(),
-                    ],
-                    size_of::<u16>(),
-                ),
+                required_byte_count: key_blocks_per_page
+                    .get()
+                    .checked_mul(indexer_head_dim.get())
+                    .and_then(|page_elements| {
+                        checked_strided_bf16_pages_bytes(
+                            page_count,
+                            compressed_key_page_stride_elements,
+                            page_elements,
+                        )
+                    }),
             },
             BufferArgumentRequiredBytes {
                 argument: Qwen4SparseAttentionBufferArgument::PageTables,

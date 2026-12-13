@@ -70,80 +70,79 @@ impl CudaGenerationServerSpecification<'_> {
     {
         let served_model_id = self.served_model_id;
 
-        future::ready(self.load(kernels))
-            .and_then(
-                |LoadedGenerationServer {
-                     loaded_engine,
-                     model_tokenizer,
-                     end_of_generation_token_ids,
-                     chat_marker_token_ids,
-                     fixed_text_token_ids,
-                     chat_output_marker_token_ids,
-                     warmup_token_id,
-                     token_constraint_compiler,
-                 }| async move {
-                    ReadyCudaEngine::start(
-                        loaded_engine,
-                        EngineWarmup::Generation(GenerationRequest {
-                            prompt_token_ids: vec![warmup_token_id],
-                            max_generated_token_count: NonZeroUsize::MIN,
-                            stop_token_ids: BTreeSet::new(),
-                            disallowed_token_ids: Arc::default(),
-                            single_use_token_ids: BTreeSet::new(),
-                            sampler: Box::new(GreedySampler),
-                            output_constraint: OutputConstraint::Unconstrained,
-                            log_probability_request: LogProbabilityRequest::Omitted,
-                        }),
-                    )
-                    .await
-                    .map_err(CudaGenerationServerError::EngineNotStarted)
-                    .map(
-                        |ReadyCudaEngine {
-                             engine_thread,
-                             capacity_plan,
-                             token_byte_table,
-                         }| {
-                            let generation_gateway = Arc::new(GenerationGateway::new(
-                                engine_thread.client(),
-                                token_constraint_compiler,
-                                Arc::new(token_byte_table),
-                            ));
+        Box::pin(future::ready(self.load(kernels)).and_then(
+            |LoadedGenerationServer {
+                 loaded_engine,
+                 model_tokenizer,
+                 end_of_generation_token_ids,
+                 chat_marker_token_ids,
+                 fixed_text_token_ids,
+                 chat_output_marker_token_ids,
+                 warmup_token_id,
+                 token_constraint_compiler,
+             }| async move {
+                ReadyCudaEngine::start(
+                    loaded_engine,
+                    EngineWarmup::Generation(GenerationRequest {
+                        prompt_token_ids: vec![warmup_token_id],
+                        max_generated_token_count: NonZeroUsize::MIN,
+                        stop_token_ids: BTreeSet::new(),
+                        disallowed_token_ids: Arc::default(),
+                        single_use_token_ids: BTreeSet::new(),
+                        sampler: Box::new(GreedySampler),
+                        output_constraint: OutputConstraint::Unconstrained,
+                        log_probability_request: LogProbabilityRequest::Omitted,
+                    }),
+                )
+                .await
+                .map_err(CudaGenerationServerError::EngineNotStarted)
+                .map(
+                    |ReadyCudaEngine {
+                         engine_thread,
+                         capacity_plan,
+                         token_byte_table,
+                     }| {
+                        let generation_gateway = Arc::new(GenerationGateway::new(
+                            engine_thread.client(),
+                            token_constraint_compiler,
+                            Arc::new(token_byte_table),
+                        ));
 
-                            let end_of_generation_token_ids =
-                                end_of_generation_token_ids.all_token_ids().clone();
-                            let chat_control_token_mask = ChatControlTokenMask::new(
-                                &generation_gateway.token_byte_table,
-                                &end_of_generation_token_ids,
-                                chat_output_marker_token_ids.think_end,
-                            );
+                        let end_of_generation_token_ids =
+                            end_of_generation_token_ids.all_token_ids().clone();
+                        let chat_control_token_mask = ChatControlTokenMask::new(
+                            &generation_gateway.token_byte_table,
+                            &end_of_generation_token_ids,
+                            chat_output_marker_token_ids.think_end,
+                        );
 
-                            MistServer {
-                                capacity_plan,
-                                model_api_router: NativeGenerationApi {
-                                    generation_gateway: Arc::clone(&generation_gateway),
-                                }
-                                .into_router()
-                                .merge(
-                                    OpenAiApi {
-                                        generation_gateway,
-                                        served_model_id: served_model_id.to_owned(),
-                                        end_of_generation_token_ids,
-                                        chat_prompt_renderer: QwenChatPromptRenderer,
-                                        model_tokenizer,
-                                        chat_marker_token_ids,
-                                        fixed_text_token_ids,
-                                        chat_output_marker_token_ids,
-                                        chat_control_token_mask,
-                                    }
-                                    .into_router(),
-                                ),
-                                engine_thread,
+                        MistServer {
+                            capacity_plan,
+                            model_api_router: NativeGenerationApi {
+                                generation_gateway: Arc::clone(&generation_gateway),
                             }
-                        },
-                    )
-                },
-            )
-            .await
+                            .into_router()
+                            .merge(
+                                OpenAiApi {
+                                    generation_gateway,
+                                    served_model_id: served_model_id.to_owned(),
+                                    end_of_generation_token_ids,
+                                    chat_prompt_renderer: QwenChatPromptRenderer,
+                                    model_tokenizer,
+                                    chat_marker_token_ids,
+                                    fixed_text_token_ids,
+                                    chat_output_marker_token_ids,
+                                    chat_control_token_mask,
+                                }
+                                .into_router(),
+                            ),
+                            engine_thread,
+                        }
+                    },
+                )
+            },
+        ))
+        .await
     }
 
     fn load(

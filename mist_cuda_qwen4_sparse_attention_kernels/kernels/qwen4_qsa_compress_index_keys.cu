@@ -17,6 +17,7 @@ struct GroupCompressionConfig {
     std::uint32_t rotary_dim;
     std::uint32_t compress_ratio;
     std::uint32_t groups_per_page;
+    std::uint32_t page_stride_elements;
     std::uint32_t page_table_offset;
     double epsilon;
     const __nv_bfloat16* k_norm_weight;
@@ -69,8 +70,8 @@ __device__ inline void emit_compressed_group(
             config.page_tables[config.page_table_offset + (group_index / config.groups_per_page)];
         const std::uint32_t group_in_page = group_index % config.groups_per_page;
         const std::uint64_t page_offset =
-            ((static_cast<std::uint64_t>(physical_page) * config.groups_per_page) + group_in_page) *
-            config.index_head_dim;
+            (static_cast<std::uint64_t>(physical_page) * config.page_stride_elements) +
+            (static_cast<std::uint64_t>(group_in_page) * config.index_head_dim);
         config.compressed_key_pages[page_offset + col] = __float2bfloat16_rn(group_key[col]);
     }
     __syncthreads();
@@ -211,6 +212,7 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
     const mist::QsaRotaryDim rotary_dim,
     const mist::QsaCompressRatio compress_ratio,
     const mist::QsaGroupsPerPage groups_per_page,
+    const mist::QsaPageStrideElements compressed_key_page_stride_elements,
     const mist::SequenceCount sequence_count,
     const mist::DependentLaunch dependent_launch)
 {
@@ -246,6 +248,7 @@ extern "C" __global__ void qwen4_qsa_compress_index_keys(
         rotary_dim.value,
         compress_ratio.value,
         groups_per_page.value,
+        compressed_key_page_stride_elements.value,
         sequence_page_table_offsets.elements[sequence],
         epsilon.value,
         k_norm_weight.elements,

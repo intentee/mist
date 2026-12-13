@@ -1,12 +1,14 @@
 #ifndef MIST_GATED_DELTA_RULE_HEADS_CUH
 #define MIST_GATED_DELTA_RULE_HEADS_CUH
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
+#include <cuda_fp16.h>
 #include <cuda_pipeline_primitives.h>
 #include <vector_functions.h>
 #include <vector_types.h>
@@ -85,7 +87,7 @@ struct HeadChunkInputs {
 };
 
 struct HeadRecurrentState {
-    float* matrix;
+    void* matrix;
     mist::DeltaRuleOpenChunkRows open_chunk;
     const __nv_bfloat16* open_chunk_keys;
     std::uint32_t value_dimension;
@@ -277,16 +279,91 @@ __device__ inline std::uint64_t whole_tile_lane_first_cell(const TileColumnRange
            (static_cast<std::uint64_t>(threadIdx.x % mist::threads_per_warp) * floats_per_vector);
 }
 
-__device__ inline void load_warp_state(const float* const head_state, const std::uint32_t key_dimension, const TileColumnRange tile, Accumulator (&state)[tensor_cores::key_fragments_per_warp])
+constexpr float fp16_max_finite = 65504.0F;
+
+__device__ inline float4 load_state_quad(const float* const ptr)
 {
+    float4 cells {};
+    std::memcpy(&cells, __builtin_assume_aligned(ptr, sizeof(float4)), sizeof(cells));
+    return cells;
+}
+
+__device__ inline float4 load_state_quad(const __half* const ptr)
+{
+    uint2 raw {};
+    std::memcpy(&raw, __builtin_assume_aligned(ptr, sizeof(uint2)), sizeof(raw));
+    __half2 low_pair {};
+    __half2 high_pair {};
+    std::memcpy(&low_pair, &raw.x, sizeof(low_pair));
+    std::memcpy(&high_pair, &raw.y, sizeof(high_pair));
+    const float2 low = __half22float2(low_pair);
+    const float2 high = __half22float2(high_pair);
+    return make_float4(low.x, low.y, high.x, high.y);
+}
+
+__device__ inline float2 load_state_pair(const float* const ptr)
+{
+    float2 cells {};
+    std::memcpy(&cells, __builtin_assume_aligned(ptr, sizeof(float2)), sizeof(cells));
+    return cells;
+}
+
+__device__ inline float2 load_state_pair(const __half* const ptr)
+{
+    std::uint32_t raw {};
+    std::memcpy(&raw, __builtin_assume_aligned(ptr, sizeof(std::uint32_t)), sizeof(raw));
+    __half2 pair {};
+    std::memcpy(&pair, &raw, sizeof(pair));
+    return __half22float2(pair);
+}
+
+__device__ inline void store_state_quad(float* const ptr, const float4 cells)
+{
+    std::memcpy(__builtin_assume_aligned(ptr, sizeof(float4)), &cells, sizeof(cells));
+}
+
+__device__ inline void store_state_quad(__half* const ptr, const float4 cells)
+{
+    const float2 low = make_float2(
+        fminf(fmaxf(cells.x, -fp16_max_finite), fp16_max_finite),
+        fminf(fmaxf(cells.y, -fp16_max_finite), fp16_max_finite));
+    const float2 high = make_float2(
+        fminf(fmaxf(cells.z, -fp16_max_finite), fp16_max_finite),
+        fminf(fmaxf(cells.w, -fp16_max_finite), fp16_max_finite));
+    const __half2 low_pair = __float22half2_rn(low);
+    const __half2 high_pair = __float22half2_rn(high);
+    uint2 raw {};
+    std::memcpy(&raw.x, &low_pair, sizeof(low_pair));
+    std::memcpy(&raw.y, &high_pair, sizeof(high_pair));
+    std::memcpy(__builtin_assume_aligned(ptr, sizeof(uint2)), &raw, sizeof(raw));
+}
+
+__device__ inline void store_state_pair(float* const ptr, const float2 cells)
+{
+    std::memcpy(__builtin_assume_aligned(ptr, sizeof(float2)), &cells, sizeof(cells));
+}
+
+__device__ inline void store_state_pair(__half* const ptr, const float2 cells)
+{
+    const float2 clamped = make_float2(
+        fminf(fmaxf(cells.x, -fp16_max_finite), fp16_max_finite),
+        fminf(fmaxf(cells.y, -fp16_max_finite), fp16_max_finite));
+    const __half2 pair = __float22half2_rn(clamped);
+    std::uint32_t raw {};
+    std::memcpy(&raw, &pair, sizeof(pair));
+    std::memcpy(__builtin_assume_aligned(ptr, sizeof(std::uint32_t)), &raw, sizeof(raw));
+}
+
+template <typename StateScalar = float>
+__device__ inline void load_warp_state(const void* const raw_head_state, const std::uint32_t key_dimension, const TileColumnRange tile, Accumulator (&state)[tensor_cores::key_fragments_per_warp])
+{
+    const auto* const head_state = static_cast<const StateScalar*>(raw_head_state);
     const tensor_cores::FragmentLane lane = tensor_cores::fragment_lane();
 
     if (tile_is_whole(key_dimension, tile)) {
 #pragma unroll
         for (std::uint32_t fragment = 0; fragment < tensor_cores::key_fragments_per_warp; ++fragment) {
-            float4 cells;
-
-            std::memcpy(&cells, __builtin_assume_aligned(&head_state[whole_tile_lane_first_cell(tile, fragment)], sizeof(float4)), sizeof(cells));
+            const float4 cells = load_state_quad(&head_state[whole_tile_lane_first_cell(tile, fragment)]);
             state[fragment][0] = cells.x;
             state[fragment][1] = cells.y;
             state[fragment][2] = cells.z;
@@ -306,7 +383,7 @@ __device__ inline void load_warp_state(const float* const head_state, const std:
             float2 cells = make_float2(0.0F, 0.0F);
 
             if (state_cell_pair_exists(key, column, key_dimension, tile)) {
-                std::memcpy(&cells, __builtin_assume_aligned(&head_state[state_cell(key, column, key_dimension, tile)], sizeof(float2)), sizeof(cells));
+                cells = load_state_pair(&head_state[state_cell(key, column, key_dimension, tile)]);
             }
 
             state[fragment][2 * column_half] = cells.x;
@@ -315,8 +392,10 @@ __device__ inline void load_warp_state(const float* const head_state, const std:
     }
 }
 
-__device__ inline void store_warp_state(const Accumulator (&state)[tensor_cores::key_fragments_per_warp], const std::uint32_t key_dimension, const TileColumnRange tile, float* const head_state)
+template <typename StateScalar = float>
+__device__ inline void store_warp_state(const Accumulator (&state)[tensor_cores::key_fragments_per_warp], const std::uint32_t key_dimension, const TileColumnRange tile, void* const raw_head_state)
 {
+    auto* const head_state = static_cast<StateScalar*>(raw_head_state);
     const tensor_cores::FragmentLane lane = tensor_cores::fragment_lane();
 
     if (tile_is_whole(key_dimension, tile)) {
@@ -324,7 +403,7 @@ __device__ inline void store_warp_state(const Accumulator (&state)[tensor_cores:
         for (std::uint32_t fragment = 0; fragment < tensor_cores::key_fragments_per_warp; ++fragment) {
             const float4 cells = make_float4(state[fragment][0], state[fragment][1], state[fragment][2], state[fragment][3]);
 
-            std::memcpy(__builtin_assume_aligned(&head_state[whole_tile_lane_first_cell(tile, fragment)], sizeof(float4)), &cells, sizeof(cells));
+            store_state_quad(&head_state[whole_tile_lane_first_cell(tile, fragment)], cells);
         }
 
         return;
@@ -340,7 +419,7 @@ __device__ inline void store_warp_state(const Accumulator (&state)[tensor_cores:
             const float2 cells = make_float2(state[fragment][2 * column_half], state[fragment][(2 * column_half) + 1]);
 
             if (state_cell_pair_exists(key, column, key_dimension, tile)) {
-                std::memcpy(__builtin_assume_aligned(&head_state[state_cell(key, column, key_dimension, tile)], sizeof(float2)), &cells, sizeof(cells));
+                store_state_pair(&head_state[state_cell(key, column, key_dimension, tile)], cells);
             }
         }
     }
@@ -642,6 +721,7 @@ __device__ __forceinline__ void compute_chunk_specializing_complete_new(
 
 /// Runs the sequence's chunks in passes, one per mid-segment snapshot and one for the rest, copying each next chunk while the current
 /// one computes; the state is stored after each pass that ends at a snapshot and, once a chunk has advanced it, at the end.
+template <typename StateScalar = float>
 __device__ __forceinline__ void run_chunk_passes(
     ChunkStaging& staging,
     const mist::DeltaRuleSequence& sequence,
@@ -665,7 +745,7 @@ __device__ __forceinline__ void run_chunk_passes(
         zero_staged_columns_past_key_dimension(staging, key_dimension);
         __syncthreads();
     }
-    load_warp_state(recurrent_state.matrix, key_dimension, tile, state);
+    load_warp_state<StateScalar>(recurrent_state.matrix, key_dimension, tile, state);
     stage_chunk(staging.chunks[0], inputs, recurrent_state, latest_staged_chunk, tile);
     __pipeline_commit();
 
@@ -696,7 +776,7 @@ __device__ __forceinline__ void run_chunk_passes(
         }
 
         if (pass_ends_at_snapshot) {
-            store_warp_state(
+            store_warp_state<StateScalar>(
                 state,
                 key_dimension,
                 tile,
@@ -706,10 +786,11 @@ __device__ __forceinline__ void run_chunk_passes(
     }
 
     if (state_advanced) {
-        store_warp_state(state, key_dimension, tile, recurrent_state.matrix);
+        store_warp_state<StateScalar>(state, key_dimension, tile, recurrent_state.matrix);
     }
 }
 
+template <typename StateScalar = float>
 __device__ __forceinline__ void derive_gated_delta_rule_heads(
     ChunkStaging& staging,
     const mist::Queries<const __nv_bfloat16> queries,
@@ -758,7 +839,7 @@ __device__ __forceinline__ void derive_gated_delta_rule_heads(
         HeadChunkInputs whole_tile_inputs = inputs;
 
         whole_tile_inputs.query_key_rows.key_dimension = tensor_cores::max_key_dimension;
-        run_chunk_passes(
+        run_chunk_passes<StateScalar>(
             staging,
             sequence_tile.sequence,
             whole_tile_inputs,
@@ -770,7 +851,7 @@ __device__ __forceinline__ void derive_gated_delta_rule_heads(
             first_value_head_fragment,
             output_rows);
     } else {
-        run_chunk_passes(
+        run_chunk_passes<StateScalar>(
             staging,
             sequence_tile.sequence,
             inputs,
@@ -1061,6 +1142,7 @@ __device__ inline void store_new_row(
 }
 
 /// At its chunk's last row the new row stages the chunk's keys and decays, advances the state by the chunk and stores it.
+template <typename StateScalar = float>
 __device__ inline void advance_and_store_state(
     OneNewRowStaging& staging,
     const SequenceValueTile& sequence_tile,
@@ -1091,12 +1173,13 @@ __device__ inline void advance_and_store_state(
 
     __syncthreads();
     tensor_cores::advance_warp_state(state, deltas, staging.decays_to_chunk_end, decay_and_beta.decay_since_chunk_start, staging.keys, first_warp_key());
-    store_warp_state(state, key_dimension, sequence_tile.tile, sequence_tile.recurrent_state.matrix);
+    store_warp_state<StateScalar>(state, key_dimension, sequence_tile.tile, sequence_tile.recurrent_state.matrix);
 }
 
 /// Row p of a chunk alone, as the chunk kernel computes it: the key and query of the row project in the B columns p mod 8 and its
 /// neighbour of one chain (an output column depends on its own B column alone), and every other operand loads into the lanes'
 /// fragments directly, with zeros past row p.
+template <typename StateScalar = float>
 __device__ __forceinline__ void derive_one_new_row(
     OneNewRowStaging& staging,
     const SequenceValueTile& sequence_tile,
@@ -1111,7 +1194,7 @@ __device__ __forceinline__ void derive_one_new_row(
     RowFragments residuals;
     float new_row_values[2];
 
-    load_warp_state(sequence_tile.recurrent_state.matrix, key_dimension, sequence_tile.tile, state);
+    load_warp_state<StateScalar>(sequence_tile.recurrent_state.matrix, key_dimension, sequence_tile.tile, state);
     load_projection_operands(inputs.query_key_rows, new_row, key_dimension, projection_operands);
     load_residual_weights(inputs, sequence_tile.recurrent_state, new_row, residual_weights);
 
@@ -1138,7 +1221,7 @@ __device__ __forceinline__ void derive_one_new_row(
     store_new_row(sequence_tile.recurrent_state, sequence_tile.tile, new_row, outputs, residuals, output_rows);
 
     if (mist::delta_rule_chunk_completes(new_row.chunk)) {
-        advance_and_store_state(staging, sequence_tile, new_row, key_dimension, decay_and_beta, deltas, state);
+        advance_and_store_state<StateScalar>(staging, sequence_tile, new_row, key_dimension, decay_and_beta, deltas, state);
     }
 }
 

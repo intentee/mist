@@ -8,8 +8,6 @@ use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 const SERVING_TOKENS_PER_KV_PAGE: u32 = 64;
 const SERVING_MAX_TOKENS_PER_STEP: u32 = 512;
 const SERVING_LOGIT_READOUT_ROW_CAPACITY: u32 = 64;
-const SERVING_KV_PAGE_COUNT: u32 = 2_048;
-const SERVING_SNAPSHOT_SLOT_COUNT: u32 = 10;
 
 /// Static device and host pool capacities for [`crate::qwen4_cuda_backend::Qwen4CudaBackend`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,7 +23,11 @@ pub struct Qwen4BackendCapacity {
 }
 
 impl Qwen4BackendCapacity {
-    pub(crate) const fn for_qwen4_35b_a3b_active_slots(active_slots: NonZeroU32) -> Self {
+    pub(crate) const fn for_qwen4_35b_a3b(
+        active_slots: NonZeroU32,
+        kv_page_count: NonZeroU32,
+        max_kv_pages_per_sequence: NonZeroU32,
+    ) -> Self {
         let readout_rows = if active_slots.get() > SERVING_LOGIT_READOUT_ROW_CAPACITY {
             active_slots.get()
         } else {
@@ -36,12 +38,11 @@ impl Qwen4BackendCapacity {
                 .saturating_add(SERVING_MAX_TOKENS_PER_STEP.saturating_sub(1)),
             max_sequences_per_step: active_slots,
             recurrent_state_slot_count: active_slots,
-            recurrent_state_snapshot_slot_count: SERVING_SNAPSHOT_SLOT_COUNT,
-            kv_page_count: NonZeroU32::MIN.saturating_add(SERVING_KV_PAGE_COUNT.saturating_sub(1)),
+            recurrent_state_snapshot_slot_count: 0,
+            kv_page_count,
             tokens_per_kv_page: NonZeroU32::MIN
                 .saturating_add(SERVING_TOKENS_PER_KV_PAGE.saturating_sub(1)),
-            max_kv_pages_per_sequence: NonZeroU32::MIN
-                .saturating_add(SERVING_KV_PAGE_COUNT.saturating_sub(1)),
+            max_kv_pages_per_sequence,
             logit_readout_row_capacity: NonZeroU32::MIN
                 .saturating_add(readout_rows.saturating_sub(1)),
         }
@@ -58,13 +59,6 @@ impl Qwen4BackendCapacity {
             .get()
             .checked_div(indexer_compress_ratio.get())
             .unwrap_or(0)
-    }
-
-    pub(crate) fn total_recurrent_slots(&self) -> Option<NonZeroU32> {
-        self.recurrent_state_slot_count
-            .get()
-            .checked_add(self.recurrent_state_snapshot_slot_count)
-            .and_then(NonZeroU32::new)
     }
 
     pub(crate) fn validate(
@@ -84,7 +78,7 @@ impl Qwen4BackendCapacity {
                 .is_multiple_of(DeltaRuleChunkCoefficients::tokens_per_chunk().get())
             && self.max_sequences_per_step.get() <= self.recurrent_state_slot_count.get()
             && self.max_kv_pages_per_sequence.get() <= self.kv_page_count.get()
-            && self.total_recurrent_slots().is_some();
+            && self.recurrent_state_snapshot_slot_count == 0;
 
         valid
             .then_some(())

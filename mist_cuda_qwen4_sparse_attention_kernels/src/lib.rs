@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+mod checked_strided_bf16_pages_bytes;
+#[cfg(feature = "cuda")]
 pub mod compress_index_keys;
 #[cfg(feature = "cuda")]
 pub mod constants;

@@ -52,6 +52,7 @@ struct Gqa8SplitContext {
     std::uint32_t kv_head;
     std::uint32_t kv_head_count;
     std::uint32_t tokens_per_page;
+    std::uint32_t kv_page_stride_elements;
     std::uint32_t query_position;
     std::uint32_t selected_group_count;
     std::uint64_t selected_group_indices_offset;
@@ -80,9 +81,8 @@ __device__ inline std::uint64_t kv_token_element_offset(const Gqa8SplitContext& 
 {
     const std::uint32_t physical_page = ctx.page_tables[ctx.page_table_offset + (kv_position / ctx.tokens_per_page)];
     const std::uint32_t slot_in_page = kv_position % ctx.tokens_per_page;
-    return ((((static_cast<std::uint64_t>(physical_page) * ctx.kv_head_count) + ctx.kv_head) * ctx.tokens_per_page) +
-            slot_in_page) *
-        gqa8_head_dim;
+    return (static_cast<std::uint64_t>(physical_page) * ctx.kv_page_stride_elements) +
+        (((static_cast<std::uint64_t>(ctx.kv_head) * ctx.tokens_per_page) + slot_in_page) * gqa8_head_dim);
 }
 
 __device__ inline void stage_kv_tokens_async(
@@ -222,6 +222,7 @@ extern "C" __global__ void __launch_bounds__(gqa8_block_threads) qwen4_qsa_spars
     const mist::KeyValueHeadCount kv_head_count,
     const mist::QsaGroupBudget group_budget,
     const mist::TokensPerPage tokens_per_page,
+    const mist::QsaPageStrideElements kv_page_stride_elements,
     const mist::TokenCount token_count,
     float* const split_k_scratch,
     const mist::DependentLaunch dependent_launch)
@@ -260,6 +261,7 @@ extern "C" __global__ void __launch_bounds__(gqa8_block_threads) qwen4_qsa_spars
         kv_head,
         kv_head_count.value,
         tokens_per_page.value,
+        kv_page_stride_elements.value,
         token_positions.elements[token],
         selected_group_counts.elements[token],
         token * group_budget.value,

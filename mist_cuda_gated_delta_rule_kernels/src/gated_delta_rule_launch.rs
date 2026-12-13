@@ -8,13 +8,16 @@ use crate::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GatedDeltaRuleLaunch {
     GatedDeltaRuleHeads(GatedDeltaRuleHeads),
+    GatedDeltaRuleHeadsF16State(GatedDeltaRuleHeads),
 }
 
 impl GatedDeltaRuleLaunch {
     #[must_use]
     pub const fn fixed_launch_shape(&self) -> FixedLaunchShape {
         match self {
-            Self::GatedDeltaRuleHeads(arguments) => arguments.fixed_launch_shape(),
+            Self::GatedDeltaRuleHeads(arguments) | Self::GatedDeltaRuleHeadsF16State(arguments) => {
+                arguments.fixed_launch_shape()
+            }
         }
     }
 
@@ -26,6 +29,10 @@ impl GatedDeltaRuleLaunch {
         match self {
             Self::GatedDeltaRuleHeads(arguments) => fixed_shape
                 .planned_launch(arguments.kernel(), arguments.sequences.sequence_count.get()),
+            Self::GatedDeltaRuleHeadsF16State(arguments) => fixed_shape.planned_launch(
+                arguments.f16_kernel(),
+                arguments.sequences.sequence_count.get(),
+            ),
         }
     }
 
@@ -34,7 +41,9 @@ impl GatedDeltaRuleLaunch {
     /// Returns the [`GatedDeltaRuleKernelsError`] of a head shape the kernels cannot stage, of value heads not grouped by query-key heads, of tiles past the grid limit, or of buffers too small for the launch.
     pub fn validate(&self) -> Result<(), GatedDeltaRuleKernelsError> {
         match self {
-            Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
+            Self::GatedDeltaRuleHeads(arguments) | Self::GatedDeltaRuleHeadsF16State(arguments) => {
+                arguments.validate()
+            }
         }
     }
 }

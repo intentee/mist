@@ -11,18 +11,14 @@ use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 const SINGLE_THREAD_GATHER_MAX_TOKENS: usize = 8;
 
 fn gather_range_into_pinned(
-    pinned_memory: &CudaPinnedHostAllocation,
-    table_byte_count: usize,
+    table_bytes: &[u8],
+    pinned_staging: &CudaPinnedHostAllocation,
     row_byte_width: usize,
     destination_offset_bytes: usize,
     token_row_ids: &[[u64; PLE_NGRAM_HEAD_COUNT]],
     first_token: usize,
     end_token: usize,
 ) {
-    let table_bytes = pinned_memory
-        .as_slice()
-        .get(..table_byte_count)
-        .unwrap_or(&[]);
     let token_stride = PLE_NGRAM_HEAD_COUNT.saturating_mul(row_byte_width);
 
     for (local_offset, row_ids) in token_row_ids
@@ -45,7 +41,7 @@ fn gather_range_into_pinned(
             let source_row = table_bytes
                 .get(src_start..src_start.saturating_add(row_byte_width))
                 .unwrap_or(&[]);
-            let _: Result<(), _> = pinned_memory.write_disjoint_range(dst_offset, source_row);
+            let _: Result<(), _> = pinned_staging.write_disjoint_range(dst_offset, source_row);
         }
     }
 }
@@ -57,8 +53,8 @@ fn worker_loop(
         work_ready,
         work_done,
     }: &SharedPoolState,
-    pinned_memory: &CudaPinnedHostAllocation,
-    table_byte_count: usize,
+    table_bytes: &[u8],
+    pinned_staging: &CudaPinnedHostAllocation,
     row_byte_width: usize,
 ) {
     let mut seen_generation = 0_u64;
@@ -92,8 +88,8 @@ fn worker_loop(
                 .min(token_count);
 
             gather_range_into_pinned(
-                pinned_memory,
-                table_byte_count,
+                table_bytes,
+                pinned_staging,
                 row_byte_width,
                 destination_offset_bytes,
                 &row_ids,
@@ -131,16 +127,16 @@ struct SharedPoolState {
 #[derive(Debug)]
 pub struct PleGatherPool {
     shared: Arc<SharedPoolState>,
-    pinned_memory: Arc<CudaPinnedHostAllocation>,
-    table_byte_count: usize,
+    table_bytes: Arc<Vec<u8>>,
+    pinned_staging: Arc<CudaPinnedHostAllocation>,
     row_byte_width: usize,
     workers: Vec<JoinHandle<()>>,
 }
 
 impl PleGatherPool {
     pub fn new(
-        pinned_memory: Arc<CudaPinnedHostAllocation>,
-        table_byte_count: usize,
+        table_bytes: Arc<Vec<u8>>,
+        pinned_staging: Arc<CudaPinnedHostAllocation>,
         row_byte_width: usize,
         worker_count: usize,
     ) -> Self {
@@ -162,15 +158,16 @@ impl PleGatherPool {
         let workers: Vec<JoinHandle<()>> = (0..spawned_workers)
             .filter_map(|worker_index| {
                 let worker_shared = Arc::clone(&shared);
-                let worker_pinned = Arc::clone(&pinned_memory);
+                let worker_table = Arc::clone(&table_bytes);
+                let worker_pinned = Arc::clone(&pinned_staging);
                 thread::Builder::new()
                     .name(format!("mist-ple-{worker_index}"))
                     .spawn(move || {
                         worker_loop(
                             worker_index,
                             &worker_shared,
+                            &worker_table,
                             &worker_pinned,
-                            table_byte_count,
                             row_byte_width,
                         );
                     })
@@ -185,8 +182,8 @@ impl PleGatherPool {
 
         Self {
             shared,
-            pinned_memory,
-            table_byte_count,
+            table_bytes,
+            pinned_staging,
             row_byte_width,
             workers,
         }
@@ -200,8 +197,8 @@ impl PleGatherPool {
         let token_count = token_row_ids.len();
         if token_count <= SINGLE_THREAD_GATHER_MAX_TOKENS || self.workers.len() <= 1 {
             gather_range_into_pinned(
-                &self.pinned_memory,
-                self.table_byte_count,
+                &self.table_bytes,
+                &self.pinned_staging,
                 self.row_byte_width,
                 destination_offset_bytes,
                 token_row_ids,
@@ -282,20 +279,13 @@ mod tests {
         let staging_bytes = token_count
             .saturating_mul(PLE_NGRAM_HEAD_COUNT)
             .saturating_mul(row_byte_width);
-        let total_bytes =
-            NonZeroUsize::new(table_byte_count.saturating_add(staging_bytes.saturating_mul(2)))
-                .unwrap();
+        let total_staging = NonZeroUsize::new(staging_bytes.saturating_mul(2)).unwrap();
 
-        let mut pinned = CudaPinnedHostAllocation::new(&device, total_bytes).unwrap();
-        for (byte_index, slot) in pinned
-            .as_mut_slice()
-            .iter_mut()
-            .take(table_byte_count)
-            .enumerate()
-        {
-            *slot = u8::try_from(byte_index % 251).unwrap_or(0);
-        }
-        let pinned = Arc::new(pinned);
+        let table_bytes: Vec<u8> = (0..table_byte_count)
+            .map(|byte_index| u8::try_from(byte_index % 251).unwrap_or(0))
+            .collect();
+        let table = Arc::new(table_bytes);
+        let pinned = Arc::new(CudaPinnedHostAllocation::new(&device, total_staging).unwrap());
 
         let token_row_ids: Vec<[u64; PLE_NGRAM_HEAD_COUNT]> = (0..token_count)
             .map(|token| {
@@ -310,11 +300,11 @@ mod tests {
             .collect();
 
         let mut single_pool =
-            PleGatherPool::new(Arc::clone(&pinned), table_byte_count, row_byte_width, 1);
+            PleGatherPool::new(Arc::clone(&table), Arc::clone(&pinned), row_byte_width, 1);
         let mut multi_pool =
-            PleGatherPool::new(Arc::clone(&pinned), table_byte_count, row_byte_width, 4);
-        let first_offset = table_byte_count;
-        let second_offset = table_byte_count.saturating_add(staging_bytes);
+            PleGatherPool::new(Arc::clone(&table), Arc::clone(&pinned), row_byte_width, 4);
+        let first_offset = 0_usize;
+        let second_offset = staging_bytes;
 
         single_pool.gather(first_offset, &token_row_ids);
         multi_pool.gather(second_offset, &token_row_ids);

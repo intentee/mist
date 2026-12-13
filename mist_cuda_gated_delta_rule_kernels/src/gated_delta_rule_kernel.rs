@@ -36,7 +36,9 @@ gated_delta_rule_kernel_family!([
     ConvolveChannelsAndDeriveTokenGates => "convolve_channels_and_derive_token_gates",
     DeriveDeltaRuleInputsOfOneNewTokenPerSequence => "derive_delta_rule_inputs_of_one_new_token_per_sequence",
     GatedDeltaRuleHeads => "gated_delta_rule_heads",
+    GatedDeltaRuleHeadsF16State => "gated_delta_rule_heads_f16_state",
     GatedDeltaRuleHeadsOfOneNewTokenPerSequence => "gated_delta_rule_heads_of_one_new_token_per_sequence",
+    GatedDeltaRuleHeadsOfOneNewTokenPerSequenceF16State => "gated_delta_rule_heads_of_one_new_token_per_sequence_f16_state",
     NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => "normalize_delta_rule_heads_and_derive_chunk_coefficients",
 ]);
 
@@ -45,7 +47,9 @@ pub enum GatedDeltaRuleKernel {
     ConvolveChannelsAndDeriveTokenGates,
     DeriveDeltaRuleInputsOfOneNewTokenPerSequence,
     GatedDeltaRuleHeads,
+    GatedDeltaRuleHeadsF16State,
     GatedDeltaRuleHeadsOfOneNewTokenPerSequence,
+    GatedDeltaRuleHeadsOfOneNewTokenPerSequenceF16State,
     NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
 }
 

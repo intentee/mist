@@ -11,7 +11,7 @@ use mist_qwen4_checkpoint_schema::constants::END_OF_TEXT_TOKEN_ID;
 use mist_qwen4_checkpoint_schema::constants::IM_END_TOKEN_ID;
 
 #[model_trial(fixture = Served)]
-async fn served_qwen4_reports_dual_pool_capacity_and_health(
+async fn served_qwen4_reports_unified_pool_capacity_and_health(
     ServedModel { address, .. }: &ServedModel,
 ) {
     let capacity = SocketJsonResponse::get(*address, "/v1/capacity").await;
@@ -32,19 +32,23 @@ async fn served_qwen4_reports_dual_pool_capacity_and_health(
             .field("/kv_page_count")
             .and_then(|value| value.as_u64())
             .unwrap_or(0);
+        let pages_per_recurrent = resp
+            .field("/kv_pages_per_recurrent_state")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0);
         assert!(
             host_pinned_budget >= 20_000_000_000,
             "expected >= 20 GB host pinned budget, got {host_pinned_budget}: {}",
             resp.body
         );
         assert!(
-            recurrent_slots >= 32,
-            "expected >= 32 recurrent slots on RTX 5090, got {recurrent_slots}: {}",
+            recurrent_slots >= 64,
+            "expected >= 64 recurrent slots on RTX 5090, got {recurrent_slots}: {}",
             resp.body
         );
         assert!(
-            kv_pages >= 1_024,
-            "expected >= 1024 KV pages on RTX 5090, got {kv_pages}: {}",
+            kv_pages >= 4_096 && pages_per_recurrent > 0,
+            "expected unified pool >= 4096 pages with pages_per_recurrent > 0, got kv_pages={kv_pages} pages_per_recurrent={pages_per_recurrent}: {}",
             resp.body
         );
     }
@@ -651,7 +655,15 @@ async fn served_qwen4_handles_prompt_boundary_and_over_capacity_edge_cases(
         );
     }
 
-    let oversized_tokens = vec![seed_token; 131_073];
+    let capacity = SocketJsonResponse::get(*address, "/v1/capacity").await;
+    let served_context_tokens = capacity
+        .as_ref()
+        .ok()
+        .and_then(|resp| resp.field("/served_context_tokens"))
+        .and_then(|value| value.as_u64())
+        .and_then(|count| usize::try_from(count).ok())
+        .unwrap_or(262_144);
+    let oversized_tokens = vec![seed_token; served_context_tokens.saturating_add(1)];
     let oversized_resp = SocketJsonResponse::post(
         *address,
         "/v1/generate",
@@ -667,7 +679,7 @@ async fn served_qwen4_handles_prompt_boundary_and_over_capacity_edge_cases(
     .await;
     assert!(
         matches!(&oversized_resp, Ok(resp) if resp.status.is_client_error()),
-        "over-capacity 131,073-token prompt must be rejected with 4xx: {oversized_resp:?}"
+        "over-capacity prompt exceeding served_context_tokens ({served_context_tokens}) must be rejected with 4xx: {oversized_resp:?}"
     );
 
     let occupancy = SocketJsonResponse::get(*address, "/v1/occupancy").await;
@@ -1041,5 +1053,61 @@ async fn served_qwen4_lists_model_and_accepts_openai_wire_fields(
     assert!(
         matches!(&streamed, Ok(resp) if resp.status.is_success() && resp.data.last() == Some(&ServerSentData::Done)),
         "Issue #18 raw pi payload failed: {streamed:?}"
+    );
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_serves_128_concurrent_burst_users_with_prefix_deduplication(
+    ServedModel {
+        address,
+        model_tokenizer,
+        ..
+    }: &ServedModel,
+) {
+    let prefix_unit = model_tokenizer
+        .encode("Deterministic unified dynamic pool burst prefix deduplication across 128 users. ")
+        .unwrap_or_else(|_| vec![1, 2, 3, 4]);
+    let shared_prompt: Vec<u32> = prefix_unit.iter().copied().cycle().take(128).collect();
+    let target = *address;
+
+    let requests = (0_usize..128).map(|_| {
+        let body = json!({
+            "prompt_token_ids": shared_prompt,
+            "max_generated_token_count": 16,
+            "stop_token_ids": [IM_END_TOKEN_ID, END_OF_TEXT_TOKEN_ID],
+            "sampling": "greedy",
+            "output_constraint": "unconstrained",
+            "log_probabilities": "omitted"
+        });
+        async move { SocketJsonResponse::post(target, "/v1/generate", &body).await }
+    });
+    let responses = future::join_all(requests).await;
+
+    let first_tokens = responses
+        .first()
+        .and_then(|res| res.as_ref().ok())
+        .and_then(|resp| resp.field("/generated_tokens"));
+    assert!(
+        first_tokens.is_some(),
+        "first request in 128-user burst failed: {:?}",
+        responses.first()
+    );
+    for (idx, response) in responses.iter().enumerate() {
+        assert!(
+            matches!(response, Ok(resp) if resp.status.is_success() && resp.field("/generated_tokens") == first_tokens),
+            "128-user burst response {idx} failed or diverged: {response:?}"
+        );
+    }
+
+    let occupancy = SocketJsonResponse::get(*address, "/v1/occupancy").await;
+    assert!(
+        matches!(
+            &occupancy,
+            Ok(resp)
+                if resp.status.is_success()
+                    && resp.field("/admitted_generations").and_then(|val| val.as_u64()) == Some(0)
+                    && resp.field("/queued_requests").and_then(|val| val.as_u64()) == Some(0)
+        ),
+        "occupancy must return to 0 after 128-user burst: {occupancy:?}"
     );
 }

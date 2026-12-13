@@ -26,6 +26,7 @@ extern "C" __global__ void qwen4_qsa_prep_qkv_and_write_kv_pages(
     const mist::QsaHeadDim head_dim,
     const mist::QsaRotaryDim rotary_dim,
     const mist::TokensPerPage tokens_per_page,
+    const mist::QsaPageStrideElements kv_page_stride_elements,
     const mist::TokenCount token_count,
     const mist::QsaPreparedQueries<__nv_bfloat16> prepared_queries,
     const mist::QsaGateOutput<__nv_bfloat16> gate_output,
@@ -128,10 +129,8 @@ extern "C" __global__ void qwen4_qsa_prep_qkv_and_write_kv_pages(
             page_tables.elements[page_table_offset + (position / tokens_per_page.value)];
         const std::uint32_t slot_in_page = position % tokens_per_page.value;
         const std::uint64_t page_cell_base =
-            ((((static_cast<std::uint64_t>(physical_page) * kv_head_count.value) + kv_head) *
-              tokens_per_page.value) +
-             slot_in_page) *
-            head_dim.value;
+            (static_cast<std::uint64_t>(physical_page) * kv_page_stride_elements.value) +
+            (((static_cast<std::uint64_t>(kv_head) * tokens_per_page.value) + slot_in_page) * head_dim.value);
 
         key_pages.elements[page_cell_base + col] = __float2bfloat16_rn(head_values[col]);
         value_pages.elements[page_cell_base + col] = raw_values.elements[kv_input_base + col];

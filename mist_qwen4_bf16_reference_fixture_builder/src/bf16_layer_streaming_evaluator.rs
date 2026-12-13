@@ -994,6 +994,12 @@ impl StreamingPass<'_> {
                     rotary_dim: dims.full_attention_rotary_dim,
                     compress_ratio: dims.indexer_compress_ratio,
                     key_blocks_per_page,
+                    compressed_key_page_stride_elements: NonZeroU32::new(
+                        key_blocks_per_page
+                            .get()
+                            .saturating_mul(dims.indexer_head_dim.get()),
+                    )
+                    .unwrap_or(NonZeroU32::MIN),
                     page_count: arenas.state.kv_page_count,
                     slot_count: meta.sequence_count,
                     sequence_count: meta.sequence_count,
@@ -1018,6 +1024,12 @@ impl StreamingPass<'_> {
                     compress_ratio: dims.indexer_compress_ratio,
                     key_block_budget: dims.indexer_key_block_budget,
                     key_blocks_per_page,
+                    compressed_key_page_stride_elements: NonZeroU32::new(
+                        key_blocks_per_page
+                            .get()
+                            .saturating_mul(dims.indexer_head_dim.get()),
+                    )
+                    .unwrap_or(NonZeroU32::MIN),
                     page_count: arenas.state.kv_page_count,
                     token_count: meta.token_count,
                     selected_key_block_counts: arenas.ws.qsa_selected_counts,
@@ -1056,6 +1068,13 @@ impl StreamingPass<'_> {
                     head_dim: dims.full_attention_head_dim,
                     rotary_dim: dims.full_attention_rotary_dim,
                     tokens_per_page,
+                    kv_page_stride_elements: NonZeroU32::new(
+                        dims.full_attention_kv_head_count
+                            .get()
+                            .saturating_mul(tokens_per_page.get())
+                            .saturating_mul(dims.full_attention_head_dim.get()),
+                    )
+                    .unwrap_or(NonZeroU32::MIN),
                     page_count: arenas.state.kv_page_count,
                     token_count: self.meta.token_count,
                     prepared_queries: arenas.ws.qsa_prepared_q,
@@ -1170,6 +1189,13 @@ impl StreamingPass<'_> {
                     compress_ratio: dims.indexer_compress_ratio,
                     key_block_budget: dims.indexer_key_block_budget,
                     tokens_per_page,
+                    kv_page_stride_elements: NonZeroU32::new(
+                        dims.full_attention_kv_head_count
+                            .get()
+                            .saturating_mul(tokens_per_page.get())
+                            .saturating_mul(dims.full_attention_head_dim.get()),
+                    )
+                    .unwrap_or(NonZeroU32::MIN),
                     page_count: arenas.state.kv_page_count,
                     token_count: self.meta.token_count,
                     attention_output: arenas.ws.qsa_attn_out,

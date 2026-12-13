@@ -631,7 +631,11 @@ impl GatedDeltaRuleKernels {
         planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
         params: &mut [*mut c_void; 27],
     ) -> Result<(), GatedDeltaRuleKernelsError> {
-        if planned.kernel == GatedDeltaRuleKernel::GatedDeltaRuleHeads {
+        if matches!(
+            planned.kernel,
+            GatedDeltaRuleKernel::GatedDeltaRuleHeads
+                | GatedDeltaRuleKernel::GatedDeltaRuleHeadsF16State
+        ) {
             self.launch_kernel(device, stream, planned, params)
         } else {
             let [.., snapshot_slot, output_slot] = params;
@@ -807,7 +811,8 @@ impl GatedDeltaRuleKernels {
         planned: PlannedKernelLaunch<GatedDeltaRuleKernel>,
     ) -> Result<(), GatedDeltaRuleKernelsError> {
         match *launch {
-            GatedDeltaRuleLaunch::GatedDeltaRuleHeads(arguments) => {
+            GatedDeltaRuleLaunch::GatedDeltaRuleHeads(arguments)
+            | GatedDeltaRuleLaunch::GatedDeltaRuleHeadsF16State(arguments) => {
                 self.launch_gated_delta_rule_heads(device, stream, &arguments, planned)
             }
         }

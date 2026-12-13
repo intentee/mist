@@ -17,7 +17,22 @@ use mist_qwen4_fidelity_metrics::top_k_log_probability_entry::TopKLogProbability
 const BOOTSTRAP_RESAMPLES: usize = 1_000;
 const BOOTSTRAP_SEED: u64 = 0x5157_454E_3400_0001;
 const NEEDLE_PASSCODE: &str = "8392741";
-const NIAH_TARGET_MIN_TOKENS: usize = 32_768;
+const NIAH_32K_MIN_TOKENS: usize = 32_768;
+const NIAH_105K_MIN_TOKENS: usize = 105_000;
+const NIAH_105K_DEPTH_CASES: &[NiahDepthCase] = &[
+    NiahDepthCase {
+        depth_percent: 10,
+        passcode: "4918205",
+    },
+    NiahDepthCase {
+        depth_percent: 50,
+        passcode: "7361948",
+    },
+    NiahDepthCase {
+        depth_percent: 90,
+        passcode: "2850463",
+    },
+];
 
 const GSM8K_CASES: &[Gsm8kCase] = &[
     Gsm8kCase {
@@ -298,44 +313,61 @@ async fn served_qwen4_solves_gsm8k_multi_step_math(
     );
 }
 
-#[model_trial(fixture = Served)]
-async fn served_qwen4_retrieves_needle_at_32k_context(
+async fn run_niah_probe(
     ServedModel {
         model_id: served_model_id,
         address,
         model_tokenizer,
     }: &ServedModel,
+    label: &str,
+    target_min_tokens: usize,
+    depth_percent: u32,
+    passcode: &str,
 ) {
-    let mut haystack = String::with_capacity(200_000);
-    let mut record_index = 0_u32;
-    let needle_record_index = 600_u32;
+    let format_record = |record_index: u32| {
+        let sector = record_index % 17;
+        let temp = 18_u32.saturating_add(record_index % 11);
+        format!(
+            "Archive log entry {record_index:05}: telemetry station sector {sector} recorded steady pressure and ambient reading {temp}C with nominal status.\n"
+        )
+    };
+    let sample_chunk: String = (0..100_u32).map(format_record).collect();
+    let sample_tokens = model_tokenizer
+        .encode(&sample_chunk)
+        .map_or(1, |ids| ids.len().max(1));
+    let estimated_records = target_min_tokens
+        .saturating_mul(100)
+        .div_ceil(sample_tokens)
+        .saturating_add(32);
 
-    loop {
-        if record_index == needle_record_index {
-            haystack.push_str("SECURITY NOTICE: The vault access code for project Orion is ");
-            haystack.push_str(NEEDLE_PASSCODE);
-            haystack.push_str(".\n");
-        } else {
-            let sector = record_index % 17;
-            let temp = 18_u32.saturating_add(record_index % 11);
-            let line = format!(
-                "Archive log entry {record_index:05}: telemetry station sector {sector} recorded steady pressure and ambient reading {temp}C with nominal status.\n"
-            );
-            haystack.push_str(&line);
-        }
-        record_index = record_index.saturating_add(1);
-
-        if record_index.is_multiple_of(200) {
-            let token_len = model_tokenizer.encode(&haystack).map_or(0, |ids| ids.len());
-            if token_len >= NIAH_TARGET_MIN_TOKENS {
-                println!(
-                    "Tier 3 NIAH prompt built: {token_len} tokens across {record_index} log records (needle at record {needle_record_index})"
-                );
-                break;
-            }
-        }
+    let mut records: Vec<String> = (0..estimated_records)
+        .map(|idx| format_record(u32::try_from(idx).unwrap_or(u32::MAX)))
+        .collect();
+    let needle_idx = (records.len().saturating_mul(depth_percent as usize)) / 100;
+    let needle_line =
+        format!("SECURITY NOTICE: The vault access code for project Orion is {passcode}.\n");
+    if let Some(slot) = records.get_mut(needle_idx) {
+        *slot = needle_line;
     }
 
+    let mut haystack = String::with_capacity(target_min_tokens.saturating_mul(6));
+    for line in &records {
+        haystack.push_str(line);
+    }
+    let mut token_len = model_tokenizer.encode(&haystack).map_or(0, |ids| ids.len());
+    while token_len < target_min_tokens {
+        let base = u32::try_from(records.len()).unwrap_or(u32::MAX);
+        for offset in 0..64_u32 {
+            let line = format_record(base.saturating_add(offset));
+            haystack.push_str(&line);
+            records.push(line);
+        }
+        token_len = model_tokenizer.encode(&haystack).map_or(0, |ids| ids.len());
+    }
+    println!(
+        "Tier 3 {label} NIAH prompt built: {token_len} tokens across {} log records (needle at record {needle_idx}, depth={depth_percent}%)",
+        records.len()
+    );
     haystack.push_str("\nQuestion: What is the vault access code for project Orion?");
 
     let response = SocketJsonResponse::post(
@@ -370,7 +402,7 @@ async fn served_qwen4_retrieves_needle_at_32k_context(
 
     assert!(
         matches!(&response, Ok(resp) if resp.status.is_success()),
-        "32K NIAH request failed: {response:?}"
+        "{label} NIAH (depth={depth_percent}%) request failed: {response:?}"
     );
     if let Ok(resp) = response {
         let content = resp
@@ -381,9 +413,91 @@ async fn served_qwen4_retrieves_needle_at_32k_context(
         assert!(
             matches!(
                 &parsed,
-                Ok(obj) if obj.get("code").and_then(Value::as_str) == Some(NEEDLE_PASSCODE)
+                Ok(obj) if obj.get("code").and_then(Value::as_str) == Some(passcode)
             ),
-            "32K NIAH needle mismatch: expected {NEEDLE_PASSCODE}, got {content:?} ({parsed:?})"
+            "{label} NIAH (depth={depth_percent}%) needle mismatch: expected {passcode}, got {content:?} ({parsed:?})"
+        );
+    }
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_retrieves_needle_at_32k_context(served: &ServedModel) {
+    run_niah_probe(served, "32K", NIAH_32K_MIN_TOKENS, 50, NEEDLE_PASSCODE).await;
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_retrieves_needle_at_105k_context_across_depths(served: &ServedModel) {
+    for &NiahDepthCase {
+        depth_percent,
+        passcode,
+    } in NIAH_105K_DEPTH_CASES
+    {
+        run_niah_probe(
+            served,
+            "105K",
+            NIAH_105K_MIN_TOKENS,
+            depth_percent,
+            passcode,
+        )
+        .await;
+    }
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_completes_long_cot_reasoning_without_degeneration(
+    ServedModel {
+        model_id: served_model_id,
+        address,
+        ..
+    }: &ServedModel,
+) {
+    let response = SocketJsonResponse::post(
+        *address,
+        "/v1/chat/completions",
+        &json!({
+            "model": served_model_id,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Compute the Catalan numbers C_0 through C_6 step by step using the recurrence C_{n+1} = sum_{i=0}^{n} C_i C_{n-i}, then verify C_6 with the binomial formula (1/7)*C(12,6), and finish with the exact line: ANSWER: 132"
+                }
+            ],
+            "max_completion_tokens": 4_096,
+            "temperature": 0.0,
+            "thinking": "enabled"
+        }),
+    )
+    .await;
+
+    assert!(
+        matches!(&response, Ok(resp) if resp.status.is_success()),
+        "Tier 4 long CoT reasoning request failed: {response:?}"
+    );
+    if let Ok(resp) = response {
+        let content = resp
+            .field("/choices/0/message/content")
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let reasoning = resp
+            .field("/choices/0/message/reasoning_content")
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let finish_reason = resp
+            .field("/choices/0/finish_reason")
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        assert_eq!(
+            finish_reason, "stop",
+            "Tier 4 long CoT failed to terminate cleanly: finish_reason={finish_reason:?} content={content:?}"
+        );
+        assert!(
+            !reasoning.is_empty() && content.contains("132"),
+            "Tier 4 long CoT answer mismatch: reasoning_len={} content={content:?}",
+            reasoning.len()
+        );
+        assert!(
+            !content.contains("<think>") && !content.contains("</think>"),
+            "Tier 4 long CoT leaked thinking tags into content: {content:?}"
         );
     }
 }
@@ -391,4 +505,9 @@ async fn served_qwen4_retrieves_needle_at_32k_context(
 struct Gsm8kCase {
     problem: &'static str,
     expected_answer: i64,
+}
+
+struct NiahDepthCase {
+    depth_percent: u32,
+    passcode: &'static str,
 }

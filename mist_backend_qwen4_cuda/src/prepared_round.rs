@@ -6,12 +6,14 @@ use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 
 use crate::readout_destination::ReadoutDestination;
 use crate::round_readout_kind::RoundReadoutKind;
+use crate::slot_fragment_binding::SlotFragmentBinding;
 use crate::slot_preparation::SlotPreparation;
 use crate::snapshot_save_op::SnapshotSaveOp;
 
 /// One executable sub-round of a [`mist_backend::backend_step::BackendStep`] ready for async H2D metadata upload and GPU launch.
 #[derive(Debug)]
 pub struct PreparedRound {
+    pub slot_fragment_bindings: Vec<SlotFragmentBinding>,
     pub preparations: Vec<SlotPreparation>,
     pub snapshot_saves: Vec<SnapshotSaveOp>,
     pub token_count: NonZeroU32,

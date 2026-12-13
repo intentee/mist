@@ -82,7 +82,36 @@ fn build_ascii_synthetic_checkpoint(
     )?)
 }
 
+fn new_prefill_sequence(
+    slot_pages: &[Vec<u32>],
+    slot: u32,
+    tokens: Vec<u32>,
+    readout: SequenceReadout,
+) -> ScheduledSequence {
+    ScheduledSequence {
+        sequence_slot: slot,
+        pages_source: SequencePagesSource::Assigned {
+            kv_pages: vec![slot],
+            recurrent_state_pages: slot_pages.get(slot as usize).cloned().unwrap_or_default(),
+        },
+        first_new_token_position: 0,
+        new_token_ids: tokens,
+        readout,
+        recurrent_state_source: RecurrentStateSource::Zeroed,
+        recurrent_state_snapshot_saves: Vec::new(),
+    }
+}
+
+fn recurrent_pages_for_group(backend: &Qwen4CudaBackend, group_index: u32) -> Vec<u32> {
+    let count = u32::try_from(backend.profile().kv_pages_per_recurrent_state).unwrap_or(0);
+    let base = 16_u32.saturating_add(group_index.saturating_mul(count));
+    (0..count)
+        .map(|offset| base.saturating_add(offset))
+        .collect()
+}
+
 fn scheduled_filtered_sequence(
+    backend: &Qwen4CudaBackend,
     sequence_slot: u32,
     kv_page: u32,
     readout: SequenceReadout,
@@ -91,7 +120,7 @@ fn scheduled_filtered_sequence(
         sequence_slot,
         pages_source: SequencePagesSource::Assigned {
             kv_pages: vec![kv_page],
-            recurrent_state_pages: Vec::new(),
+            recurrent_state_pages: recurrent_pages_for_group(backend, sequence_slot),
         },
         first_new_token_position: 0,
         new_token_ids: vec![1, 2],
@@ -164,12 +193,13 @@ fn run_tier1_reference_parity_check(
     let mut loaded = LoadedTinyQwen4Backend::load(precision, seed)?;
     let mut observations: Vec<TokenFidelityObservation> = Vec::with_capacity(tokens.len());
 
+    let slot0_pages = recurrent_pages_for_group(&loaded.backend, 0);
     let prefill_out = loaded.backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![0, 1],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: slot0_pages,
             },
             first_new_token_position: 0,
             new_token_ids: tokens.iter().copied().take(6).collect(),
@@ -248,6 +278,8 @@ fn run_tier1_reference_parity_check(
 }
 
 fn verify_bf16_continuation_and_readouts(backend: &mut Qwen4CudaBackend) -> TestResult {
+    let snap1_pages = recurrent_pages_for_group(backend, 5);
+    let slot2_pages = recurrent_pages_for_group(backend, 2);
     let continued = backend.run_step(&BackendStep {
         sequences: vec![
             ScheduledSequence {
@@ -268,7 +300,7 @@ fn verify_bf16_continuation_and_readouts(backend: &mut Qwen4CudaBackend) -> Test
                 recurrent_state_source: RecurrentStateSource::Resident,
                 recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                     token_count: 32,
-                    snapshot_kv_pages: vec![1],
+                    snapshot_kv_pages: snap1_pages.clone(),
                 }],
             },
         ],
@@ -289,7 +321,7 @@ fn verify_bf16_continuation_and_readouts(backend: &mut Qwen4CudaBackend) -> Test
             recurrent_state_source: RecurrentStateSource::Resident,
             recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                 token_count: 35,
-                snapshot_kv_pages: vec![1],
+                snapshot_kv_pages: snap1_pages.clone(),
             }],
         }],
     });
@@ -313,13 +345,13 @@ fn verify_bf16_continuation_and_readouts(backend: &mut Qwen4CudaBackend) -> Test
                 sequence_slot: 2,
                 pages_source: SequencePagesSource::Assigned {
                     kv_pages: vec![0, 1, 3],
-                    recurrent_state_pages: Vec::new(),
+                    recurrent_state_pages: slot2_pages,
                 },
                 first_new_token_position: 32,
                 new_token_ids: vec![6],
                 readout: SequenceReadout::LastNewTokenLogits,
                 recurrent_state_source: RecurrentStateSource::Snapshot {
-                    snapshot_kv_pages: vec![1],
+                    snapshot_kv_pages: snap1_pages,
                 },
                 recurrent_state_snapshot_saves: Vec::new(),
             },
@@ -400,7 +432,7 @@ fn verify_bf16_argmax_and_nothing_steps(backend: &mut Qwen4CudaBackend) -> TestR
             sequence_slot: 3,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![4],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: recurrent_pages_for_group(backend, 3),
             },
             first_new_token_position: 0,
             new_token_ids: (1..=16).collect(),
@@ -515,15 +547,18 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
         "host_pinned_memory_bytes must be positive",
     )?;
     ensure(
-        backend
-            .profile()
-            .memory_footprint
-            .bytes_per_recurrent_state_slot
-            > backend
+        backend.profile().kv_pages_per_recurrent_state > 0
+            && backend
                 .profile()
                 .memory_footprint
-                .bytes_per_recurrent_state_snapshot_slot,
-        "snapshot slots omit open-chunk WY buffers and must be smaller than active slots",
+                .bytes_per_recurrent_state_slot
+                == 0
+            && backend
+                .profile()
+                .memory_footprint
+                .recurrent_state_snapshot_slot_count
+                == 0,
+        "unified pool stores active and snapshot recurrent state in shared KV pages",
     )?;
 
     let empty = backend.run_step(&BackendStep {
@@ -534,12 +569,15 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
     let prompt: Vec<u32> = vec![
         3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47, 51, 55, 59, 63, 2, 6, 10, 14,
     ];
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let slot1_pages = recurrent_pages_for_group(&backend, 1);
+    let snap0_pages = recurrent_pages_for_group(&backend, 4);
     let prefill = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![0, 1, 5],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: slot0_pages,
             },
             first_new_token_position: 0,
             new_token_ids: prompt.clone(),
@@ -547,7 +585,7 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
             recurrent_state_source: RecurrentStateSource::Zeroed,
             recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                 token_count: 16,
-                snapshot_kv_pages: vec![0],
+                snapshot_kv_pages: snap0_pages.clone(),
             }],
         }],
     })?;
@@ -567,13 +605,13 @@ fn bf16_qwen4_backend_runs_prefill_and_snapshot_restore() -> TestResult {
             sequence_slot: 1,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![0, 2],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: slot1_pages,
             },
             first_new_token_position: 16,
             new_token_ids: tail_tokens,
             readout: SequenceReadout::LastNewTokenLogits,
             recurrent_state_source: RecurrentStateSource::Snapshot {
-                snapshot_kv_pages: vec![0],
+                snapshot_kv_pages: snap0_pages,
             },
             recurrent_state_snapshot_saves: Vec::new(),
         }],
@@ -602,12 +640,14 @@ fn nvfp4_mixed_qwen4_backend_runs_with_fp8_host_ple_and_matches_argmax() -> Test
         mut backend,
     } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Nvfp4Mixed, 29)?;
 
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let slot1_pages = recurrent_pages_for_group(&backend, 1);
     let prefill_logits = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![0],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: slot0_pages,
             },
             first_new_token_position: 0,
             new_token_ids: vec![1, 2, 3, 4, 5, 6, 7, 8],
@@ -629,7 +669,7 @@ fn nvfp4_mixed_qwen4_backend_runs_with_fp8_host_ple_and_matches_argmax() -> Test
             sequence_slot: 1,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![1],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: slot1_pages,
             },
             first_new_token_position: 0,
             new_token_ids: vec![1, 2, 3, 4, 5, 6, 7, 8],
@@ -693,39 +733,25 @@ fn invalid_configuration_and_steps_fail_cleanly_without_leaking() -> TestResult 
 
     let mut bad_dims = dims;
     bad_dims.rms_norm_epsilon = 0.0;
-    ensure(
-        matches!(
-            Qwen4CudaBackend::load(
-                LoadedTinyQwen4Backend::open_kernels()?,
-                &synth.checkpoint,
-                bad_dims,
-                Qwen4CheckpointPrecision::Bf16Reference,
-                capacity,
-                Arc::clone(&vocab),
-            ),
-            Err(Qwen4CudaBackendError::InvalidConfiguration { .. })
-        ),
-        "bad dims must return InvalidConfiguration",
-    )?;
-    CudaDevice::verify_only_visible_released()?;
-
     let mut bad_cap = capacity;
     bad_cap.tokens_per_kv_page = NonZeroU32::MIN.saturating_add(4);
-    ensure(
-        matches!(
-            Qwen4CudaBackend::load(
-                LoadedTinyQwen4Backend::open_kernels()?,
-                &synth.checkpoint,
-                dims,
-                Qwen4CheckpointPrecision::Bf16Reference,
-                bad_cap,
-                Arc::clone(&vocab),
+    for (cfg_dims, cfg_cap) in [(bad_dims, capacity), (dims, bad_cap)] {
+        ensure(
+            matches!(
+                Qwen4CudaBackend::load(
+                    LoadedTinyQwen4Backend::open_kernels()?,
+                    &synth.checkpoint,
+                    cfg_dims,
+                    Qwen4CheckpointPrecision::Bf16Reference,
+                    cfg_cap,
+                    Arc::clone(&vocab),
+                ),
+                Err(Qwen4CudaBackendError::InvalidConfiguration { .. })
             ),
-            Err(Qwen4CudaBackendError::InvalidConfiguration { .. })
-        ),
-        "bad capacity must return InvalidConfiguration",
-    )?;
-    CudaDevice::verify_only_visible_released()?;
+            "invalid load config must return InvalidConfiguration",
+        )?;
+        CudaDevice::verify_only_visible_released()?;
+    }
 
     let mut backend = Qwen4CudaBackend::load(
         LoadedTinyQwen4Backend::open_kernels()?,
@@ -736,9 +762,14 @@ fn invalid_configuration_and_steps_fail_cleanly_without_leaking() -> TestResult 
         vocab,
     )?;
 
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
     let assigned_zero = || SequencePagesSource::Assigned {
         kv_pages: vec![0],
-        recurrent_state_pages: Vec::new(),
+        recurrent_state_pages: slot0_pages.clone(),
+    };
+    let bad_pages = |kv_pages, recurrent_state_pages| SequencePagesSource::Assigned {
+        kv_pages,
+        recurrent_state_pages,
     };
     let invalid_steps = [
         make_invalid_step(99, assigned_zero(), vec![1], RecurrentStateSource::Zeroed),
@@ -752,10 +783,19 @@ fn invalid_configuration_and_steps_fail_cleanly_without_leaking() -> TestResult 
         ),
         make_invalid_step(
             0,
-            SequencePagesSource::Assigned {
-                kv_pages: vec![99],
-                recurrent_state_pages: Vec::new(),
-            },
+            bad_pages(vec![999], slot0_pages.clone()),
+            vec![1],
+            RecurrentStateSource::Zeroed,
+        ),
+        make_invalid_step(
+            0,
+            bad_pages(Vec::new(), slot0_pages.clone()),
+            vec![1],
+            RecurrentStateSource::Zeroed,
+        ),
+        make_invalid_step(
+            0,
+            bad_pages(vec![0], Vec::new()),
             vec![1],
             RecurrentStateSource::Zeroed,
         ),
@@ -764,7 +804,7 @@ fn invalid_configuration_and_steps_fail_cleanly_without_leaking() -> TestResult 
             assigned_zero(),
             vec![1],
             RecurrentStateSource::Snapshot {
-                snapshot_kv_pages: vec![99],
+                snapshot_kv_pages: vec![999],
             },
         ),
     ];
@@ -801,12 +841,14 @@ fn empty_vocab_step_fails_cleanly() -> TestResult {
         empty_vocab,
     )?;
 
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let slot1_pages = recurrent_pages_for_group(&backend, 1);
     let highest_only = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![0],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: slot0_pages.clone(),
             },
             first_new_token_position: 0,
             new_token_ids: vec![1, 2],
@@ -826,7 +868,7 @@ fn empty_vocab_step_fails_cleanly() -> TestResult {
                 sequence_slot: 0,
                 pages_source: SequencePagesSource::Assigned {
                     kv_pages: vec![0],
-                    recurrent_state_pages: Vec::new(),
+                    recurrent_state_pages: slot0_pages,
                 },
                 first_new_token_position: 0,
                 new_token_ids: vec![1],
@@ -838,7 +880,7 @@ fn empty_vocab_step_fails_cleanly() -> TestResult {
                 sequence_slot: 1,
                 pages_source: SequencePagesSource::Assigned {
                     kv_pages: vec![1],
-                    recurrent_state_pages: Vec::new(),
+                    recurrent_state_pages: slot1_pages,
                 },
                 first_new_token_position: 0,
                 new_token_ids: vec![2],
@@ -883,12 +925,13 @@ fn non_finite_logits_report_lowest_non_finite_token() -> TestResult {
         capacity,
         full_vocab,
     )?;
+    let nan_slot0_pages = recurrent_pages_for_group(&nan_backend, 0);
     let nan_step = nan_backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![0],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: nan_slot0_pages,
             },
             first_new_token_position: 0,
             new_token_ids: vec![3],
@@ -1238,16 +1281,20 @@ fn loaded_cuda_engine_unloads_cleanly_when_capacity_plan_rejects_budget() -> Tes
 
 #[test]
 fn qwen4_35b_capacity_scales_readout_rows_across_memory_budgets() -> TestResult {
-    let tight = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(27_917_287_424)?;
+    let tight = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(25_500_000_000)?;
     ensure(
         tight.recurrent_state_slot_count.get() < 64 && tight.logit_readout_row_capacity.get() == 64,
         "tight budget must clamp logit readout capacity to 64",
     )?;
     let rtx_5090 = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(32_749_125_632)?;
     ensure(
-        rtx_5090.recurrent_state_slot_count.get() > 64
-            && rtx_5090.logit_readout_row_capacity == rtx_5090.recurrent_state_slot_count,
-        "RTX 5090 budget must scale readout capacity to active slot count",
+        rtx_5090.recurrent_state_slot_count.get() == 128
+            && rtx_5090.logit_readout_row_capacity == rtx_5090.recurrent_state_slot_count
+            && rtx_5090.kv_page_count.get() >= 6_000
+            && rtx_5090.max_kv_pages_per_sequence.get() >= 4_096,
+        &format!(
+            "RTX 5090 budget must unlock 128 slots, >= 6000 unified pages, and >= 262K max context: {rtx_5090:?}"
+        ),
     )?;
     ensure(
         Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(1_073_741_824).is_err(),
@@ -1266,12 +1313,13 @@ fn dropping_loaded_qwen4_backend_on_another_thread_without_unload_releases_gpu_c
         mut backend,
         ..
     } = loaded;
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
     let step_output = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![0],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: slot0_pages,
             },
             first_new_token_position: 0,
             new_token_ids: vec![1],
@@ -1332,6 +1380,7 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
 
     let full_step = backend.run_step(&BackendStep {
         sequences: vec![scheduled_filtered_sequence(
+            &backend,
             0,
             0,
             SequenceReadout::LastNewTokenLogits,
@@ -1357,6 +1406,7 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
 
     let filtered_fallback = backend.run_step(&BackendStep {
         sequences: vec![scheduled_filtered_sequence(
+            &backend,
             0,
             0,
             SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
@@ -1377,6 +1427,7 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
 
     let filtered_fast_path = backend.run_step(&BackendStep {
         sequences: vec![scheduled_filtered_sequence(
+            &backend,
             0,
             0,
             SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
@@ -1397,8 +1448,9 @@ fn filtered_highest_vocabulary_logit_matches_fallback_and_mixed_round() -> TestR
 
     let mixed_round = backend.run_step(&BackendStep {
         sequences: vec![
-            scheduled_filtered_sequence(0, 0, SequenceReadout::LastNewTokenLogits),
+            scheduled_filtered_sequence(&backend, 0, 0, SequenceReadout::LastNewTokenLogits),
             scheduled_filtered_sequence(
+                &backend,
                 1,
                 1,
                 SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
@@ -1437,21 +1489,22 @@ fn qwen4_gpu_sampling_bucketed_graphs_match_masks_and_reject_overflow() -> TestR
         bit_words: vec![0xAAAA_AAAA_u32; 2],
     });
 
+    let init_sequences: Vec<ScheduledSequence> = (0_u32..3)
+        .map(|slot| ScheduledSequence {
+            sequence_slot: slot,
+            pages_source: SequencePagesSource::Assigned {
+                kv_pages: vec![slot],
+                recurrent_state_pages: recurrent_pages_for_group(&backend, slot),
+            },
+            first_new_token_position: 0,
+            new_token_ids: vec![slot.saturating_add(1)],
+            readout: SequenceReadout::Nothing,
+            recurrent_state_source: RecurrentStateSource::Zeroed,
+            recurrent_state_snapshot_saves: Vec::new(),
+        })
+        .collect();
     backend.run_step(&BackendStep {
-        sequences: (0_u32..3)
-            .map(|slot| ScheduledSequence {
-                sequence_slot: slot,
-                pages_source: SequencePagesSource::Assigned {
-                    kv_pages: vec![slot],
-                    recurrent_state_pages: Vec::new(),
-                },
-                first_new_token_position: 0,
-                new_token_ids: vec![slot.saturating_add(1)],
-                readout: SequenceReadout::Nothing,
-                recurrent_state_source: RecurrentStateSource::Zeroed,
-                recurrent_state_snapshot_saves: Vec::new(),
-            })
-            .collect(),
+        sequences: init_sequences,
     })?;
 
     let resident_seq = |slot, pos, tok, readout| ScheduledSequence {
@@ -1529,12 +1582,13 @@ fn qwen4_oversized_disallowed_token_set_fails_without_leaking_gpu_state() -> Tes
         mut backend,
         ..
     } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Bf16Reference, 0x5A39_1E06)?;
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
     let overflow_err = backend.run_step(&BackendStep {
         sequences: vec![ScheduledSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Assigned {
                 kv_pages: vec![0],
-                recurrent_state_pages: Vec::new(),
+                recurrent_state_pages: slot0_pages,
             },
             first_new_token_position: 0,
             new_token_ids: vec![7],
@@ -1571,13 +1625,15 @@ fn qwen4_mixed_full_logit_and_sampled_round_uses_cpu_fallback() -> TestResult {
         bit_words: vec![0xAAAA_AAAA_u32; 2],
     });
 
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let slot1_pages = recurrent_pages_for_group(&backend, 1);
     let mixed = backend.run_step(&BackendStep {
         sequences: vec![
             ScheduledSequence {
                 sequence_slot: 0,
                 pages_source: SequencePagesSource::Assigned {
                     kv_pages: vec![0],
-                    recurrent_state_pages: Vec::new(),
+                    recurrent_state_pages: slot0_pages,
                 },
                 first_new_token_position: 0,
                 new_token_ids: vec![5],
@@ -1589,7 +1645,7 @@ fn qwen4_mixed_full_logit_and_sampled_round_uses_cpu_fallback() -> TestResult {
                 sequence_slot: 1,
                 pages_source: SequencePagesSource::Assigned {
                     kv_pages: vec![1],
-                    recurrent_state_pages: Vec::new(),
+                    recurrent_state_pages: slot1_pages,
                 },
                 first_new_token_position: 0,
                 new_token_ids: vec![6],
@@ -1634,18 +1690,11 @@ fn qwen4_mixed_prefill_and_decode_split_gdn_and_piecewise_graph_match_separate_s
         ..
     } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Nvfp4Mixed, 0x5A39_1E07)?;
 
-    let new_prefill = |slot: u32, tokens: Vec<u32>, readout| ScheduledSequence {
-        sequence_slot: slot,
-        pages_source: SequencePagesSource::Assigned {
-            kv_pages: vec![slot],
-            recurrent_state_pages: Vec::new(),
-        },
-        first_new_token_position: 0,
-        new_token_ids: tokens,
-        readout,
-        recurrent_state_source: RecurrentStateSource::Zeroed,
-        recurrent_state_snapshot_saves: Vec::new(),
-    };
+    let slot_pages: Vec<Vec<u32>> = (0_u32..4)
+        .map(|slot| recurrent_pages_for_group(&backend, slot))
+        .collect();
+    let new_prefill =
+        |slot, tokens, readout| new_prefill_sequence(&slot_pages, slot, tokens, readout);
     let resident_decode = |slot: u32, pos: u32, token: u32, readout| ScheduledSequence {
         sequence_slot: slot,
         pages_source: SequencePagesSource::Resident,

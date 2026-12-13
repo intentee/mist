@@ -45,6 +45,10 @@ struct QsaHeadDim {
     std::uint32_t value;
 };
 
+struct QsaPageStrideElements {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct QsaIndexQkRows {
     Element* elements;

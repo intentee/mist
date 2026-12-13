@@ -22,30 +22,80 @@ use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 use crate::readout_destination::ReadoutDestination;
 use crate::readout_target::ReadoutTarget;
 use crate::round_readout_kind::RoundReadoutKind;
+use crate::slot_fragment_binding::SlotFragmentBinding;
 use crate::slot_preparation::SlotPreparation;
 use crate::slot_resident_state::SlotResidentState;
 use crate::snapshot_save_op::SnapshotSaveOp;
 
-fn resolve_snapshot_slot(
-    snapshot_kv_pages: &[u32],
+fn validate_recurrent_page_list(
+    pages: &[u32],
+    kv_pages_per_recurrent_state: usize,
+    kv_page_count: u32,
+) -> Result<u32, Qwen4CudaBackendError> {
+    let valid = pages.len() == kv_pages_per_recurrent_state
+        && pages.iter().all(|&page| page < kv_page_count);
+    valid
+        .then(|| pages.first().copied())
+        .flatten()
+        .ok_or(Qwen4CudaBackendError::InvalidStep {
+            reason: "recurrent state page list violates unified pool count or page bounds",
+        })
+}
+
+fn bind_slot_pages(
+    sequence_slot: u32,
+    pages_source: &SequencePagesSource,
     &Qwen4BackendCapacity {
-        recurrent_state_snapshot_slot_count,
+        max_kv_pages_per_sequence,
+        kv_page_count,
         ..
     }: &Qwen4BackendCapacity,
-) -> Result<u32, Qwen4CudaBackendError> {
-    snapshot_kv_pages
-        .first()
-        .copied()
-        .ok_or(Qwen4CudaBackendError::InvalidStep {
-            reason: "snapshot reference must identify a snapshot slot",
-        })
-        .and_then(|snapshot_id| {
-            (snapshot_id < recurrent_state_snapshot_slot_count)
-                .then_some(snapshot_id)
-                .ok_or(Qwen4CudaBackendError::InvalidStep {
-                    reason: "snapshot slot index exceeds recurrent_state_snapshot_slot_count",
-                })
-        })
+    kv_pages_per_recurrent_state: usize,
+    SlotResidentState {
+        kv_pages: slot_kv_pages,
+        recurrent_state_pages: slot_recurrent_pages,
+        ..
+    }: &mut SlotResidentState,
+) -> Result<Option<SlotFragmentBinding>, Qwen4CudaBackendError> {
+    match pages_source {
+        SequencePagesSource::Assigned {
+            kv_pages,
+            recurrent_state_pages,
+        } => {
+            let kv_valid = kv_pages.len() <= max_kv_pages_per_sequence.get() as usize
+                && kv_pages.iter().all(|&page| page < kv_page_count.get());
+            if !kv_valid {
+                return Err(Qwen4CudaBackendError::InvalidStep {
+                    reason: "assigned or resident KV pages violate capacity bounds",
+                });
+            }
+            validate_recurrent_page_list(
+                recurrent_state_pages,
+                kv_pages_per_recurrent_state,
+                kv_page_count.get(),
+            )?;
+            slot_kv_pages.clone_from(kv_pages);
+            if *slot_recurrent_pages == *recurrent_state_pages {
+                Ok(None)
+            } else {
+                slot_recurrent_pages.clone_from(recurrent_state_pages);
+                Ok(Some(SlotFragmentBinding {
+                    slot: sequence_slot,
+                    recurrent_state_pages: recurrent_state_pages.clone(),
+                }))
+            }
+        }
+        SequencePagesSource::Resident => {
+            if slot_kv_pages.is_empty()
+                || slot_recurrent_pages.len() != kv_pages_per_recurrent_state
+            {
+                return Err(Qwen4CudaBackendError::InvalidStep {
+                    reason: "assigned or resident KV pages violate capacity bounds",
+                });
+            }
+            Ok(None)
+        }
+    }
 }
 
 fn validate_and_prepare_slot(
@@ -63,6 +113,7 @@ fn validate_and_prepare_slot(
         ..
     }: &Qwen4ModelDimensions,
     capacity: &Qwen4BackendCapacity,
+    kv_pages_per_recurrent_state: usize,
     slot_states: &mut [SlotResidentState],
     snapshot_prev_two: &[[u32; 2]],
 ) -> Result<ValidatedSequenceSlot, Qwen4CudaBackendError> {
@@ -73,103 +124,99 @@ fn validate_and_prepare_slot(
             .iter()
             .all(|&token_id| token_id < vocabulary_size.get());
 
-    (slot_ok && tokens_ok)
-        .then_some(())
-        .ok_or(Qwen4CudaBackendError::InvalidStep {
+    if !slot_ok || !tokens_ok {
+        return Err(Qwen4CudaBackendError::InvalidStep {
             reason: "sequence_slot out of range or new_token_ids empty/out of vocabulary",
-        })
-        .and_then(|()| {
-            slot_states
-                .get_mut(slot_idx)
-                .ok_or(Qwen4CudaBackendError::InvalidStep {
-                    reason: "sequence_slot out of range",
-                })
+        });
+    }
+
+    slot_states
+        .get_mut(slot_idx)
+        .ok_or(Qwen4CudaBackendError::InvalidStep {
+            reason: "sequence_slot out of range",
         })
         .and_then(|slot_state| {
-            let pages_valid = match pages_source {
-                SequencePagesSource::Assigned { kv_pages, .. } => {
-                    let valid = kv_pages.len() <= capacity.max_kv_pages_per_sequence.get() as usize
-                        && kv_pages
-                            .iter()
-                            .all(|&page| page < capacity.kv_page_count.get());
-                    if valid {
-                        slot_state.kv_pages.clone_from(kv_pages);
-                    }
-                    valid
-                }
-                SequencePagesSource::Resident => !slot_state.kv_pages.is_empty(),
-            };
-            pages_valid
-                .then_some(slot_state)
-                .ok_or(Qwen4CudaBackendError::InvalidStep {
-                    reason: "assigned or resident KV pages violate capacity bounds",
-                })
-        })
-        .and_then(
-            |SlotResidentState {
-                 kv_pages: slot_kv_pages,
-                 prev_two_tokens,
-             }| {
+            bind_slot_pages(
+                *sequence_slot,
+                pages_source,
+                capacity,
+                kv_pages_per_recurrent_state,
+                slot_state,
+            )
+            .and_then(|fragment_binding| {
+                let SlotResidentState {
+                    kv_pages: slot_kv_pages,
+                    recurrent_state_pages: slot_recurrent_pages,
+                    prev_two_tokens,
+                } = slot_state;
+
                 u32::try_from(new_token_ids.len())
                     .ok()
                     .and_then(|total_tokens| {
                         first_new_token_position
                             .checked_add(total_tokens)
-                            .map(|last_pos| (total_tokens, last_pos))
+                            .map(|last_position| (total_tokens, last_position))
                     })
                     .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                    .and_then(|(total_tokens, last_pos)| {
-                        let required_pages = last_pos.div_ceil(capacity.tokens_per_kv_page.get());
-                        ((required_pages as usize) <= slot_kv_pages.len())
-                            .then_some((total_tokens, last_pos))
-                            .ok_or(Qwen4CudaBackendError::InvalidStep {
-                                reason: "assigned KV pages do not cover all token positions",
-                            })
-                    })
                     .and_then(|(total_tokens, last_position)| {
-                        let prep_res = match recurrent_state_source {
+                        let required_pages =
+                            last_position.div_ceil(capacity.tokens_per_kv_page.get());
+                        if (required_pages as usize) > slot_kv_pages.len() {
+                            return Err(Qwen4CudaBackendError::InvalidStep {
+                                reason: "assigned KV pages do not cover all token positions",
+                            });
+                        }
+
+                        let preparation_result = match recurrent_state_source {
                             RecurrentStateSource::Zeroed => {
                                 *prev_two_tokens = [eos_token_id, eos_token_id];
                                 Ok(Some(SlotPreparation::Zero {
                                     slot: *sequence_slot,
+                                    recurrent_state_pages: slot_recurrent_pages.clone(),
                                 }))
                             }
                             RecurrentStateSource::Resident => Ok(None),
                             RecurrentStateSource::Snapshot { snapshot_kv_pages } => {
-                                resolve_snapshot_slot(snapshot_kv_pages, capacity).and_then(
-                                    |snapshot_slot| {
-                                        snapshot_prev_two
-                                            .get(snapshot_slot as usize)
-                                            .copied()
-                                            .ok_or(Qwen4CudaBackendError::InvalidStep {
-                                                reason: "snapshot slot out of bounds",
-                                            })
-                                            .map(|prev_two| {
-                                                *prev_two_tokens = prev_two;
-                                                Some(SlotPreparation::CopyFromSnapshot {
-                                                    destination_slot: *sequence_slot,
-                                                    snapshot_slot,
-                                                })
-                                            })
-                                    },
+                                validate_recurrent_page_list(
+                                    snapshot_kv_pages,
+                                    kv_pages_per_recurrent_state,
+                                    capacity.kv_page_count.get(),
                                 )
+                                .and_then(|key_page| {
+                                    snapshot_prev_two.get(key_page as usize).copied().ok_or(
+                                        Qwen4CudaBackendError::InvalidStep {
+                                            reason: "snapshot key page out of bounds",
+                                        },
+                                    )
+                                })
+                                .map(|prev_two| {
+                                    *prev_two_tokens = prev_two;
+                                    Some(SlotPreparation::CopyFromSnapshot {
+                                        destination_slot: *sequence_slot,
+                                        destination_pages: slot_recurrent_pages.clone(),
+                                        snapshot_pages: snapshot_kv_pages.clone(),
+                                    })
+                                })
                             }
                         };
-                        prep_res.map(|preparation| ValidatedSequenceSlot {
+
+                        preparation_result.map(|preparation| ValidatedSequenceSlot {
                             total_tokens,
                             last_position,
+                            fragment_binding,
                             preparation,
                         })
                     })
-            },
-        )
+            })
+        })
 }
 
 fn collect_snapshot_cuts(
     saves: &[RecurrentStateSnapshotSave],
     first_new_token_position: u32,
     last_position: u32,
-    capacity: &Qwen4BackendCapacity,
+    &Qwen4BackendCapacity { kv_page_count, .. }: &Qwen4BackendCapacity,
+    kv_pages_per_recurrent_state: usize,
     cut_points: &mut BTreeSet<u32>,
 ) -> Result<Vec<CutSnapshotSave>, Qwen4CudaBackendError> {
     let chunk_size = DeltaRuleChunkCoefficients::tokens_per_chunk().get();
@@ -188,11 +235,16 @@ fn collect_snapshot_cuts(
                     reason: "snapshot save token_count out of sequence bounds or not chunk-aligned",
                 })
                 .and_then(|cut| {
-                    resolve_snapshot_slot(snapshot_kv_pages, capacity).map(|snapshot_slot| {
+                    validate_recurrent_page_list(
+                        snapshot_kv_pages,
+                        kv_pages_per_recurrent_state,
+                        kv_page_count.get(),
+                    )
+                    .map(|_| {
                         cut_points.insert(cut);
                         CutSnapshotSave {
                             token_count: cut,
-                            snapshot_slot,
+                            snapshot_pages: snapshot_kv_pages.clone(),
                         }
                     })
                 })
@@ -256,78 +308,70 @@ fn split_sequence(
     sequence: &ScheduledSequence,
     dimensions: &Qwen4ModelDimensions,
     capacity: &Qwen4BackendCapacity,
+    kv_pages_per_recurrent_state: usize,
     slot_states: &mut [SlotResidentState],
     snapshot_prev_two: &[[u32; 2]],
 ) -> Result<Vec<SequenceSubSegment>, Qwen4CudaBackendError> {
-    validate_and_prepare_slot(
+    let ValidatedSequenceSlot {
+        total_tokens,
+        last_position,
+        mut fragment_binding,
+        mut preparation,
+    } = validate_and_prepare_slot(
         sequence,
         dimensions,
         capacity,
+        kv_pages_per_recurrent_state,
         slot_states,
         snapshot_prev_two,
-    )
-    .and_then(
-        |ValidatedSequenceSlot {
-             total_tokens,
-             last_position,
-             preparation,
-         }| {
-            let mut cut_points = BTreeSet::from([total_tokens]);
-            collect_snapshot_cuts(
-                &sequence.recurrent_state_snapshot_saves,
-                sequence.first_new_token_position,
-                last_position,
-                capacity,
-                &mut cut_points,
-            )
-            .and_then(|saves_by_cut| {
-                insert_gdn_chunk_cuts(sequence.first_new_token_position, &mut cut_points);
+    )?;
 
-                let cuts: Vec<u32> = cut_points.into_iter().collect();
-                let cut_count = cuts.len();
-                let mut seg_start = 0_u32;
-                cuts.iter()
-                    .enumerate()
-                    .map(|(seg_idx, &seg_end)| {
-                        let start_now = seg_start;
-                        seg_start = seg_end;
-                        let is_last = seg_idx.saturating_add(1) == cut_count;
-                        sequence
-                            .new_token_ids
-                            .get((start_now as usize)..(seg_end as usize))
-                            .ok_or(Qwen4CudaBackendError::InvalidStep {
-                                reason: "segment slice out of bounds",
-                            })
-                            .map(|token_slice| {
-                                let readout = segment_readout(&sequence.readout, is_last);
-                                let segment_saves: Vec<u32> = saves_by_cut
-                                    .iter()
-                                    .filter_map(
-                                        |&CutSnapshotSave {
-                                             token_count,
-                                             snapshot_slot,
-                                         }| {
-                                            (token_count == seg_end).then_some(snapshot_slot)
-                                        },
-                                    )
-                                    .collect();
-                                SequenceSubSegment {
-                                    step_sequence_index,
-                                    slot: sequence.sequence_slot,
-                                    first_position: sequence
-                                        .first_new_token_position
-                                        .saturating_add(start_now),
-                                    token_ids: token_slice.to_vec(),
-                                    readout,
-                                    preparation: (seg_idx == 0).then_some(preparation).flatten(),
-                                    snapshot_saves: segment_saves,
-                                }
-                            })
-                    })
-                    .collect()
-            })
-        },
-    )
+    let mut cut_points = BTreeSet::from([total_tokens]);
+    let saves_by_cut = collect_snapshot_cuts(
+        &sequence.recurrent_state_snapshot_saves,
+        sequence.first_new_token_position,
+        last_position,
+        capacity,
+        kv_pages_per_recurrent_state,
+        &mut cut_points,
+    )?;
+    insert_gdn_chunk_cuts(sequence.first_new_token_position, &mut cut_points);
+
+    let cuts: Vec<u32> = cut_points.into_iter().collect();
+    let cut_count = cuts.len();
+    let mut seg_start = 0_u32;
+    cuts.iter()
+        .enumerate()
+        .map(|(seg_idx, &seg_end)| {
+            let start_now = seg_start;
+            seg_start = seg_end;
+            let is_last = seg_idx.saturating_add(1) == cut_count;
+            sequence
+                .new_token_ids
+                .get((start_now as usize)..(seg_end as usize))
+                .ok_or(Qwen4CudaBackendError::InvalidStep {
+                    reason: "segment slice out of bounds",
+                })
+                .map(|token_slice| {
+                    let readout = segment_readout(&sequence.readout, is_last);
+                    let segment_saves: Vec<Vec<u32>> = saves_by_cut
+                        .iter()
+                        .filter(|CutSnapshotSave { token_count, .. }| *token_count == seg_end)
+                        .map(|CutSnapshotSave { snapshot_pages, .. }| snapshot_pages.clone())
+                        .collect();
+                    SequenceSubSegment {
+                        step_sequence_index,
+                        slot: sequence.sequence_slot,
+                        first_position: sequence.first_new_token_position.saturating_add(start_now),
+                        token_ids: token_slice.to_vec(),
+                        readout,
+                        fragment_binding: (seg_idx == 0).then(|| fragment_binding.take()).flatten(),
+                        preparation: (seg_idx == 0).then(|| preparation.take()).flatten(),
+                        snapshot_saves: segment_saves,
+                    }
+                })
+        })
+        .collect()
 }
 
 fn append_segment_chunks(
@@ -365,6 +409,36 @@ fn append_segment_chunks(
     }
 }
 
+fn append_segment_snapshot_saves(
+    SequenceSubSegment {
+        slot,
+        snapshot_saves: segment_snapshot_saves,
+        ..
+    }: &SequenceSubSegment,
+    recurrent_state_pages: &[u32],
+    prev_two_tokens: [u32; 2],
+    snapshot_prev_two: &mut [[u32; 2]],
+    snapshot_saves: &mut Vec<SnapshotSaveOp>,
+) -> Result<(), Qwen4CudaBackendError> {
+    segment_snapshot_saves
+        .iter()
+        .try_for_each(|snapshot_pages| {
+            snapshot_pages
+                .first()
+                .copied()
+                .and_then(|key_page| snapshot_prev_two.get_mut(key_page as usize))
+                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                .map(|entry| {
+                    *entry = prev_two_tokens;
+                    snapshot_saves.push(SnapshotSaveOp {
+                        source_slot: *slot,
+                        source_pages: recurrent_state_pages.to_vec(),
+                        snapshot_pages: snapshot_pages.clone(),
+                    });
+                })
+        })
+}
+
 fn append_segment_to_round(
     acc: &mut RoundAccumulators,
     position: RoundSegmentPosition,
@@ -373,8 +447,11 @@ fn append_segment_to_round(
     slot_states: &mut [SlotResidentState],
     snapshot_prev_two: &mut [[u32; 2]],
 ) -> Result<(), Qwen4CudaBackendError> {
-    if let Some(prep) = segment.preparation {
-        acc.preparations.push(prep);
+    if let Some(binding) = &segment.fragment_binding {
+        acc.slot_fragment_bindings.push(binding.clone());
+    }
+    if let Some(prep) = &segment.preparation {
+        acc.preparations.push(prep.clone());
     }
 
     let chunk_seq_index = if position.has_prefill {
@@ -400,6 +477,7 @@ fn append_segment_to_round(
                 .and_then(
                     |SlotResidentState {
                          kv_pages,
+                         recurrent_state_pages,
                          prev_two_tokens,
                      }| {
                         acc.page_tables.extend_from_slice(kv_pages);
@@ -428,43 +506,34 @@ fn append_segment_to_round(
                             })
                             .and_then(|next_prev_two| {
                                 *prev_two_tokens = next_prev_two;
-                                segment
-                                    .snapshot_saves
-                                    .iter()
-                                    .try_for_each(|&snapshot_slot| {
-                                        snapshot_prev_two
-                                            .get_mut(snapshot_slot as usize)
-                                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                            .map(|entry| {
-                                                *entry = *prev_two_tokens;
-                                                acc.snapshot_saves.push(SnapshotSaveOp {
-                                                    source_slot: segment.slot,
-                                                    snapshot_slot,
-                                                });
-                                            })
-                                    })
-                                    .map(|()| {
-                                        for (offset, &token_id) in
-                                            segment.token_ids.iter().enumerate()
-                                        {
-                                            let offset_u32 = u32::try_from(offset).unwrap_or(0);
-                                            acc.token_ids.push(token_id);
-                                            acc.token_positions.push(
-                                                segment.first_position.saturating_add(offset_u32),
-                                            );
-                                            acc.token_page_table_offsets.push(pt_offset);
-                                        }
-
-                                        append_segment_chunks(
-                                            acc,
-                                            position,
-                                            segment,
-                                            token_start,
-                                            seg_tokens,
-                                            chunk_seq_u32,
+                                append_segment_snapshot_saves(
+                                    segment,
+                                    recurrent_state_pages,
+                                    *prev_two_tokens,
+                                    snapshot_prev_two,
+                                    &mut acc.snapshot_saves,
+                                )
+                                .map(|()| {
+                                    for (offset, &token_id) in segment.token_ids.iter().enumerate()
+                                    {
+                                        let offset_u32 = u32::try_from(offset).unwrap_or(0);
+                                        acc.token_ids.push(token_id);
+                                        acc.token_positions.push(
+                                            segment.first_position.saturating_add(offset_u32),
                                         );
-                                        acc.append_readout(segment, token_start, seg_tokens);
-                                    })
+                                        acc.token_page_table_offsets.push(pt_offset);
+                                    }
+
+                                    append_segment_chunks(
+                                        acc,
+                                        position,
+                                        segment,
+                                        token_start,
+                                        seg_tokens,
+                                        chunk_seq_u32,
+                                    );
+                                    acc.append_readout(segment, token_start, seg_tokens);
+                                })
                             })
                     },
                 )
@@ -538,6 +607,7 @@ fn build_prepared_round(
                         delta_rule_chunk_count,
                     )| {
                         PreparedRound {
+                            slot_fragment_bindings: acc.slot_fragment_bindings,
                             preparations: acc.preparations,
                             snapshot_saves: acc.snapshot_saves,
                             token_count,
@@ -577,13 +647,13 @@ struct RoundSegmentPosition {
 struct ValidatedSequenceSlot {
     total_tokens: u32,
     last_position: u32,
+    fragment_binding: Option<SlotFragmentBinding>,
     preparation: Option<SlotPreparation>,
 }
 
-#[derive(Clone, Copy)]
 struct CutSnapshotSave {
     token_count: u32,
-    snapshot_slot: u32,
+    snapshot_pages: Vec<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -593,11 +663,13 @@ struct SequenceSubSegment {
     first_position: u32,
     token_ids: Vec<u32>,
     readout: SequenceReadout,
+    fragment_binding: Option<SlotFragmentBinding>,
     preparation: Option<SlotPreparation>,
-    snapshot_saves: Vec<u32>,
+    snapshot_saves: Vec<Vec<u32>>,
 }
 
 struct RoundAccumulators {
+    slot_fragment_bindings: Vec<SlotFragmentBinding>,
     preparations: Vec<SlotPreparation>,
     snapshot_saves: Vec<SnapshotSaveOp>,
     token_ids: Vec<u32>,
@@ -621,6 +693,7 @@ struct RoundAccumulators {
 impl RoundAccumulators {
     fn with_sequence_capacity(sequence_count: usize) -> Self {
         Self {
+            slot_fragment_bindings: Vec::new(),
             preparations: Vec::new(),
             snapshot_saves: Vec::new(),
             token_ids: Vec::new(),
@@ -738,6 +811,7 @@ impl PreparedStepRounds {
         BackendStep { sequences }: &BackendStep,
         dimensions: &Qwen4ModelDimensions,
         capacity: &Qwen4BackendCapacity,
+        kv_pages_per_recurrent_state: usize,
         ngram_hash: &Qwen4NgramHashParameters,
         slot_states: &mut [SlotResidentState],
         snapshot_prev_two: &mut [[u32; 2]],
@@ -760,6 +834,7 @@ impl PreparedStepRounds {
                             sequence,
                             dimensions,
                             capacity,
+                            kv_pages_per_recurrent_state,
                             slot_states,
                             snapshot_prev_two,
                         )

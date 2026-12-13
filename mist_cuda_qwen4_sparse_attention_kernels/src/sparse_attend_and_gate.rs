@@ -4,6 +4,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernel_buffer_argument_checks::buffer_argument_required_bytes::BufferArgumentRequiredBytes;
 
+use crate::checked_strided_bf16_pages_bytes::checked_strided_bf16_pages_bytes;
 use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_COMPRESS_RATIO;
 use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_HEAD_DIM;
 use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_HEADS_PER_KV;
@@ -33,6 +34,7 @@ pub struct SparseAttendAndGate {
     pub compress_ratio: NonZeroU32,
     pub key_block_budget: NonZeroU32,
     pub tokens_per_page: NonZeroU32,
+    pub kv_page_stride_elements: NonZeroU32,
     pub page_count: NonZeroU32,
     pub token_count: NonZeroU32,
     pub attention_output: CudaDeviceRegion,
@@ -48,6 +50,7 @@ impl SparseAttendAndGate {
         heads_per_kv == QWEN4_SPARSE_ATTENTION_GQA8_HEADS_PER_KV
             && self.head_dim.get() == QWEN4_SPARSE_ATTENTION_GQA8_HEAD_DIM
             && self.compress_ratio.get() == QWEN4_SPARSE_ATTENTION_GQA8_COMPRESS_RATIO
+            && self.kv_page_stride_elements.get().is_multiple_of(8)
             && self
                 .prepared_queries
                 .device_pointer
@@ -107,15 +110,18 @@ impl SparseAttendAndGate {
             &[tokens, self.query_head_count.get(), self.head_dim.get()],
             size_of::<u16>(),
         );
-        let kv_pages_bytes = checked_region_byte_count(
-            &[
-                self.page_count.get(),
-                self.kv_head_count.get(),
-                self.tokens_per_page.get(),
-                self.head_dim.get(),
-            ],
-            size_of::<u16>(),
-        );
+        let kv_pages_bytes = self
+            .kv_head_count
+            .get()
+            .checked_mul(self.tokens_per_page.get())
+            .and_then(|rows| rows.checked_mul(self.head_dim.get()))
+            .and_then(|page_elements| {
+                checked_strided_bf16_pages_bytes(
+                    self.page_count,
+                    self.kv_page_stride_elements,
+                    page_elements,
+                )
+            });
         let token_u32 = checked_region_byte_count(&[tokens], size_of::<u32>());
         let checks = [
             (
