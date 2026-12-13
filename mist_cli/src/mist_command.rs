@@ -17,3 +17,50 @@ impl MistCommand {
         self.subcommand.run()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[cfg(feature = "cuda")]
+    use std::net::Ipv4Addr;
+    #[cfg(feature = "cuda")]
+    use std::net::SocketAddr;
+    #[cfg(feature = "cuda")]
+    use std::num::NonZeroU32;
+
+    use clap::Parser;
+
+    use super::MistCommand;
+    use crate::mist_subcommand::MistSubcommand;
+
+    #[test]
+    fn fetch_subcommand_parses_model_id() {
+        let parsed = MistCommand::try_parse_from(["mist", "fetch", "qwen4-35b-a3b"]).unwrap();
+        assert_eq!(
+            parsed.subcommand,
+            MistSubcommand::Fetch {
+                served_model_id: "qwen4-35b-a3b".to_owned(),
+            }
+        );
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn serve_subcommand_parses_optional_max_active_slots() {
+        let parsed = MistCommand::try_parse_from([
+            "mist",
+            "serve",
+            "qwen4-35b-a3b",
+            "--max-active-slots",
+            "32",
+        ])
+        .unwrap();
+        assert_eq!(
+            parsed.subcommand,
+            MistSubcommand::Serve {
+                served_model_id: "qwen4-35b-a3b".to_owned(),
+                listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
+                max_active_slots: NonZeroU32::new(32),
+            }
+        );
+    }
+}

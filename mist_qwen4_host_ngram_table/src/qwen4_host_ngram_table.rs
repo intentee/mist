@@ -395,30 +395,33 @@ impl Qwen4HostNgramTable {
         let found_nan = AtomicBool::new(false);
 
         thread::scope(|scope| {
-            for chunk in bytes.chunks(chunk_size) {
+            bytes.chunks(chunk_size).try_for_each(|chunk| {
                 let flag = &found_nan;
-                scope.spawn(move || {
-                    if Self::chunk_contains_fp8_nan(chunk) {
-                        flag.store(true, Ordering::Relaxed);
-                    }
-                });
+                thread::Builder::new()
+                    .spawn_scoped(scope, move || {
+                        if Self::chunk_contains_fp8_nan(chunk) {
+                            flag.store(true, Ordering::Relaxed);
+                        }
+                    })
+                    .map(drop)
+                    .map_err(Qwen4HostNgramTableError::WorkerThreadSpawnFailed)
+            })
+        })
+        .and_then(|()| {
+            if found_nan.load(Ordering::Relaxed)
+                && let Some((byte_offset, &byte)) = bytes.iter().enumerate().find(|&(_, &byte)| {
+                    byte == FP8_E4M3_POSITIVE_NAN || byte == FP8_E4M3_NEGATIVE_NAN
+                })
+            {
+                Err(Qwen4HostNgramTableError::Fp8NanInShard {
+                    name: shard_name.to_owned(),
+                    byte_offset,
+                    byte,
+                })
+            } else {
+                Ok(())
             }
-        });
-
-        if found_nan.load(Ordering::Relaxed)
-            && let Some((byte_offset, &byte)) = bytes
-                .iter()
-                .enumerate()
-                .find(|&(_, &byte)| byte == FP8_E4M3_POSITIVE_NAN || byte == FP8_E4M3_NEGATIVE_NAN)
-        {
-            return Err(Qwen4HostNgramTableError::Fp8NanInShard {
-                name: shard_name.to_owned(),
-                byte_offset,
-                byte,
-            });
-        }
-
-        Ok(())
+        })
     }
 }
 

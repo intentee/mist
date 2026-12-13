@@ -24,6 +24,7 @@ use mist_cuda_routed_experts_kernels::constants::MULTI_BLOCK_EXPERT_GROUPING_MAX
 use mist_cuda_routed_experts_kernels::expert_routing::ExpertRouting;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+use mist_qwen4_checkpoint_schema::constants::MAX_CONTEXT_TOKENS;
 use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
@@ -1482,7 +1483,7 @@ pub struct Qwen4DevicePools {
     pub qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>>,
     pub mtp_qsa_tail_scratch: CudaDeviceRegion,
     pub slot_hyper_states: CudaDeviceRegion,
-    pub last_hyper_state_slot_bytes: usize,
+    pub hyper_state_row_bytes: usize,
     pub last_hyper_state_snapshot_slices: Vec<PageByteSlice>,
     pub vocabulary_token_bits: CudaDeviceRegion,
     pub vocabulary_bitmask_words: usize,
@@ -1586,7 +1587,7 @@ impl Qwen4DevicePools {
                     qsa_tail_snapshot_slices: plan.layout.qsa_tail_snapshot_slices,
                     mtp_qsa_tail_scratch,
                     slot_hyper_states,
-                    last_hyper_state_slot_bytes: plan.layout.last_hyper_state_slot_bytes,
+                    hyper_state_row_bytes: plan.layout.hyper_state_row_bytes,
                     last_hyper_state_snapshot_slices: plan.layout.last_hyper_state_snapshot_slices,
                     vocabulary_token_bits,
                     vocabulary_bitmask_words,
@@ -1625,8 +1626,14 @@ impl Qwen4DevicePools {
         active_slots: NonZeroU32,
     ) -> Result<UnifiedPoolSizing, Qwen4CudaBackendError> {
         let dims = Qwen4ModelDimensions::qwen4_35b_a3b();
-        let probe_capacity =
-            Qwen4BackendCapacity::for_qwen4_35b_a3b(active_slots, NonZeroU32::MIN, NonZeroU32::MIN);
+        let max_context_pages =
+            NonZeroU32::new(u32::try_from(MAX_CONTEXT_TOKENS / 64).unwrap_or(4_096))
+                .unwrap_or(NonZeroU32::MIN);
+        let probe_capacity = Qwen4BackendCapacity::for_qwen4_35b_a3b(
+            active_slots,
+            NonZeroU32::MIN,
+            max_context_pages,
+        );
         plan_all_pools(&dims, &probe_capacity, Qwen4CheckpointPrecision::Nvfp4Mixed).map(
             |AllPoolsPlan {
                  fixed_device_overhead_bytes,

@@ -25,7 +25,7 @@ use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
 
 #[derive(Debug)]
-struct BarrierAfterFirstServingStepBackend {
+struct ServingStepsBarrierBackend {
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     profile: BackendProfile,
     completed_steps: usize,
@@ -33,7 +33,7 @@ struct BarrierAfterFirstServingStepBackend {
     release_rx: mpsc::Receiver<()>,
 }
 
-impl Backend for BarrierAfterFirstServingStepBackend {
+impl Backend for ServingStepsBarrierBackend {
     type Error = Infallible;
     type PendingStep = BackendStepOutput;
 
@@ -86,7 +86,7 @@ async fn abandoning_generation_while_previous_step_events_are_buffered_flushes_c
     let (step_completed_tx, step_completed_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let profile = tiny_byte_level_backend_profile();
-    let backend = BarrierAfterFirstServingStepBackend {
+    let backend = ServingStepsBarrierBackend {
         vocabulary_token_ids: Arc::new(AllowedTokenIdSet::every_token_id_below(
             NonZeroU32::new(4).unwrap(),
         )),

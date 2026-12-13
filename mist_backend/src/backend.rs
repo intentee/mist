@@ -191,7 +191,7 @@ mod tests {
             backend
                 .run_mtp_draft_chain(
                     &[MtpDraftChainSequence {
-                        d1: MtpDraftSequence {
+                        initial_step: MtpDraftSequence {
                             sequence_slot: 0,
                             pages_source: SequencePagesSource::Resident,
                             first_mtp_position: 0,

@@ -2,11 +2,13 @@ use std::io;
 use std::io::Write;
 use std::io::stdout;
 use std::net::SocketAddr;
+use std::num::NonZeroU32;
 
 use futures_util::future;
 use futures_util::future::TryFutureExt;
 use tokio::net::TcpListener;
 use tokio::runtime::Builder;
+use tokio::signal::unix::Signal;
 use tokio::signal::unix::SignalKind;
 use tokio::signal::unix::signal;
 
@@ -35,9 +37,48 @@ fn announce(announcement: MistCommandAnnouncement<'_>) -> io::Result<()> {
     writeln!(handle, "{announcement}").and_then(|()| handle.flush())
 }
 
-async fn bind_and_serve(
-    listen: SocketAddr,
+async fn serve_on_bound_listener(
+    bound_listener: TcpListener,
+    address: SocketAddr,
+    mut sigint: Signal,
+    mut sigterm: Signal,
     mist_server: MistServer<Qwen4CudaBackend, LlguidanceTokenConstraint>,
+) -> Result<(), MistCommandError> {
+    mist_server
+        .serve(
+            bound_listener,
+            move || {
+                announce(MistCommandAnnouncement::Serves {
+                    served_model_id: SERVED_MODEL_ID,
+                    address,
+                })
+            },
+            async move {
+                let _: future::Either<_, _> =
+                    future::select(Box::pin(sigint.recv()), Box::pin(sigterm.recv())).await;
+            },
+        )
+        .await
+        .map_err(Box::new)
+        .map_err(MistCommandError::Server)
+        .and_then(|backend| {
+            backend
+                .unload()
+                .map_err(Box::new)
+                .map_err(MistCommandError::Backend)
+        })
+        .and_then(|kernels| kernels.unload().map_err(MistCommandError::CudaKernels))
+        .and_then(|device| {
+            device
+                .close()
+                .and_then(|()| CudaDevice::verify_only_visible_released())
+                .map_err(MistCommandError::CudaDriver)
+        })
+}
+
+async fn serve_async(
+    listen: SocketAddr,
+    max_active_slots: Option<NonZeroU32>,
 ) -> Result<(), MistCommandError> {
     TcpListener::bind(listen)
         .map_err(MistCommandError::Io)
@@ -55,51 +96,26 @@ async fn bind_and_serve(
             )
         })
         .and_then(
-            move |(bound_listener, address, mut sigint, mut sigterm)| async move {
-                mist_server
-                    .serve(
-                        bound_listener,
-                        move || {
-                            announce(MistCommandAnnouncement::Serves {
-                                served_model_id: SERVED_MODEL_ID,
-                                address,
-                            })
-                        },
-                        async move {
-                            let _: future::Either<_, _> =
-                                future::select(Box::pin(sigint.recv()), Box::pin(sigterm.recv()))
-                                    .await;
-                        },
-                    )
+            move |(bound_listener, address, sigint, sigterm)| async move {
+                start_qwen4_server(max_active_slots)
+                    .and_then(move |mist_server| {
+                        serve_on_bound_listener(
+                            bound_listener,
+                            address,
+                            sigint,
+                            sigterm,
+                            mist_server,
+                        )
+                    })
                     .await
-                    .map_err(Box::new)
-                    .map_err(MistCommandError::Server)
-                    .and_then(|backend| {
-                        backend
-                            .unload()
-                            .map_err(Box::new)
-                            .map_err(MistCommandError::Backend)
-                    })
-                    .and_then(|kernels| kernels.unload().map_err(MistCommandError::CudaKernels))
-                    .and_then(|device| {
-                        device
-                            .close()
-                            .and_then(|()| CudaDevice::verify_only_visible_released())
-                            .map_err(MistCommandError::CudaDriver)
-                    })
             },
         )
         .await
 }
 
-async fn serve_async(listen: SocketAddr) -> Result<(), MistCommandError> {
-    start_qwen4_server()
-        .and_then(move |mist_server| bind_and_serve(listen, mist_server))
-        .await
-}
-
-async fn start_qwen4_server()
--> Result<MistServer<Qwen4CudaBackend, LlguidanceTokenConstraint>, MistCommandError> {
+async fn start_qwen4_server(
+    max_active_slots: Option<NonZeroU32>,
+) -> Result<MistServer<Qwen4CudaBackend, LlguidanceTokenConstraint>, MistCommandError> {
     let supported_devices = SupportedDevices::default();
     let prepared = announce(MistCommandAnnouncement::Loads {
         served_model_id: SERVED_MODEL_ID,
@@ -126,8 +142,9 @@ async fn start_qwen4_server()
             .map_err(Box::new)
             .map_err(MistCommandError::CudaServingDevice)
             .and_then(|serving_device| {
-                Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(
+                Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget_with_max_active_slots(
                     serving_device.device_profile.memory_budget_bytes(),
+                    max_active_slots,
                 )
                 .map_err(Box::new)
                 .map_err(MistCommandError::Backend)
@@ -173,10 +190,13 @@ async fn start_qwen4_server()
         .await
 }
 
-pub fn serve_qwen4(listen: SocketAddr) -> Result<(), MistCommandError> {
+pub fn serve_qwen4(
+    listen: SocketAddr,
+    max_active_slots: Option<NonZeroU32>,
+) -> Result<(), MistCommandError> {
     Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(MistCommandError::Io)
-        .and_then(|runtime| runtime.block_on(serve_async(listen)))
+        .and_then(|runtime| runtime.block_on(serve_async(listen, max_active_slots)))
 }

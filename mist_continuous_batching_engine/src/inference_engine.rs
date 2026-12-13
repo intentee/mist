@@ -1067,8 +1067,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         let chain_requests: Vec<MtpDraftChainSequence> = d1_requests
             .iter()
             .zip(draft_states.iter())
-            .map(|(d1, state)| MtpDraftChainSequence {
-                d1: d1.clone(),
+            .map(|(initial_step, state)| MtpDraftChainSequence {
+                initial_step: initial_step.clone(),
                 single_use_token_id: state.single_use_token_ids.first().copied(),
             })
             .collect();

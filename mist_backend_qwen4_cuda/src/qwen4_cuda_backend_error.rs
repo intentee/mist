@@ -1,3 +1,5 @@
+use std::io;
+
 use thiserror::Error;
 
 use mist_argmax_slice_reduction::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
@@ -79,4 +81,6 @@ pub enum Qwen4CudaBackendError {
     SparseAttentionKernel(#[source] Qwen4SparseAttentionKernelsError),
     #[error("`SwiGLU` kernel failed")]
     SwigluKernel(#[source] SwigluKernelsError),
+    #[error("worker thread could not be spawned")]
+    WorkerThreadSpawnFailed(#[source] io::Error),
 }

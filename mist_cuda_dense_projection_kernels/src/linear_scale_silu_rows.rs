@@ -41,7 +41,7 @@ impl LinearScaleSiluRows {
                 .get()
                 .div_ceil(PROJECTION_TILE.mma_tall_tile_rows);
             PlannedKernelLaunch {
-                kernel: DenseProjectionKernel::LinearScaleSiluMmaSplitKTiles,
+                kernel: DenseProjectionKernel::LinearMmaSplitKPartialTiles,
                 shape: GridAndBlockDimensions {
                     block_count_x: row_tiles.saturating_mul(LINEAR_SCALE_SILU_SPLIT_K_FACTOR),
                     block_count_y: fixed_shape.block_count_y,

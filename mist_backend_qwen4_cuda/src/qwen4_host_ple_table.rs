@@ -187,32 +187,31 @@ impl Bf16HostNgramTable {
         self.active_staging_slot = self.active_staging_slot.toggled();
 
         let table_slice = self.table_bytes.as_slice();
-        let (_, slot_tail) = self
-            .pinned_staging
-            .as_mut_slice()
-            .split_at_mut_checked(slot_offset)
-            .unwrap_or((&mut [], &mut []));
-        let (staging_active, _) = slot_tail
-            .split_at_mut_checked(transfer_bytes)
-            .unwrap_or((&mut [], &mut []));
         let token_stride = PLE_NGRAM_HEAD_COUNT.saturating_mul(self.row_byte_width);
         let row_byte_width = self.row_byte_width;
-        token_row_ids
-            .iter()
-            .zip(staging_active.chunks_exact_mut(token_stride))
-            .try_for_each(|(row_ids, token_dst)| {
-                row_ids
+        self.pinned_staging
+            .as_mut_slice()
+            .split_at_mut_checked(slot_offset)
+            .and_then(|(_, slot_tail)| slot_tail.split_at_mut_checked(transfer_bytes))
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|(staging_active, _)| {
+                token_row_ids
                     .iter()
-                    .zip(token_dst.chunks_exact_mut(row_byte_width))
-                    .try_for_each(|(&row_index, head_dst)| {
-                        let start = usize::try_from(row_index)
-                            .unwrap_or(0)
-                            .saturating_mul(row_byte_width);
-                        let end = start.saturating_add(row_byte_width);
-                        table_slice
-                            .get(start..end)
-                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                            .map(|source_row| head_dst.copy_from_slice(source_row))
+                    .zip(staging_active.chunks_exact_mut(token_stride))
+                    .try_for_each(|(row_ids, token_dst)| {
+                        row_ids
+                            .iter()
+                            .zip(token_dst.chunks_exact_mut(row_byte_width))
+                            .try_for_each(|(&row_index, head_dst)| {
+                                let start = usize::try_from(row_index)
+                                    .unwrap_or(0)
+                                    .saturating_mul(row_byte_width);
+                                let end = start.saturating_add(row_byte_width);
+                                table_slice
+                                    .get(start..end)
+                                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                    .map(|source_row| head_dst.copy_from_slice(source_row))
+                            })
                     })
             })
             .and_then(|()| {

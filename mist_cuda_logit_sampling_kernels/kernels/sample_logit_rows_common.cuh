@@ -23,7 +23,7 @@ constexpr std::uint32_t pass1_partial_word_count = 5U;
 constexpr std::uint32_t flag_is_greedy = 1U << 0U;
 constexpr std::uint32_t flag_has_allowed_bitmask = 1U << 1U;
 constexpr std::uint32_t flag_speculative_verify = 1U << 2U;
-constexpr std::uint32_t flag_exclude_draft_token_id = 1U << 3U;
+constexpr std::uint32_t flag_exclude_token_id = 1U << 3U;
 
 constexpr std::uint32_t status_sampled = 0U;
 constexpr std::uint32_t status_non_finite = 1U;
@@ -61,7 +61,7 @@ struct RowSamplingConfig {
     std::uint32_t flags;
     std::uint32_t disallowed_offset;
     std::uint32_t disallowed_count;
-    std::uint32_t draft_token_id;
+    std::uint32_t speculative_or_excluded_token_id;
 };
 
 struct Candidate {
@@ -202,7 +202,7 @@ struct Pass1SplitCount {
 
 __device__ inline std::uint32_t initial_excluded_token_id(const RowSamplingConfig& config)
 {
-    return (config.flags & flag_exclude_draft_token_id) != 0U ? config.draft_token_id : invalid_token_id;
+    return (config.flags & flag_exclude_token_id) != 0U ? config.speculative_or_excluded_token_id : invalid_token_id;
 }
 
 __device__ inline std::uint32_t float_to_ordered_u32(const float value)
@@ -647,7 +647,7 @@ __device__ inline SampleOutcome verify_sorted_smem_speculative(
     std::uint32_t draft_idx = nucleus.nucleus_len;
     double draft_weight = 0.0;
     for (std::uint32_t idx = 0U; idx < nucleus.nucleus_len; ++idx) {
-        if (scratch.candidates[idx].token_id == config.draft_token_id) {
+        if (scratch.candidates[idx].token_id == config.speculative_or_excluded_token_id) {
             draft_idx = idx;
             draft_weight =
                 exp((static_cast<double>(scratch.candidates[idx].logit) - nucleus.max_logit) / config.temperature);
@@ -920,7 +920,7 @@ __device__ inline LargeKDrawPlan prepare_large_k_speculative_plan(
         false,
         Candidate {0.0F, 0U},
     };
-    const std::uint32_t draft_id = config.draft_token_id;
+    const std::uint32_t draft_id = config.speculative_or_excluded_token_id;
     if (draft_id >= ctx.vocab_size || !is_token_allowed(ctx, draft_id)) {
         return plan;
     }
@@ -1119,7 +1119,7 @@ __device__ inline void finish_sampling_from_pass1(
     if (is_greedy || eff_k <= 1U) {
         if (tid == 0U) {
             const std::uint32_t greedy_status =
-                (is_speculative_verify && pass1.best.token_id == config.draft_token_id)
+                (is_speculative_verify && pass1.best.token_id == config.speculative_or_excluded_token_id)
                     ? status_speculative_draft_accepted
                     : status_sampled;
             write_result_record(sampled_records, OutputWriteTarget {row_index, greedy_status}, pass1.best);

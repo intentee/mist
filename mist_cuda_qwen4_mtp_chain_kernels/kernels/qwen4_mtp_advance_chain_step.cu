@@ -125,8 +125,8 @@ extern "C" __global__ void __launch_bounds__(mist::mtp_chain::block_threads) qwe
         if (valid_sampled && sampled_token == single_use_token_ids.elements[seq]) {
             std::uint32_t* const row_cfg =
                 sampling_row_configs.elements + (static_cast<std::uint64_t>(seq) * sampling_config_words);
-            row_cfg[sampling_config_flags_word_index] |= flag_exclude_draft_token_id;
-            row_cfg[sampling_config_draft_token_word_index] = sampled_token;
+            row_cfg[sampling_config_flags_word_index] |= flag_exclude_token_id;
+            row_cfg[sampling_config_auxiliary_token_word_index] = sampled_token;
         }
     }
 }

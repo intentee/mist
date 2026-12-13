@@ -142,10 +142,10 @@ impl PreparedRound {
         self.sequence_count = bucket_size;
     }
 
-    /// Pads variable-length `d1` sequence metadata and sampling configs up to `bucket_size` with
-    /// `dummy_slot` and `dummy_kv_page` for downstream GPU-chained `d2..=d_K` replay without
-    /// altering `d1`'s `token_count`, `sequence_count`, or `readout_row_indices`.
-    pub fn pad_mtp_chain_d1_tail_metadata(
+    /// Pads variable-length initial-step sequence metadata and sampling configs up to `bucket_size`
+    /// with `dummy_slot` and `dummy_kv_page` for downstream GPU-chained `d2..=d_K` replay without
+    /// altering the initial step's `token_count`, `sequence_count`, or `readout_row_indices`.
+    pub fn pad_mtp_chain_initial_step_tail_metadata(
         &mut self,
         bucket_size: NonZeroU32,
         dummy_slot: u32,

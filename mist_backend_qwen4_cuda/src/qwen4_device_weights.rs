@@ -916,7 +916,7 @@ fn stage_bf16_experts_as_nvfp4(
             &format!("{mlp_prefix}.experts.down_proj"),
             experts.saturating_mul(chunk_dims.down_bf16_bytes),
         )
-        .map(|down_bf16| {
+        .and_then(|down_bf16| {
             let mut gate_w2_scales = vec![1.0_f32; experts];
             let mut up_w2_scales = vec![1.0_f32; experts];
             let mut down_w2_scales = vec![1.0_f32; experts];
@@ -926,19 +926,7 @@ fn stage_bf16_experts_as_nvfp4(
             let per_worker = experts.div_ceil(worker_count);
 
             thread::scope(|scope| {
-                for (
-                    (
-                        (
-                            (
-                                ((((gu_raw, down_raw), gu_packed), gu_scales), down_packed),
-                                down_scales,
-                            ),
-                            gate_w2,
-                        ),
-                        up_w2,
-                    ),
-                    down_w2,
-                ) in gate_up_bf16
+                gate_up_bf16
                     .chunks(per_worker.saturating_mul(chunk_dims.gu_bf16_bytes))
                     .zip(down_bf16.chunks(per_worker.saturating_mul(chunk_dims.down_bf16_bytes)))
                     .zip(
@@ -960,24 +948,44 @@ fn stage_bf16_experts_as_nvfp4(
                     .zip(gate_w2_scales.chunks_mut(per_worker))
                     .zip(up_w2_scales.chunks_mut(per_worker))
                     .zip(down_w2_scales.chunks_mut(per_worker))
-                {
-                    let dims_ref = &chunk_dims;
-                    let slices = Bf16ExpertChunkSlices {
-                        gu_raw,
-                        down_raw,
-                        gu_packed,
-                        gu_scales,
-                        down_packed,
-                        down_scales,
-                        gate_w2,
-                        up_w2,
-                        down_w2,
-                    };
-                    scope.spawn(move || quantize_bf16_expert_chunk(dims_ref, slices));
-                }
-            });
-
-            encode_mtp_nvfp4_layer_scales(&gate_w2_scales, &up_w2_scales, &down_w2_scales)
+                    .try_for_each(
+                        |(
+                            (
+                                (
+                                    (
+                                        ((((gu_raw, down_raw), gu_packed), gu_scales), down_packed),
+                                        down_scales,
+                                    ),
+                                    gate_w2,
+                                ),
+                                up_w2,
+                            ),
+                            down_w2,
+                        )| {
+                            let dims_ref = &chunk_dims;
+                            let slices = Bf16ExpertChunkSlices {
+                                gu_raw,
+                                down_raw,
+                                gu_packed,
+                                gu_scales,
+                                down_packed,
+                                down_scales,
+                                gate_w2,
+                                up_w2,
+                                down_w2,
+                            };
+                            thread::Builder::new()
+                                .spawn_scoped(scope, move || {
+                                    quantize_bf16_expert_chunk(dims_ref, slices);
+                                })
+                                .map(drop)
+                                .map_err(Qwen4CudaBackendError::WorkerThreadSpawnFailed)
+                        },
+                    )
+            })
+            .map(|()| {
+                encode_mtp_nvfp4_layer_scales(&gate_w2_scales, &up_w2_scales, &down_w2_scales)
+            })
         })
     })
 }
@@ -1220,7 +1228,7 @@ fn upload_mtp(
     }
 }
 
-fn bf16_bytes_absmax_parallel(bf16_bytes: &[u8]) -> f32 {
+fn bf16_bytes_absmax_parallel(bf16_bytes: &[u8]) -> Result<f32, Qwen4CudaBackendError> {
     let worker_count = thread::available_parallelism()
         .map_or(1, NonZeroUsize::get)
         .min(8);
@@ -1232,19 +1240,24 @@ fn bf16_bytes_absmax_parallel(bf16_bytes: &[u8]) -> f32 {
     let mut chunk_maxima = vec![0.0_f32; worker_count];
 
     thread::scope(|scope| {
-        for (slot, chunk) in chunk_maxima.iter_mut().zip(bf16_bytes.chunks(chunk_bytes)) {
-            scope.spawn(move || {
-                *slot = chunk
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|&pair| Bf16Dtype::value_of_bits(u16::from_le_bytes(pair)).abs())
-                    .fold(0.0_f32, f32::max);
-            });
-        }
-    });
-
-    chunk_maxima.into_iter().fold(0.0_f32, f32::max)
+        chunk_maxima
+            .iter_mut()
+            .zip(bf16_bytes.chunks(chunk_bytes))
+            .try_for_each(|(slot, chunk)| {
+                thread::Builder::new()
+                    .spawn_scoped(scope, move || {
+                        *slot = chunk
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|&pair| Bf16Dtype::value_of_bits(u16::from_le_bytes(pair)).abs())
+                            .fold(0.0_f32, f32::max);
+                    })
+                    .map(drop)
+                    .map_err(Qwen4CudaBackendError::WorkerThreadSpawnFailed)
+            })
+    })
+    .map(|()| chunk_maxima.into_iter().fold(0.0_f32, f32::max))
 }
 
 fn upload_lm_head_and_draft_nvfp4(
@@ -1272,71 +1285,72 @@ fn upload_lm_head_and_draft_nvfp4(
         uploader
             .upload_checked_bytes(lm_head_plan, "lm_head.weight", &bytes)
             .and_then(|lm_head_region| {
-                let absmax = bf16_bytes_absmax_parallel(&bytes);
-                let w2_scale = (absmax / NVFP4_MAX_FINITE_PRODUCT).max(f32::MIN_POSITIVE);
-                let mut carver = ArenaCarver::new(uploader.arena);
-                let packed_region = carver.carve(packed_rows);
-                let scale_region = carver.carve(block_scale_rows);
-                let input_scale_region = carver.carve(input_global_scale);
-                let acc_scale_region = carver.carve(accumulator_scale);
+                bf16_bytes_absmax_parallel(&bytes).and_then(|absmax| {
+                    let w2_scale = (absmax / NVFP4_MAX_FINITE_PRODUCT).max(f32::MIN_POSITIVE);
+                    let mut carver = ArenaCarver::new(uploader.arena);
+                    let packed_region = carver.carve(packed_rows);
+                    let scale_region = carver.carve(block_scale_rows);
+                    let input_scale_region = carver.carve(input_global_scale);
+                    let acc_scale_region = carver.carve(accumulator_scale);
 
-                carver
-                    .finish()
-                    .and_then(|()| {
-                        uploader
-                            .device
-                            .copy_to_device(
-                                &input_scale_region,
-                                0,
-                                &encode_input_global_scale_bytes(w2_scale),
-                            )
-                            .map_err(Qwen4CudaBackendError::CudaDriver)
-                    })
-                    .and_then(|()| {
-                        kernels
-                            .activation_quantization()
-                            .quantize_nvfp4_token_rows(
-                                uploader.device,
-                                QuantizeNvfp4TokenRows {
-                                    input_rows: lm_head_region,
-                                    token_count: vocabulary_size,
-                                    row_bytes,
-                                    input_global_scale: input_scale_region,
-                                    quantized_rows: Nvfp4ActivationRowsAndBlockScales {
-                                        packed_code_rows: packed_region,
-                                        block_scale_rows: scale_region,
-                                    },
-                                },
-                            )
-                            .map_err(Qwen4CudaBackendError::ActivationQuantizationKernel)
-                    })
-                    .and_then(|()| {
-                        uploader
-                            .device
-                            .copy_to_device(
-                                &input_scale_region,
-                                0,
-                                &encode_input_global_scale_bytes(MTP_NVFP4_INPUT_SCALE),
-                            )
-                            .and_then(|()| {
-                                uploader.device.copy_to_device(
-                                    &acc_scale_region,
+                    carver
+                        .finish()
+                        .and_then(|()| {
+                            uploader
+                                .device
+                                .copy_to_device(
+                                    &input_scale_region,
                                     0,
-                                    &(MTP_NVFP4_INPUT_SCALE * w2_scale).to_le_bytes(),
+                                    &encode_input_global_scale_bytes(w2_scale),
                                 )
-                            })
-                            .map_err(Qwen4CudaBackendError::CudaDriver)
-                    })
-                    .map(|()| UploadedLmHead {
-                        lm_head: lm_head_region,
-                        mtp_draft_lm_head: Some(Nvfp4DenseWeight {
-                            packed_rows: packed_region,
-                            block_scale_rows: scale_region,
-                            input_global_scale: input_scale_region,
-                            accumulator_scale: acc_scale_region,
-                            row_bytes,
-                        }),
-                    })
+                                .map_err(Qwen4CudaBackendError::CudaDriver)
+                        })
+                        .and_then(|()| {
+                            kernels
+                                .activation_quantization()
+                                .quantize_nvfp4_token_rows(
+                                    uploader.device,
+                                    QuantizeNvfp4TokenRows {
+                                        input_rows: lm_head_region,
+                                        token_count: vocabulary_size,
+                                        row_bytes,
+                                        input_global_scale: input_scale_region,
+                                        quantized_rows: Nvfp4ActivationRowsAndBlockScales {
+                                            packed_code_rows: packed_region,
+                                            block_scale_rows: scale_region,
+                                        },
+                                    },
+                                )
+                                .map_err(Qwen4CudaBackendError::ActivationQuantizationKernel)
+                        })
+                        .and_then(|()| {
+                            uploader
+                                .device
+                                .copy_to_device(
+                                    &input_scale_region,
+                                    0,
+                                    &encode_input_global_scale_bytes(MTP_NVFP4_INPUT_SCALE),
+                                )
+                                .and_then(|()| {
+                                    uploader.device.copy_to_device(
+                                        &acc_scale_region,
+                                        0,
+                                        &(MTP_NVFP4_INPUT_SCALE * w2_scale).to_le_bytes(),
+                                    )
+                                })
+                                .map_err(Qwen4CudaBackendError::CudaDriver)
+                        })
+                        .map(|()| UploadedLmHead {
+                            lm_head: lm_head_region,
+                            mtp_draft_lm_head: Some(Nvfp4DenseWeight {
+                                packed_rows: packed_region,
+                                block_scale_rows: scale_region,
+                                input_global_scale: input_scale_region,
+                                accumulator_scale: acc_scale_region,
+                                row_bytes,
+                            }),
+                        })
+                })
             })
     })
 }

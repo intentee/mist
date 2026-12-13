@@ -365,15 +365,23 @@ __device__ inline void merge_warps_gate_and_store(
     }
 
     float global_max = mist::Maximum::identity<float>();
+    float nan_value = 0.0F;
+    bool any_nan = false;
 #pragma unroll
     for (std::uint32_t warp = 0U; warp < attend_warps_per_block; ++warp) {
-        if (scratch.exp_sums[warp] > 0.0F) {
+        if (isnan(scratch.max_scores[warp])) {
+            any_nan = true;
+            nan_value = scratch.max_scores[warp];
+        } else if (isnan(scratch.exp_sums[warp])) {
+            any_nan = true;
+            nan_value = scratch.exp_sums[warp];
+        } else if (scratch.exp_sums[warp] > 0.0F) {
             global_max = fmaxf(global_max, scratch.max_scores[warp]);
         }
     }
 
-    float total_sum = 0.0F;
-    float total_weighted = 0.0F;
+    float total_sum = any_nan ? nan_value : 0.0F;
+    float total_weighted = any_nan ? nan_value : 0.0F;
 #pragma unroll
     for (std::uint32_t warp = 0U; warp < attend_warps_per_block; ++warp) {
         if (scratch.exp_sums[warp] > 0.0F) {

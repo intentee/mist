@@ -44,19 +44,27 @@ extern "C" __global__ void __launch_bounds__(gqa8_head_dim) qwen4_qsa_sparse_att
     float split_max[gqa8_split_k];
     float split_sum[gqa8_split_k];
     float global_max = mist::Maximum::identity<float>();
+    float nan_value = 0.0F;
+    bool any_nan = false;
 
 #pragma unroll
     for (std::uint32_t split = 0U; split < gqa8_split_k; ++split) {
         const std::uint64_t offset = head_split_base + (static_cast<std::uint64_t>(split) * split_k_stride);
         split_max[split] = split_k_scratch[offset + split_k_max_offset];
         split_sum[split] = split_k_scratch[offset + split_k_sum_offset];
-        if (split_sum[split] > 0.0F) {
+        if (isnan(split_max[split])) {
+            any_nan = true;
+            nan_value = split_max[split];
+        } else if (isnan(split_sum[split])) {
+            any_nan = true;
+            nan_value = split_sum[split];
+        } else if (split_sum[split] > 0.0F) {
             global_max = fmaxf(global_max, split_max[split]);
         }
     }
 
-    float total_sum = 0.0F;
-    float total_weighted = 0.0F;
+    float total_sum = any_nan ? nan_value : 0.0F;
+    float total_weighted = any_nan ? nan_value : 0.0F;
 
 #pragma unroll
     for (std::uint32_t split = 0U; split < gqa8_split_k; ++split) {

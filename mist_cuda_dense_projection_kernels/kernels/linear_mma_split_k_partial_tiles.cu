@@ -84,7 +84,7 @@ __device__ inline void accumulate_split_k_weight_batch(
 
 }
 
-extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) linear_scale_silu_mma_split_k_tiles(
+extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) linear_mma_split_k_partial_tiles(
     const __nv_bfloat16* const input_rows,
     const mist::WeightRows<const __nv_bfloat16> weight,
     const mist::InputColumnCount input_column_count,

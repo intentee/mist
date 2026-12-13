@@ -27,7 +27,7 @@ const KERNEL_NAMES: [&str; 38] = [
     "linear_mma_tall_tiles",
     "linear_scale_silu_mma_short_tiles",
     "linear_scale_silu_mma_row_grid_tiles",
-    "linear_scale_silu_mma_split_k_tiles",
+    "linear_mma_split_k_partial_tiles",
     "linear_scale_silu_mma_tall_tiles",
     "reduce_scale_silu_split_k_rows",
     "linear_stream_mix_mma_tiles",

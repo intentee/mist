@@ -470,7 +470,7 @@ impl DenseProjectionKernels {
         let mut row_count_argument = row_count.get();
         let mut output_rows_pointer = output_rows.device_pointer;
 
-        if planned.kernel == DenseProjectionKernel::LinearScaleSiluMmaSplitKTiles
+        if planned.kernel == DenseProjectionKernel::LinearMmaSplitKPartialTiles
             && let Some(partials) = split_k_partials
         {
             let mut partials_pointer = partials.device_pointer;

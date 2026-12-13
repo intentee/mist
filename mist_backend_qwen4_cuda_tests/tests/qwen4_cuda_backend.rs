@@ -1232,10 +1232,12 @@ fn verify_gpu_mtp_chain_case(
     let d1_chain: Vec<MtpDraftChainSequence> = build_d1(true)
         .into_iter()
         .zip(single_use)
-        .map(|(d1, single_use_token_id)| MtpDraftChainSequence {
-            d1,
-            single_use_token_id,
-        })
+        .map(
+            |(initial_step, single_use_token_id)| MtpDraftChainSequence {
+                initial_step,
+                single_use_token_id,
+            },
+        )
         .collect();
     let three = NonZeroU32::new(3).ok_or("non-zero")?;
     let MtpDraftChainOutput {
@@ -1265,7 +1267,7 @@ fn run_gpu_mtp_chain_precision(precision: Qwen4CheckpointPrecision, seed: u64) -
         "empty chain",
     )?;
     let base_seq = MtpDraftChainSequence {
-        d1: MtpDraftSequence {
+        initial_step: MtpDraftSequence {
             sequence_slot: 0,
             pages_source: SequencePagesSource::Resident,
             first_mtp_position: 0,
@@ -1291,14 +1293,14 @@ fn run_gpu_mtp_chain_precision(precision: Qwen4CheckpointPrecision, seed: u64) -
         "batch above max slots ineligible",
     )?;
     let masked = MtpDraftChainSequence {
-        d1: MtpDraftSequence {
+        initial_step: MtpDraftSequence {
             draft_readout: Some(MtpDraftReadout {
                 allowed_token_mask: Some(Arc::new(AllowedTokenIdSet::every_token_id_below(
                     sixteen,
                 ))),
                 disallowed_token_ids: Arc::default(),
             }),
-            ..base_seq.d1
+            ..base_seq.initial_step
         },
         single_use_token_id: None,
     };
@@ -2878,8 +2880,8 @@ fn deferred_verify_across_gdn_chunk_boundaries_matches_unbatched_for_all_accept_
 }
 
 #[test]
-fn gpu_chained_mtp_draft_matches_step_by_step_for_variable_d1_and_single_use_tokens() -> TestResult
-{
+fn gpu_chained_mtp_draft_matches_step_by_step_for_variable_initial_step_and_single_use_tokens()
+-> TestResult {
     run_gpu_mtp_chain_precision(Qwen4CheckpointPrecision::Bf16Reference, 0xC406_0001)?;
     run_gpu_mtp_chain_precision(Qwen4CheckpointPrecision::Nvfp4Mixed, 0xC406_0002)
 }

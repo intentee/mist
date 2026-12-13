@@ -9,8 +9,8 @@ constexpr std::uint32_t block_threads = 256U;
 constexpr std::uint32_t sampled_record_words = 4U;
 constexpr std::uint32_t sampling_config_words = 12U;
 constexpr std::uint32_t sampling_config_flags_word_index = 8U;
-constexpr std::uint32_t sampling_config_draft_token_word_index = 11U;
-constexpr std::uint32_t flag_exclude_draft_token_id = 1U << 3U;
+constexpr std::uint32_t sampling_config_auxiliary_token_word_index = 11U;
+constexpr std::uint32_t flag_exclude_token_id = 1U << 3U;
 constexpr std::uint32_t status_sampled = 0U;
 
 struct SampledLogitRecordsPtr {

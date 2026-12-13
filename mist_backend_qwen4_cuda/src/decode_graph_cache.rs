@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn mtp_draft_graph_cache_captures_replays_and_propagates_errors() {
+    fn mtp_draft_and_chain_graph_cache_captures_replays_and_propagates_errors() {
         let device = CudaDevice::open_only_visible().unwrap();
         let stream = CudaStream::new(&device).unwrap();
         let allocation = device.allocate_memory(64).unwrap();

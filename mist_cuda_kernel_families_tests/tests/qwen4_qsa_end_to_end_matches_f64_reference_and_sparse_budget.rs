@@ -868,3 +868,100 @@ fn qsa_sparse_attend_head_dim_256_fast_path_matches_f64_reference() {
     kernels.unload().unwrap().close().unwrap();
     assert!(CudaDevice::verify_only_visible_released().is_ok());
 }
+
+#[test]
+fn qsa_sparse_attend_split_k_and_warp_merge_propagate_nan_from_poisoned_group() {
+    let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
+    let device = kernels.device();
+    let stream = CudaStream::new(device).unwrap();
+    let mem = KernelCaseDeviceMemory { device };
+
+    let query_heads = 8_usize;
+    let head_dim = 256_usize;
+    let q_host = vec![0.25_f32; query_heads * head_dim];
+    let gate_host = vec![0.5_f32; query_heads * head_dim];
+    let mut k_page_host = vec![0.1_f32; 16 * head_dim];
+    *k_page_host.first_mut().unwrap() = f32::NAN;
+    let v_page_host = vec![0.2_f32; 16 * head_dim];
+
+    let q_dev = mem.uploaded(&Bf16Dtype.encode_from_f32(&q_host)).unwrap();
+    let gate_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&gate_host))
+        .unwrap();
+    let k_pages = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&k_page_host))
+        .unwrap();
+    let v_pages = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&v_page_host))
+        .unwrap();
+    let page_tables = mem.uploaded(&encode_u32_bytes(&[0_u32])).unwrap();
+    let pt_offsets = mem.uploaded(&encode_u32_bytes(&[0_u32])).unwrap();
+    let positions = mem.uploaded(&encode_u32_bytes(&[10_u32])).unwrap();
+    let selected_counts = mem.uploaded(&encode_u32_bytes(&[1_u32])).unwrap();
+    let selected_indices = mem.uploaded(&encode_u32_bytes(&[0_u32])).unwrap();
+    let split_k_scratch = mem
+        .allocated(query_heads * 4 * 260 * size_of::<f32>())
+        .unwrap();
+    let out_dev = mem
+        .allocated(query_heads * head_dim * size_of::<u16>())
+        .unwrap();
+
+    for compress_ratio in [4_u32, 8_u32] {
+        kernels
+            .qwen4_sparse_attention()
+            .launch_on_stream(
+                device,
+                &stream,
+                &Qwen4SparseAttentionLaunch::SparseAttendAndGate(SparseAttendAndGate {
+                    prepared_queries: *q_dev,
+                    attention_gate_rows: *gate_dev,
+                    key_pages: *k_pages,
+                    value_pages: *v_pages,
+                    page_tables: *page_tables,
+                    token_page_table_offsets: *pt_offsets,
+                    token_positions: *positions,
+                    selected_key_block_counts: *selected_counts,
+                    selected_key_block_indices: *selected_indices,
+                    split_k_scratch: *split_k_scratch,
+                    query_head_count: NonZeroU32::new(8).unwrap(),
+                    kv_head_count: NonZeroU32::MIN,
+                    head_dim: NonZeroU32::new(256).unwrap(),
+                    compress_ratio: NonZeroU32::new(compress_ratio).unwrap(),
+                    key_block_budget: NonZeroU32::MIN,
+                    tokens_per_page: NonZeroU32::new(16).unwrap(),
+                    kv_page_stride_elements: NonZeroU32::new(4096).unwrap(),
+                    page_count: NonZeroU32::MIN,
+                    token_count: NonZeroU32::MIN,
+                    attention_output: *out_dev,
+                    kv_position_offset: 0,
+                }),
+                DependentLaunch::AtCompletion,
+            )
+            .unwrap();
+        stream.synchronize(device).unwrap();
+
+        let actual = mem.downloaded(&out_dev, &Bf16Dtype).unwrap();
+        assert!(actual.iter().all(|value| value.is_nan()));
+    }
+
+    free_all(
+        device,
+        [
+            out_dev,
+            split_k_scratch,
+            selected_indices,
+            selected_counts,
+            positions,
+            pt_offsets,
+            page_tables,
+            v_pages,
+            k_pages,
+            gate_dev,
+            q_dev,
+        ],
+    )
+    .unwrap();
+    stream.destroy(device).unwrap();
+    kernels.unload().unwrap().close().unwrap();
+    assert!(CudaDevice::verify_only_visible_released().is_ok());
+}

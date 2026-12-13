@@ -1,3 +1,5 @@
+use std::io;
+
 use thiserror::Error;
 
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
@@ -46,4 +48,6 @@ pub enum Qwen4HostNgramTableError {
     },
     #[error("PLE n-gram weight scale tensor `{name}` must hold one finite positive f32")]
     WeightScaleInvalid { name: String },
+    #[error("PLE n-gram worker thread could not be spawned")]
+    WorkerThreadSpawnFailed(#[source] io::Error),
 }
