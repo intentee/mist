@@ -7,6 +7,7 @@ use mist_cuda_cubin_kernel_launcher::row_tiling::RowTiling;
 use mist_cuda_projection_tile_shapes::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_projection_tile_shapes::constants::PROJECTION_TILE;
 
+use crate::constants::MMA_ROW_GRID_MIN_COLUMN_TILES_ABOVE_TALL;
 use crate::constants::MMA_TALL_TILES_MAX_CALL_ROWS;
 use crate::dense_projection_kernel::DenseProjectionKernel;
 use crate::dense_projection_kernel_selector::DenseProjectionKernelSelector;
@@ -94,10 +95,17 @@ impl ProjectionLaunchShape {
                     fixed_shape.planned_launch(short_tiles_kernel, 1)
                 } else if row_count.get()
                     <= match tall_tiles_call_rows {
-                        MmaTallTilesCallRows::UpToTallTileRows => {
-                            PROJECTION_TILE.mma_tall_tile_rows
+                        MmaTallTilesCallRows::TallTileRows => PROJECTION_TILE.mma_tall_tile_rows,
+                        MmaTallTilesCallRows::MaxCallRowsWhenNarrow => {
+                            if output_column_count.get().div_ceil(row_grid_tile.columns)
+                                < MMA_ROW_GRID_MIN_COLUMN_TILES_ABOVE_TALL
+                            {
+                                MMA_TALL_TILES_MAX_CALL_ROWS
+                            } else {
+                                PROJECTION_TILE.mma_tall_tile_rows
+                            }
                         }
-                        MmaTallTilesCallRows::UpToMaxCallRows => MMA_TALL_TILES_MAX_CALL_ROWS,
+                        MmaTallTilesCallRows::MaxCallRows => MMA_TALL_TILES_MAX_CALL_ROWS,
                     }
                 {
                     fixed_shape.planned_launch(

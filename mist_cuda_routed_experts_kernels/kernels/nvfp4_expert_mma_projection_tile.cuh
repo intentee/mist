@@ -146,49 +146,44 @@ __device__ inline void project_nvfp4_expert_mma_tile(
 {
     cudaGridDependencySynchronize();
 
-    const std::uint32_t active_tile_count = *tiles.count.elements;
-    const std::uint32_t col_tile_count =
-        (output_column_count.value + Nvfp4ExpertTileShape::columns - 1U) / Nvfp4ExpertTileShape::columns;
-    const std::uint32_t total_work = active_tile_count * col_tile_count;
+    const std::uint32_t first_column = blockIdx.y * Nvfp4ExpertTileShape::columns;
 
-    for (std::uint32_t work = blockIdx.x; work < total_work; work += gridDim.x) {
-        const std::uint32_t tile_idx = work / col_tile_count;
-        const std::uint32_t col_tile = work % col_tile_count;
-        const std::uint32_t first_column = col_tile * Nvfp4ExpertTileShape::columns;
-        const std::uint32_t expert = tiles.experts.elements[tile_idx];
-        const ProjectionTile tile {
-            tiles.first_rows.elements[tile_idx],
-            tiles.row_counts.elements[tile_idx],
-            first_column,
-            lesser(Nvfp4ExpertTileShape::columns, output_column_count.value - first_column),
-        };
-        const float* const expert_accumulator_scales = weights.accumulator_scales.elements
-            + (static_cast<std::uint64_t>(expert)
-               * (output_column_count.value / weights.output_columns_per_accumulator_scale.value));
-
-        project_nvfp4_row_grid_tile_of_gathered_input_rows<Nvfp4ExpertTileShape>(
-            tile,
-            [&](const std::uint32_t tile_row) { return input_row_operands_of(tile.first_row + tile_row); },
-            nvfp4_weight_rows_from(
-                weights.packed_rows,
-                weights.block_scale_rows,
-                input_column_count,
-                (static_cast<std::uint64_t>(expert) * output_column_count.value) + first_column),
-            input_column_count,
-            output_column_count,
-            staging,
-            ProjectionOutputStore {
-                [expert_accumulator_scales, &weights](const ProjectionOutputElement element, const float sum) {
-                    return __fmul_rn(
-                        expert_accumulator_scales[element.output_column / weights.output_columns_per_accumulator_scale.value],
-                        sum);
-                },
-                [output_rows](const ProjectionOutputElement element, const float value) {
-                    output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
-                },
-            });
-        invalidate_staged_chunk_barriers<Nvfp4ExpertTileShape>(staging);
+    if (blockIdx.x >= *tiles.count.elements || first_column >= output_column_count.value) {
+        return;
     }
+
+    const std::uint32_t expert = tiles.experts.elements[blockIdx.x];
+    const ProjectionTile tile {
+        tiles.first_rows.elements[blockIdx.x],
+        tiles.row_counts.elements[blockIdx.x],
+        first_column,
+        lesser(Nvfp4ExpertTileShape::columns, output_column_count.value - first_column),
+    };
+    const float* const expert_accumulator_scales = weights.accumulator_scales.elements
+        + (static_cast<std::uint64_t>(expert)
+           * (output_column_count.value / weights.output_columns_per_accumulator_scale.value));
+
+    project_nvfp4_row_grid_tile_of_gathered_input_rows<Nvfp4ExpertTileShape>(
+        tile,
+        [&](const std::uint32_t tile_row) { return input_row_operands_of(tile.first_row + tile_row); },
+        nvfp4_weight_rows_from(
+            weights.packed_rows,
+            weights.block_scale_rows,
+            input_column_count,
+            (static_cast<std::uint64_t>(expert) * output_column_count.value) + first_column),
+        input_column_count,
+        output_column_count,
+        staging,
+        ProjectionOutputStore {
+            [expert_accumulator_scales, &weights](const ProjectionOutputElement element, const float sum) {
+                return __fmul_rn(
+                    expert_accumulator_scales[element.output_column / weights.output_columns_per_accumulator_scale.value],
+                    sum);
+            },
+            [output_rows](const ProjectionOutputElement element, const float value) {
+                output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
+            },
+        });
 }
 
 template <typename Shape>

@@ -8,6 +8,7 @@ use mist_cuda_driver_api::cuda_stream::CudaStream;
 
 use crate::capture_executable_graph::capture_executable_graph;
 use crate::decode_graph_key::DecodeGraphKey;
+use crate::mtp_draft_graph_key::MtpDraftGraphKey;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
 const DECODE_GRAPH_BUCKETS: [u32; 16] =
@@ -19,10 +20,11 @@ struct PrePostPleGraph {
     post_ple: CudaExecutableGraph,
 }
 
-/// Bucketed cache of pre-PLE and post-PLE decode CUDA graph pairs keyed by `(readout_kind, bucket_size)`.
+/// Bucketed cache of pre/post-PLE decode/verify CUDA graph pairs and single-token MTP draft graphs.
 #[derive(Debug)]
 pub struct DecodeGraphCache {
     graphs: BTreeMap<DecodeGraphKey, PrePostPleGraph>,
+    mtp_draft_graphs: BTreeMap<MtpDraftGraphKey, CudaExecutableGraph>,
     max_batch_size: u32,
 }
 
@@ -31,6 +33,7 @@ impl DecodeGraphCache {
     pub const fn with_max_batch_size(max_batch_size: u32) -> Self {
         Self {
             graphs: BTreeMap::new(),
+            mtp_draft_graphs: BTreeMap::new(),
             max_batch_size,
         }
     }
@@ -51,7 +54,7 @@ impl DecodeGraphCache {
         NonZeroU32::new(bucket)
     }
 
-    /// Destroys every cached pre/post-PLE executable graph on `device`, returning the first driver error.
+    /// Destroys every cached executable graph on `device`, returning the first driver error.
     pub fn destroy(self, device: &CudaDevice) -> Result<(), Qwen4CudaBackendError> {
         let mut status = Ok(());
         for (_, PrePostPleGraph { pre_ple, post_ple }) in self.graphs {
@@ -63,7 +66,35 @@ impl DecodeGraphCache {
                 .map_err(Qwen4CudaBackendError::CudaDriver);
             status = status.and(pre_res).and(post_res);
         }
+        for (_, graph) in self.mtp_draft_graphs {
+            let graph_res = graph
+                .destroy(device)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+            status = status.and(graph_res);
+        }
         status
+    }
+
+    /// Launches the cached single-token MTP draft graph for `key`, or captures and caches it on first use.
+    pub fn launch_mtp_draft_or_capture(
+        &mut self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        key: MtpDraftGraphKey,
+        enqueue_mtp: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        if let Some(graph) = self.mtp_draft_graphs.get(&key) {
+            return stream
+                .launch_graph(device, graph)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+        }
+
+        let graph = capture_executable_graph(device, stream, enqueue_mtp)?;
+        let launch = stream
+            .launch_graph(device, &graph)
+            .map_err(Qwen4CudaBackendError::CudaDriver);
+        self.mtp_draft_graphs.insert(key, graph);
+        launch
     }
 
     /// Launches the cached pre/post-PLE graph pair for `key` with
@@ -123,6 +154,7 @@ mod tests {
     use super::DecodeGraphCache;
     use crate::decode_graph_key::DecodeGraphKey;
     use crate::decode_graph_readout_kind::DecodeGraphReadoutKind;
+    use crate::mtp_draft_graph_key::MtpDraftGraphKey;
     use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
     #[test]
@@ -148,11 +180,15 @@ mod tests {
         let mut between_calls = 0_u32;
         let highest_one = DecodeGraphKey {
             readout_kind: DecodeGraphReadoutKind::HighestLogit,
-            bucket_size: NonZeroU32::new(1).unwrap(),
+            sequence_bucket_size: NonZeroU32::new(1).unwrap(),
+            tokens_per_sequence: NonZeroU32::MIN,
+            defer_history_commit: false,
         };
         let sampled_two = DecodeGraphKey {
             readout_kind: DecodeGraphReadoutKind::GpuSampled,
-            bucket_size: NonZeroU32::new(2).unwrap(),
+            sequence_bucket_size: NonZeroU32::new(2).unwrap(),
+            tokens_per_sequence: NonZeroU32::MIN,
+            defer_history_commit: false,
         };
         cache
             .launch_pre_post_ple_or_capture(
@@ -217,6 +253,50 @@ mod tests {
         );
         assert!(matches!(
             post_failed,
+            Err(Qwen4CudaBackendError::ByteSizeOverflow)
+        ));
+
+        stream.synchronize(&device).unwrap();
+        cache.destroy(&device).unwrap();
+        device.free_memory(allocation).unwrap();
+        stream.destroy(&device).unwrap();
+        device.close().unwrap();
+        assert!(CudaDevice::verify_only_visible_released().is_ok());
+    }
+
+    #[test]
+    fn mtp_draft_graph_cache_captures_replays_and_propagates_errors() {
+        let device = CudaDevice::open_only_visible().unwrap();
+        let stream = CudaStream::new(&device).unwrap();
+        let allocation = device.allocate_memory(64).unwrap();
+        let mut cache = DecodeGraphCache::with_max_batch_size(65);
+        let mtp_key = MtpDraftGraphKey {
+            use_speculative_tail_scratch: true,
+            bucket_size: NonZeroU32::new(4).unwrap(),
+        };
+        cache
+            .launch_mtp_draft_or_capture(&device, &stream, mtp_key, || {
+                stream
+                    .zero_memory_async(&device, &allocation.region)
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            })
+            .unwrap();
+        cache
+            .launch_mtp_draft_or_capture(&device, &stream, mtp_key, || {
+                Err(Qwen4CudaBackendError::ByteSizeOverflow)
+            })
+            .unwrap();
+        let mtp_failed = cache.launch_mtp_draft_or_capture(
+            &device,
+            &stream,
+            MtpDraftGraphKey {
+                use_speculative_tail_scratch: false,
+                bucket_size: NonZeroU32::new(2).unwrap(),
+            },
+            || Err(Qwen4CudaBackendError::ByteSizeOverflow),
+        );
+        assert!(matches!(
+            mtp_failed,
             Err(Qwen4CudaBackendError::ByteSizeOverflow)
         ));
 

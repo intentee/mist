@@ -26,6 +26,8 @@ use crate::routed_experts_buffer_argument::RoutedExpertsBufferArgument;
 use crate::routed_experts_kernel::RoutedExpertsKernel;
 use crate::routed_experts_kernels_error::RoutedExpertsKernelsError;
 
+const NVFP4_EXPERT_TMA_MIN_ASSIGNMENT_COUNT: u32 = 1_024;
+
 const fn nvfp4_expert_tile_columns() -> u32 {
     PROJECTION_TILE
         .mma_output_columns_per_warp
@@ -93,10 +95,11 @@ impl Nvfp4ExpertLinearRows {
         fixed_shape: FixedLaunchShape,
         multiprocessor_count: NonZeroU32,
     ) -> PlannedKernelLaunch<RoutedExpertsKernel> {
-        let max_work = self
-            .routing
-            .max_tile_count(self.assignment_count)
-            .saturating_mul(fixed_shape.block_count_y);
+        let max_tiles = self.routing.max_tile_count(self.assignment_count);
+        if !self.supports_tma() {
+            return fixed_shape.planned_launch(self.kernel(), max_tiles);
+        }
+        let max_work = max_tiles.saturating_mul(fixed_shape.block_count_y);
         let max_persistent_blocks = multiprocessor_count.get().saturating_mul(2);
         let grid_x = if max_work < max_persistent_blocks {
             max_work
@@ -113,7 +116,8 @@ impl Nvfp4ExpertLinearRows {
     pub(crate) const fn supports_tma(&self) -> bool {
         let packed_row_bytes = self.input_row_bytes.packed_byte_count().get();
         let scale_row_bytes = self.input_row_bytes.block_scale_byte_count().get();
-        packed_row_bytes >= NVFP4_EXPERT_TMA_CHUNK_PACKED_BYTES
+        self.assignment_count.get() >= NVFP4_EXPERT_TMA_MIN_ASSIGNMENT_COUNT
+            && packed_row_bytes >= NVFP4_EXPERT_TMA_CHUNK_PACKED_BYTES
             && packed_row_bytes.is_multiple_of(NVFP4_EXPERT_TMA_ALIGNMENT_BYTES)
             && scale_row_bytes >= NVFP4_EXPERT_TMA_CHUNK_SCALE_BYTES
             && scale_row_bytes.is_multiple_of(NVFP4_EXPERT_TMA_ALIGNMENT_BYTES)
@@ -347,5 +351,65 @@ impl Nvfp4ExpertLinearRows {
             self.weights.packed_rows,
             self.weights.block_scale_rows,
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+
+    use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+    use mist_cuda_quantized_activation_row_formats::nvfp4_activation_rows_and_block_scales::Nvfp4ActivationRowsAndBlockScales;
+    use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+
+    use super::Nvfp4ExpertLinearRows;
+    use crate::expert_routing::ExpertRouting;
+    use crate::expert_tiles::ExpertTiles;
+    use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
+    use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
+    use crate::routed_experts_kernel::RoutedExpertsKernel;
+
+    #[test]
+    fn tma_planned_launch_caps_persistent_grid_below_and_above_work_count() {
+        let region = CudaDeviceRegion {
+            device_pointer: 256,
+            byte_count: 1_048_576,
+        };
+        let args = Nvfp4ExpertLinearRows {
+            input_rows: Nvfp4ExpertInputRows::GroupedRows(Nvfp4ActivationRowsAndBlockScales {
+                packed_code_rows: region,
+                block_scale_rows: region,
+            }),
+            weights: Nvfp4ExpertWeights {
+                packed_rows: region,
+                block_scale_rows: region,
+                accumulator_scales: region,
+                output_columns_per_accumulator_scale: NonZeroU32::new(128).unwrap(),
+            },
+            routing: ExpertRouting {
+                expert_count: NonZeroU32::new(4).unwrap(),
+                experts_per_token: NonZeroU32::new(1).unwrap(),
+            },
+            expert_tiles: ExpertTiles {
+                experts: region,
+                first_rows: region,
+                row_counts: region,
+                count: region,
+            },
+            assignment_count: NonZeroU32::new(1_024).unwrap(),
+            input_row_bytes: Nvfp4RowBytes::of_input_columns(NonZeroU32::new(512).unwrap())
+                .unwrap(),
+            output_column_count: NonZeroU32::new(256).unwrap(),
+            output_rows: region,
+        };
+        let fixed_shape = args.fixed_launch_shape();
+        let capped = args.planned_launch(fixed_shape, NonZeroU32::new(16).unwrap());
+        let uncapped = args.planned_launch(fixed_shape, NonZeroU32::new(4_096).unwrap());
+        assert_eq!(
+            capped.kernel,
+            RoutedExpertsKernel::Nvfp4ExpertLinearMmaTilesStagedByTma
+        );
+        assert_eq!(capped.shape.block_count_x, 32);
+        assert!(uncapped.shape.block_count_x < 8_192);
     }
 }

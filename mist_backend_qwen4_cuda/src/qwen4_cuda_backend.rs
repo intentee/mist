@@ -49,6 +49,7 @@ use crate::decode_graph_cache::DecodeGraphCache;
 use crate::decode_graph_key::DecodeGraphKey;
 use crate::decode_graph_readout_kind::DecodeGraphReadoutKind;
 use crate::forward_context::ForwardContext;
+use crate::mtp_draft_graph_key::MtpDraftGraphKey;
 use crate::page_byte_slice::PageByteSlice;
 use crate::pending_deferred_verify_state::PendingDeferredVerifyState;
 use crate::pending_final_round_readout::PendingFinalRoundReadout;
@@ -74,38 +75,111 @@ use crate::unified_pool_sizing::UnifiedPoolSizing;
 const DECODE_GRAPH_POOL_BYTES: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_SPECULATIVE_DRAFT_TOKENS: u32 = 3;
 
-fn decode_graph_readout_kind(
+fn decode_graph_key_for_round(
     PreparedRound {
         token_count,
         sequence_count,
+        decode_sequence_count,
         conv_chunk_count,
         delta_rule_chunk_count,
+        sequence_token_counts,
         readout_kind,
         readout_row_indices,
         defer_history_commit,
         ..
     }: &PreparedRound,
-) -> Option<DecodeGraphReadoutKind> {
-    if *defer_history_commit {
+    max_tokens_per_step: NonZeroU32,
+    decode_graphs: &DecodeGraphCache,
+) -> Option<DecodeGraphKey> {
+    let tokens = token_count.get() as usize;
+    let has_identity_readout_rows = readout_row_indices.len() == tokens
+        && readout_row_indices
+            .iter()
+            .enumerate()
+            .all(|(index, &row)| row as usize == index);
+    if !has_identity_readout_rows
+        || *conv_chunk_count != *sequence_count
+        || *delta_rule_chunk_count != *sequence_count
+    {
         return None;
     }
+
+    if !*defer_history_commit {
+        if *token_count != *sequence_count {
+            return None;
+        }
+        let graph_readout = match readout_kind {
+            RoundReadoutKind::HighestLogit => DecodeGraphReadoutKind::HighestLogit,
+            RoundReadoutKind::GpuSampled => DecodeGraphReadoutKind::GpuSampled,
+            RoundReadoutKind::None | RoundReadoutKind::FullLogits => return None,
+        };
+        return decode_graphs
+            .bucket_for_batch_size(*sequence_count)
+            .map(|sequence_bucket_size| DecodeGraphKey {
+                readout_kind: graph_readout,
+                sequence_bucket_size,
+                tokens_per_sequence: NonZeroU32::MIN,
+                defer_history_commit: false,
+            });
+    }
+
+    sequence_token_counts
+        .first()
+        .copied()
+        .and_then(NonZeroU32::new)
+        .filter(|&tokens_per_sequence| {
+            *readout_kind == RoundReadoutKind::GpuSampled
+                && *decode_sequence_count == 0
+                && sequence_token_counts
+                    .iter()
+                    .all(|&count| count == tokens_per_sequence.get())
+        })
+        .and_then(|tokens_per_sequence| {
+            decode_graphs
+                .bucket_for_batch_size(*sequence_count)
+                .filter(|bucket| {
+                    bucket
+                        .get()
+                        .checked_mul(tokens_per_sequence.get())
+                        .is_some_and(|padded_tokens| padded_tokens <= max_tokens_per_step.get())
+                })
+                .map(|sequence_bucket_size| DecodeGraphKey {
+                    readout_kind: DecodeGraphReadoutKind::GpuSampled,
+                    sequence_bucket_size,
+                    tokens_per_sequence,
+                    defer_history_commit: true,
+                })
+        })
+}
+
+fn mtp_draft_graph_key_for_round(
+    PreparedRound {
+        token_count,
+        sequence_count,
+        readout_kind,
+        readout_row_indices,
+        ..
+    }: &PreparedRound,
+    use_speculative_tail_scratch: bool,
+    decode_graphs: &DecodeGraphCache,
+) -> Option<MtpDraftGraphKey> {
     let tokens = token_count.get() as usize;
-    let is_identity_decode = *token_count == *sequence_count
-        && *conv_chunk_count == *token_count
-        && *delta_rule_chunk_count == *token_count
+    let is_single_token_readout = *token_count == *sequence_count
+        && *readout_kind == RoundReadoutKind::GpuSampled
         && readout_row_indices.len() == tokens
         && readout_row_indices
             .iter()
             .enumerate()
             .all(|(index, &row)| row as usize == index);
-    if !is_identity_decode {
+    if !is_single_token_readout {
         return None;
     }
-    match readout_kind {
-        RoundReadoutKind::HighestLogit => Some(DecodeGraphReadoutKind::HighestLogit),
-        RoundReadoutKind::GpuSampled => Some(DecodeGraphReadoutKind::GpuSampled),
-        RoundReadoutKind::None | RoundReadoutKind::FullLogits => None,
-    }
+    decode_graphs
+        .bucket_for_batch_size(*sequence_count)
+        .map(|bucket_size| MtpDraftGraphKey {
+            use_speculative_tail_scratch,
+            bucket_size,
+        })
 }
 
 fn sample_full_logits_on_cpu(
@@ -1309,6 +1383,51 @@ impl Qwen4CudaBackend {
             })
     }
 
+    fn enqueue_mtp_draft_forward(
+        &mut self,
+        mtp_round: &mut PreparedRound,
+        use_speculative_tail_scratch: bool,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let mtp_graph_key = mtp_draft_graph_key_for_round(
+            mtp_round,
+            use_speculative_tail_scratch,
+            &self.decode_graphs,
+        );
+        if let Some(key) = mtp_graph_key {
+            mtp_round.pad_for_mtp_draft_bucket(
+                key.bucket_size,
+                self.pools.dummy_active_slot,
+                self.pools.dummy_kv_page,
+            );
+        }
+        let device = self.kernels.device();
+        self.pools
+            .upload_round_metadata_async(device, &self.compute_stream, mtp_round)
+            .and_then(|()| {
+                let forward_ctx = ForwardContext {
+                    kernels: &self.kernels,
+                    stream: &self.compute_stream,
+                    ple_fp8_weight_scale: self.host_ple_table.fp8_weight_scale(),
+                    dimensions: &self.dimensions,
+                    capacity: &self.capacity,
+                    weights: &self.weights,
+                    pools: &self.pools,
+                    vocabulary_token_bits: self.pools.vocabulary_token_bits,
+                    round: mtp_round,
+                    compute_token_count: mtp_round.token_count,
+                };
+                match mtp_graph_key {
+                    Some(key) => self.decode_graphs.launch_mtp_draft_or_capture(
+                        device,
+                        &self.compute_stream,
+                        key,
+                        || forward_ctx.enqueue_mtp_forward(use_speculative_tail_scratch),
+                    ),
+                    None => forward_ctx.enqueue_mtp_forward(use_speculative_tail_scratch),
+                }
+            })
+    }
+
     fn enqueue_mtp_warmup_round(
         &mut self,
         warmup_round: &PreparedRound,
@@ -1400,7 +1519,9 @@ impl Qwen4CudaBackend {
         slot_stride: usize,
     ) -> Result<(), Qwen4CudaBackendError> {
         let dummy_slot = self.pools.dummy_active_slot;
-        let run_mtp_warmup = self.max_speculative_draft_tokens > 0;
+        if self.max_speculative_draft_tokens == 0 {
+            return Ok(());
+        }
 
         let mut warmup = MtpRoundBuilder::new(sequence_slots.len());
         let mut synced_updates: Vec<SlotMtpSyncedUpdate> = Vec::new();
@@ -1416,7 +1537,7 @@ impl Qwen4CudaBackend {
                 let synced = self.slot_mtp_synced_len.get(slot_idx).copied().unwrap_or(0);
                 let target_mtp_len = first_pos.saturating_add(seg_tokens.saturating_sub(1));
 
-                let warmup_res = if run_mtp_warmup && synced < target_mtp_len {
+                let warmup_res = if synced < target_mtp_len {
                     u32::try_from(warmup.token_ids.len())
                         .ok()
                         .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
@@ -1493,17 +1614,22 @@ impl Qwen4CudaBackend {
     fn enqueue_post_round_mtp_sync(
         &mut self,
         round: &mut PreparedRound,
+        real_token_count: NonZeroU32,
+        real_sequence_count: NonZeroU32,
     ) -> Result<(), Qwen4CudaBackendError> {
         let hyper_row_bytes = self.pools.last_hyper_state_slot_bytes;
         let slot_stride = (Qwen4DevicePools::max_verify_tokens_per_slot() as usize)
             .saturating_mul(hyper_row_bytes);
 
         if round.defer_history_commit {
+            let real_seqs = real_sequence_count.get() as usize;
+            let real_tokens = real_token_count.get() as usize;
             return round
                 .sequence_slots
                 .iter()
                 .zip(&round.sequence_token_starts)
                 .zip(&round.sequence_token_counts)
+                .take(real_seqs)
                 .try_for_each(|((&slot, &token_start), &token_count)| {
                     self.copy_region_slice_async(
                         self.pools.workspace.hyper_states,
@@ -1515,13 +1641,33 @@ impl Qwen4CudaBackend {
                 })
                 .map(|()| {
                     self.pending_deferred_verify = Some(PendingDeferredVerifyState {
-                        token_count: round.token_count,
-                        sequence_count: round.sequence_count,
-                        sequence_slots: round.sequence_slots.clone(),
-                        sequence_token_starts: round.sequence_token_starts.clone(),
-                        sequence_token_counts: round.sequence_token_counts.clone(),
-                        token_ids: round.token_ids.clone(),
-                        pre_round_prev_two_tokens: round.pre_round_prev_two_tokens.clone(),
+                        token_count: real_token_count,
+                        sequence_count: real_sequence_count,
+                        sequence_slots: round
+                            .sequence_slots
+                            .iter()
+                            .copied()
+                            .take(real_seqs)
+                            .collect(),
+                        sequence_token_starts: round
+                            .sequence_token_starts
+                            .iter()
+                            .copied()
+                            .take(real_seqs)
+                            .collect(),
+                        sequence_token_counts: round
+                            .sequence_token_counts
+                            .iter()
+                            .copied()
+                            .take(real_seqs)
+                            .collect(),
+                        token_ids: round.token_ids.iter().copied().take(real_tokens).collect(),
+                        pre_round_prev_two_tokens: round
+                            .pre_round_prev_two_tokens
+                            .iter()
+                            .copied()
+                            .take(real_seqs)
+                            .collect(),
                         snapshot_saves: mem::take(&mut round.snapshot_saves),
                     });
                 });
@@ -1534,25 +1680,21 @@ impl Qwen4CudaBackend {
         &mut self,
         round: &mut PreparedRound,
     ) -> Result<Option<PendingFinalRoundReadout>, Qwen4CudaBackendError> {
-        let graph_key = decode_graph_readout_kind(round).and_then(|readout_kind| {
-            self.decode_graphs
-                .bucket_for_batch_size(round.token_count)
-                .map(|bucket_size| DecodeGraphKey {
-                    readout_kind,
-                    bucket_size,
-                })
-        });
+        let real_token_count = round.token_count;
+        let real_sequence_count = round.sequence_count;
+        let graph_key = decode_graph_key_for_round(
+            round,
+            self.capacity.max_tokens_per_step,
+            &self.decode_graphs,
+        );
         let graph_plan = if let Some(key) = graph_key {
-            if round.pad_for_decode_bucket(
-                key.bucket_size,
+            let _: bool = round.pad_for_graph_bucket(
+                key.sequence_bucket_size,
+                key.tokens_per_sequence,
+                key.defer_history_commit,
                 self.pools.dummy_active_slot,
                 self.pools.dummy_kv_page,
-            ) {
-                round.preparations.push(SlotPreparation::Zero {
-                    slot: self.pools.dummy_active_slot,
-                    recurrent_state_pages: self.pools.dummy_recurrent_pages.clone(),
-                });
-            }
+            );
             RoundGraphPlan::Decode(key)
         } else {
             let bucket_tokens = self
@@ -1569,7 +1711,7 @@ impl Qwen4CudaBackend {
             .and_then(|()| self.enqueue_round_forward_graph(round, graph_plan))
             .and_then(|()| self.enqueue_round_readout_copy(round))
             .and_then(|pending_readout| {
-                self.enqueue_post_round_mtp_sync(round)
+                self.enqueue_post_round_mtp_sync(round, real_token_count, real_sequence_count)
                     .and_then(|()| {
                         let saves = mem::take(&mut round.snapshot_saves);
                         self.enqueue_snapshot_saves(&saves)
@@ -2075,24 +2217,7 @@ impl Backend for Qwen4CudaBackend {
                  round: mut mtp_round,
                  use_speculative_tail_scratch,
              }| {
-                let device = self.kernels.device();
-                self.pools
-                    .upload_round_metadata_async(device, &self.compute_stream, &mtp_round)
-                    .and_then(|()| {
-                        let forward_ctx = ForwardContext {
-                            kernels: &self.kernels,
-                            stream: &self.compute_stream,
-                            ple_fp8_weight_scale: self.host_ple_table.fp8_weight_scale(),
-                            dimensions: &self.dimensions,
-                            capacity: &self.capacity,
-                            weights: &self.weights,
-                            pools: &self.pools,
-                            vocabulary_token_bits: self.pools.vocabulary_token_bits,
-                            round: &mtp_round,
-                            compute_token_count: mtp_round.token_count,
-                        };
-                        forward_ctx.enqueue_mtp_forward(use_speculative_tail_scratch)
-                    })
+                self.enqueue_mtp_draft_forward(&mut mtp_round, use_speculative_tail_scratch)
                     .and_then(|()| {
                         sequences
                             .iter()

@@ -39,8 +39,10 @@ pub(crate) const SPLIT_OUTPUT_SEGMENT_COUNT: usize =
     include!(concat!(env!("OUT_DIR"), "/split_output_segment_count.rs"));
 /// The most rows a linear or FP8 projection call runs on tall tiles: row-grid tiles from 33 rows lost 17% at 64 concurrent requests on the 0.8B.
 pub(crate) const MMA_TALL_TILES_MAX_CALL_ROWS: c_uint = 64;
-pub(crate) const LINEAR_STREAM_MIX_TILE_ROWS: u32 = 16;
-pub(crate) const LINEAR_STREAM_MIX_TILE_COLUMNS: u32 = 64;
+/// The fewest column tiles on 64 × 64 row-grid tiles before narrow projections stay on tall tiles up to 64 rows.
+pub(crate) const MMA_ROW_GRID_MIN_COLUMN_TILES_ABOVE_TALL: u32 = 128;
+pub(crate) const LINEAR_STREAM_MIX_TILE_ROWS: u32 = 64;
+pub(crate) const LINEAR_STREAM_MIX_TILE_COLUMNS: u32 = 16;
 pub(crate) const LINEAR_STREAM_MIX_THREADS: u32 = 128;
 pub(crate) const PAIRED_FP8_E4M3_AND_BF16_KERNEL_SELECTOR: DenseProjectionKernelSelector =
     DenseProjectionKernelSelector::MmaTiles {
@@ -50,7 +52,7 @@ pub(crate) const PAIRED_FP8_E4M3_AND_BF16_KERNEL_SELECTOR: DenseProjectionKernel
             DenseProjectionKernel::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma,
         row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
         large_call_row_grid_tiles: None,
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::MaxCallRows,
     };
 pub(crate) const PAIRED_BF16_PROJECTION_KIND: DenseProjectionKind = DenseProjectionKind {
     kernels: PAIRED_FP8_E4M3_AND_BF16_KERNEL_SELECTOR,
@@ -82,7 +84,7 @@ pub(crate) const FP8_E4M3_LINEAR_ROWS_KIND: DenseProjectionKind = DenseProjectio
         row_grid_tiles_kernel: DenseProjectionKernel::Fp8E4m3LinearMmaRowGridTilesStagedByTma,
         row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
         large_call_row_grid_tiles: None,
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::MaxCallRows,
     },
     input_element_bytes: size_of::<u8>(),
     weight_element_bytes: size_of::<u8>(),
@@ -99,7 +101,7 @@ pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_KERNEL_SELECTOR: DenseProjectionKe
             DenseProjectionKernel::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma,
         row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
         large_call_row_grid_tiles: None,
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::MaxCallRows,
     };
 pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES: Fp8E4m3SplitOutputBufferNames =
     Fp8E4m3SplitOutputBufferNames {
@@ -118,7 +120,7 @@ pub(crate) const LINEAR_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
         row_grid_tiles_kernel: DenseProjectionKernel::LinearMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
         large_call_row_grid_tiles: Some(&LINEAR_LARGE_CALL_ROW_GRID_TILES),
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::MaxCallRowsWhenNarrow,
     },
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
@@ -134,7 +136,7 @@ pub(crate) const LINEAR_SCALE_SILU_ROWS_KIND: DenseProjectionKind = DenseProject
         row_grid_tiles_kernel: DenseProjectionKernel::LinearScaleSiluMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
         large_call_row_grid_tiles: None,
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::MaxCallRowsWhenNarrow,
     },
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
@@ -150,7 +152,7 @@ pub(crate) const ROUTER_AND_SPLIT_OUTPUT_LINEAR_KERNEL_SELECTOR: DenseProjection
         row_grid_tiles_kernel: DenseProjectionKernel::RouterAndSplitOutputLinearMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
         large_call_row_grid_tiles: None,
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::MaxCallRowsWhenNarrow,
     };
 pub(crate) const SPLIT_OUTPUT_LINEAR_KERNEL_SELECTOR: DenseProjectionKernelSelector =
     DenseProjectionKernelSelector::MmaTiles {
@@ -159,7 +161,7 @@ pub(crate) const SPLIT_OUTPUT_LINEAR_KERNEL_SELECTOR: DenseProjectionKernelSelec
         row_grid_tiles_kernel: DenseProjectionKernel::SplitOutputLinearMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
         large_call_row_grid_tiles: Some(&SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES),
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::MaxCallRowsWhenNarrow,
     };
 pub(crate) const ROUTER_LOGIT_ROWS_KIND: DenseProjectionKind = DenseProjectionKind {
     kernels: DenseProjectionKernelSelector::MmaTiles {
@@ -168,7 +170,7 @@ pub(crate) const ROUTER_LOGIT_ROWS_KIND: DenseProjectionKind = DenseProjectionKi
         row_grid_tiles_kernel: DenseProjectionKernel::LogitMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
         large_call_row_grid_tiles: None,
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::MaxCallRowsWhenNarrow,
     },
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
@@ -184,7 +186,7 @@ pub(crate) const VOCABULARY_LOGIT_ROWS_KIND: DenseProjectionKind = DenseProjecti
         row_grid_tiles_kernel: DenseProjectionKernel::LogitMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
         large_call_row_grid_tiles: None,
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::TallTileRows,
     },
     ..ROUTER_LOGIT_ROWS_KIND
 };

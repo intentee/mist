@@ -546,6 +546,23 @@ fn append_segment_to_round(
         })
 }
 
+fn round_decode_sequence_count(segments: &[&SequenceSubSegment]) -> usize {
+    let any_deferred_verify = segments.iter().any(|SequenceSubSegment { readout, .. }| {
+        matches!(
+            readout,
+            SequenceReadout::EveryNewTokenSpeculativeVerify { .. }
+        )
+    });
+    if any_deferred_verify {
+        0
+    } else {
+        segments
+            .iter()
+            .take_while(|SequenceSubSegment { token_ids, .. }| token_ids.len() == 1)
+            .count()
+    }
+}
+
 fn build_prepared_round(
     segments: &[&SequenceSubSegment],
     &Qwen4BackendCapacity {
@@ -558,10 +575,7 @@ fn build_prepared_round(
     snapshot_prev_two: &mut [[u32; 2]],
 ) -> Result<PreparedRound, Qwen4CudaBackendError> {
     let mut acc = RoundAccumulators::with_sequence_capacity(segments.len());
-    let decode_sequence_count = segments
-        .iter()
-        .take_while(|SequenceSubSegment { token_ids, .. }| token_ids.len() == 1)
-        .count();
+    let decode_sequence_count = round_decode_sequence_count(segments);
     let has_prefill = decode_sequence_count < segments.len();
     let decode_sequence_count_u32 = u32::try_from(decode_sequence_count).unwrap_or(0);
 

@@ -76,10 +76,22 @@ __device__ inline float shared_gate_logit_of_token(const SharedGateDotContext& c
 
 __device__ inline bool ranks_before(const Qwen4ExpertCandidate challenger, const Qwen4ExpertCandidate incumbent)
 {
-    return incumbent.expert == no_expert_sentinel ||
-        (challenger.expert != no_expert_sentinel &&
-         (challenger.logit > incumbent.logit ||
-          (challenger.logit == incumbent.logit && challenger.expert < incumbent.expert)));
+    if (incumbent.expert == no_expert_sentinel) {
+        return challenger.expert != no_expert_sentinel;
+    }
+    if (challenger.expert == no_expert_sentinel) {
+        return false;
+    }
+    const bool challenger_nan = isnan(challenger.logit);
+    const bool incumbent_nan = isnan(incumbent.logit);
+    if (challenger_nan != incumbent_nan) {
+        return !challenger_nan;
+    }
+    if (challenger_nan) {
+        return challenger.expert < incumbent.expert;
+    }
+    return challenger.logit > incumbent.logit ||
+        (challenger.logit == incumbent.logit && challenger.expert < incumbent.expert);
 }
 
 __device__ inline Qwen4ExpertCandidate select_next_best(
