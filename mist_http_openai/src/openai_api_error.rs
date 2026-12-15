@@ -43,6 +43,8 @@ pub enum OpenAiApiError<
     ChatPromptNotRenderable(#[source] TRendererError),
     #[error("the completion prompt cannot be encoded into tokens")]
     CompletionPromptNotEncodable(#[source] TokenizerError),
+    #[error("messages[{message_index}] provides conflicting reasoning and reasoning_content")]
+    ConflictingAssistantReasoning { message_index: usize },
     #[error("max_tokens ({max_tokens}) and max_completion_tokens ({max_completion_tokens}) differ")]
     ConflictingMaxTokenLimits {
         max_tokens: NonZeroUsize,
@@ -89,6 +91,8 @@ pub enum OpenAiApiError<
     StreamOptionsWithoutStream,
     #[error("the model called a tool, but the request declares no tools")]
     GeneratedToolCallWithoutDeclaredTools,
+    #[error("thinking=enabled conflicts with reasoning_effort=none")]
+    ThinkingEnabledWithReasoningEffortNone,
     #[error("stop has {requested} sequences, exceeding the maximum of {maximum}")]
     TooManyStopSequences { requested: usize, maximum: usize },
     #[error("the tool_choice function {name:?} is not declared in tools")]
@@ -124,6 +128,15 @@ pub enum OpenAiApiError<
     UnsupportedPenalty {
         field_name: &'static str,
         value: f64,
+    },
+    #[error(
+        "{field_name}={requested} is not supported in {mode} mode; required value is {required}"
+    )]
+    UnsupportedSamplingParameterValue {
+        field_name: &'static str,
+        mode: &'static str,
+        requested: String,
+        required: String,
     },
 }
 
@@ -164,6 +177,7 @@ where
             Self::ChatPromptNotEncodable(_) => "chat_prompt_not_encodable",
             Self::ChatPromptNotRenderable(_) => "chat_prompt_not_renderable",
             Self::CompletionPromptNotEncodable(_) => "completion_prompt_not_encodable",
+            Self::ConflictingAssistantReasoning { .. } => "conflicting_assistant_reasoning",
             Self::ConflictingMaxTokenLimits { .. } => "conflicting_max_token_limits",
             Self::ContentJsonSchemaNotCompilable(_) => "json_schema_validator_not_compilable",
             Self::ContentViolatesJsonSchema(_) => "output_violates_json_schema",
@@ -188,6 +202,9 @@ where
             Self::GeneratedToolCallWithoutDeclaredTools => {
                 "generated_tool_call_without_declared_tools"
             }
+            Self::ThinkingEnabledWithReasoningEffortNone => {
+                "thinking_enabled_with_reasoning_effort_none"
+            }
             Self::TooManyStopSequences { .. } => "too_many_stop_sequences",
             Self::ToolChoiceUnknownTool { .. } => "tool_choice_unknown_tool",
             Self::ToolChoiceWithoutDeclaredTools => "tool_choice_without_declared_tools",
@@ -203,6 +220,9 @@ where
             Self::TopLogprobsWithoutLogprobs { .. } => "top_logprobs_without_logprobs",
             Self::ToolsWithResponseFormat => "tools_with_response_format",
             Self::UnsupportedPenalty { .. } => "unsupported_penalty",
+            Self::UnsupportedSamplingParameterValue { .. } => {
+                "unsupported_sampling_parameter_value"
+            }
         }
     }
 
@@ -215,7 +235,12 @@ where
                 location, ..
             }) => location.request_param(),
             Self::CompletionPromptNotEncodable(_) => Some("prompt".to_owned()),
+            Self::ConflictingAssistantReasoning { message_index } => {
+                Some(format!("messages[{message_index}].reasoning_content"))
+            }
             Self::ConflictingMaxTokenLimits { .. } => Some("max_tokens".to_owned()),
+            Self::ReasoningEffortWithThinkingDisabled
+            | Self::ThinkingEnabledWithReasoningEffortNone => Some("reasoning_effort".to_owned()),
             Self::ContentJsonSchemaNotCompilable(_) => Some("response_format".to_owned()),
             Self::EmptyMessageContentParts { message_index } => {
                 Some(format!("messages[{message_index}].content"))
@@ -228,7 +253,10 @@ where
                 Some("tool_choice".to_owned())
             }
             Self::TopLogprobsExceedsMaximum { field_name, .. }
-            | Self::UnsupportedPenalty { field_name, .. } => Some((*field_name).to_owned()),
+            | Self::UnsupportedPenalty { field_name, .. }
+            | Self::UnsupportedSamplingParameterValue { field_name, .. } => {
+                Some((*field_name).to_owned())
+            }
             _ => None,
         }
     }
@@ -257,6 +285,7 @@ where
             | Self::ChatPromptNotEncodable(_)
             | Self::ChatPromptNotRenderable(_)
             | Self::CompletionPromptNotEncodable(_)
+            | Self::ConflictingAssistantReasoning { .. }
             | Self::ConflictingMaxTokenLimits { .. }
             | Self::ContentJsonSchemaNotCompilable(_)
             | Self::EmptyMessageContentParts { .. }
@@ -266,6 +295,7 @@ where
             | Self::RequestStorageNotSupported
             | Self::StopSequenceEmpty
             | Self::StreamOptionsWithoutStream
+            | Self::ThinkingEnabledWithReasoningEffortNone
             | Self::TooManyStopSequences { .. }
             | Self::ToolCallsNotAnswered { .. }
             | Self::ToolChoiceUnknownTool { .. }
@@ -276,7 +306,8 @@ where
             | Self::TopLogprobsExceedsMaximum { .. }
             | Self::TopLogprobsWithoutLogprobs { .. }
             | Self::ToolsWithResponseFormat
-            | Self::UnsupportedPenalty { .. } => StatusCode::BAD_REQUEST,
+            | Self::UnsupportedPenalty { .. }
+            | Self::UnsupportedSamplingParameterValue { .. } => StatusCode::BAD_REQUEST,
         }
     }
 }

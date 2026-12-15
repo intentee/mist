@@ -13,7 +13,7 @@ async fn json_schema_chat_completion_returns_valid_content() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
+
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": "letter", "schema": {"const": "a"}, "strict": true}

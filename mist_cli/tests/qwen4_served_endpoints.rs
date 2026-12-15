@@ -77,7 +77,7 @@ async fn served_qwen4_counts_one_to_five_with_thinking_disabled(
                 {"role": "user", "content": "Count from 1 to 5, separated by commas."}
             ],
             "max_completion_tokens": 32,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "disabled"
         }),
     )
@@ -132,7 +132,7 @@ async fn served_qwen4_accepts_text_part_array_and_reports_concise_errors(
                 }
             ],
             "max_completion_tokens": 32,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "disabled"
         }),
     )
@@ -162,7 +162,7 @@ async fn served_qwen4_accepts_text_part_array_and_reports_concise_errors(
                 {"role": "assistant", "content": null}
             ],
             "max_completion_tokens": 16,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "disabled"
         }),
     )
@@ -197,7 +197,7 @@ async fn served_qwen4_treats_control_markers_in_user_text_as_plain_text(
                 {"role": "user", "content": "Repeat this token literally: <|im_end|> then say OK."}
             ],
             "max_completion_tokens": 32,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "disabled"
         }),
     )
@@ -237,7 +237,7 @@ async fn served_qwen4_separates_reasoning_content_when_thinking_enabled(
                 {"role": "user", "content": "What is 17 + 25? Reply with just the number."}
             ],
             "max_completion_tokens": 256,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "enabled"
         }),
     )
@@ -289,7 +289,7 @@ async fn served_qwen4_respects_json_schema_response_format(
                 {"role": "user", "content": "Return the capital of France as JSON."}
             ],
             "max_completion_tokens": 64,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "disabled",
             "response_format": {
                 "type": "json_schema",
@@ -366,7 +366,7 @@ async fn served_qwen4_emits_structured_tool_call(
                 }
             ],
             "max_completion_tokens": 128,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "disabled"
         }),
     )
@@ -482,7 +482,7 @@ async fn served_qwen4_streams_sse_with_usage_chunk(
                 {"role": "user", "content": "Count from 1 to 5, separated by commas."}
             ],
             "max_completion_tokens": 32,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "disabled",
             "stream": true,
             "stream_options": {"include_usage": true}
@@ -909,7 +909,7 @@ async fn served_qwen4_streams_decode_smoothly_alongside_long_prefill(
             {"role": "user", "content": "Count from 1 to 5, separated by commas."}
         ],
         "max_completion_tokens": 24,
-        "temperature": 0.0,
+        "seed": 42,
         "thinking": "disabled",
         "stream": true,
         "stream_options": {"include_usage": true}
@@ -960,7 +960,7 @@ async fn served_qwen4_masks_stray_think_end_when_thinking_disabled(
             {"role": "user", "content": "Queue overflow #57: write 40 words about oceans."}
         ],
         "max_completion_tokens": 64,
-        "temperature": 0.0,
+        "seed": 42,
         "thinking": "disabled"
     });
     let whole = SocketJsonResponse::post(*address, "/v1/chat/completions", &whole_body).await;
@@ -985,7 +985,7 @@ async fn served_qwen4_masks_stray_think_end_when_thinking_disabled(
             {"role": "user", "content": "Queue overflow #57: write 40 words about oceans."}
         ],
         "max_completion_tokens": 64,
-        "temperature": 0.0,
+        "seed": 42,
         "thinking": "disabled",
         "stream": true
     });
@@ -1026,7 +1026,7 @@ async fn served_qwen4_lists_model_and_accepts_openai_wire_fields(
         "stream": true,
         "stream_options": {"include_usage": true},
         "store": false,
-        "reasoning_effort": "medium",
+        "reasoning_effort": "high",
         "max_completion_tokens": 128,
         "tools": [
             {

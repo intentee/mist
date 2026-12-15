@@ -27,7 +27,7 @@ async fn streamed_chat_completion_streams_its_tool_call() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Weather?"}],
             "max_completion_tokens": 96,
-            "temperature": 0.0,
+
             "stream": true,
             "thinking": "disabled",
             "tools": [{

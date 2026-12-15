@@ -2062,6 +2062,7 @@ dependencies = [
  "mist_end_to_end_check_harness",
  "mist_end_to_end_check_macro",
  "mist_error_chain_message",
+ "mist_generation_stability_metrics",
  "mist_http_node_lifecycle",
  "mist_http_test_client",
  "mist_huggingface_download",
@@ -2857,6 +2858,14 @@ dependencies = [
  "mist_token_byte_table",
  "mist_token_constraint_llguidance",
  "mist_tokenizer_fixtures",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_generation_stability_metrics"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "thiserror",
 ]
 

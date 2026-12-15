@@ -1,23 +1,34 @@
 use serde::Deserialize;
 
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
+use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
+use mist_chat_prompt::thinking_mode::ThinkingMode;
 
+/// `OpenAI` `reasoning_effort` values backed by Qwen4's trained effort states (`off`, `low`, `high`, `xhigh`).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum OpenAiReasoningEffort {
     High,
     Low,
-    Medium,
+    None,
     Xhigh,
 }
 
-impl From<OpenAiReasoningEffort> for ReasoningEffort {
-    fn from(openai_reasoning_effort: OpenAiReasoningEffort) -> Self {
-        match openai_reasoning_effort {
-            OpenAiReasoningEffort::High => Self::High,
-            OpenAiReasoningEffort::Low => Self::Low,
-            OpenAiReasoningEffort::Medium => Self::Medium,
-            OpenAiReasoningEffort::Xhigh => Self::Xhigh,
+impl OpenAiReasoningEffort {
+    /// Converts an `OpenAI` reasoning effort into Qwen4's corresponding [`ThinkingMode`].
+    #[must_use]
+    pub const fn into_thinking_mode(self) -> ThinkingMode {
+        match self {
+            Self::None => ThinkingMode::Disabled,
+            Self::Low => {
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low))
+            }
+            Self::High => {
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::High))
+            }
+            Self::Xhigh => {
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Xhigh))
+            }
         }
     }
 }
@@ -27,22 +38,33 @@ mod tests {
     use serde_json::Value;
 
     use mist_chat_prompt::reasoning_effort::ReasoningEffort;
+    use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
+    use mist_chat_prompt::thinking_mode::ThinkingMode;
 
     use super::OpenAiReasoningEffort;
 
     #[test]
-    fn each_openai_reasoning_effort_name_selects_its_reasoning_effort() {
+    fn trained_openai_reasoning_effort_names_map_and_untrained_names_are_rejected() {
         assert_eq!(
-            ["low", "medium", "high", "xhigh"].map(|name| {
+            ["none", "low", "high", "xhigh", "medium", "minimal", "max"].map(|name| {
                 serde_json::from_value::<OpenAiReasoningEffort>(Value::from(name))
-                    .map(ReasoningEffort::from)
+                    .map(OpenAiReasoningEffort::into_thinking_mode)
                     .ok()
             }),
             [
-                Some(ReasoningEffort::Low),
-                Some(ReasoningEffort::Medium),
-                Some(ReasoningEffort::High),
-                Some(ReasoningEffort::Xhigh)
+                Some(ThinkingMode::Disabled),
+                Some(ThinkingMode::Enabled(ReasoningEffortRequest::Requested(
+                    ReasoningEffort::Low,
+                ))),
+                Some(ThinkingMode::Enabled(ReasoningEffortRequest::Requested(
+                    ReasoningEffort::High,
+                ))),
+                Some(ThinkingMode::Enabled(ReasoningEffortRequest::Requested(
+                    ReasoningEffort::Xhigh,
+                ))),
+                None,
+                None,
+                None,
             ]
         );
     }

@@ -9,7 +9,7 @@ async fn tools_declared_twice_are_rejected() {
     let response = JsonResponse::post(
         tiny_long_context_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
-        &json!({"model": tiny_served_model_id(), "messages": [{"role": "user", "content": "hi"}], "max_completion_tokens": 8, "temperature": 0.0, "thinking": "disabled", "tools": [{"type": "function", "function": {"name": "get_weather", "parameters": {"type": "object", "properties": {"days": {"type": "integer", "enum": [1, 2, 3]}}, "required": ["days"]}}}, {"type": "function", "function": {"name": "get_weather", "parameters": {"type": "object", "properties": {"days": {"type": "integer", "enum": [1, 2, 3]}}, "required": ["days"]}}}]}),
+        &json!({"model": tiny_served_model_id(), "messages": [{"role": "user", "content": "hi"}], "max_completion_tokens": 8, "thinking": "disabled", "tools": [{"type": "function", "function": {"name": "get_weather", "parameters": {"type": "object", "properties": {"days": {"type": "integer", "enum": [1, 2, 3]}}, "required": ["days"]}}}, {"type": "function", "function": {"name": "get_weather", "parameters": {"type": "object", "properties": {"days": {"type": "integer", "enum": [1, 2, 3]}}, "required": ["days"]}}}]}),
     )
     .await
     .unwrap();

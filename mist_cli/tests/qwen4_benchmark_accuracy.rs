@@ -269,7 +269,7 @@ async fn served_qwen4_solves_gsm8k_multi_step_math(
                     }
                 ],
                 "max_completion_tokens": 768,
-                "temperature": 0.0,
+                "seed": 42,
                 "thinking": "enabled"
             }),
         )
@@ -379,7 +379,7 @@ async fn run_niah_probe(
                 {"role": "user", "content": haystack}
             ],
             "max_completion_tokens": 32,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "disabled",
             "response_format": {
                 "type": "json_schema",
@@ -463,7 +463,7 @@ async fn served_qwen4_completes_long_cot_reasoning_without_degeneration(
                 }
             ],
             "max_completion_tokens": 4_096,
-            "temperature": 0.0,
+            "seed": 42,
             "thinking": "enabled"
         }),
     )

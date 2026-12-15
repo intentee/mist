@@ -25,7 +25,7 @@ async fn chat_completion_calls_a_declared_tool() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Weather?"}],
             "max_completion_tokens": 96,
-            "temperature": 0.0,
+
             "thinking": "disabled",
             "tools": [{
                 "type": "function",

@@ -84,6 +84,7 @@ mist_end_of_generation_token_ids = { workspace = true }
 mist_end_to_end_check_harness = { workspace = true }
 mist_end_to_end_check_macro = { workspace = true }
 mist_error_chain_message = { workspace = true }
+mist_generation_stability_metrics = { workspace = true }
 mist_http_test_client = { workspace = true }
 mist_huggingface_pinned_repository = { workspace = true }
 mist_qwen4_bf16_reference_fixture_builder = { workspace = true }

@@ -28,7 +28,7 @@ async fn chat_completion_rejects_unsupported_message_content_parts() {
                 {"role": "tool", "content": "pong", "tool_call_id": "call_0"}
             ],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "thinking": "disabled"
         }),
     )
@@ -56,7 +56,6 @@ async fn chat_completion_rejects_unsupported_message_content_parts() {
                 "content": [{"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}]
             }],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )
@@ -83,7 +82,7 @@ async fn chat_completion_rejects_unsupported_message_content_parts() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": 42}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "thinking": "disabled"
         }),
     )

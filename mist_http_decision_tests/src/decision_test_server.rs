@@ -21,6 +21,7 @@ use mist_engine_thread::engine_thread::EngineThread;
 use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_engine_thread_tests::greedy_generation_request::greedy_generation_request;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
+use mist_generation_over_engine_client::token_sampling::TokenSampling;
 use mist_http_decision::decision_api::DecisionApi;
 use mist_http_openai_tests::scripted_byte_level_backend::ScriptedByteLevelBackend;
 use mist_json_object_constraint::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
@@ -99,6 +100,7 @@ where
             end_of_generation_token_ids: BTreeSet::from([end_of_turn_id]),
             thinking_end_token_id: chat_output_marker_token_ids.think_end,
             escalation_max_generated_tokens,
+            escalation_token_sampling: TokenSampling::Greedy,
             prompt_encoder: DecisionPromptEncoder {
                 chat_prompt_renderer: QwenChatPromptRenderer,
                 model_tokenizer: opened.model_tokenizer,

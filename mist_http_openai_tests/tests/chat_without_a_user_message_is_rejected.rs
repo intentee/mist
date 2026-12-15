@@ -9,7 +9,7 @@ async fn chat_without_a_user_message_is_rejected() {
     let response = JsonResponse::post(
         tiny_long_context_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
-        &json!({"model": tiny_served_model_id(), "messages": [{"role": "system", "content": "be"}, {"role": "assistant", "content": "a"}], "max_completion_tokens": 8, "temperature": 0.0, "thinking": "disabled"}),
+        &json!({"model": tiny_served_model_id(), "messages": [{"role": "system", "content": "be"}, {"role": "assistant", "content": "a"}], "max_completion_tokens": 8, "thinking": "disabled"}),
     )
     .await
     .unwrap();

@@ -28,6 +28,14 @@ mist serve qwen4-35b-a3b --listen 127.0.0.1:8080 \
   --max-decision-slots 4
 ```
 
+### Chat API (`/v1/chat/completions`)
+
+Defaults activate Qwen4's native thinking (`high`) with Qwen4's official sampling parameters locked per mode — unsupported or mismatched values are rejected immediately with HTTP `400`:
+
+- **Trained `reasoning_effort` states:** `"none"` (disables thinking), `"low"`, `"high"` (default when omitted), `"xhigh"`. Untrained values (`"medium"`, `"minimal"`, `"max"`) are rejected.
+- **Locked Qwen4 sampling parameters:** thinking uses `temperature = 1.0`, `top_p = 0.95`, `top_k = 20` (default budget `32,768` tokens); non-thinking uses `temperature = 0.7`, `top_p = 0.80`, `top_k = 20` (default budget `4,096` tokens). Omit them or pass matching values; pass `"seed"` for deterministic replay (omitted seeds advance a monotonic counter).
+- **Compatibility:** incoming assistant turns accept `"reasoning_content"` or `"reasoning"` (conflicting values return HTTP `400`). `/v1/completions` and `/v1/generate` remain explicitly configurable (including greedy `temperature = 0.0`) for low-level logit fidelity and benchmarking.
+
 ### Decision API (`/v1/systemone`)
 
 Defaults use `mode: "balanced"`, its held-out calibrated temperature (`2.8687`), and no thinking escalation:
@@ -83,6 +91,7 @@ Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) against `vllm/vllm-opena
 | `32` | `2,359.6` | `1,931.6` | `1.22x` | `85.1` | `59.7` | `224.1 ms` | `493.4 ms` |
 | `64` | `3,211.2` | `1,906.0` | `1.68x` | `55.6` | `33.5` | `232.3 ms` | `2,368.6 ms` |
 
+- **Stochastic thinking chat (`/v1/chat/completions`, official `T = 1.0, top_p = 0.95, top_k = 20`, lossless GPU-graphed MTP `k = 3`):** `224.6 tok/s` at `c = 1` (`1.40x` vs vLLM) and `1,428.7–1,534.1 tok/s` aggregate at `c = 16`, with `100%` loop-free (`0` periodic cycles, `p95` 16-gram repetition `<= 0.046`) and `100%` natural termination across the stability suite.
 - **Mixed workload (`c = 16` completions + 2 concurrent `/v1/systemone` balanced workers):** `1,177.4 tok/s` completions (`81.8 tok/s/user`, `98.5 ms` TTFT p50) plus `3.06` balanced decisions/s simultaneously on the same RTX 5090.
 
 ### Decision Benchmarks (`/v1/systemone`, Zero-Shot Qwen4-35B-A3B vs Jev)

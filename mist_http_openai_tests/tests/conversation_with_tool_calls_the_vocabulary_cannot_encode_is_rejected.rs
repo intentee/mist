@@ -19,7 +19,6 @@ async fn conversation_with_tool_calls_the_vocabulary_cannot_encode_is_rejected()
                 {"role": "user", "content": "hi"}
             ],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )
@@ -37,7 +36,6 @@ async fn conversation_with_tool_calls_the_vocabulary_cannot_encode_is_rejected()
                 {"role": "user", "content": "hi"}
             ],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )
@@ -54,7 +52,6 @@ async fn conversation_with_tool_calls_the_vocabulary_cannot_encode_is_rejected()
                 {"type": "function", "function": {"name": "get_price", "description": "Price in €", "parameters": {"type": "object", "properties": {}}}}
             ],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )

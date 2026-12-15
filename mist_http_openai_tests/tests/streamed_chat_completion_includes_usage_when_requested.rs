@@ -18,7 +18,7 @@ async fn streamed_chat_completion_includes_usage_when_requested() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
+
             "stream": true,
             "stream_options": {"include_usage": true},
             "thinking": "disabled"
@@ -68,7 +68,7 @@ async fn streamed_chat_completion_includes_usage_when_requested() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 2,
-            "temperature": 0.0,
+
             "stream": true,
             "stream_options": {"include_usage": true},
             "thinking": "disabled"
@@ -96,7 +96,7 @@ async fn streamed_chat_completion_omits_usage_when_disabled_and_rejects_without_
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "stream": true,
             "stream_options": {"include_usage": false},
             "thinking": "disabled"
@@ -116,7 +116,7 @@ async fn streamed_chat_completion_omits_usage_when_disabled_and_rejects_without_
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "stream_options": {"include_usage": true},
             "thinking": "disabled"
         }),
@@ -133,7 +133,7 @@ async fn streamed_chat_completion_omits_usage_when_disabled_and_rejects_without_
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "stream": false,
             "stream_options": {"include_usage": true},
             "thinking": "disabled"

@@ -264,9 +264,6 @@ impl QwenChatPromptRenderer {
             ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)) => {
                 QwenFixedText::SystemEffortLowHeader
             }
-            ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Medium)) => {
-                QwenFixedText::SystemEffortMediumHeader
-            }
             ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Xhigh)) => {
                 QwenFixedText::SystemEffortXhighHeader
             }
@@ -326,13 +323,6 @@ mod tests {
                 ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)),
             )
             .unwrap();
-        let medium = QwenChatPromptRenderer
-            .render_with_generation_prompt(
-                &user_only,
-                &[],
-                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Medium)),
-            )
-            .unwrap();
         let high = QwenChatPromptRenderer
             .render_with_generation_prompt(
                 &user_only,
@@ -357,8 +347,7 @@ mod tests {
 
         assert_eq!(high, default_enabled);
         assert_ne!(off, low);
-        assert_ne!(low, medium);
-        assert_ne!(medium, high);
+        assert_ne!(low, high);
         assert_ne!(high, xhigh);
     }
 

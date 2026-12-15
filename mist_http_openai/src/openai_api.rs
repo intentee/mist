@@ -3,9 +3,12 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::future::ready;
 use std::mem;
+use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 use std::slice;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -75,6 +78,10 @@ use crate::buffered_chat_output::BufferedChatOutput;
 use crate::chat_control_token_mask::ChatControlTokenMask;
 use crate::chat_stream_step::ChatStreamStep;
 use crate::chat_token_restrictions::ChatTokenRestrictions;
+use crate::constants::DEFAULT_MAX_COMPLETION_TOKENS;
+use crate::constants::DEFAULT_THINKING_MAX_COMPLETION_TOKENS;
+use crate::constants::MAX_STOP_SEQUENCE_COUNT;
+use crate::constants::SSE_EVENT_CHANNEL_CAPACITY;
 use crate::declared_tools::DeclaredTools;
 use crate::openai_api_error::OpenAiApiError;
 use crate::openai_assistant_message::OpenAiAssistantMessage;
@@ -119,6 +126,8 @@ use crate::openai_tool_call_delta::OpenAiToolCallDelta;
 use crate::openai_tool_choice::OpenAiToolChoice;
 use crate::openai_tool_choice_mode::OpenAiToolChoiceMode;
 use crate::prepared_chat::PreparedChat;
+use crate::required_chat_sampling::RequiredChatSampling;
+use crate::required_sampling_parameters::RequiredSamplingParameters;
 use crate::split_chat_output::SplitChatOutput;
 use crate::stop_sequence_match::StopSequenceMatch;
 use crate::stop_sequence_matcher::StopSequenceMatcher;
@@ -128,10 +137,6 @@ use crate::tool_call_stream::ToolCallStream;
 use crate::tool_call_turn::ToolCallTurn;
 use crate::tool_calling::ToolCalling;
 use crate::tool_calling_plan::ToolCallingPlan;
-
-const DEFAULT_MAX_COMPLETION_TOKENS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(4095);
-const MAX_STOP_SEQUENCE_COUNT: usize = 4;
-const SSE_EVENT_CHANNEL_CAPACITY: usize = 64;
 
 type ApiError<TBackend, TCompiler, TRenderer> = OpenAiApiError<
     TBackend,
@@ -159,6 +164,8 @@ pub struct OpenAiApi<
     pub fixed_text_token_ids: FixedTextTokenIds,
     pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
     pub chat_control_token_mask: ChatControlTokenMask,
+    pub required_chat_sampling: RequiredChatSampling,
+    pub next_chat_seed: AtomicU64,
 }
 
 impl<TBackend, TCompiler, TRenderer> OpenAiApi<TBackend, TCompiler, TRenderer>
@@ -515,6 +522,7 @@ where
             OpenAiChatMessage::Assistant {
                 content,
                 name: _,
+                reasoning,
                 reasoning_content,
                 tool_calls,
             } => {
@@ -526,6 +534,8 @@ where
                     });
                 }
 
+                let resolved_reasoning =
+                    Self::resolve_assistant_reasoning(message_index, reasoning_content, reasoning)?;
                 let text_content = match content {
                     Some(OpenAiMessageContent::Parts(parts))
                         if parts.is_empty() && !tool_calls.is_empty() =>
@@ -544,7 +554,7 @@ where
                     .collect::<Result<Vec<ToolCall>, ApiError<TBackend, TCompiler, TRenderer>>>()
                     .map(|tool_calls| ChatMessage::Assistant {
                         content: text_content,
-                        reasoning: reasoning_content.unwrap_or_default(),
+                        reasoning: resolved_reasoning,
                         tool_calls,
                     })
             }
@@ -782,8 +792,9 @@ where
                 .map_err(OpenAiApiError::CompletionPromptNotEncodable)?,
             OpenAiCompletionPrompt::TokenIds(token_ids) => token_ids,
         };
-        let max_generated_token_count =
-            max_tokens.unwrap_or_else(|| openai_api.default_max_tokens(prompt_token_ids.len()));
+        let max_generated_token_count = max_tokens.unwrap_or_else(|| {
+            openai_api.default_max_tokens(prompt_token_ids.len(), DEFAULT_MAX_COMPLETION_TOKENS)
+        });
 
         let ignore_eos = ignore_eos == Some(true);
         let specification = GenerationSpecification {
@@ -858,13 +869,17 @@ where
             .map_err(OpenAiApiError::CreationTimeBeforeUnixEpoch)
     }
 
-    fn default_max_tokens(&self, prompt_token_count: usize) -> NonZeroUsize {
+    fn default_max_tokens(
+        &self,
+        prompt_token_count: usize,
+        default_limit: NonZeroUsize,
+    ) -> NonZeroUsize {
         let remaining_context_tokens = self
             .generation_gateway
             .engine_client
             .max_context_tokens()
             .saturating_sub(prompt_token_count);
-        let default_tokens = remaining_context_tokens.min(DEFAULT_MAX_COMPLETION_TOKENS.get());
+        let default_tokens = remaining_context_tokens.min(default_limit.get());
 
         NonZeroUsize::new(default_tokens).unwrap_or(NonZeroUsize::MIN)
     }
@@ -1203,13 +1218,8 @@ where
         let include_stream_usage = Self::include_stream_usage(stream, stream_options)?;
 
         let thinking_mode = Self::thinking_mode(thinking, reasoning_effort)?;
-        let token_sampling = OpenAiSampling {
-            temperature,
-            top_p,
-            top_k,
-            seed,
-        }
-        .token_sampling();
+        let required_sampling =
+            self.validate_chat_sampling(thinking_mode, temperature, top_p, top_k)?;
         let log_probability_request = Self::chat_log_probability_request(logprobs, top_logprobs)?;
         let ToolCallingPlan {
             tool_calling,
@@ -1251,8 +1261,12 @@ where
                 &self.fixed_text_token_ids,
             )
             .map_err(OpenAiApiError::ChatPromptNotEncodable)?;
-        let max_generated_token_count =
-            self.resolve_max_tokens(max_completion_tokens, max_tokens, prompt_token_ids.len())?;
+        let max_generated_token_count = self.resolve_max_tokens(
+            max_completion_tokens,
+            max_tokens,
+            prompt_token_ids.len(),
+            thinking_mode,
+        )?;
 
         let ChatTokenRestrictions {
             disallowed_token_ids,
@@ -1263,6 +1277,10 @@ where
         } else {
             ChatTokenRestrictions::default()
         };
+
+        let resolved_seed =
+            seed.unwrap_or_else(|| self.next_chat_seed.fetch_add(1, Ordering::Relaxed));
+        let token_sampling = required_sampling.token_sampling(resolved_seed);
 
         Ok(PreparedChat {
             specification: GenerationSpecification {
@@ -1288,12 +1306,31 @@ where
         })
     }
 
+    fn resolve_assistant_reasoning(
+        message_index: usize,
+        reasoning_content: Option<String>,
+        reasoning: Option<String>,
+    ) -> Result<String, ApiError<TBackend, TCompiler, TRenderer>> {
+        match (reasoning_content, reasoning) {
+            (Some(primary), Some(alias)) if primary.trim() != alias.trim() => {
+                Err(OpenAiApiError::ConflictingAssistantReasoning { message_index })
+            }
+            (Some(text), _) | (None, Some(text)) => Ok(text),
+            (None, None) => Ok(String::new()),
+        }
+    }
+
     fn resolve_max_tokens(
         &self,
         max_completion_tokens: Option<NonZeroUsize>,
         max_tokens: Option<NonZeroUsize>,
         prompt_token_count: usize,
+        thinking_mode: ThinkingMode,
     ) -> Result<NonZeroUsize, ApiError<TBackend, TCompiler, TRenderer>> {
+        let default_limit = match thinking_mode {
+            ThinkingMode::Disabled => DEFAULT_MAX_COMPLETION_TOKENS,
+            ThinkingMode::Enabled(_) => DEFAULT_THINKING_MAX_COMPLETION_TOKENS,
+        };
         match (max_completion_tokens, max_tokens) {
             (Some(max_completion_tokens), Some(max_tokens))
                 if max_completion_tokens.get() != max_tokens.get() =>
@@ -1304,7 +1341,7 @@ where
                 })
             }
             (Some(limit), _) | (None, Some(limit)) => Ok(limit),
-            (None, None) => Ok(self.default_max_tokens(prompt_token_count)),
+            (None, None) => Ok(self.default_max_tokens(prompt_token_count, default_limit)),
         }
     }
 
@@ -1758,21 +1795,31 @@ where
         })
     }
 
-    fn thinking_mode(
+    const fn thinking_mode(
         thinking: Option<OpenAiThinking>,
         reasoning_effort: Option<OpenAiReasoningEffort>,
     ) -> Result<ThinkingMode, ApiError<TBackend, TCompiler, TRenderer>> {
         match (thinking, reasoning_effort) {
-            (Some(OpenAiThinking::Disabled), Some(_)) => {
-                Err(OpenAiApiError::ReasoningEffortWithThinkingDisabled)
+            (Some(OpenAiThinking::Disabled), None | Some(OpenAiReasoningEffort::None)) => {
+                Ok(ThinkingMode::Disabled)
             }
-            (Some(OpenAiThinking::Disabled) | None, None) => Ok(ThinkingMode::Disabled),
-            (Some(OpenAiThinking::Enabled), None) => {
+            (
+                Some(OpenAiThinking::Disabled),
+                Some(
+                    OpenAiReasoningEffort::Low
+                    | OpenAiReasoningEffort::High
+                    | OpenAiReasoningEffort::Xhigh,
+                ),
+            ) => Err(OpenAiApiError::ReasoningEffortWithThinkingDisabled),
+            (Some(OpenAiThinking::Enabled), Some(OpenAiReasoningEffort::None)) => {
+                Err(OpenAiApiError::ThinkingEnabledWithReasoningEffortNone)
+            }
+            (Some(OpenAiThinking::Enabled) | None, None) => {
                 Ok(ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested))
             }
-            (Some(OpenAiThinking::Enabled) | None, Some(reasoning_effort)) => Ok(
-                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(reasoning_effort.into())),
-            ),
+            (Some(OpenAiThinking::Enabled) | None, Some(reasoning_effort)) => {
+                Ok(reasoning_effort.into_thinking_mode())
+            }
         }
     }
 
@@ -1931,6 +1978,52 @@ where
             }),
             ChatOutputSection::ToolCall => None,
         })
+    }
+
+    fn validate_chat_sampling(
+        &self,
+        thinking_mode: ThinkingMode,
+        temperature: Option<f64>,
+        top_p: Option<f64>,
+        top_k: Option<NonZeroU32>,
+    ) -> Result<RequiredSamplingParameters, ApiError<TBackend, TCompiler, TRenderer>> {
+        let required = self
+            .required_chat_sampling
+            .parameters_for_mode(thinking_mode);
+        let mode = RequiredChatSampling::mode_label(thinking_mode);
+
+        if let Some(requested) = temperature
+            && !required.matches_temperature(requested)
+        {
+            return Err(OpenAiApiError::UnsupportedSamplingParameterValue {
+                field_name: "temperature",
+                mode,
+                requested: requested.to_string(),
+                required: required.temperature().to_string(),
+            });
+        }
+        if let Some(requested) = top_p
+            && !required.matches_top_p(requested)
+        {
+            return Err(OpenAiApiError::UnsupportedSamplingParameterValue {
+                field_name: "top_p",
+                mode,
+                requested: requested.to_string(),
+                required: required.top_p().to_string(),
+            });
+        }
+        if let Some(requested) = top_k
+            && !required.matches_top_k(requested)
+        {
+            return Err(OpenAiApiError::UnsupportedSamplingParameterValue {
+                field_name: "top_k",
+                mode,
+                requested: requested.get().to_string(),
+                required: required.top_k().get().to_string(),
+            });
+        }
+
+        Ok(required)
     }
 
     fn validate_common_request_options(

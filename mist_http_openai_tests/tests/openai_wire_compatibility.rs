@@ -39,7 +39,7 @@ async fn get_models_lists_the_served_model() {
 }
 
 #[tokio::test]
-async fn chat_completion_accepts_developer_role_medium_effort_and_union_tool_schemas() {
+async fn chat_completion_accepts_developer_role_high_effort_and_union_tool_schemas() {
     let response = EventStreamResponse::post(
         scripted_byte_level_openai_api_router(vec![
             u32::from(b'r'),
@@ -61,7 +61,7 @@ async fn chat_completion_accepts_developer_role_medium_effort_and_union_tool_sch
             "stream": true,
             "stream_options": {"include_usage": true},
             "store": false,
-            "reasoning_effort": "medium",
+            "reasoning_effort": "high",
             "max_completion_tokens": 32,
             "tools": [
                 {
@@ -133,8 +133,8 @@ async fn completion_accepts_text_prompt_and_defaults_optional_fields() {
 }
 
 #[tokio::test]
-async fn chat_completion_accepts_openai_aliases_defaults_and_rejects_invalid_values() {
-    let ok = JsonResponse::post(
+async fn chat_completion_accepts_qwen4_presets_and_reasoning_alias() {
+    let ok_non_thinking = JsonResponse::post(
         scripted_byte_level_openai_api_router(vec![u32::from(b'o'), u32::from(b'k'), 257])
             .await
             .unwrap()
@@ -142,10 +142,16 @@ async fn chat_completion_accepts_openai_aliases_defaults_and_rejects_invalid_val
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),
-            "messages": [{"role": "user", "content": "hi"}],
+            "messages": [
+                {"role": "user", "content": "earlier"},
+                {"role": "assistant", "reasoning": "prior", "content": "done"},
+                {"role": "user", "content": "hi"}
+            ],
+            "reasoning_effort": "none",
             "max_tokens": 8,
-            "temperature": 0.7,
-            "top_p": 0.9,
+            "temperature": f64::from(0.7_f32),
+            "top_p": f64::from(0.80_f32),
+            "top_k": 20,
             "n": 1,
             "presence_penalty": 0.0,
             "frequency_penalty": 0.0,
@@ -155,31 +161,24 @@ async fn chat_completion_accepts_openai_aliases_defaults_and_rejects_invalid_val
     )
     .await
     .unwrap();
-    let greedy_with_top_p = JsonResponse::post(
-        scripted_byte_level_openai_api_router(vec![u32::from(b'o'), u32::from(b'k'), 257])
-            .await
-            .unwrap()
-            .router,
+    let ok_thinking = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![
+            u32::from(b'r'),
+            259,
+            u32::from(b'o'),
+            u32::from(b'k'),
+            257,
+        ])
+        .await
+        .unwrap()
+        .router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
-            "temperature": 0.0,
-            "top_p": 1.0
-        }),
-    )
-    .await
-    .unwrap();
-    let negative_temp = JsonResponse::post(
-        scripted_byte_level_openai_api_router(vec![257])
-            .await
-            .unwrap()
-            .router,
-        "/v1/chat/completions",
-        &json!({
-            "model": tiny_served_model_id(),
-            "messages": [{"role": "user", "content": "hi"}],
-            "temperature": -1.0
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20
         }),
     )
     .await
@@ -215,20 +214,189 @@ async fn chat_completion_accepts_openai_aliases_defaults_and_rejects_invalid_val
 
     assert_eq!(
         [
-            Some(json!(ok.status.as_u16())),
-            Some(json!(greedy_with_top_p.status.as_u16())),
-            Some(json!(negative_temp.status.as_u16())),
-            negative_temp.field("/error/code"),
+            Some(json!(ok_non_thinking.status.as_u16())),
+            Some(json!(ok_thinking.status.as_u16())),
+            ok_thinking.field("/choices/0/message/reasoning_content"),
             Some(json!(store_true.status.as_u16())),
             Some(json!(multi_n.status.as_u16())),
         ],
         [
             Some(json!(200)),
             Some(json!(200)),
+            Some(json!("r")),
             Some(json!(400)),
-            Some(json!("sampling_parameters_rejected")),
             Some(json!(400)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn chat_completion_rejects_sampling_overrides() {
+    let mismatched_temp = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "temperature": 0.0
+        }),
+    )
+    .await
+    .unwrap();
+    let mismatched_top_p = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "top_p": 0.5
+        }),
+    )
+    .await
+    .unwrap();
+    let mismatched_top_k = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "top_k": 50
+        }),
+    )
+    .await
+    .unwrap();
+
+    let mismatched_non_thinking_temp = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
+            "temperature": 1.0
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        [
+            Some(json!(mismatched_temp.status.as_u16())),
+            mismatched_temp.field("/error/code"),
+            mismatched_temp.field("/error/param"),
+            mismatched_top_p.field("/error/code"),
+            mismatched_top_p.field("/error/param"),
+            mismatched_top_k.field("/error/code"),
+            mismatched_top_k.field("/error/param"),
+            mismatched_non_thinking_temp.field("/error/code"),
+            mismatched_non_thinking_temp.field("/error/param"),
+        ],
+        [
             Some(json!(400)),
+            Some(json!("unsupported_sampling_parameter_value")),
+            Some(json!("temperature")),
+            Some(json!("unsupported_sampling_parameter_value")),
+            Some(json!("top_p")),
+            Some(json!("unsupported_sampling_parameter_value")),
+            Some(json!("top_k")),
+            Some(json!("unsupported_sampling_parameter_value")),
+            Some(json!("temperature")),
+        ]
+    );
+    assert_eq!(
+        mismatched_temp
+            .field("/error/message")
+            .and_then(|value| value.as_str().map(|msg| msg.contains("thinking mode"))),
+        Some(true)
+    );
+    assert_eq!(
+        mismatched_non_thinking_temp
+            .field("/error/message")
+            .and_then(|value| value.as_str().map(|msg| msg.contains("non-thinking mode"))),
+        Some(true)
+    );
+}
+
+#[tokio::test]
+async fn chat_completion_rejects_untrained_efforts_and_conflicts() {
+    let untrained_medium = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": "medium"
+        }),
+    )
+    .await
+    .unwrap();
+    let conflicting_thinking = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "enabled",
+            "reasoning_effort": "none"
+        }),
+    )
+    .await
+    .unwrap();
+    let conflicting_reasoning = JsonResponse::post(
+        scripted_byte_level_openai_api_router(vec![257])
+            .await
+            .unwrap()
+            .router,
+        "/v1/chat/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "messages": [
+                {"role": "user", "content": "earlier"},
+                {
+                    "role": "assistant",
+                    "reasoning": "one",
+                    "reasoning_content": "two",
+                    "content": "done"
+                },
+                {"role": "user", "content": "hi"}
+            ]
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        [
+            Some(json!(untrained_medium.status.as_u16())),
+            conflicting_thinking.field("/error/code"),
+            conflicting_thinking.field("/error/param"),
+            conflicting_reasoning.field("/error/code"),
+            conflicting_reasoning.field("/error/param"),
+        ],
+        [
+            Some(json!(400)),
+            Some(json!("thinking_enabled_with_reasoning_effort_none")),
+            Some(json!("reasoning_effort")),
+            Some(json!("conflicting_assistant_reasoning")),
+            Some(json!("messages[1].reasoning_content")),
         ]
     );
 }
@@ -250,6 +418,7 @@ async fn chat_completion_enforces_stop_sequences_on_whole_and_streamed() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "max_completion_tokens": 32,
             "stop": "STOP"
         }),
@@ -265,6 +434,7 @@ async fn chat_completion_enforces_stop_sequences_on_whole_and_streamed() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "max_completion_tokens": 32,
             "stream": true,
             "stop": ["END", "STOP"]
@@ -289,6 +459,7 @@ async fn chat_completion_enforces_stop_sequences_on_whole_and_streamed() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "max_completion_tokens": 32,
             "stream": true,
             "stop": ["ABCD", "CD"]
@@ -329,8 +500,8 @@ async fn chat_completion_supports_streaming_and_thinking_with_json_schema() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "max_completion_tokens": 6,
-            "temperature": 0.0,
             "stream": true,
             "response_format": {"type": "json_object"}
         }),
@@ -355,7 +526,6 @@ async fn chat_completion_supports_streaming_and_thinking_with_json_schema() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 32,
-            "temperature": 0.0,
             "thinking": "enabled",
             "response_format": {
                 "type": "json_schema",
@@ -633,6 +803,7 @@ async fn chat_completion_handles_tool_choice_modes_and_parallel_tool_calls() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "tools": tools,
             "tool_choice": "none"
         }),
@@ -648,6 +819,7 @@ async fn chat_completion_handles_tool_choice_modes_and_parallel_tool_calls() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "tools": tools,
             "tool_choice": "required",
             "parallel_tool_calls": false
@@ -664,6 +836,7 @@ async fn chat_completion_handles_tool_choice_modes_and_parallel_tool_calls() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "tools": tools,
             "tool_choice": {"type": "function", "function": {"name": "ping"}}
         }),
@@ -859,6 +1032,7 @@ async fn stop_sequences_halt_whole_generation_early_and_flush_content_before_too
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "stop": "STOP"
         }),
     )
@@ -954,6 +1128,7 @@ async fn stop_sequences_with_tools_flush_held_back_content_before_tool_call() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "tools": tools,
             "stop": "STOP"
         }),
@@ -969,6 +1144,7 @@ async fn stop_sequences_with_tools_flush_held_back_content_before_tool_call() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "tools": tools,
             "stream": true,
             "stop": "STOP"
@@ -1008,6 +1184,7 @@ async fn empty_tools_schema_description_streamed_thinking_schema_and_invalid_top
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "tools": []
         }),
     )
@@ -1055,10 +1232,10 @@ async fn empty_tools_schema_description_streamed_thinking_schema_and_invalid_top
             .await
             .unwrap()
             .router,
-        "/v1/chat/completions",
+        "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),
-            "messages": [{"role": "user", "content": "hi"}],
+            "prompt": "hi",
             "temperature": 0.0,
             "top_p": -1.0
         }),
@@ -1108,7 +1285,7 @@ async fn whole_json_object_and_stop_error_paths_are_handled_cleanly() {
     )
     .await
     .unwrap();
-    let stop_bad_sampling = JsonResponse::post(
+    let stop_prompt_too_long = JsonResponse::post(
         scripted_byte_level_openai_api_router(vec![257])
             .await
             .unwrap()
@@ -1116,8 +1293,8 @@ async fn whole_json_object_and_stop_error_paths_are_handled_cleanly() {
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),
-            "messages": [{"role": "user", "content": "hi"}],
-            "temperature": -1.0,
+            "messages": [{"role": "user", "content": "x".repeat(2_048)}],
+            "thinking": "disabled",
             "stop": "STOP"
         }),
     )
@@ -1132,6 +1309,7 @@ async fn whole_json_object_and_stop_error_paths_are_handled_cleanly() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "stop": "STOP"
         }),
     )
@@ -1146,6 +1324,7 @@ async fn whole_json_object_and_stop_error_paths_are_handled_cleanly() {
         &json!({
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
+            "thinking": "disabled",
             "stop": "STOP"
         }),
     )
@@ -1169,7 +1348,7 @@ async fn whole_json_object_and_stop_error_paths_are_handled_cleanly() {
         [
             Some(json!(whole_json_object.status.as_u16())),
             whole_json_object.field("/choices/0/message/content"),
-            Some(json!(stop_bad_sampling.status.as_u16())),
+            Some(json!(stop_prompt_too_long.status.as_u16())),
             Some(json!(stop_invalid_utf8.status.as_u16())),
             Some(json!(stop_incomplete_utf8_at_eos.status.as_u16())),
             Some(json!(completion_incomplete_utf8_at_eos.status.as_u16())),

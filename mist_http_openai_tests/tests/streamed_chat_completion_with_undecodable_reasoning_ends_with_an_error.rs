@@ -16,7 +16,7 @@ async fn streamed_chat_completion_with_undecodable_reasoning_ends_with_an_error(
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "stream": true,
             "thinking": "enabled"
         }),

@@ -16,7 +16,7 @@ async fn chat_completion_without_thinking_returns_its_content_with_log_probabili
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
+
             "logprobs": true,
             "top_logprobs": 20,
             "thinking": "disabled"

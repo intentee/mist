@@ -74,6 +74,7 @@ members = [
   "mist_fp8_e4m3_token_quantization",
   "mist_generation_over_engine_client",
   "mist_generation_over_engine_client_fixtures",
+  "mist_generation_stability_metrics",
   "mist_host_memory_probe",
   "mist_http_decision",
   "mist_http_decision_tests",
@@ -225,6 +226,7 @@ mist_f64_vector_math = { path = "mist_f64_vector_math" }
 mist_fp8_e4m3_token_quantization = { path = "mist_fp8_e4m3_token_quantization" }
 mist_generation_over_engine_client = { path = "mist_generation_over_engine_client" }
 mist_generation_over_engine_client_fixtures = { path = "mist_generation_over_engine_client_fixtures" }
+mist_generation_stability_metrics = { path = "mist_generation_stability_metrics" }
 mist_host_memory_probe = { path = "mist_host_memory_probe" }
 mist_http_decision = { path = "mist_http_decision" }
 mist_http_load_generator = { path = "mist_http_load_generator" }
@@ -369,6 +371,7 @@ test_crates = [
   "mist_engine_thread_tests",
   "mist_f64_transformer",
   "mist_generation_over_engine_client_fixtures",
+  "mist_generation_stability_metrics",
   "mist_http_decision_tests",
   "mist_http_load_generator_tests",
   "mist_http_native_tests",

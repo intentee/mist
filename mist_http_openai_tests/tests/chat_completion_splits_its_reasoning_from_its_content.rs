@@ -20,7 +20,7 @@ async fn chat_completion_splits_its_reasoning_from_its_content() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
+
             "thinking": "enabled"
         }),
     )

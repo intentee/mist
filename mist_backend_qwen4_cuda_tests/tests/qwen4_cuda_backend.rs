@@ -2247,7 +2247,7 @@ async fn qwen4_cuda_generation_http_server_serves_openai_and_releases_all_gpu_me
                 ]
             }],
             "max_completion_tokens": 2,
-            "temperature": 0.0,
+            "seed": 42,
             "stream": true,
             "stream_options": {"include_usage": true},
             "thinking": "disabled"

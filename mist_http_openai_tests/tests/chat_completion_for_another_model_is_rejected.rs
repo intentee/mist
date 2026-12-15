@@ -8,7 +8,7 @@ async fn chat_completion_for_another_model_is_rejected() {
     let response = JsonResponse::post(
         tiny_long_context_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
-        &json!({"model": "another-model", "messages": [{"role": "user", "content": "hi"}], "max_completion_tokens": 8, "temperature": 0.0, "thinking": "disabled"}),
+        &json!({"model": "another-model", "messages": [{"role": "user", "content": "hi"}], "max_completion_tokens": 8, "thinking": "disabled"}),
     )
     .await
     .unwrap();

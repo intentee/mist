@@ -16,7 +16,6 @@ async fn chat_completion_top_logprobs_above_twenty_is_rejected() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 2,
-            "temperature": 0.0,
             "thinking": "disabled",
             "logprobs": true,
             "top_logprobs": 21

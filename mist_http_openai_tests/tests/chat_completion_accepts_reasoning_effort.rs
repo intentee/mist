@@ -17,7 +17,7 @@ async fn chat_completion_accepts_reasoning_effort() {
                 "model": tiny_served_model_id(),
                 "messages": [{"role": "user", "content": "hi"}],
                 "max_completion_tokens": 4,
-                "temperature": 0.0,
+
                 "thinking": "enabled",
                 "reasoning_effort": reasoning_effort
             }),

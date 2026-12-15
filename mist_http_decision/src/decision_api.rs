@@ -61,6 +61,7 @@ pub struct DecisionApi<
     pub end_of_generation_token_ids: BTreeSet<u32>,
     pub thinking_end_token_id: u32,
     pub escalation_max_generated_tokens: NonZeroUsize,
+    pub escalation_token_sampling: TokenSampling,
     pub prompt_encoder: DecisionPromptEncoder<TRenderer>,
 }
 
@@ -183,7 +184,7 @@ where
                     stop_token_ids: self.end_of_generation_token_ids.clone(),
                     disallowed_token_ids: Arc::default(),
                     single_use_token_ids: BTreeSet::from([self.thinking_end_token_id]),
-                    token_sampling: TokenSampling::Greedy,
+                    token_sampling: self.escalation_token_sampling,
                     output_format: OutputFormat::Constrained { output_grammar },
                     log_probability_request: LogProbabilityRequest::Omitted,
                     explicit_snapshot_prefix_token_counts: Vec::new(),

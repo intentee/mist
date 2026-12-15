@@ -2,6 +2,5 @@
 pub enum ReasoningEffort {
     High,
     Low,
-    Medium,
     Xhigh,
 }

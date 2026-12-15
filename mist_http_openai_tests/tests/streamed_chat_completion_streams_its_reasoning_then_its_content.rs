@@ -21,7 +21,7 @@ async fn streamed_chat_completion_streams_its_reasoning_then_its_content() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
+
             "stream": true,
             "thinking": "enabled"
         }),

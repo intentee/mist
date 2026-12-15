@@ -18,7 +18,6 @@ async fn chat_completion_with_thinking_disabled_masks_stray_think_end_token() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Queue overflow #57: write 40 words about oceans."}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )
@@ -34,7 +33,6 @@ async fn chat_completion_with_thinking_disabled_masks_stray_think_end_token() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Queue overflow #57: write 40 words about oceans."}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
             "stream": true,
             "thinking": "disabled"
         }),
@@ -70,7 +68,7 @@ async fn chat_completion_with_thinking_enabled_allows_one_think_end_and_masks_se
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
+
             "thinking": "enabled"
         }),
     )
@@ -99,7 +97,7 @@ async fn chat_completion_with_logprobs_masks_stray_think_end_on_full_logit_row()
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
+
             "logprobs": true,
             "top_logprobs": 2,
             "thinking": "disabled"
@@ -129,7 +127,7 @@ async fn chat_completion_masks_im_start_and_undeclared_tool_call_markers() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
+
             "thinking": "enabled"
         }),
     )
@@ -145,7 +143,7 @@ async fn chat_completion_masks_im_start_and_undeclared_tool_call_markers() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 16,
-            "temperature": 0.0,
+
             "thinking": "disabled"
         }),
     )
@@ -161,7 +159,7 @@ async fn chat_completion_masks_im_start_and_undeclared_tool_call_markers() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 16,
-            "temperature": 0.0,
+
             "stream": true,
             "thinking": "disabled"
         }),

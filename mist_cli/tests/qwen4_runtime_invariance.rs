@@ -154,7 +154,7 @@ async fn served_qwen4_passes_ruler_multi_key_and_variable_tracking_battery(
                 "model": SERVED_MODEL_ID,
                 "messages": [{"role": "user", "content": prompt}],
                 "max_completion_tokens": 32,
-                "temperature": 0.0,
+                "seed": 42,
                 "thinking": "disabled"
             }),
         )

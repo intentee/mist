@@ -18,7 +18,6 @@ async fn chat_completion_truncated_mid_utf8_returns_replacement_character() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 2,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )
@@ -51,7 +50,6 @@ async fn chat_completion_reasoning_truncated_mid_utf8_returns_replacement_charac
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 3,
-            "temperature": 0.0,
             "thinking": "enabled"
         }),
     )
@@ -86,7 +84,6 @@ async fn streamed_chat_completion_truncated_mid_utf8_emits_replacement_and_done(
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 3,
-            "temperature": 0.0,
             "stream": true,
             "thinking": "disabled"
         }),
@@ -122,7 +119,6 @@ async fn streamed_chat_completion_reasoning_truncated_mid_utf8_emits_replacement
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 1,
-            "temperature": 0.0,
             "stream": true,
             "thinking": "enabled"
         }),
@@ -229,7 +225,6 @@ async fn stop_token_after_incomplete_utf8_is_still_rejected() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )
@@ -245,7 +240,6 @@ async fn stop_token_after_incomplete_utf8_is_still_rejected() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
             "stream": true,
             "thinking": "disabled"
         }),
@@ -305,7 +299,6 @@ async fn tool_call_truncated_mid_utf8_omits_replacement_from_content() {
             "messages": [{"role": "user", "content": "hi"}],
             "tools": tools,
             "max_completion_tokens": max_tokens,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )
@@ -322,7 +315,6 @@ async fn tool_call_truncated_mid_utf8_omits_replacement_from_content() {
             "messages": [{"role": "user", "content": "hi"}],
             "tools": tools,
             "max_completion_tokens": max_tokens,
-            "temperature": 0.0,
             "stream": true,
             "thinking": "disabled"
         }),

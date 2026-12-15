@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use mist_backend::backend::Backend;
 use mist_chat_output_splitter::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
@@ -11,6 +12,7 @@ use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
 use mist_http_openai::chat_control_token_mask::ChatControlTokenMask;
 use mist_http_openai::openai_api::OpenAiApi;
+use mist_http_openai::required_chat_sampling::RequiredChatSampling;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
@@ -67,6 +69,8 @@ where
                         fixed_text_token_ids,
                         chat_output_marker_token_ids,
                         chat_control_token_mask,
+                        required_chat_sampling: RequiredChatSampling::qwen4_official(),
+                        next_chat_seed: AtomicU64::new(1),
                     }
                 })
         })

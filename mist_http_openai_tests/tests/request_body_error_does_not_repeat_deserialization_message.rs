@@ -16,7 +16,7 @@ async fn request_body_error_does_not_repeat_deserialization_message() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "thinking": "disabled",
             "unknown_extra_field": 123
         }),

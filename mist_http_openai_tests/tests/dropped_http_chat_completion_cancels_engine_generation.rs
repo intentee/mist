@@ -22,7 +22,7 @@ async fn dropped_http_chat_completion_cancels_engine_generation() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "hi"}],
             "max_completion_tokens": 128,
-            "temperature": 0.0,
+
             "stream": true,
             "thinking": "disabled"
         }),

@@ -28,7 +28,7 @@ async fn chat_completion_accepts_text_content_part_arrays() {
                 }
             ],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "thinking": "disabled"
         }),
     )
@@ -53,7 +53,7 @@ async fn chat_completion_accepts_text_content_part_arrays() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": []}],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "thinking": "disabled"
         }),
     )
@@ -87,7 +87,7 @@ async fn chat_completion_accepts_text_content_part_arrays() {
                 {"role": "user", "content": "again"}
             ],
             "max_completion_tokens": 4,
-            "temperature": 0.0,
+
             "thinking": "disabled"
         }),
     )

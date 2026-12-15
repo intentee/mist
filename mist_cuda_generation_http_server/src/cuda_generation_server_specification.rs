@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use futures_util::TryFutureExt;
 use futures_util::future;
@@ -33,6 +34,8 @@ use mist_http_native_generation::native_generation_api::NativeGenerationApi;
 use mist_http_node_lifecycle::mist_server::MistServer;
 use mist_http_openai::chat_control_token_mask::ChatControlTokenMask;
 use mist_http_openai::openai_api::OpenAiApi;
+use mist_http_openai::required_chat_sampling::RequiredChatSampling;
+use mist_http_openai::required_sampling_parameters::RequiredSamplingParameters;
 use mist_json_object_constraint::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -91,17 +94,7 @@ impl CudaGenerationServerSpecification<'_> {
              }| async move {
                 ReadyCudaEngine::start(
                     loaded_engine,
-                    EngineWarmup::Generation(GenerationRequest {
-                        prompt_token_ids: vec![warmup_token_id],
-                        max_generated_token_count: NonZeroUsize::MIN,
-                        stop_token_ids: BTreeSet::new(),
-                        disallowed_token_ids: Arc::default(),
-                        single_use_token_ids: BTreeSet::new(),
-                        sampler: Box::new(GreedySampler),
-                        output_constraint: OutputConstraint::Unconstrained,
-                        log_probability_request: LogProbabilityRequest::Omitted,
-                        explicit_snapshot_prefix_token_counts: Vec::new(),
-                    }),
+                    Self::engine_warmup(warmup_token_id),
                     decision_scheduling_policy,
                 )
                 .await
@@ -126,6 +119,7 @@ impl CudaGenerationServerSpecification<'_> {
                             chat_output_marker_token_ids.think_end,
                         );
 
+                        let required_chat_sampling = RequiredChatSampling::qwen4_official();
                         MistServer {
                             capacity_plan,
                             model_api_router: NativeGenerationApi {
@@ -140,7 +134,10 @@ impl CudaGenerationServerSpecification<'_> {
                                         .clone(),
                                     thinking_end_token_id: chat_output_marker_token_ids.think_end,
                                     escalation_max_generated_tokens: NonZeroUsize::MIN
-                                        .saturating_add(1_023),
+                                        .saturating_add(4_095),
+                                    escalation_token_sampling:
+                                        RequiredSamplingParameters::qwen4_thinking()
+                                            .token_sampling(0),
                                     prompt_encoder: DecisionPromptEncoder {
                                         chat_prompt_renderer: QwenChatPromptRenderer,
                                         model_tokenizer: model_tokenizer.clone(),
@@ -163,6 +160,8 @@ impl CudaGenerationServerSpecification<'_> {
                                     fixed_text_token_ids,
                                     chat_output_marker_token_ids,
                                     chat_control_token_mask,
+                                    required_chat_sampling,
+                                    next_chat_seed: AtomicU64::new(1),
                                 }
                                 .into_router(),
                             ),
@@ -173,6 +172,20 @@ impl CudaGenerationServerSpecification<'_> {
             },
         ))
         .await
+    }
+
+    fn engine_warmup(warmup_token_id: u32) -> EngineWarmup<LlguidanceTokenConstraint> {
+        EngineWarmup::Generation(GenerationRequest {
+            prompt_token_ids: vec![warmup_token_id],
+            max_generated_token_count: NonZeroUsize::MIN,
+            stop_token_ids: BTreeSet::new(),
+            disallowed_token_ids: Arc::default(),
+            single_use_token_ids: BTreeSet::new(),
+            sampler: Box::new(GreedySampler),
+            output_constraint: OutputConstraint::Unconstrained,
+            log_probability_request: LogProbabilityRequest::Omitted,
+            explicit_snapshot_prefix_token_counts: Vec::new(),
+        })
     }
 
     fn load(

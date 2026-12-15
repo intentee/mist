@@ -136,7 +136,7 @@ impl<TRenderer: ChatPromptRenderer> DecisionPromptEncoder<TRenderer> {
         Ok(branches)
     }
 
-    /// Encodes a single question in thinking mode (`ThinkingMode::Enabled(ReasoningEffort::Medium)`) for low-confidence escalation.
+    /// Encodes a single question in thinking mode (`ThinkingMode::Enabled(ReasoningEffort::High)`) for low-confidence escalation.
     ///
     /// # Errors
     ///
@@ -171,7 +171,7 @@ impl<TRenderer: ChatPromptRenderer> DecisionPromptEncoder<TRenderer> {
             Self::format_user_content(evidence, criterion, options, &identity, entries);
         self.render_and_encode(
             &user_content,
-            ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Medium)),
+            ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::High)),
         )
     }
 

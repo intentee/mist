@@ -1,7 +1,7 @@
 use crate::qwen_fixed_text::QwenFixedText;
 
 /// Every constant text of Qwen4's chat template that the renderer pushes as a fixed text.
-pub const QWEN_FIXED_TEXTS: [QwenFixedText; 16] = [
+pub const QWEN_FIXED_TEXTS: [QwenFixedText; 15] = [
     QwenFixedText::AssistantRoleAndLineEnd,
     QwenFixedText::FunctionClosingTagLine,
     QwenFixedText::LineEnd,
@@ -9,7 +9,6 @@ pub const QWEN_FIXED_TEXTS: [QwenFixedText; 16] = [
     QwenFixedText::ParagraphBreak,
     QwenFixedText::SystemEffortHighHeader,
     QwenFixedText::SystemEffortLowHeader,
-    QwenFixedText::SystemEffortMediumHeader,
     QwenFixedText::SystemEffortOffHeader,
     QwenFixedText::SystemEffortXhighHeader,
     QwenFixedText::SystemRoleAndLineEnd,

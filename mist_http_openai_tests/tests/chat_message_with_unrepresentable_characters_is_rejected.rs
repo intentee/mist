@@ -9,7 +9,7 @@ async fn chat_message_with_unrepresentable_characters_is_rejected() {
     let response = JsonResponse::post(
         tiny_ascii_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
-        &json!({"model": tiny_served_model_id(), "messages": [{"role": "user", "content": "price: €10"}], "max_completion_tokens": 8, "temperature": 0.0, "thinking": "disabled"}),
+        &json!({"model": tiny_served_model_id(), "messages": [{"role": "user", "content": "price: €10"}], "max_completion_tokens": 8, "thinking": "disabled"}),
     )
     .await
     .unwrap();

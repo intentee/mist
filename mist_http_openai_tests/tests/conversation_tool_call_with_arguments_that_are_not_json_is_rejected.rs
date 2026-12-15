@@ -16,7 +16,6 @@ async fn conversation_tool_call_with_arguments_that_are_not_json_is_rejected() {
                 {"role": "assistant", "content": null, "tool_calls": [{"type": "function", "id": "call_0", "function": {"name": "get_weather", "arguments": "{"}}]}
             ],
             "max_completion_tokens": 8,
-            "temperature": 0.0,
             "thinking": "disabled"
         }),
     )

@@ -14,6 +14,8 @@ mod qwen4_decision_benchmark;
 mod qwen4_runtime_invariance;
 #[cfg(feature = "cuda")]
 mod qwen4_served_endpoints;
+#[cfg(feature = "cuda")]
+mod qwen4_thinking_stability;
 mod qwen_chat_prompt_renderer;
 mod token_byte_table;
 mod tokenizer;

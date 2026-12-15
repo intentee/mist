@@ -18,7 +18,7 @@ async fn tool_parameter_key_with_xml_delimiters_is_rejected() {
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Call the demo tool right now."}],
             "max_completion_tokens": 64,
-            "temperature": 0.0,
+
             "thinking": "disabled",
             "tools": [{
                 "type": "function",
@@ -95,7 +95,7 @@ async fn truncated_tool_call_preserves_preceding_output_and_matches_between_whol
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Read /etc/hosts"}],
             "max_completion_tokens": truncated_before_tool_call_end,
-            "temperature": 0.0,
+
             "thinking": "enabled",
             "tools": tools
         }),
@@ -112,7 +112,7 @@ async fn truncated_tool_call_preserves_preceding_output_and_matches_between_whol
             "model": tiny_served_model_id(),
             "messages": [{"role": "user", "content": "Read /etc/hosts"}],
             "max_completion_tokens": truncated_before_tool_call_end,
-            "temperature": 0.0,
+
             "thinking": "enabled",
             "stream": true,
             "tools": tools

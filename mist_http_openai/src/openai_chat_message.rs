@@ -9,6 +9,7 @@ pub enum OpenAiChatMessage {
     Assistant {
         content: Option<OpenAiMessageContent>,
         name: Option<String>,
+        reasoning: Option<String>,
         reasoning_content: Option<String>,
         tool_calls: Option<Vec<OpenAiToolCall>>,
     },
