@@ -62,6 +62,41 @@ Measured on a single RTX 5090 (`32 GiB` GDDR7, `RadixArk/Qwen4-35B-A3B-NVFP4`, s
 - **Standalone `/v1/systemone` (`128`-tok state, 1Q × 4 options):** `fast` `56.0 ms` p50 (`35.0 req/s` at `c = 16`), `balanced` `74.5 ms` p50 (`27.8 req/s` at `c = 16`), `invariant` `116.0 ms` p50 (`12.5 req/s` at `c = 8`). Shared-prefix branching over a `2.5k`-token state gives a `4.27x` warm speedup (`347.9 ms` cold 4Q -> `81.5 ms` warm 2Q).
 - **Zero-shot Qwen4-35B-A3B decision quality (`balanced` mode):** `JevBench-Easy` `100.0%` (`BSS 0.9985`, `SmoothECE 0.0225`, `flip 0.000`), `JevBench-Original` `95.8%` (`BSS 0.9015`, `AUROC 0.961`, `flip 0.050`), `JevBench-Hard` `77.5%` (`SmoothECE 0.0449`), `KEV-Transfer-v1` `87.5%` (`macro 93.4%`, `BSS 0.8080`, `AUROC 0.939`), `KEV-Hard-v1` `Abstention F1 0.857`.
 
+## Deterministic Autoscaling
+
+Mist exports its static capacity pools at `/v1/capacity` (`kv_page_count`, `recurrent_state_slot_count`, `batch_row_capacity`) and live gauges at `/v1/occupancy` and `/v1/metrics` (`mist_admitted_generations`, `mist_queued_requests`, `mist_unreserved_sequence_slots`, `mist_unreserved_kv_pages`, `mist_evictable_kv_pages`, plus per-class `{completion,decision}` splits).
+
+Let each replica's slot capacity and pinned (non-evictable) KV pages be:
+
+$$
+S = \text{admitted\_generations} + \text{unreserved\_sequence\_slots}, \qquad
+P_{\text{pinned}} = K - \left(\text{unreserved\_kv\_pages} + \text{evictable\_kv\_pages}\right)
+$$
+
+where $K = \text{kv\_page\_count}$ and $S$ is pinned by `--max-active-slots` (e.g. $S = 16$ for a $\ge 100\ \text{tok/s/user}$ floor on RTX 5090). Define per-replica max-bottleneck pressure $U$:
+
+$$
+u_{\text{slot}} = \frac{\text{admitted\_generations} + \text{queued\_requests}}{S}, \qquad
+u_{\text{kv}} = \frac{P_{\text{pinned}}}{K}, \qquad
+U = \max\!\left(u_{\text{slot}},\; u_{\text{kv}}\right)
+$$
+
+- $U < 1$: zero queueing (`mist_queued_requests == 0`); every active user stays above the `--max-active-slots` speed floor.
+- $U \ge 1$: replica is saturated on slots or KV pages and requests are queueing.
+
+Across $N$ replicas with target utilization headroom $\tau \in (0, 1)$ (e.g. $\tau = 0.80$):
+
+$$
+N_{\text{desired}} = \max\!\left(
+N_{\min},\;
+\left\lceil \frac{\sum_{i=1}^{N} \left(\text{admitted}_i + \text{queued}_i\right)}{\tau \cdot S} \right\rceil,\;
+\left\lceil \frac{\sum_{i=1}^{N} P_{\text{pinned}, i}}{\tau \cdot K} \right\rceil
+\right)
+$$
+
+- **Scale up:** when $N_{\text{desired}} > N$ (or `mist_queued_requests > 0` persists past a short debounce window).
+- **Scale down:** when $N_{\text{desired}} < N$ for a cooldown window; stop routing new requests to the victim replica and drain cleanly via `SIGTERM` (`STOPPING=1`) until $\text{admitted\_generations} = \text{queued\_requests} = 0$.
+
 ## Verification
 
 All checks require Rust 1.100.0 (edition 2024), CUDA 13.2 (`sm_120a`), `heisenberg`, and `clang-tidy`:
