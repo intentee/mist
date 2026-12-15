@@ -85,20 +85,20 @@ Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) against `vllm/vllm-opena
 
 - **Mixed workload (`c = 16` completions + 2 concurrent `/v1/systemone` balanced workers):** `1,177.4 tok/s` completions (`81.8 tok/s/user`, `98.5 ms` TTFT p50) plus `3.06` balanced decisions/s simultaneously on the same RTX 5090.
 
-### Decision Benchmarks (`/v1/systemone`, Zero-Shot Qwen4-35B-A3B)
+### Decision Benchmarks (`/v1/systemone`, Zero-Shot Qwen4-35B-A3B vs Jev)
 
-Live `/v1/systemone` (`balanced` mode, `0 B` extra weights, temperature calibrated strictly on held-out dev data):
+Live `/v1/systemone` (`balanced` mode, `0 B` extra weights, scalar temperature calibrated strictly on held-out dev data) vs published `Jev 1.13.0` and `kev 8B` baselines from [arXiv:2610.29052](https://arxiv.org/abs/2610.29052):
 
-| Suite | n | Acc | Macro Acc | BSS | SmoothECE | AUROC | Abst F1 | Perm Flip |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `JevBench-Easy` | 48 | `100.0%` | — | `0.9985` | `0.0225` | — | — | `0.000` |
-| `JevBench-Original` | 72 | `95.8%` | `97.6%` | `0.9015` | `0.0820` | `0.961` | — | `0.050` |
-| `JevBench-Hard` | 111 | `77.5%` | — | `0.5416` | `0.0449` | `0.831` | — | — |
-| `KEV-Transfer-v1` | 200 | `87.5%` | `93.4%` | `0.8080` | `0.0521` | `0.939` | — | `0.050` |
-| `KEV-Transfer-v2` | 200 | `72.0%` | — | `0.4696` | `0.0499` | `0.804` | — | `0.100` |
-| `KEV-Hard-v1` | 200 | `66.5%` | — | — | `0.0582` | `0.799` | `0.857` | — |
+| Suite | n | Mist Acc | Jev 1.13.0 | kev 8B | vs Jev | Mist + Think | BSS | SmoothECE | AUROC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `JevBench-Easy` | 48 | `100.0%` | — | — | — | — | `0.9985` | `0.0225` | — |
+| `JevBench-Original` | 72 | `95.8%` | — | — | — | — | `0.9015` | `0.0820` | `0.961` |
+| `JevBench-Hard` | 111 | `77.5%` | `73.0%` | `45.0%` | `+4.5 pp` | `94.6%` | `0.5416` | `0.0449` | `0.831` |
+| `KEV-Transfer-v1` | 200 | `87.5%` | — | — | — | — | `0.8080` | `0.0521` | `0.939` |
+| `KEV-Transfer-v2` | 200 | `72.0%` | — | — | — | — | `0.4696` | `0.0499` | `0.804` |
+| `KEV-Hard-v1` | 200 | `66.5%` | — | — | — | — | — | `0.0582` | `0.799` |
 
-- **`JevBench-Hard` (`n = 111`) reference comparison:** Mist zero-shot `balanced` `77.5%` (and `94.6%` with `escalate_below_confidence` thinking ceiling) vs official `Jev 1.13.0` `73.0%`, `kev 8B` `45.0%`, and LoRA-trained `arXiv:2610.29052` `Ours 35B-A3B` `79.3%`.
+- **Additional quality metrics:** `KEV-Hard-v1` `Abstention F1 0.857`; `JevBench-Original` macro accuracy `97.6%`, `KEV-Transfer-v1` `93.4%`; permutation flip `0.000` (`JevBench-Easy`), `0.050` (`JevBench-Original`, `KEV-Transfer-v1`), `0.100` (`KEV-Transfer-v2`); LoRA-trained `arXiv:2610.29052` `Ours 35B-A3B` reference on `JevBench-Hard` is `79.3%`.
 - **Throughput & prefix-cache latency (`128`-tok state, 1Q × 4 options):** `fast` `56.0 ms` p50 (`35.0 req/s` at `c = 16`), `balanced` `74.5 ms` p50 (`27.8 req/s` at `c = 16`), `invariant` `116.0 ms` p50 (`12.5 req/s` at `c = 8`). Shared-prefix branching over a `2.5k`-token state yields a `4.27x` warm speedup (`347.9 ms` cold 4Q -> `81.5 ms` warm 2Q).
 
 ## Deterministic Autoscaling
