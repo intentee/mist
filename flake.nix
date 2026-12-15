@@ -49,6 +49,7 @@
               ./.github
               ./.gitignore
               ./.gitmodules
+              ./CONTRIBUTING.md
               ./Makefile
               ./README.md
               ./flake.lock
