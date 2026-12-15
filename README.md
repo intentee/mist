@@ -28,6 +28,29 @@ mist serve qwen4-35b-a3b --listen 127.0.0.1:8080 \
   --max-decision-slots 4
 ```
 
+### Decision API (`/v1/systemone`)
+
+Defaults use `mode: "balanced"`, its held-out calibrated temperature (`2.8687`), and no thinking escalation:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/systemone \
+  -H 'content-type: application/json' \
+  -d '{
+    "model": "qwen4-35b-a3b",
+    "state": "Customer reports double billing on invoice #4412 after card retry.",
+    "questions": [
+      {
+        "criterion": "Which queue should handle this ticket?",
+        "options": ["Billing", "Technical Support", "Sales", "Abstain"]
+      }
+    ]
+  }'
+```
+
+- **Modes (`"mode"`):** `"fast"` (1 pass, `T = 2.9045`), `"balanced"` (default, 2 canonical + reversed passes, `T = 2.8687`), `"invariant"` (`min(K, 6)` cyclic passes, `0.00%` cyclic flip for $K \le 6$, `T = 2.7130`).
+- **Thinking escalation (`"escalate_below_confidence"`):** set a threshold in `0.0..=1.0` (e.g. `0.90`); questions with `confidence < threshold` automatically escalate to Qwen4 thinking mode on the same server and include an `"escalation": { "selected_option_index", "selected_option", "reasoning" }` object alongside the System-1 probabilities.
+- **Extras:** pass multiple `"questions"` over one `"state"` for shared-prefix GDN+KV caching, `"option_scores"` for `"expected_option_score"`, or `"temperature"` to override default calibration.
+
 ### NixOS Service
 
 Import `inputs.mist.nixosModules.default` and declare stateless, GPU-pinned instances under `services.mist.instances.<name>`:
@@ -46,9 +69,11 @@ services.mist.instances.gpu0 = {
 
 Each instance runs with `Type=notify`, `DynamicUser=true`, `ProtectSystem=strict`, `IPAddressDeny=any`, and per-GPU `DeviceAllow` isolation.
 
-## RTX 5090 Benchmarks & Decision Quality
+## Benchmarks (Single RTX 5090, `RadixArk/Qwen4-35B-A3B-NVFP4`)
 
-Measured on a single RTX 5090 (`32 GiB` GDDR7, `RadixArk/Qwen4-35B-A3B-NVFP4`, streaming `/v1/completions`, `256 -> 128`, `seed = 42`):
+### Completion Benchmarks (Mist vs Real vLLM)
+
+Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) against `vllm/vllm-openai:qwen4` (`--engram-config '{"disk_offload": true}'`) on the same GPU:
 
 | Concurrency | Mist tok/s | vLLM tok/s | Speedup | Mist p50 tok/s/user | vLLM p50 tok/s/user | Mist TTFT p50 | vLLM TTFT p50 |
 |---:|---:|---:|---:|---:|---:|---:|---:|
@@ -59,8 +84,22 @@ Measured on a single RTX 5090 (`32 GiB` GDDR7, `RadixArk/Qwen4-35B-A3B-NVFP4`, s
 | `64` | `3,211.2` | `1,906.0` | `1.68x` | `55.6` | `33.5` | `232.3 ms` | `2,368.6 ms` |
 
 - **Mixed workload (`c = 16` completions + 2 concurrent `/v1/systemone` balanced workers):** `1,177.4 tok/s` completions (`81.8 tok/s/user`, `98.5 ms` TTFT p50) plus `3.06` balanced decisions/s simultaneously on the same RTX 5090.
-- **Standalone `/v1/systemone` (`128`-tok state, 1Q × 4 options):** `fast` `56.0 ms` p50 (`35.0 req/s` at `c = 16`), `balanced` `74.5 ms` p50 (`27.8 req/s` at `c = 16`), `invariant` `116.0 ms` p50 (`12.5 req/s` at `c = 8`). Shared-prefix branching over a `2.5k`-token state gives a `4.27x` warm speedup (`347.9 ms` cold 4Q -> `81.5 ms` warm 2Q).
-- **Zero-shot Qwen4-35B-A3B decision quality (`balanced` mode):** `JevBench-Easy` `100.0%` (`BSS 0.9985`, `SmoothECE 0.0225`, `flip 0.000`), `JevBench-Original` `95.8%` (`BSS 0.9015`, `AUROC 0.961`, `flip 0.050`), `JevBench-Hard` `77.5%` (`SmoothECE 0.0449`), `KEV-Transfer-v1` `87.5%` (`macro 93.4%`, `BSS 0.8080`, `AUROC 0.939`), `KEV-Hard-v1` `Abstention F1 0.857`.
+
+### Decision Benchmarks (`/v1/systemone`, Zero-Shot Qwen4-35B-A3B)
+
+Live `/v1/systemone` (`balanced` mode, `0 B` extra weights, temperature calibrated strictly on held-out dev data):
+
+| Suite | n | Acc | Macro Acc | BSS | SmoothECE | AUROC | Abst F1 | Perm Flip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `JevBench-Easy` | 48 | `100.0%` | — | `0.9985` | `0.0225` | — | — | `0.000` |
+| `JevBench-Original` | 72 | `95.8%` | `97.6%` | `0.9015` | `0.0820` | `0.961` | — | `0.050` |
+| `JevBench-Hard` | 111 | `77.5%` | — | `0.5416` | `0.0449` | `0.831` | — | — |
+| `KEV-Transfer-v1` | 200 | `87.5%` | `93.4%` | `0.8080` | `0.0521` | `0.939` | — | `0.050` |
+| `KEV-Transfer-v2` | 200 | `72.0%` | — | `0.4696` | `0.0499` | `0.804` | — | `0.100` |
+| `KEV-Hard-v1` | 200 | `66.5%` | — | — | `0.0582` | `0.799` | `0.857` | — |
+
+- **`JevBench-Hard` (`n = 111`) reference comparison:** Mist zero-shot `balanced` `77.5%` (and `94.6%` with `escalate_below_confidence` thinking ceiling) vs official `Jev 1.13.0` `73.0%`, `kev 8B` `45.0%`, and LoRA-trained `arXiv:2610.29052` `Ours 35B-A3B` `79.3%`.
+- **Throughput & prefix-cache latency (`128`-tok state, 1Q × 4 options):** `fast` `56.0 ms` p50 (`35.0 req/s` at `c = 16`), `balanced` `74.5 ms` p50 (`27.8 req/s` at `c = 16`), `invariant` `116.0 ms` p50 (`12.5 req/s` at `c = 8`). Shared-prefix branching over a `2.5k`-token state yields a `4.27x` warm speedup (`347.9 ms` cold 4Q -> `81.5 ms` warm 2Q).
 
 ## Deterministic Autoscaling
 
