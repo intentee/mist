@@ -103,38 +103,35 @@ Live `/v1/systemone` (`balanced` mode, `0 B` extra weights, temperature calibrat
 
 ## Deterministic Autoscaling
 
-Mist exports its static capacity pools at `/v1/capacity` (`kv_page_count`, `recurrent_state_slot_count`, `batch_row_capacity`) and live gauges at `/v1/occupancy` and `/v1/metrics` (`mist_admitted_generations`, `mist_queued_requests`, `mist_unreserved_sequence_slots`, `mist_unreserved_kv_pages`, `mist_evictable_kv_pages`, plus per-class `{completion,decision}` splits).
+Mist exports static pool sizes at `/v1/capacity` (`kv_page_count`, `recurrent_state_slot_count`, `batch_row_capacity`) and live gauges at `/v1/occupancy` and `/v1/metrics` (`mist_admitted_generations`, `mist_queued_requests`, `mist_unreserved_sequence_slots`, `mist_unreserved_kv_pages`, `mist_evictable_kv_pages`, plus per-class `{completion,decision}` splits).
 
-Let each replica's slot capacity and pinned (non-evictable) KV pages be:
+For each replica $i$, denote:
+- $A_i$: `mist_admitted_generations`, $Q_i$: `mist_queued_requests`, $F_i$: `mist_unreserved_sequence_slots`
+- $K$: `kv_page_count`, $P_{\mathrm{free},i}$: `mist_unreserved_kv_pages`, $P_{\mathrm{evict},i}$: `mist_evictable_kv_pages`
 
-$$
-S = \text{admitted\_generations} + \text{unreserved\_sequence\_slots}, \qquad
-P_{\text{pinned}} = K - \left(\text{unreserved\_kv\_pages} + \text{evictable\_kv\_pages}\right)
-$$
+Slot capacity $S$ (pinned by `--max-active-slots`, e.g. $S = 16$ for a $\ge 100$ tok/s/user floor on RTX 5090) and pinned (non-evictable) KV pages $P_{\mathrm{pin},i}$ are:
 
-where $K = \text{kv\_page\_count}$ and $S$ is pinned by `--max-active-slots` (e.g. $S = 16$ for a $\ge 100\ \text{tok/s/user}$ floor on RTX 5090). Define per-replica max-bottleneck pressure $U$:
+```math
+S = A_i + F_i, \qquad P_{\mathrm{pin},i} = K - (P_{\mathrm{free},i} + P_{\mathrm{evict},i})
+```
 
-$$
-u_{\text{slot}} = \frac{\text{admitted\_generations} + \text{queued\_requests}}{S}, \qquad
-u_{\text{kv}} = \frac{P_{\text{pinned}}}{K}, \qquad
-U = \max\!\left(u_{\text{slot}},\; u_{\text{kv}}\right)
-$$
+Per-replica max-bottleneck pressure $U_i$:
 
-- $U < 1$: zero queueing (`mist_queued_requests == 0`); every active user stays above the `--max-active-slots` speed floor.
-- $U \ge 1$: replica is saturated on slots or KV pages and requests are queueing.
+```math
+u_{\mathrm{slot},i} = \frac{A_i + Q_i}{S}, \qquad u_{\mathrm{kv},i} = \frac{P_{\mathrm{pin},i}}{K}, \qquad U_i = \max(u_{\mathrm{slot},i},\; u_{\mathrm{kv},i})
+```
 
-Across $N$ replicas with target utilization headroom $\tau \in (0, 1)$ (e.g. $\tau = 0.80$):
+- $U_i \lt 1$: zero queueing (`mist_queued_requests == 0`); every active user stays above the `--max-active-slots` speed floor.
+- $U_i \ge 1$: replica is saturated on slots or KV pages and requests are queueing.
 
-$$
-N_{\text{desired}} = \max\!\left(
-N_{\min},\;
-\left\lceil \frac{\sum_{i=1}^{N} \left(\text{admitted}_i + \text{queued}_i\right)}{\tau \cdot S} \right\rceil,\;
-\left\lceil \frac{\sum_{i=1}^{N} P_{\text{pinned}, i}}{\tau \cdot K} \right\rceil
-\right)
-$$
+Across $N$ replicas with target headroom $\tau \in (0, 1)$ (e.g. $\tau = 0.80$):
 
-- **Scale up:** when $N_{\text{desired}} > N$ (or `mist_queued_requests > 0` persists past a short debounce window).
-- **Scale down:** when $N_{\text{desired}} < N$ for a cooldown window; stop routing new requests to the victim replica and drain cleanly via `SIGTERM` (`STOPPING=1`) until $\text{admitted\_generations} = \text{queued\_requests} = 0$.
+```math
+N_{\mathrm{desired}} = \max\!\left( N_{\min},\; \left\lceil \frac{\sum_{i=1}^{N} (A_i + Q_i)}{\tau \cdot S} \right\rceil,\; \left\lceil \frac{\sum_{i=1}^{N} P_{\mathrm{pin},i}}{\tau \cdot K} \right\rceil \right)
+```
+
+- **Scale up:** when $N_{\mathrm{desired}} \gt N$ (or `mist_queued_requests > 0` persists past a short debounce window).
+- **Scale down:** when $N_{\mathrm{desired}} \lt N$ for a cooldown window; stop routing new requests to the victim replica and drain cleanly via `SIGTERM` (`STOPPING=1`) until `admitted_generations == 0` and `queued_requests == 0`.
 
 ## Verification
 
