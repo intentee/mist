@@ -11,6 +11,7 @@ pub struct PrefixNode {
     pub kv_page: u32,
     pub state_snapshot: StateSnapshot,
     pub snapshot_superseded: bool,
+    pub protect_snapshot_from_superseding: bool,
     pub retain_count: usize,
     pub snapshot_retain_count: usize,
     pub child_count: usize,

@@ -83,7 +83,11 @@ where
                              unreserved_sequence_slots,
                          },
                      queued_requests,
+                     queued_completion_requests,
+                     queued_decision_requests,
                      admitted_generations,
+                     admitted_completion_generations,
+                     admitted_decision_generations,
                  }| {
                     [
                         GaugeMetric {
@@ -107,8 +111,28 @@ where
                         }
                         .to_string(),
                         GaugeMetric {
+                            metric_name: "mist_queued_completion_requests",
+                            value: queued_completion_requests,
+                        }
+                        .to_string(),
+                        GaugeMetric {
+                            metric_name: "mist_queued_decision_requests",
+                            value: queued_decision_requests,
+                        }
+                        .to_string(),
+                        GaugeMetric {
                             metric_name: "mist_admitted_generations",
                             value: admitted_generations,
+                        }
+                        .to_string(),
+                        GaugeMetric {
+                            metric_name: "mist_admitted_completion_generations",
+                            value: admitted_completion_generations,
+                        }
+                        .to_string(),
+                        GaugeMetric {
+                            metric_name: "mist_admitted_decision_generations",
+                            value: admitted_decision_generations,
                         }
                         .to_string(),
                     ]

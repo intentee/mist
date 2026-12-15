@@ -3,6 +3,7 @@ use std::io::Write;
 use std::io::stdout;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
+use std::path::Path;
 
 use futures_util::future;
 use futures_util::future::TryFutureExt;
@@ -14,23 +15,25 @@ use tokio::signal::unix::signal;
 
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
 use mist_backend_qwen4_cuda::qwen4_model_dimensions::Qwen4ModelDimensions;
-use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
 use mist_cli_machine_readable_status_lines::mist_command_announcement::MistCommandAnnouncement;
+use mist_continuous_batching_engine::decision_scheduling_policy::DecisionSchedulingPolicy;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_generation_http_server::cuda_generation_server_specification::CudaGenerationServerSpecification;
 use mist_cuda_opened_device_with_kernels::cuda_serving_device::CudaServingDevice;
 use mist_http_node_lifecycle::mist_server::MistServer;
-use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
 use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
 use mist_qwen4_checkpoint_schema::constants::MAX_CONTEXT_TOKENS;
 use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_qwen4_checkpoint_schema::qwen4_nvfp4_repository_pin::qwen4_nvfp4_repository_pin;
 use mist_supported_devices::supported_devices::SupportedDevices;
+use mist_systemd_notify::systemd_notifier::SystemdNotifier;
+use mist_systemd_notify::systemd_notify_error::SystemdNotifyError;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::mist_command_error::MistCommandError;
+use crate::serve_checkpoint_source::ServeCheckpointSource;
 
 fn announce(announcement: MistCommandAnnouncement<'_>) -> io::Result<()> {
     let mut handle = stdout().lock();
@@ -42,8 +45,10 @@ async fn serve_on_bound_listener(
     address: SocketAddr,
     mut sigint: Signal,
     mut sigterm: Signal,
+    systemd_notifier: SystemdNotifier,
     mist_server: MistServer<Qwen4CudaBackend, LlguidanceTokenConstraint>,
 ) -> Result<(), MistCommandError> {
+    let stopping_notifier = systemd_notifier.clone();
     mist_server
         .serve(
             bound_listener,
@@ -52,10 +57,12 @@ async fn serve_on_bound_listener(
                     served_model_id: SERVED_MODEL_ID,
                     address,
                 })
+                .and_then(|()| systemd_notifier.notify_ready().map_err(io::Error::other))
             },
             async move {
                 let _: future::Either<_, _> =
                     future::select(Box::pin(sigint.recv()), Box::pin(sigterm.recv())).await;
+                let _: Result<(), SystemdNotifyError> = stopping_notifier.notify_stopping();
             },
         )
         .await
@@ -79,7 +86,10 @@ async fn serve_on_bound_listener(
 async fn serve_async(
     listen: SocketAddr,
     max_active_slots: Option<NonZeroU32>,
+    decision_scheduling_policy: DecisionSchedulingPolicy,
+    checkpoint_source: &ServeCheckpointSource,
 ) -> Result<(), MistCommandError> {
+    let systemd_notifier = SystemdNotifier::from_environment();
     TcpListener::bind(listen)
         .map_err(MistCommandError::Io)
         .and_then(move |bound_listener| {
@@ -97,17 +107,22 @@ async fn serve_async(
         })
         .and_then(
             move |(bound_listener, address, sigint, sigterm)| async move {
-                start_qwen4_server(max_active_slots)
-                    .and_then(move |mist_server| {
-                        serve_on_bound_listener(
-                            bound_listener,
-                            address,
-                            sigint,
-                            sigterm,
-                            mist_server,
-                        )
-                    })
-                    .await
+                start_qwen4_server(
+                    max_active_slots,
+                    decision_scheduling_policy,
+                    checkpoint_source,
+                )
+                .and_then(move |mist_server| {
+                    serve_on_bound_listener(
+                        bound_listener,
+                        address,
+                        sigint,
+                        sigterm,
+                        systemd_notifier,
+                        mist_server,
+                    )
+                })
+                .await
             },
         )
         .await
@@ -115,20 +130,16 @@ async fn serve_async(
 
 async fn start_qwen4_server(
     max_active_slots: Option<NonZeroU32>,
+    decision_scheduling_policy: DecisionSchedulingPolicy,
+    checkpoint_source: &ServeCheckpointSource,
 ) -> Result<MistServer<Qwen4CudaBackend, LlguidanceTokenConstraint>, MistCommandError> {
     let supported_devices = SupportedDevices::default();
     let prepared = announce(MistCommandAnnouncement::Loads {
         served_model_id: SERVED_MODEL_ID,
     })
     .map_err(MistCommandError::Io)
-    .and_then(|()| {
-        HuggingFaceDownloader::new()
-            .and_then(|downloader| downloader.download_into_cache(&qwen4_nvfp4_repository_pin()))
-            .map_err(MistCommandError::Download)
-    })
-    .and_then(|local_checkpoint| {
-        let file_paths =
-            CheckpointLocation::file_paths_of_local_checkpoint_files(vec![local_checkpoint]);
+    .and_then(|()| checkpoint_source.resolve(&qwen4_nvfp4_repository_pin()))
+    .and_then(|file_paths| {
         file_paths
             .single_path_for_role(CheckpointFileRole::Tokenizer)
             .map_err(MistCommandError::CheckpointFiles)
@@ -174,6 +185,7 @@ async fn start_qwen4_server(
                         dimensions: Qwen4ModelDimensions::qwen4_35b_a3b(),
                         precision,
                         capacity,
+                        decision_scheduling_policy,
                         tensor_schemas: precision.tensor_schemas(),
                         device_profile,
                         weight_shard_paths: file_paths
@@ -193,10 +205,20 @@ async fn start_qwen4_server(
 pub fn serve_qwen4(
     listen: SocketAddr,
     max_active_slots: Option<NonZeroU32>,
+    decision_scheduling_policy: DecisionSchedulingPolicy,
+    checkpoint_dir: Option<&Path>,
 ) -> Result<(), MistCommandError> {
+    let checkpoint_source = ServeCheckpointSource::from_optional_directory(checkpoint_dir);
     Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(MistCommandError::Io)
-        .and_then(|runtime| runtime.block_on(serve_async(listen, max_active_slots)))
+        .and_then(|runtime| {
+            runtime.block_on(serve_async(
+                listen,
+                max_active_slots,
+                decision_scheduling_policy,
+                &checkpoint_source,
+            ))
+        })
 }

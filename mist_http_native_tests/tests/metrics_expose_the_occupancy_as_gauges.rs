@@ -14,6 +14,10 @@ async fn metrics_expose_the_occupancy_as_gauges() {
          # TYPE mist_evictable_kv_pages gauge\nmist_evictable_kv_pages 0\n\
          # TYPE mist_unreserved_sequence_slots gauge\nmist_unreserved_sequence_slots 2\n\
          # TYPE mist_queued_requests gauge\nmist_queued_requests 0\n\
-         # TYPE mist_admitted_generations gauge\nmist_admitted_generations 0\n"
+         # TYPE mist_queued_completion_requests gauge\nmist_queued_completion_requests 0\n\
+         # TYPE mist_queued_decision_requests gauge\nmist_queued_decision_requests 0\n\
+         # TYPE mist_admitted_generations gauge\nmist_admitted_generations 0\n\
+         # TYPE mist_admitted_completion_generations gauge\nmist_admitted_completion_generations 0\n\
+         # TYPE mist_admitted_decision_generations gauge\nmist_admitted_decision_generations 0\n"
     );
 }

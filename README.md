@@ -15,22 +15,52 @@ Deterministic, single-model Rust + CUDA (`sm_120a`) inference engine specialized
 # Download pinned Qwen4-35B-A3B-NVFP4 checkpoint to HF cache
 mist fetch qwen4-35b-a3b
 
-# Serve OpenAI-compatible (/v1/models, /v1/chat/completions, /v1/completions)
-# and native (/v1/generate, /v1/capacity, /v1/occupancy, /v1/metrics, /v1/health) APIs
+# Serve OpenAI-compatible (/v1/models, /v1/chat/completions, /v1/completions),
+# calibrated decision (/v1/systemone), and native (/v1/generate, /v1/capacity,
+# /v1/occupancy, /v1/metrics, /v1/health) APIs
 mist serve qwen4-35b-a3b --listen 127.0.0.1:8080
 
-# Cap per-GPU active slots to pin per-user decode SLO and convert freed slot memory into KV pages
-mist serve qwen4-35b-a3b --listen 127.0.0.1:8080 --max-active-slots 16
+# Cap per-GPU active slots and tune mixed completion/decision isolation
+mist serve qwen4-35b-a3b --listen 127.0.0.1:8080 \
+  --checkpoint-dir /path/to/Qwen4-35B-A3B-NVFP4 \
+  --max-active-slots 16 \
+  --decision-decode-window 3 \
+  --max-decision-slots 4
 ```
 
-## RTX 5090 SLO Knees & Scaling
+### NixOS Service
 
-Measured on a single RTX 5090 (`32 GiB` GDDR7, `1,792 GB/s`, lossless MTP `k = 3`):
+Import `inputs.mist.nixosModules.default` and declare stateless, GPU-pinned instances under `services.mist.instances.<name>`:
 
-- **`>= 200 tok/s/user` comfort zone:** `c = 1..4` (`254–351 tok/s/user` at `c = 1`, `227 tok/s/user` on `128/128` at `c = 4`).
-- **`>= 100 tok/s/user` production SLO floor:** `c = 16` (`115–123 tok/s/user` p50, `103–111 tok/s/user` min, `1,531–1,769 tok/s` aggregate across `128/128` and `512`-token Rust code chat). Use `--max-active-slots 16` to enforce this knee per GPU and convert freed recurrent-state pages directly into KV cache.
-- **Peak single-GPU throughput:** `3,841–4,244 tok/s` aggregate at `c = 64` (`70–71 tok/s/user`), `3,955 tok/s` at `c = 128`.
-- **Multi-GPU Data Parallelism (DP):** Scale concurrent users at `>= 100 tok/s/user` linearly with independent replicas behind a router (e.g., `4× RTX 5090` with `--max-active-slots 16` serves `64` concurrent users at `>= 115 tok/s/user`, `> 7,000 tok/s` aggregate).
+```nix
+services.mist.instances.gpu0 = {
+  enable = true;
+  checkpointDir = inputs.mist.packages.x86_64-linux.qwen4-35b-a3b-nvfp4;
+  listenAddress = "127.0.0.1:8080";
+  cudaDeviceIndex = 0;
+  maxActiveSlots = 16;
+  decisionDecodeWindow = 3;
+  maxDecisionSlots = 4;
+};
+```
+
+Each instance runs with `Type=notify`, `DynamicUser=true`, `ProtectSystem=strict`, `IPAddressDeny=any`, and per-GPU `DeviceAllow` isolation.
+
+## RTX 5090 Benchmarks & Decision Quality
+
+Measured on a single RTX 5090 (`32 GiB` GDDR7, `RadixArk/Qwen4-35B-A3B-NVFP4`, streaming `/v1/completions`, `256 -> 128`, `seed = 42`):
+
+| Concurrency | Mist tok/s | vLLM tok/s | Speedup | Mist p50 tok/s/user | vLLM p50 tok/s/user | Mist TTFT p50 | vLLM TTFT p50 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| `1` | `299.8` | `160.8` | `1.86x` | `299.8` | `160.8` | `25.8 ms` | `53.3 ms` |
+| `8` | `1,130.3` | `798.5` | `1.42x` | `151.1` | `99.6` | `87.0 ms` | `285.3 ms` |
+| `16` | `1,708.3` | `1,328.2` | `1.29x` | `117.9` | `77.8` | `96.9 ms` | `291.6 ms` |
+| `32` | `2,359.6` | `1,931.6` | `1.22x` | `85.1` | `59.7` | `224.1 ms` | `493.4 ms` |
+| `64` | `3,211.2` | `1,906.0` | `1.68x` | `55.6` | `33.5` | `232.3 ms` | `2,368.6 ms` |
+
+- **Mixed workload (`c = 16` completions + 2 concurrent `/v1/systemone` balanced workers):** `1,177.4 tok/s` completions (`81.8 tok/s/user`, `98.5 ms` TTFT p50) plus `3.06` balanced decisions/s simultaneously on the same RTX 5090.
+- **Standalone `/v1/systemone` (`128`-tok state, 1Q × 4 options):** `fast` `56.0 ms` p50 (`35.0 req/s` at `c = 16`), `balanced` `74.5 ms` p50 (`27.8 req/s` at `c = 16`), `invariant` `116.0 ms` p50 (`12.5 req/s` at `c = 8`). Shared-prefix branching over a `2.5k`-token state gives a `4.27x` warm speedup (`347.9 ms` cold 4Q -> `81.5 ms` warm 2Q).
+- **Zero-shot Qwen4-35B-A3B decision quality (`balanced` mode):** `JevBench-Easy` `100.0%` (`BSS 0.9985`, `SmoothECE 0.0225`, `flip 0.000`), `JevBench-Original` `95.8%` (`BSS 0.9015`, `AUROC 0.961`, `flip 0.050`), `JevBench-Hard` `77.5%` (`SmoothECE 0.0449`), `KEV-Transfer-v1` `87.5%` (`macro 93.4%`, `BSS 0.8080`, `AUROC 0.939`), `KEV-Hard-v1` `Abstention F1 0.857`.
 
 ## Verification
 
@@ -42,6 +72,7 @@ make clippy && make clippy.cuda
 make heisenberg.check
 make lint.cuda
 make test && make test.cuda
+nix flake check
 ```
 
 Always run tests through `heisenberg` (`make test` / `make test.cuda`), never `cargo test`.

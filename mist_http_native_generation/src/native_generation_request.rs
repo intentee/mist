@@ -41,6 +41,7 @@ impl From<NativeGenerationRequest> for GenerationSpecification {
             token_sampling: sampling.into(),
             output_format: output_constraint.into(),
             log_probability_request: log_probabilities.into(),
+            explicit_snapshot_prefix_token_counts: Vec::new(),
         }
     }
 }

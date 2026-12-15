@@ -55,6 +55,7 @@ impl Backend for ConstantTokenBackend {
                         vectors: Vec::new(),
                         highest_vocabulary_logits: Vec::new(),
                         sampled_token_logits: Vec::new(),
+                        selected_token_logit_rows: Vec::new(),
                     },
                     SequenceReadout::LastNewTokenFilteredArgmaxAndLogit { .. }
                     | SequenceReadout::LastNewTokenHighestVocabularyLogit => {
@@ -65,6 +66,7 @@ impl Backend for ConstantTokenBackend {
                                 logit: 1.0,
                             })],
                             sampled_token_logits: Vec::new(),
+                            selected_token_logit_rows: Vec::new(),
                         }
                     }
                     SequenceReadout::LastNewTokenSampled { .. }
@@ -76,6 +78,23 @@ impl Backend for ConstantTokenBackend {
                                 token_id: 1,
                                 logit: 1.0,
                             })],
+                            selected_token_logit_rows: Vec::new(),
+                        }
+                    }
+                    SequenceReadout::LastNewTokenSelectedLogits { token_ids } => {
+                        SequenceReadoutOutput {
+                            vectors: Vec::new(),
+                            highest_vocabulary_logits: Vec::new(),
+                            sampled_token_logits: Vec::new(),
+                            selected_token_logit_rows: vec![
+                                token_ids
+                                    .iter()
+                                    .map(|&token_id| TokenLogit {
+                                        token_id,
+                                        logit: 1.0,
+                                    })
+                                    .collect(),
+                            ],
                         }
                     }
                     SequenceReadout::LastNewTokenLogits | SequenceReadout::EveryNewTokenLogits => {
@@ -83,6 +102,7 @@ impl Backend for ConstantTokenBackend {
                             vectors: vec![vec![0.0, 1.0]],
                             highest_vocabulary_logits: Vec::new(),
                             sampled_token_logits: Vec::new(),
+                            selected_token_logit_rows: Vec::new(),
                         }
                     }
                 })

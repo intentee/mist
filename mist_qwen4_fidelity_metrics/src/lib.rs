@@ -1,8 +1,12 @@
+pub mod clustered_paired_bootstrap_confidence_interval;
 pub mod fidelity_summary;
 pub mod full_logit_comparison;
+pub mod jensen_shannon_divergence;
 mod logit_row_statistics;
 pub mod paired_bootstrap_confidence_interval;
+mod philox_seed;
 pub mod qwen4_fidelity_metrics_error;
+pub mod reference_nucleus_mass_capture;
 pub mod token_fidelity_observation;
 pub mod top_k_log_probability_comparison;
 pub mod top_k_log_probability_entry;

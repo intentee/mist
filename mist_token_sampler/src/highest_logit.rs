@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use crate::finite_logits::FiniteLogits;
 use crate::finite_logits_error::FiniteLogitsError;
 use crate::token_logit::TokenLogit;
@@ -39,6 +41,30 @@ impl HighestLogit {
                 token_id: lowest_non_finite_token_id,
             }),
         }
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`FiniteLogitsError::EmptyLogits`] when `token_logits` is empty, or [`FiniteLogitsError::NonFiniteLogit`] when any selected logit is non-finite.
+    pub fn of_selected_logits(
+        token_logits: &[TokenLogit],
+    ) -> Result<TokenLogit, FiniteLogitsError> {
+        let mut best: Option<TokenLogit> = None;
+        for &entry in token_logits {
+            if !entry.logit.is_finite() {
+                return Err(FiniteLogitsError::NonFiniteLogit {
+                    token_id: entry.token_id,
+                });
+            }
+            best = best.map_or(Some(entry), |current| {
+                match entry.logit.total_cmp(&current.logit) {
+                    Ordering::Less => Some(current),
+                    Ordering::Equal if entry.token_id >= current.token_id => Some(current),
+                    Ordering::Equal | Ordering::Greater => Some(entry),
+                }
+            });
+        }
+        best.ok_or(FiniteLogitsError::EmptyLogits)
     }
 }
 
@@ -93,6 +119,46 @@ mod tests {
             }
             .into_finite_logits(),
             Err(FiniteLogitsError::NonFiniteLogit { token_id: 4 })
+        ));
+    }
+
+    #[test]
+    fn selected_logits_picks_highest_with_lowest_token_id_tiebreak_and_validates() {
+        assert_eq!(
+            HighestLogit::of_selected_logits(&[
+                TokenLogit {
+                    token_id: 9,
+                    logit: 2.0,
+                },
+                TokenLogit {
+                    token_id: 4,
+                    logit: 5.0,
+                },
+                TokenLogit {
+                    token_id: 2,
+                    logit: 5.0,
+                },
+                TokenLogit {
+                    token_id: 6,
+                    logit: 5.0,
+                },
+            ])
+            .unwrap(),
+            TokenLogit {
+                token_id: 2,
+                logit: 5.0,
+            }
+        );
+        assert!(matches!(
+            HighestLogit::of_selected_logits(&[]),
+            Err(FiniteLogitsError::EmptyLogits)
+        ));
+        assert!(matches!(
+            HighestLogit::of_selected_logits(&[TokenLogit {
+                token_id: 7,
+                logit: f64::NAN,
+            }]),
+            Err(FiniteLogitsError::NonFiniteLogit { token_id: 7 })
         ));
     }
 }

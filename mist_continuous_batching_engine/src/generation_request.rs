@@ -16,4 +16,5 @@ pub struct GenerationRequest<TTokenConstraint> {
     pub sampler: Box<dyn TokenSampler + Send>,
     pub output_constraint: OutputConstraint<TTokenConstraint>,
     pub log_probability_request: LogProbabilityRequest,
+    pub explicit_snapshot_prefix_token_counts: Vec<usize>,
 }

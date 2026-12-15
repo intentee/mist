@@ -45,4 +45,29 @@ async fn completion_returns_its_text_until_the_stop_token() {
             Some(json!({"prompt_tokens": 1, "completion_tokens": 3, "total_tokens": 4})),
         ]
     );
+
+    let ignored_eos = JsonResponse::post(
+        tiny_openai_api_router().await.unwrap().router,
+        "/v1/completions",
+        &json!({
+            "model": tiny_served_model_id(),
+            "prompt": [0],
+            "max_tokens": 5,
+            "temperature": 2.0,
+            "top_p": 1.0,
+            "top_k": 32,
+            "seed": 1,
+            "ignore_eos": true
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ignored_eos.field("/choices/0/finish_reason"),
+        Some(json!("length"))
+    );
+    assert_eq!(
+        ignored_eos.field("/usage/completion_tokens"),
+        Some(json!(5))
+    );
 }

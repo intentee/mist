@@ -12,6 +12,11 @@ use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 pub enum ReferenceBackendError {
     #[error("the highest vocabulary logit of a row cannot be found")]
     HighestVocabularyLogitNotFound(#[source] FiniteLogitsError),
+    #[error("selected logit token id {token_id} exceeds vocabulary size {vocabulary_size}")]
+    SelectedLogitTokenOutOfVocabulary {
+        token_id: u32,
+        vocabulary_size: usize,
+    },
     #[error("the model's embedding rows cannot be numbered with 32-bit token ids")]
     EmbeddingRowCountExceedsU32(#[source] TryFromIntError),
     #[error("the token at offset {page_offset} of the KV page {kv_page} was never written")]

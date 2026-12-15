@@ -1,5 +1,7 @@
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::error::Error;
+use std::mem;
 use std::num::NonZeroUsize;
 
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
@@ -203,9 +205,12 @@ impl AdmittedSequenceMemory {
                     next_cached_token_count,
                 },
             prompt_last_full_page_tokens,
+            explicit_snapshot_prefix_token_counts,
             fork_snapshot_saves,
-        }: AdmittedSequenceMemoryStep,
+            in_progress_snapshots,
+        }: AdmittedSequenceMemoryStep<'_>,
         plan_readout: impl FnOnce(u32) -> SequenceReadout,
+        tokens_per_kv_page: NonZeroUsize,
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
@@ -216,94 +221,85 @@ impl AdmittedSequenceMemory {
             })
             .map_err(InferenceEngineError::SequencePositionExceedsU32)
             .and_then(|(first_new_token_position, next_token_position)| {
-                let planned_snapshot_prefix_tokens = if prompt_last_full_page_tokens
-                    > first_new_token_index
-                    && prompt_last_full_page_tokens <= next_cached_token_count
-                {
-                    Some(prompt_last_full_page_tokens)
-                } else if next_cached_token_count > first_new_token_index
-                    && next_cached_token_count <= prompt_last_full_page_tokens
-                    && next_cached_token_count.is_multiple_of(state_snapshot_interval_tokens.get())
-                {
-                    Some(next_cached_token_count)
-                } else {
-                    None
-                };
+                Self::requested_state_snapshots(
+                    first_new_token_index,
+                    next_cached_token_count,
+                    prompt_last_full_page_tokens,
+                    explicit_snapshot_prefix_token_counts,
+                    tokens_per_kv_page,
+                    state_snapshot_interval_tokens,
+                )
+                .into_iter()
+                .try_for_each(|(prefix_token_count, protect_from_superseding)| {
+                    kv_memory
+                        .try_reserve_state_snapshot_storage()
+                        .map_err(InferenceEngineError::KvMemoryOperationFailed)
+                        .map(|reservation_outcome| {
+                            if let KvPagesReservationOutcome::Reserved { kv_pages } =
+                                reservation_outcome
+                            {
+                                in_progress_snapshots.push(PlannedStateSnapshot {
+                                    prefix_token_count,
+                                    snapshot_pages: kv_pages,
+                                    protect_from_superseding,
+                                });
+                            }
+                        })
+                })
+                .map(|()| {
+                    let planned_state_snapshots = mem::take(in_progress_snapshots);
+                    let cache_snapshot_saves = planned_state_snapshots.iter().map(
+                        |PlannedStateSnapshot {
+                             prefix_token_count,
+                             snapshot_pages,
+                             ..
+                         }| {
+                            let tokens_before_step_end =
+                                next_cached_token_count.saturating_sub(*prefix_token_count);
+                            let snapshot_token_count = next_token_position
+                                .saturating_sub(u32::try_from(tokens_before_step_end).unwrap_or(0));
 
-                planned_snapshot_prefix_tokens
-                    .map_or(Ok(Vec::new()), |prefix_token_count| {
-                        kv_memory
-                            .try_reserve_state_snapshot_storage()
-                            .map_err(InferenceEngineError::KvMemoryOperationFailed)
-                            .map(|reservation_outcome| match reservation_outcome {
-                                KvPagesReservationOutcome::Reserved { kv_pages } => {
-                                    vec![PlannedStateSnapshot {
-                                        prefix_token_count,
-                                        snapshot_pages: kv_pages,
-                                    }]
-                                }
-                                KvPagesReservationOutcome::NotEnoughUnreservedKvPages {
-                                    ..
-                                } => Vec::new(),
-                            })
-                    })
-                    .map(|planned_state_snapshots| {
-                        let cache_snapshot_saves = planned_state_snapshots.iter().map(
-                            |PlannedStateSnapshot {
-                                 prefix_token_count,
-                                 snapshot_pages,
-                             }| {
-                                let tokens_before_step_end =
-                                    next_cached_token_count.saturating_sub(*prefix_token_count);
-                                let snapshot_token_count = next_token_position.saturating_sub(
-                                    u32::try_from(tokens_before_step_end).unwrap_or(0),
-                                );
+                            RecurrentStateSnapshotSave {
+                                token_count: snapshot_token_count,
+                                snapshot_kv_pages: snapshot_pages.clone(),
+                            }
+                        },
+                    );
 
-                                RecurrentStateSnapshotSave {
-                                    token_count: snapshot_token_count,
-                                    snapshot_kv_pages: snapshot_pages.clone(),
-                                }
-                            },
-                        );
-
-                        SequenceStepPlan {
-                            scheduled_sequence: ScheduledSequence {
-                                sequence_slot: self.sequence_slot,
-                                pages_source: match self.sequence_pages_residency {
-                                    SequencePagesResidency::NotResident => {
-                                        SequencePagesSource::Assigned {
-                                            kv_pages: self.kv_page_table.clone(),
-                                            recurrent_state_pages: self
-                                                .recurrent_state_pages
-                                                .clone(),
-                                        }
+                    SequenceStepPlan {
+                        scheduled_sequence: ScheduledSequence {
+                            sequence_slot: self.sequence_slot,
+                            pages_source: match self.sequence_pages_residency {
+                                SequencePagesResidency::NotResident => {
+                                    SequencePagesSource::Assigned {
+                                        kv_pages: self.kv_page_table.clone(),
+                                        recurrent_state_pages: self.recurrent_state_pages.clone(),
                                     }
-                                    SequencePagesResidency::Resident => {
-                                        SequencePagesSource::Resident
-                                    }
-                                },
-                                first_new_token_position,
-                                new_token_ids: known_token_ids
-                                    .iter()
-                                    .skip(first_new_token_index)
-                                    .take(new_token_count)
-                                    .copied()
-                                    .collect(),
-                                readout: plan_readout(next_token_position),
-                                recurrent_state_source: self.next_recurrent_state_source.clone(),
-                                recurrent_state_snapshot_saves: cache_snapshot_saves
-                                    .chain(fork_snapshot_saves)
-                                    .collect(),
+                                }
+                                SequencePagesResidency::Resident => SequencePagesSource::Resident,
                             },
-                            commit: SequenceStepCommit {
-                                sequence_slot: self.sequence_slot,
-                                next_cached_token_count,
-                                next_token_position,
-                                planned_state_snapshots,
-                                draft_token_ids: Vec::new(),
-                            },
-                        }
-                    })
+                            first_new_token_position,
+                            new_token_ids: known_token_ids
+                                .iter()
+                                .skip(first_new_token_index)
+                                .take(new_token_count)
+                                .copied()
+                                .collect(),
+                            readout: plan_readout(next_token_position),
+                            recurrent_state_source: self.next_recurrent_state_source.clone(),
+                            recurrent_state_snapshot_saves: cache_snapshot_saves
+                                .chain(fork_snapshot_saves)
+                                .collect(),
+                        },
+                        commit: SequenceStepCommit {
+                            sequence_slot: self.sequence_slot,
+                            next_cached_token_count,
+                            next_token_position,
+                            planned_state_snapshots,
+                            draft_token_ids: Vec::new(),
+                        },
+                    }
+                })
             })
     }
 
@@ -389,14 +385,56 @@ impl AdmittedSequenceMemory {
                                         .saturating_mul(page_token_count)
                             },
                         ) {
-                            Some(PlannedStateSnapshot { snapshot_pages, .. }) => {
-                                kv_memory.cache_state_snapshot(node_id, snapshot_pages)
-                            }
+                            Some(PlannedStateSnapshot {
+                                snapshot_pages,
+                                protect_from_superseding: true,
+                                ..
+                            }) => kv_memory.cache_protected_state_snapshot(node_id, snapshot_pages),
+                            Some(PlannedStateSnapshot {
+                                snapshot_pages,
+                                protect_from_superseding: false,
+                                ..
+                            }) => kv_memory.cache_state_snapshot(node_id, snapshot_pages),
                             None => Ok(()),
                         }
                     })
             })
             .map(|()| released_duplicate_kv_pages)
             .map_err(InferenceEngineError::KvMemoryOperationFailed)
+    }
+
+    fn requested_state_snapshots(
+        first_new_token_index: usize,
+        next_cached_token_count: usize,
+        prompt_last_full_page_tokens: usize,
+        explicit_snapshot_prefix_token_counts: &[usize],
+        tokens_per_kv_page: NonZeroUsize,
+        state_snapshot_interval_tokens: NonZeroUsize,
+    ) -> BTreeMap<usize, bool> {
+        let mut requested_snapshots = BTreeMap::new();
+        for &prefix_tokens in explicit_snapshot_prefix_token_counts {
+            if prefix_tokens > first_new_token_index
+                && prefix_tokens <= next_cached_token_count
+                && prefix_tokens <= prompt_last_full_page_tokens
+                && prefix_tokens.is_multiple_of(tokens_per_kv_page.get())
+            {
+                requested_snapshots.insert(prefix_tokens, true);
+            }
+        }
+        if prompt_last_full_page_tokens > first_new_token_index
+            && prompt_last_full_page_tokens <= next_cached_token_count
+        {
+            requested_snapshots
+                .entry(prompt_last_full_page_tokens)
+                .or_insert(false);
+        } else if next_cached_token_count > first_new_token_index
+            && next_cached_token_count <= prompt_last_full_page_tokens
+            && next_cached_token_count.is_multiple_of(state_snapshot_interval_tokens.get())
+        {
+            requested_snapshots
+                .entry(next_cached_token_count)
+                .or_insert(false);
+        }
+        requested_snapshots
     }
 }

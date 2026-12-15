@@ -5,6 +5,7 @@ use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use mist_admission_controller::admission_workload_class::AdmissionWorkloadClass;
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::mtp_draft_readout::MtpDraftReadout;
 use mist_backend::mtp_draft_sequence::MtpDraftSequence;
@@ -13,10 +14,12 @@ use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_backend::speculative_verify_row::SpeculativeVerifyRow;
 use mist_kv_memory::kv_memory::KvMemory;
 use mist_kv_memory::sequence_memory::SequenceMemory;
+use mist_step_scheduler::sequence_scheduling_class::SequenceSchedulingClass;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_sampler::finite_logits::FiniteLogits;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
+use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::logits_with_log_normalizer::LogitsWithLogNormalizer;
 use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 use mist_token_sampler::sampler_logit_readout::SamplerLogitReadout;
@@ -39,6 +42,7 @@ use crate::model_logits::ModelLogits;
 use crate::output_constraint::OutputConstraint;
 use crate::output_token::OutputToken;
 use crate::pending_sequence::PendingSequence;
+use crate::planned_state_snapshot::PlannedStateSnapshot;
 use crate::preempted_generation::PreemptedGeneration;
 use crate::preempted_sequence::PreemptedSequence;
 use crate::releasable_sequence_memory::ReleasableSequenceMemory;
@@ -63,6 +67,7 @@ pub struct AdmittedGeneration<TTokenConstraint: TokenConstraint> {
     sampler: Box<dyn TokenSampler + Send>,
     output_constraint: OutputConstraint<TTokenConstraint>,
     log_probability_request: LogProbabilityRequest,
+    explicit_snapshot_prefix_token_counts: Vec<usize>,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     reported_grammar_capture_count: usize,
     pending_constraint_error: Option<TTokenConstraint::Error>,
@@ -82,6 +87,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             sampler,
             output_constraint,
             log_probability_request,
+            explicit_snapshot_prefix_token_counts,
             vocabulary_token_ids,
             reported_grammar_capture_count,
         }: PreemptedGeneration<TTokenConstraint>,
@@ -99,6 +105,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             sampler,
             output_constraint,
             log_probability_request,
+            explicit_snapshot_prefix_token_counts,
             vocabulary_token_ids,
             reported_grammar_capture_count,
             pending_constraint_error: None,
@@ -117,6 +124,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             sampler,
             output_constraint,
             log_probability_request,
+            explicit_snapshot_prefix_token_counts,
         }: GenerationRequest<TTokenConstraint>,
         sequence_memory: SequenceMemory,
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
@@ -133,6 +141,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             sampler,
             output_constraint,
             log_probability_request,
+            explicit_snapshot_prefix_token_counts,
             vocabulary_token_ids,
             reported_grammar_capture_count: 0,
             pending_constraint_error: None,
@@ -279,6 +288,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 sampler: self.sampler,
                 output_constraint: self.output_constraint,
                 log_probability_request: self.log_probability_request,
+                explicit_snapshot_prefix_token_counts: self.explicit_snapshot_prefix_token_counts,
                 vocabulary_token_ids: self.vocabulary_token_ids,
                 reported_grammar_capture_count: self.reported_grammar_capture_count,
             }),
@@ -289,6 +299,10 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
 
     pub fn into_releasable_sequence_memory(self) -> ReleasableSequenceMemory {
         self.admitted_sequence_memory.end()
+    }
+
+    pub const fn is_decision(&self) -> bool {
+        self.log_probability_request.is_selected_logits()
     }
 
     pub fn plan_speculative_verify_step<TBackendError: Error + 'static>(
@@ -314,6 +328,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         tokens_per_kv_page: NonZeroUsize,
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
+        in_progress_snapshots: &mut Vec<PlannedStateSnapshot>,
     ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
         let token_span = self.admitted_sequence_memory.step_token_span(token_count);
         let prompt_last_full_page_tokens =
@@ -322,7 +337,8 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         let known_token_ids = &self.known_token_ids;
         let memory = &self.admitted_sequence_memory;
         let sampler = &*self.sampler;
-        let log_probability_request = self.log_probability_request;
+        let log_probability_request = &self.log_probability_request;
+        let explicit_snapshot_prefix_token_counts = &self.explicit_snapshot_prefix_token_counts;
         let disallowed_token_ids = &self.disallowed_token_ids;
         let output_constraint = &mut self.output_constraint;
         let pending_constraint_error = &mut self.pending_constraint_error;
@@ -332,7 +348,9 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             AdmittedSequenceMemoryStep {
                 token_span,
                 prompt_last_full_page_tokens,
+                explicit_snapshot_prefix_token_counts,
                 fork_snapshot_saves: Vec::new(),
+                in_progress_snapshots,
             },
             |next_position| {
                 if needs_readout {
@@ -348,6 +366,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                     SequenceReadout::Nothing
                 }
             },
+            tokens_per_kv_page,
             state_snapshot_interval_tokens,
             kv_memory,
         )
@@ -391,6 +410,19 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             prompt: self.prompt_token_count,
             known: self.known_token_ids.len(),
             cached: self.admitted_sequence_memory.cached_token_count(),
+            scheduling_class: if self.is_decision() {
+                SequenceSchedulingClass::Decision
+            } else {
+                SequenceSchedulingClass::Completion
+            },
+        }
+    }
+
+    pub const fn workload_class(&self) -> AdmissionWorkloadClass {
+        if self.is_decision() {
+            AdmissionWorkloadClass::Decision
+        } else {
+            AdmissionWorkloadClass::Completion
         }
     }
 
@@ -504,6 +536,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             vectors,
             highest_vocabulary_logits,
             sampled_token_logits,
+            selected_token_logit_rows,
         }: SequenceReadoutOutput,
         generation_events: &mut Vec<GenerationEvent<TTokenConstraint::Error>>,
     ) -> SequenceAdvance<Self> {
@@ -534,6 +567,18 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                         .into_finite_logits()
                         .map(ModelLogits::SampledToken)
                 }))
+                .chain(
+                    selected_token_logit_rows
+                        .into_iter()
+                        .map(|selected_logits| {
+                            HighestLogit::of_selected_logits(&selected_logits).map(|best| {
+                                ModelLogits::SelectedTokens {
+                                    best,
+                                    logits: selected_logits,
+                                }
+                            })
+                        }),
+                )
                 .collect::<Vec<Result<ModelLogits, FiniteLogitsError>>>(),
         ) else {
             return SequenceAdvance::Continuing(self);
@@ -639,7 +684,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     }
 
     fn gpu_sampling_mode(&self) -> Option<RowSamplingMode> {
-        match (self.sampler.logit_readout(), self.log_probability_request) {
+        match (self.sampler.logit_readout(), &self.log_probability_request) {
             (SamplerLogitReadout::HighestAllowedLogit, LogProbabilityRequest::Omitted) => {
                 Some(RowSamplingMode::Greedy)
             }
@@ -655,27 +700,32 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         model_logits: &FiniteLogits,
         sampled_token_logit: TokenLogit,
     ) -> GeneratedTokenLogProbabilities {
-        match self.log_probability_request {
-            LogProbabilityRequest::Omitted => GeneratedTokenLogProbabilities::Omitted,
-            LogProbabilityRequest::Included { top_count } => {
-                let logits_with_log_normalizer = LogitsWithLogNormalizer::new(model_logits);
+        if let LogProbabilityRequest::Included { top_count } = self.log_probability_request {
+            let logits_with_log_normalizer = LogitsWithLogNormalizer::new(model_logits);
 
-                GeneratedTokenLogProbabilities::Included {
-                    sampled: logits_with_log_normalizer.log_probability(sampled_token_logit),
-                    top: logits_with_log_normalizer.top_log_probabilities(top_count),
-                }
+            GeneratedTokenLogProbabilities::Included {
+                sampled: logits_with_log_normalizer.log_probability(sampled_token_logit),
+                top: logits_with_log_normalizer.top_log_probabilities(top_count),
             }
+        } else {
+            GeneratedTokenLogProbabilities::Omitted
         }
     }
 
     fn plan_sampling_readout(
         sampler: &(dyn TokenSampler + Send),
-        log_probability_request: LogProbabilityRequest,
+        log_probability_request: &LogProbabilityRequest,
         disallowed_token_ids: &Arc<BTreeSet<u32>>,
         output_constraint: &mut OutputConstraint<TTokenConstraint>,
         pending_constraint_error: &mut Option<TTokenConstraint::Error>,
         sequence_position: u32,
     ) -> SequenceReadout {
+        if let LogProbabilityRequest::SelectedLogits { token_ids } = log_probability_request {
+            return SequenceReadout::LastNewTokenSelectedLogits {
+                token_ids: Arc::clone(token_ids),
+            };
+        }
+
         let sampling_mode = match (sampler.logit_readout(), log_probability_request) {
             (SamplerLogitReadout::HighestAllowedLogit, LogProbabilityRequest::Omitted) => {
                 if matches!(output_constraint, OutputConstraint::Unconstrained)
@@ -736,6 +786,12 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                     log_probabilities: self.log_probabilities_of(logits, sampled_token_logit),
                 })
             }
+            ModelLogits::SelectedTokens { best, logits } => Ok(GeneratedToken {
+                token_id: best.token_id,
+                log_probabilities: GeneratedTokenLogProbabilities::SelectedLogits {
+                    logits: logits.clone(),
+                },
+            }),
             ModelLogits::FullLogitRow(logits) => logits
                 .retaining(|token_id| vocabulary_token_ids.contains(token_id))
                 .map_err(GenerationFailure::Sampling)

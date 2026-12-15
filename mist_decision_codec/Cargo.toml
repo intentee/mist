@@ -1,0 +1,27 @@
+[package]
+name = "mist_decision_codec"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_chat_prompt = { workspace = true }
+mist_token_constraint = { workspace = true }
+mist_token_sampler = { workspace = true }
+mist_tokenizer = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_chat_prompt_qwen = { workspace = true }
+mist_tokenizer_fixtures = { workspace = true }
+mist_tokenizer_json_file = { workspace = true }
+mist_tool_call = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

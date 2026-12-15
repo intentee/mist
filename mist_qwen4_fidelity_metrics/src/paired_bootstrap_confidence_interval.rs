@@ -2,6 +2,7 @@ use std::num::NonZeroUsize;
 
 use mist_philox::philox4x32_10::Philox4x32_10;
 
+use crate::philox_seed::PhiloxSeed;
 use crate::qwen4_fidelity_metrics_error::Qwen4FidelityMetricsError;
 
 /// Deterministic Philox4x32-10 paired-bootstrap 95% confidence interval for served-minus-reference accuracy difference.
@@ -57,23 +58,26 @@ impl PairedBootstrapConfidenceInterval {
         let served_accuracy = f64::from(served_hits) / denominator;
         let mean_difference = served_accuracy - reference_accuracy;
 
-        let [low_key, high_key] = Self::split_seed(seed);
-        let philox = Philox4x32_10::new([low_key, high_key]);
+        let philox = Philox4x32_10::new(PhiloxSeed(seed).key_words());
         let mut bootstrap_means = Vec::with_capacity(resample_count.get());
+        let block_count = reference_correct.len().div_ceil(4);
 
         for resample_idx in 0..resample_count.get() {
             let resample_u32 = u32::try_from(resample_idx).unwrap_or(u32::MAX);
             let mut sum = 0.0_f64;
+            let mut remaining = reference_correct.len();
 
-            for draw_idx in 0..reference_correct.len() {
-                let block_idx = u32::try_from(draw_idx / 4).unwrap_or(u32::MAX);
-                let lane_idx = draw_idx % 4;
-                let random_words = philox.block([resample_u32, block_idx, 0, 0]);
-                let random_word = random_words.get(lane_idx).copied().unwrap_or(0);
-                let sampled_index =
-                    usize::try_from(random_word.checked_rem(example_count).unwrap_or(0))
-                        .unwrap_or(0);
-                sum += deltas.get(sampled_index).copied().unwrap_or(0.0);
+            for block_idx in 0..block_count {
+                let block_u32 = u32::try_from(block_idx).unwrap_or(u32::MAX);
+                let random_words = philox.block([resample_u32, block_u32, 0, 0]);
+                let take_count = remaining.min(4);
+                remaining = remaining.saturating_sub(take_count);
+                for &random_word in random_words.iter().take(take_count) {
+                    let sampled_index =
+                        usize::try_from(random_word.checked_rem(example_count).unwrap_or(0))
+                            .unwrap_or(0);
+                    sum += deltas.get(sampled_index).copied().unwrap_or(0.0);
+                }
             }
 
             bootstrap_means.push(sum / denominator);
@@ -107,15 +111,6 @@ impl PairedBootstrapConfidenceInterval {
                 .copied()
                 .unwrap_or(0.0),
         })
-    }
-
-    const fn split_seed(seed: u64) -> [u32; 2] {
-        let bytes = seed.to_le_bytes();
-
-        [
-            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-            u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-        ]
     }
 }
 

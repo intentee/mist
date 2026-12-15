@@ -2,6 +2,7 @@ use std::error::Error;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use mist_admission_controller::admission_workload_class::AdmissionWorkloadClass;
 use mist_admission_controller::admitted_request::AdmittedRequest;
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::mtp_draft_readout::MtpDraftReadout;
@@ -17,6 +18,7 @@ use crate::engine_step_events::EngineStepEvents;
 use crate::generation_id::GenerationId;
 use crate::inference_engine_error::InferenceEngineError;
 use crate::pending_sequence::PendingSequence;
+use crate::planned_state_snapshot::PlannedStateSnapshot;
 use crate::preempted_sequence::PreemptedSequence;
 use crate::releasable_sequence_memory::ReleasableSequenceMemory;
 use crate::sequence_advance::SequenceAdvance;
@@ -121,6 +123,10 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
         self.generation.into_releasable_sequence_memory()
     }
 
+    pub const fn is_decision(&self) -> bool {
+        self.generation.is_decision()
+    }
+
     pub fn plan_speculative_verify_step<TBackendError: Error + 'static>(
         &self,
         draft_token_ids: Vec<u32>,
@@ -136,12 +142,14 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
         tokens_per_kv_page: NonZeroUsize,
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
+        in_progress_snapshots: &mut Vec<PlannedStateSnapshot>,
     ) -> Result<SequenceStepPlan, InferenceEngineError<TBackendError>> {
         self.generation.plan_step(
             token_count,
             tokens_per_kv_page,
             state_snapshot_interval_tokens,
             kv_memory,
+            in_progress_snapshots,
         )
     }
 
@@ -169,5 +177,9 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
 
     pub const fn token_counts(&self) -> SequenceTokenCounts {
         self.generation.token_counts()
+    }
+
+    pub const fn workload_class(&self) -> AdmissionWorkloadClass {
+        self.generation.workload_class()
     }
 }

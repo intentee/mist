@@ -26,6 +26,10 @@ mod tests {
     use std::net::SocketAddr;
     #[cfg(feature = "cuda")]
     use std::num::NonZeroU32;
+    #[cfg(feature = "cuda")]
+    use std::num::NonZeroUsize;
+    #[cfg(feature = "cuda")]
+    use std::path::PathBuf;
 
     use clap::Parser;
 
@@ -45,13 +49,19 @@ mod tests {
 
     #[cfg(feature = "cuda")]
     #[test]
-    fn serve_subcommand_parses_optional_max_active_slots() {
+    fn serve_subcommand_parses_optional_max_active_slots_and_checkpoint_dir() {
         let parsed = MistCommand::try_parse_from([
             "mist",
             "serve",
             "qwen4-35b-a3b",
             "--max-active-slots",
             "32",
+            "--decision-decode-window",
+            "5",
+            "--max-decision-slots",
+            "4",
+            "--checkpoint-dir",
+            "/srv/models/qwen4-35b-a3b-nvfp4",
         ])
         .unwrap();
         assert_eq!(
@@ -60,6 +70,9 @@ mod tests {
                 served_model_id: "qwen4-35b-a3b".to_owned(),
                 listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
                 max_active_slots: NonZeroU32::new(32),
+                decision_decode_window: 5,
+                max_decision_slots: NonZeroUsize::new(4),
+                checkpoint_dir: Some(PathBuf::from("/srv/models/qwen4-35b-a3b-nvfp4")),
             }
         );
     }

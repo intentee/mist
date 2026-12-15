@@ -6,6 +6,7 @@ use mist_sequence_memory_reservations::sequence_memory_reservations::SequenceMem
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_step_scheduler::step_scheduler::StepScheduler;
 
+use crate::decision_scheduling_policy::DecisionSchedulingPolicy;
 use crate::inference_engine_error::InferenceEngineError;
 
 #[derive(Clone, Debug)]
@@ -14,6 +15,7 @@ pub struct InferenceEnginePlan {
     pub backend_profile: BackendProfile,
     pub(crate) unreserved_sequence_memory: SequenceMemoryReservations,
     pub(crate) step_scheduler: StepScheduler,
+    pub(crate) max_mixed_load_decision_slots: Option<NonZeroUsize>,
     pub(crate) tokens_per_kv_page: NonZeroUsize,
     pub(crate) state_snapshot_interval_tokens: NonZeroUsize,
 }
@@ -49,6 +51,7 @@ impl InferenceEnginePlan {
                                     backend_profile: *backend_profile,
                                     unreserved_sequence_memory,
                                     step_scheduler,
+                                    max_mixed_load_decision_slots: None,
                                     tokens_per_kv_page,
                                     state_snapshot_interval_tokens,
                                 })
@@ -56,5 +59,22 @@ impl InferenceEnginePlan {
                             })
                     })
             })
+    }
+
+    #[must_use]
+    pub fn with_decision_scheduling_policy(
+        self,
+        DecisionSchedulingPolicy {
+            prefill_deferral_policy,
+            max_mixed_load_decision_slots,
+        }: DecisionSchedulingPolicy,
+    ) -> Self {
+        Self {
+            step_scheduler: self
+                .step_scheduler
+                .with_decision_prefill_deferral_policy(prefill_deferral_policy),
+            max_mixed_load_decision_slots,
+            ..self
+        }
     }
 }

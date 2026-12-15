@@ -31,10 +31,19 @@ pub enum MistBenchCommandError {
     ResponseStatusNotOk { status: u16, body: Bytes },
     #[error("the mist generation response {response_body} holds no generated_tokens array")]
     MistResponseWithoutGeneratedTokensArray { response_body: Value },
+    #[error("the mist systemone response {response_body} holds no decisions array")]
+    MistSystemOneResponseWithoutDecisionsArray { response_body: Value },
     #[error(
         "the OpenAI completion response {response_body} holds no usage.completion_tokens count"
     )]
     OpenAiResponseWithoutCompletionTokensCount { response_body: Value },
+    #[error(
+        "a systemone response returned {returned_decision_count} decisions instead of the requested {requested_question_count}"
+    )]
+    DecisionCountMismatch {
+        returned_decision_count: u64,
+        requested_question_count: u32,
+    },
     #[error(
         "a response generated {generated_token_count} tokens instead of the requested {requested_output_token_count}"
     )]
@@ -42,6 +51,10 @@ pub enum MistBenchCommandError {
         generated_token_count: u64,
         requested_output_token_count: u32,
     },
+    #[error("the SSE stream ended before a [DONE] sentinel")]
+    StreamEndedWithoutDone,
+    #[error("the SSE stream ended without a final usage.completion_tokens event")]
+    StreamEndedWithoutUsage,
     #[error("a benchmark report cannot be written")]
     ReportNotWritten(#[source] io::Error),
 }

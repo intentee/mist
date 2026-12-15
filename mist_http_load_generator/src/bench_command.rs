@@ -9,6 +9,7 @@ use tokio::runtime::Builder;
 use crate::bench_api::BenchApi;
 use crate::closed_loop::ClosedLoop;
 use crate::closed_loop_report::ClosedLoopReport;
+use crate::concurrent_decision_load::ConcurrentDecisionLoad;
 use crate::mist_bench_command_error::MistBenchCommandError;
 use crate::seeded_prompts::SeededPrompts;
 
@@ -30,6 +31,16 @@ pub struct BenchCommand {
     token_id_exclusive_upper_bound: NonZeroU32,
     #[arg(long)]
     seed: u64,
+    #[arg(long)]
+    concurrent_systemone_workers: Option<NonZeroU32>,
+    #[arg(long, default_value = "qwen4-35b-a3b")]
+    concurrent_systemone_model: String,
+    #[arg(long, default_value = "balanced")]
+    concurrent_systemone_mode: String,
+    #[arg(long, default_value_t = NonZeroU32::MIN)]
+    concurrent_systemone_questions: NonZeroU32,
+    #[arg(long, default_value_t = NonZeroU32::MIN.saturating_add(3))]
+    concurrent_systemone_options: NonZeroU32,
 }
 
 impl BenchCommand {
@@ -51,6 +62,17 @@ impl BenchCommand {
         &self,
         output: &mut (dyn Write + Send),
     ) -> Result<(), MistBenchCommandError> {
+        let concurrent_decision_load =
+            self.concurrent_systemone_workers
+                .map(|worker_count| ConcurrentDecisionLoad {
+                    worker_count,
+                    api: BenchApi::MistSystemOne {
+                        model: self.concurrent_systemone_model.clone(),
+                        mode: self.concurrent_systemone_mode.clone(),
+                        questions: self.concurrent_systemone_questions,
+                        options: self.concurrent_systemone_options,
+                    },
+                });
         for &concurrency in &self.concurrencies {
             let closed_loop = ClosedLoop {
                 api: self.api.clone(),
@@ -64,6 +86,7 @@ impl BenchCommand {
                 concurrency,
                 measured_request_count: concurrency
                     .saturating_mul(self.measured_requests_per_unit_of_concurrency),
+                concurrent_decision_load: concurrent_decision_load.clone(),
             };
             let timings = closed_loop.run().await?;
             let report = ClosedLoopReport {

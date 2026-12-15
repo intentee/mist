@@ -3,6 +3,7 @@ use thiserror::Error;
 use mist_chat_output_splitter::chat_output_error::ChatOutputError;
 use mist_cuda_loaded_engine::loaded_cuda_engine_error::LoadedCudaEngineError;
 use mist_cuda_warmed_up_engine_thread::ready_cuda_engine_error::ReadyCudaEngineError;
+use mist_decision_codec::decision_codec_error::DecisionCodecError;
 use mist_json_object_constraint::token_constraint_compiler_with_json_object_format_error::TokenConstraintCompilerWithJsonObjectFormatError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
@@ -12,6 +13,8 @@ use mist_tokenizer::tokenizer_error::TokenizerError;
 pub enum CudaGenerationServerError {
     #[error("the tokenizer lacks a marker that splits chat output")]
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
+    #[error("the tokenizer lacks sufficient single-token option labels for decision serving")]
+    DecisionLabelTableNotCreatable(#[source] DecisionCodecError),
     #[error("an end-of-generation token of the model is not one token of its vocabulary")]
     EndOfGenerationTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the engine cannot be loaded")]

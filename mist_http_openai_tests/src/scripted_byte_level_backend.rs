@@ -74,6 +74,7 @@ impl ScriptedByteLevelBackend {
                 vectors: Vec::new(),
                 highest_vocabulary_logits: Vec::new(),
                 sampled_token_logits: Vec::new(),
+                selected_token_logit_rows: Vec::new(),
             },
             SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
                 disallowed_token_ids,
@@ -96,6 +97,7 @@ impl ScriptedByteLevelBackend {
                         logit: 10.0,
                     })],
                     sampled_token_logits: Vec::new(),
+                    selected_token_logit_rows: Vec::new(),
                 }
             }
             SequenceReadout::LastNewTokenHighestVocabularyLogit => {
@@ -107,6 +109,7 @@ impl ScriptedByteLevelBackend {
                         logit: 10.0,
                     })],
                     sampled_token_logits: Vec::new(),
+                    selected_token_logit_rows: Vec::new(),
                 }
             }
             SequenceReadout::LastNewTokenSampled {
@@ -140,7 +143,11 @@ impl ScriptedByteLevelBackend {
                     vectors: Vec::new(),
                     highest_vocabulary_logits: Vec::new(),
                     sampled_token_logits,
+                    selected_token_logit_rows: Vec::new(),
                 }
+            }
+            SequenceReadout::LastNewTokenSelectedLogits { token_ids } => {
+                self.scripted_selected_logits(*sequence_slot, token_ids)
             }
             SequenceReadout::LastNewTokenLogits | SequenceReadout::EveryNewTokenLogits => {
                 let vector_count = if matches!(readout, SequenceReadout::EveryNewTokenLogits) {
@@ -175,6 +182,7 @@ impl ScriptedByteLevelBackend {
             vectors,
             highest_vocabulary_logits: Vec::new(),
             sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: Vec::new(),
         }
     }
 
@@ -209,6 +217,33 @@ impl ScriptedByteLevelBackend {
             vectors: Vec::new(),
             highest_vocabulary_logits: Vec::new(),
             sampled_token_logits: vec![sampled],
+            selected_token_logit_rows: Vec::new(),
+        }
+    }
+
+    fn scripted_selected_logits(
+        &mut self,
+        sequence_slot: u32,
+        token_ids: &[u32],
+    ) -> SequenceReadoutOutput {
+        let target_token_id = self.next_scripted_token_id(sequence_slot);
+        SequenceReadoutOutput {
+            vectors: Vec::new(),
+            highest_vocabulary_logits: Vec::new(),
+            sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: vec![
+                token_ids
+                    .iter()
+                    .map(|&token_id| TokenLogit {
+                        token_id,
+                        logit: if token_id == target_token_id {
+                            10.0
+                        } else {
+                            0.0
+                        },
+                    })
+                    .collect(),
+            ],
         }
     }
 }

@@ -14,6 +14,7 @@ doctest = false
 cuda = [
   "dep:futures-util",
   "dep:mist_backend_qwen4_cuda",
+  "dep:mist_continuous_batching_engine",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_generation_http_server",
   "dep:mist_cuda_kernel_families",
@@ -35,6 +36,7 @@ futures-util = { workspace = true, optional = true }
 inventory = { workspace = true }
 mist_backend_qwen4_cuda = { workspace = true, optional = true }
 mist_checkpoint_location = { workspace = true }
+mist_continuous_batching_engine = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_generation_http_server = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }

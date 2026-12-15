@@ -137,7 +137,7 @@ impl TopKLogProbabilityComparison {
         let served_missing_log_p = served_missing_p.ln();
 
         let mut reference_mass = 0.0_f64;
-        let mut served_matched_mass = 0.0_f64;
+        let mut served_accounted_mass = 0.0_f64;
         let mut kl_divergence = 0.0_f64;
 
         for &TopKLogProbabilityEntry {
@@ -153,25 +153,23 @@ impl TopKLogProbabilityComparison {
             let reference_p = log_probability.exp();
             reference_mass += reference_p;
 
-            let served_log_p = served_top_k
+            let (served_log_p, served_p) = served_top_k
                 .iter()
                 .find(|&&TopKLogProbabilityEntry { token_id: sid, .. }| sid == token_id)
                 .map_or(
-                    served_missing_log_p,
+                    (served_missing_log_p, served_missing_p),
                     |&TopKLogProbabilityEntry {
                          log_probability: served_lp,
                          ..
-                     }| {
-                        served_matched_mass += served_lp.exp();
-                        served_lp
-                    },
+                     }| (served_lp, served_lp.exp()),
                 );
+            served_accounted_mass += served_p;
             kl_divergence = reference_p.mul_add(log_probability - served_log_p, kl_divergence);
         }
 
         let reference_tail = (1.0 - reference_mass).max(0.0);
         if reference_tail > TAIL_PROBABILITY_FLOOR {
-            let served_tail = (1.0 - served_matched_mass).max(TAIL_PROBABILITY_FLOOR);
+            let served_tail = (1.0 - served_accounted_mass).max(TAIL_PROBABILITY_FLOOR);
             kl_divergence =
                 reference_tail.mul_add(reference_tail.ln() - served_tail.ln(), kl_divergence);
         }
@@ -254,5 +252,22 @@ mod tests {
                 vocabulary_size: 2,
             })
         );
+    }
+
+    #[test]
+    fn disjoint_top_k_accounts_for_missing_token_mass_before_tail() {
+        let reference = [TopKLogProbabilityEntry {
+            token_id: 1,
+            log_probability: 0.6_f64.ln(),
+        }];
+        let served = [TopKLogProbabilityEntry {
+            token_id: 2,
+            log_probability: 0.9_f64.ln(),
+        }];
+        let obs = TopKLogProbabilityComparison::compute_from_top_k(&reference, &served)
+            .expect("disjoint top-k");
+        assert!(!obs.top_one_agreed);
+        let expected = 0.6_f64.mul_add((0.6_f64 / 0.1).ln(), 0.4 * (0.4_f64 / 0.9).ln());
+        assert!((obs.kl_divergence - expected).abs() < 1e-12);
     }
 }

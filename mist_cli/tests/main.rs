@@ -1,4 +1,5 @@
 mod chat_prompt;
+mod decision_eval_smoke;
 mod llguidance_token_constraint;
 mod main_exits_with_failure_when_fetching_from_a_hub_nothing_listens_on;
 mod mist_fetch;
@@ -7,6 +8,10 @@ mod qwen4_benchmark_accuracy;
 #[cfg(feature = "cuda")]
 mod qwen4_bf16_reference_logit_fidelity;
 mod qwen4_checkpoint_schema;
+#[cfg(feature = "cuda")]
+mod qwen4_decision_benchmark;
+#[cfg(feature = "cuda")]
+mod qwen4_runtime_invariance;
 #[cfg(feature = "cuda")]
 mod qwen4_served_endpoints;
 mod qwen_chat_prompt_renderer;
@@ -20,13 +25,19 @@ use std::io::BufRead;
 #[cfg(feature = "cuda")]
 use std::io::BufReader;
 #[cfg(feature = "cuda")]
+use std::os::unix::net::UnixDatagram;
+#[cfg(feature = "cuda")]
 use std::process::Command;
 use std::process::ExitCode;
 #[cfg(feature = "cuda")]
 use std::process::Stdio;
+#[cfg(feature = "cuda")]
+use std::time::Duration;
 
 #[cfg(feature = "cuda")]
 use serde_json::Value;
+#[cfg(feature = "cuda")]
+use tempfile::TempDir;
 #[cfg(feature = "cuda")]
 use tokio::runtime::Builder;
 
@@ -41,6 +52,12 @@ use mist_error_chain_message::error_chain_message::error_chain_message;
 use mist_http_test_client::socket_json_response::SocketJsonResponse;
 use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_nvfp4_repository_pin::qwen4_nvfp4_repository_pin;
+#[cfg(feature = "cuda")]
+use mist_systemd_notify::constants::NOTIFY_SOCKET_ENVIRONMENT_VARIABLE;
+#[cfg(feature = "cuda")]
+use mist_systemd_notify::constants::READY_PAYLOAD;
+#[cfg(feature = "cuda")]
+use mist_systemd_notify::constants::STOPPING_PAYLOAD;
 
 #[cfg(feature = "cuda")]
 fn run_main_signal_check() -> ExitCode {
@@ -58,8 +75,18 @@ fn run_main_signal_check() -> ExitCode {
 
 #[cfg(feature = "cuda")]
 fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
+    let notify_directory =
+        TempDir::new().map_err(|error| format!("failed creating notify temp dir: {error}"))?;
+    let notify_socket_path = notify_directory.path().join("notify.sock");
+    let notify_receiver = UnixDatagram::bind(&notify_socket_path)
+        .map_err(|error| format!("failed binding notify socket: {error}"))?;
+    notify_receiver
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .map_err(|error| format!("failed setting notify socket timeout: {error}"))?;
+
     let mut child = Command::new(env!("CARGO_BIN_EXE_mist"))
         .args(["serve", SERVED_MODEL_ID, "--listen", "127.0.0.1:0"])
+        .env(NOTIFY_SOCKET_ENVIRONMENT_VARIABLE, &notify_socket_path)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
@@ -91,6 +118,18 @@ fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
     let address = MistCommandAnnouncement::served_address(serves_line.trim(), SERVED_MODEL_ID)
         .map_err(|error| format!("invalid serves announcement {serves_line:?}: {error}"))?;
 
+    let mut ready_buffer = [0_u8; 32];
+    let ready_len = notify_receiver
+        .recv(&mut ready_buffer)
+        .map_err(|error| format!("failed receiving READY=1 datagram: {error}"))?;
+    if ready_buffer.get(..ready_len) != Some(READY_PAYLOAD) {
+        let _: Result<(), io::Error> = child.kill();
+        return Err(format!(
+            "unexpected READY datagram: {:?}",
+            ready_buffer.get(..ready_len)
+        ));
+    }
+
     let health = Builder::new_current_thread()
         .enable_all()
         .build()
@@ -111,6 +150,18 @@ fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
     if !term_status.success() {
         let _: Result<(), io::Error> = child.kill();
         return Err(format!("kill -TERM exited with {term_status}"));
+    }
+
+    let mut stopping_buffer = [0_u8; 32];
+    let stopping_len = notify_receiver
+        .recv(&mut stopping_buffer)
+        .map_err(|error| format!("failed receiving STOPPING=1 datagram: {error}"))?;
+    if stopping_buffer.get(..stopping_len) != Some(STOPPING_PAYLOAD) {
+        let _: Result<(), io::Error> = child.kill();
+        return Err(format!(
+            "unexpected STOPPING datagram: {:?}",
+            stopping_buffer.get(..stopping_len)
+        ));
     }
 
     let exit_status = child

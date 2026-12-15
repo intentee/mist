@@ -63,6 +63,7 @@ async fn panicking_engine_step_reports_stopped_readiness() {
             sampler: Box::new(PanickingSampler),
             output_constraint: OutputConstraint::Unconstrained,
             log_probability_request: LogProbabilityRequest::Omitted,
+            explicit_snapshot_prefix_token_counts: Vec::new(),
         })
         .await
         .unwrap();

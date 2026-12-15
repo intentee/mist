@@ -5,7 +5,6 @@ use serde::Serialize;
 
 use mist_continuous_batching_engine::generated_token::GeneratedToken;
 use mist_continuous_batching_engine::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
-use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
 use mist_token_sampler::token_log_probability::TokenLogProbability;
 
 use crate::included_token_log_probabilities::IncludedTokenLogProbabilities;
@@ -21,17 +20,14 @@ pub struct OpenAiCompletionLogProbabilities {
 impl OpenAiCompletionLogProbabilities {
     #[must_use]
     pub fn if_requested(
-        log_probability_request: LogProbabilityRequest,
+        include_log_probabilities: bool,
         output_tokens: &[GeneratedToken],
         text_pieces: &[String],
         first_text_offset: usize,
     ) -> Option<Self> {
         let log_probabilities = Self::of_tokens(output_tokens, text_pieces, first_text_offset);
 
-        match log_probability_request {
-            LogProbabilityRequest::Included { .. } => Some(log_probabilities),
-            LogProbabilityRequest::Omitted => None,
-        }
+        include_log_probabilities.then_some(log_probabilities)
     }
 
     fn of_tokens(
@@ -65,7 +61,8 @@ impl OpenAiCompletionLogProbabilities {
                         top,
                     })
                 }
-                GeneratedTokenLogProbabilities::Omitted => None,
+                GeneratedTokenLogProbabilities::Omitted
+                | GeneratedTokenLogProbabilities::SelectedLogits { .. } => None,
             },
         );
 

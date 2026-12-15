@@ -3,5 +3,8 @@ pub mod bench_command;
 mod closed_loop;
 mod closed_loop_report;
 mod closed_loop_timings;
+mod concurrent_decision_load;
 pub mod mist_bench_command_error;
+mod openai_completions_sse_tracker;
+mod request_timing;
 mod seeded_prompts;

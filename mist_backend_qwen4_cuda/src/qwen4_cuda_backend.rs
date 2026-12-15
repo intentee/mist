@@ -80,6 +80,7 @@ use crate::pending_deferred_verify_state::PendingDeferredVerifyState;
 use crate::pending_final_round_readout::PendingFinalRoundReadout;
 use crate::pending_qwen4_step::PendingQwen4Step;
 use crate::pending_readout_kind::PendingReadoutKind;
+use crate::pending_selected_round_readout::PendingSelectedRoundReadout;
 use crate::piecewise_mixed_graph_cache::PiecewiseMixedGraphCache;
 use crate::prepared_round::PreparedRound;
 use crate::prepared_step_rounds::PreparedStepRounds;
@@ -92,6 +93,7 @@ use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 use crate::readout_destination::ReadoutDestination;
 use crate::readout_target::ReadoutTarget;
 use crate::round_readout_kind::RoundReadoutKind;
+use crate::selected_readout_destination::SelectedReadoutDestination;
 use crate::slot_preparation::SlotPreparation;
 use crate::slot_resident_state::SlotResidentState;
 use crate::snapshot_save_op::SnapshotSaveOp;
@@ -110,12 +112,16 @@ fn decode_graph_key_for_round(
         sequence_token_counts,
         readout_kind,
         readout_row_indices,
+        selected_readout_row_indices,
         defer_history_commit,
         ..
     }: &PreparedRound,
     max_tokens_per_step: NonZeroU32,
     decode_graphs: &DecodeGraphCache,
 ) -> Option<DecodeGraphKey> {
+    if !selected_readout_row_indices.is_empty() {
+        return None;
+    }
     let tokens = token_count.get() as usize;
     let has_identity_readout_rows = readout_row_indices.len() == tokens
         && readout_row_indices
@@ -391,6 +397,9 @@ fn build_mtp_chain_graph_round(bucket_size: NonZeroU32) -> PreparedRound {
         readout_row_indices: (0..bucket).collect(),
         readout_destinations: Vec::new(),
         readout_kind: RoundReadoutKind::GpuSampled,
+        selected_readout_row_indices: Vec::new(),
+        selected_readout_destinations: Vec::new(),
+        selected_logit_union_token_ids: Vec::new(),
         defer_history_commit: false,
         pre_round_prev_two_tokens: Vec::new(),
     }
@@ -609,6 +618,9 @@ impl MtpRoundBuilder {
                             readout_row_indices: self.readout_row_indices,
                             readout_destinations: self.readout_destinations,
                             readout_kind,
+                            selected_readout_row_indices: Vec::new(),
+                            selected_readout_destinations: Vec::new(),
+                            selected_logit_union_token_ids: Vec::new(),
                             defer_history_commit: false,
                             pre_round_prev_two_tokens: Vec::new(),
                         }
@@ -1155,6 +1167,12 @@ impl Qwen4CudaBackend {
         })
     }
 
+    /// Maximum number of token IDs supported in one selective option-logit readout for `vocabulary_size`.
+    #[must_use]
+    pub const fn selected_logit_column_capacity(vocabulary_size: NonZeroU32) -> usize {
+        Qwen4DevicePools::selected_logit_column_capacity(vocabulary_size) as usize
+    }
+
     /// Explicitly frees all device allocations, pinned host allocations, streams, and events, returning `KernelFamilies`.
     ///
     /// # Errors
@@ -1502,6 +1520,7 @@ impl Qwen4CudaBackend {
                                  vectors,
                                  highest_vocabulary_logits,
                                  sampled_token_logits,
+                                 ..
                              }| match target {
                                 ReadoutTarget::FullLogits => {
                                     vectors.push(logits);
@@ -1660,6 +1679,57 @@ impl Qwen4CudaBackend {
                     },
                 )
             })
+    }
+
+    fn decode_selected_logit_outputs(
+        bytes: &[u8],
+        destinations: &[SelectedReadoutDestination],
+        aligned_column_count: usize,
+        outputs: &mut [SequenceReadoutOutput],
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let row_bytes = aligned_column_count.saturating_mul(size_of::<f32>());
+        bytes
+            .chunks_exact(row_bytes)
+            .zip(destinations)
+            .try_for_each(
+                |(
+                    row_slice,
+                    SelectedReadoutDestination {
+                        step_sequence_index,
+                        token_ids,
+                        union_column_indices,
+                    },
+                )| {
+                    let word_chunks = row_slice.as_chunks::<4>().0;
+                    token_ids
+                        .iter()
+                        .zip(union_column_indices)
+                        .map(|(&token_id, &union_column)| {
+                            word_chunks
+                                .get(union_column)
+                                .copied()
+                                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                .map(|word| TokenLogit {
+                                    token_id,
+                                    logit: f64::from(f32::from_le_bytes(word)),
+                                })
+                        })
+                        .collect::<Result<Vec<TokenLogit>, Qwen4CudaBackendError>>()
+                        .and_then(|selected_logits| {
+                            outputs
+                                .get_mut(*step_sequence_index)
+                                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                .map(
+                                    |SequenceReadoutOutput {
+                                         selected_token_logit_rows,
+                                         ..
+                                     }| {
+                                        selected_token_logit_rows.push(selected_logits);
+                                    },
+                                )
+                        })
+                },
+            )
     }
 
     fn enqueue_commit_deferred_history_kernels(
@@ -2806,51 +2876,108 @@ impl Qwen4CudaBackend {
         PreparedRound {
             readout_kind,
             readout_destinations,
+            selected_readout_destinations,
+            selected_logit_union_token_ids,
             ..
         }: &mut PreparedRound,
     ) -> Result<Option<PendingFinalRoundReadout>, Qwen4CudaBackendError> {
         let device = self.kernels.device();
-        let readout_offset = self.pools.pinned_readout_offset_bytes;
-        let row_count = readout_destinations.len();
+        let has_standard = *readout_kind != RoundReadoutKind::None;
+        let has_selected = !selected_readout_destinations.is_empty();
+        if !has_standard && !has_selected {
+            return Ok(None);
+        }
 
-        let (pending_kind, source_region, byte_count) = match *readout_kind {
-            RoundReadoutKind::None => return Ok(None),
-            RoundReadoutKind::HighestLogit => (
-                PendingReadoutKind::HighestLogit,
-                self.pools.workspace.highest_logits,
-                row_count.saturating_mul(HighestVocabularyLogitRow::row_byte_count()),
-            ),
-            RoundReadoutKind::GpuSampled => (
-                PendingReadoutKind::GpuSampled,
-                self.pools.workspace.sampled_logit_records,
-                row_count.saturating_mul(SAMPLED_LOGIT_RECORD_BYTE_COUNT),
-            ),
-            RoundReadoutKind::FullLogits => (
-                PendingReadoutKind::FullLogits,
-                self.pools.workspace.logits_f32,
-                row_count
+        let standard_copy = match *readout_kind {
+            RoundReadoutKind::None => Ok((None, 0)),
+            RoundReadoutKind::HighestLogit => {
+                let byte_count = readout_destinations
+                    .len()
+                    .saturating_mul(HighestVocabularyLogitRow::row_byte_count());
+                self.compute_stream
+                    .copy_device_to_pinned_host_async(
+                        device,
+                        &self.pools.workspace.highest_logits,
+                        0,
+                        &mut self.pools.pinned_host_staging,
+                        self.pools.pinned_readout_offset_bytes,
+                        byte_count,
+                    )
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+                    .map(|()| (Some(PendingReadoutKind::HighestLogit), byte_count))
+            }
+            RoundReadoutKind::GpuSampled => {
+                let byte_count = readout_destinations
+                    .len()
+                    .saturating_mul(SAMPLED_LOGIT_RECORD_BYTE_COUNT);
+                self.compute_stream
+                    .copy_device_to_pinned_host_async(
+                        device,
+                        &self.pools.workspace.sampled_logit_records,
+                        0,
+                        &mut self.pools.pinned_host_staging,
+                        self.pools.pinned_readout_offset_bytes,
+                        byte_count,
+                    )
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+                    .map(|()| (Some(PendingReadoutKind::GpuSampled), byte_count))
+            }
+            RoundReadoutKind::FullLogits => {
+                let byte_count = readout_destinations
+                    .len()
                     .saturating_mul(self.dimensions.vocabulary_size.get() as usize)
-                    .saturating_mul(size_of::<f32>()),
-            ),
+                    .saturating_mul(size_of::<f32>());
+                self.compute_stream
+                    .copy_device_to_pinned_host_async(
+                        device,
+                        &self.pools.workspace.logits_f32,
+                        0,
+                        &mut self.pools.pinned_host_staging,
+                        self.pools.pinned_readout_offset_bytes,
+                        byte_count,
+                    )
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+                    .map(|()| (Some(PendingReadoutKind::FullLogits), byte_count))
+            }
         };
 
-        self.compute_stream
-            .copy_device_to_pinned_host_async(
-                device,
-                &source_region,
-                0,
-                &mut self.pools.pinned_host_staging,
-                readout_offset,
-                byte_count,
-            )
-            .map_err(Qwen4CudaBackendError::CudaDriver)
-            .map(|()| {
+        standard_copy.and_then(|(pending_kind, standard_byte_count)| {
+            let selected_copy = if has_selected {
+                let aligned_column_count = selected_logit_union_token_ids.len();
+                let byte_count = selected_readout_destinations
+                    .len()
+                    .saturating_mul(aligned_column_count)
+                    .saturating_mul(size_of::<f32>());
+                self.compute_stream
+                    .copy_device_to_pinned_host_async(
+                        device,
+                        &self.pools.workspace.selected_logits_f32,
+                        0,
+                        &mut self.pools.pinned_host_staging,
+                        self.pools.pinned_selected_readout_offset_bytes,
+                        byte_count,
+                    )
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+                    .map(|()| {
+                        Some(PendingSelectedRoundReadout {
+                            destinations: mem::take(selected_readout_destinations),
+                            aligned_column_count,
+                            byte_count,
+                        })
+                    })
+            } else {
+                Ok(None)
+            };
+
+            selected_copy.map(|selected| {
                 Some(PendingFinalRoundReadout {
                     readout_kind: pending_kind,
                     readout_destinations: mem::take(readout_destinations),
-                    byte_count,
+                    byte_count: standard_byte_count,
+                    selected,
                 })
             })
+        })
     }
 
     fn enqueue_slot_preparations(
@@ -3042,30 +3169,64 @@ impl Qwen4CudaBackend {
                     readout_kind,
                     readout_destinations,
                     byte_count,
+                    selected,
                 }) => {
-                    let readout_offset = self.pools.pinned_readout_offset_bytes;
-                    self.pools
-                        .pinned_host_staging
-                        .as_slice()
-                        .get(readout_offset..readout_offset.saturating_add(byte_count))
-                        .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                        .and_then(|bytes| match readout_kind {
-                            PendingReadoutKind::HighestLogit => Self::decode_highest_logit_outputs(
-                                bytes,
-                                &readout_destinations,
-                                outputs,
-                            ),
-                            PendingReadoutKind::GpuSampled => Self::decode_gpu_sampled_outputs(
-                                bytes,
-                                &readout_destinations,
-                                outputs,
-                            ),
-                            PendingReadoutKind::FullLogits => self.decode_full_logit_outputs(
-                                bytes,
-                                &readout_destinations,
-                                outputs,
-                            ),
-                        })
+                    let standard_res = readout_kind.map_or(Ok(()), |kind| {
+                        let readout_offset = self.pools.pinned_readout_offset_bytes;
+                        self.pools
+                            .pinned_host_staging
+                            .as_slice()
+                            .get(readout_offset..readout_offset.saturating_add(byte_count))
+                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                            .and_then(|bytes| match kind {
+                                PendingReadoutKind::HighestLogit => {
+                                    Self::decode_highest_logit_outputs(
+                                        bytes,
+                                        &readout_destinations,
+                                        outputs,
+                                    )
+                                }
+                                PendingReadoutKind::GpuSampled => Self::decode_gpu_sampled_outputs(
+                                    bytes,
+                                    &readout_destinations,
+                                    outputs,
+                                ),
+                                PendingReadoutKind::FullLogits => self.decode_full_logit_outputs(
+                                    bytes,
+                                    &readout_destinations,
+                                    outputs,
+                                ),
+                            })
+                    });
+                    standard_res.and_then(|()| {
+                        selected.map_or(
+                            Ok(()),
+                            |PendingSelectedRoundReadout {
+                                 destinations,
+                                 aligned_column_count,
+                                 byte_count: selected_byte_count,
+                             }| {
+                                let selected_offset =
+                                    self.pools.pinned_selected_readout_offset_bytes;
+                                self.pools
+                                    .pinned_host_staging
+                                    .as_slice()
+                                    .get(
+                                        selected_offset
+                                            ..selected_offset.saturating_add(selected_byte_count),
+                                    )
+                                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                    .and_then(|bytes| {
+                                        Self::decode_selected_logit_outputs(
+                                            bytes,
+                                            &destinations,
+                                            aligned_column_count,
+                                            outputs,
+                                        )
+                                    })
+                            },
+                        )
+                    })
                 }
             })
             .inspect_err(|_| {
@@ -3186,6 +3347,7 @@ impl Backend for Qwen4CudaBackend {
                     vectors: Vec::new(),
                     highest_vocabulary_logits: Vec::new(),
                     sampled_token_logits: Vec::new(),
+                    selected_token_logit_rows: Vec::new(),
                 })
                 .collect();
             let last_round = rounds.pop();
@@ -3203,6 +3365,10 @@ impl Backend for Qwen4CudaBackend {
                     final_readout,
                 })
         })
+    }
+
+    fn max_selected_logit_columns(&self) -> usize {
+        Self::selected_logit_column_capacity(self.dimensions.vocabulary_size)
     }
 
     fn max_speculative_draft_tokens(&self) -> u32 {
@@ -3344,6 +3510,7 @@ impl Backend for Qwen4CudaBackend {
                                     vectors: Vec::new(),
                                     highest_vocabulary_logits: Vec::new(),
                                     sampled_token_logits: Vec::new(),
+                                    selected_token_logit_rows: Vec::new(),
                                 })
                                 .collect();
                             self.finish_round_readout(pending_readout, &mut outputs)
@@ -3471,6 +3638,7 @@ mod tests {
             vectors: Vec::new(),
             highest_vocabulary_logits: Vec::new(),
             sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: Vec::new(),
         }];
         Qwen4CudaBackend::decode_gpu_sampled_outputs(
             &encode_record(1, 2, 0.0),
@@ -3492,6 +3660,7 @@ mod tests {
             vectors: Vec::new(),
             highest_vocabulary_logits: Vec::new(),
             sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: Vec::new(),
         }];
         let err = Qwen4CudaBackend::decode_gpu_sampled_outputs(
             &encode_record(2, 0, 0.0),

@@ -15,4 +15,6 @@ pub struct StepMetadataDeviceRegions {
     pub conv_token_chunks: CudaDeviceRegion,
     pub delta_rule_chunks: CudaDeviceRegion,
     pub readout_row_indices: CudaDeviceRegion,
+    pub selected_readout_row_indices: CudaDeviceRegion,
+    pub selected_logit_union_token_ids: CudaDeviceRegion,
 }

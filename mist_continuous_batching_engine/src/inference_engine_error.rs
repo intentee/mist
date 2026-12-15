@@ -38,6 +38,15 @@ pub enum InferenceEngineError<TBackendError> {
     BackendStepFailed(#[source] TBackendError),
     #[error("the generation request has no prompt tokens")]
     EmptyPrompt,
+    #[error("selected-logit readout requires at least one token id")]
+    EmptySelectedLogitTokenIds,
+    #[error(
+        "selected-logit readout requested {requested_count} token ids, exceeding backend limit {max_count}"
+    )]
+    SelectedLogitTokenCountExceedsBackendLimit {
+        requested_count: usize,
+        max_count: usize,
+    },
     #[error(
         "the prompt token id {token_id} is outside the {embedding_row_count} embedding rows of the model"
     )]

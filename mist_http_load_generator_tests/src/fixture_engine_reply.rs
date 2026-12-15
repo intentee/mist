@@ -1,3 +1,4 @@
+use std::fmt::Write;
 use std::future::IntoFuture;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
@@ -6,6 +7,7 @@ use std::sync::atomic::Ordering;
 use axum::Json;
 use axum::Router;
 use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::post;
@@ -42,6 +44,7 @@ impl FixtureEngineReply {
         let served_request_count = Arc::new(AtomicUsize::new(0));
         let generate_count = Arc::clone(&served_request_count);
         let completions_count = Arc::clone(&served_request_count);
+        let systemone_count = Arc::clone(&served_request_count);
         let router = Router::new()
             .route(
                 "/v1/generate",
@@ -57,10 +60,32 @@ impl FixtureEngineReply {
             .route(
                 "/v1/completions",
                 post(move |Json(body): Json<Value>| async move {
+                    let index = completions_count.fetch_add(1, Ordering::Relaxed);
+                    let max_tokens = body.get("max_tokens").and_then(Value::as_u64);
+                    let is_stream = body
+                        .get("stream")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if is_stream {
+                        self.reply_stream(index, max_tokens)
+                    } else {
+                        self.reply(index, max_tokens, |count| {
+                            json!({"usage": {"completion_tokens": count}})
+                        })
+                    }
+                }),
+            )
+            .route(
+                "/v1/systemone",
+                post(move |Json(body): Json<Value>| async move {
+                    let question_count = body
+                        .get("questions")
+                        .and_then(Value::as_array)
+                        .map(|items| items.len() as u64);
                     self.reply(
-                        completions_count.fetch_add(1, Ordering::Relaxed),
-                        body.get("max_tokens").and_then(Value::as_u64),
-                        |count| json!({"usage": {"completion_tokens": count}}),
+                        systemone_count.fetch_add(1, Ordering::Relaxed),
+                        question_count,
+                        |count| json!({"decisions": (0..count).map(|_| json!({"selected_option_index": 0})).collect::<Vec<Value>>()}),
                     )
                 }),
             );
@@ -106,6 +131,43 @@ impl FixtureEngineReply {
                 Json(json!({"error": "the fixture engine answers with an error"})),
             )
                 .into_response(),
+        }
+    }
+
+    #[must_use]
+    fn reply_stream(
+        self,
+        served_request_index: usize,
+        requested_token_count: Option<u64>,
+    ) -> Response {
+        match (self, requested_token_count) {
+            (Self::RequestedTokens, Some(count)) => {
+                let mut payload = String::new();
+                for _ in 0..count {
+                    payload.push_str("data: {\"choices\":[{\"text\":\"a\"}]}\n\n");
+                }
+                let _: Result<(), _> = write!(
+                    &mut payload,
+                    "data: {{\"choices\":[],\"usage\":{{\"completion_tokens\":{count}}}}}\n\ndata: [DONE]\n\n"
+                );
+                (
+                    StatusCode::OK,
+                    [(CONTENT_TYPE, "text/event-stream")],
+                    payload,
+                )
+                    .into_response()
+            }
+            (Self::TextInsteadOfJson, Some(_)) => (
+                StatusCode::OK,
+                [(CONTENT_TYPE, "text/event-stream")],
+                "data: not-json\n\n",
+            )
+                .into_response(),
+            _ => self.reply(
+                served_request_index,
+                requested_token_count,
+                |count| json!({"usage": {"completion_tokens": count}}),
+            ),
         }
     }
 }

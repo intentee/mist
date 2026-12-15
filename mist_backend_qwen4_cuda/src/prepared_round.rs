@@ -7,6 +7,7 @@ use mist_qwen4_checkpoint_schema::constants::PLE_NGRAM_HEAD_COUNT;
 use crate::readout_destination::ReadoutDestination;
 use crate::readout_target::ReadoutTarget;
 use crate::round_readout_kind::RoundReadoutKind;
+use crate::selected_readout_destination::SelectedReadoutDestination;
 use crate::slot_fragment_binding::SlotFragmentBinding;
 use crate::slot_preparation::SlotPreparation;
 use crate::snapshot_save_op::SnapshotSaveOp;
@@ -38,6 +39,9 @@ pub struct PreparedRound {
     pub readout_row_indices: Vec<u32>,
     pub readout_destinations: Vec<ReadoutDestination>,
     pub readout_kind: RoundReadoutKind,
+    pub selected_readout_row_indices: Vec<u32>,
+    pub selected_readout_destinations: Vec<SelectedReadoutDestination>,
+    pub selected_logit_union_token_ids: Vec<u32>,
     pub defer_history_commit: bool,
     pub pre_round_prev_two_tokens: Vec<[u32; 2]>,
 }
@@ -219,6 +223,9 @@ mod tests {
             readout_row_indices: vec![0, 1, 2, 3],
             readout_destinations: Vec::new(),
             readout_kind: RoundReadoutKind::GpuSampled,
+            selected_readout_row_indices: Vec::new(),
+            selected_readout_destinations: Vec::new(),
+            selected_logit_union_token_ids: Vec::new(),
             defer_history_commit: true,
             pre_round_prev_two_tokens: vec![[0, 0], [0, 0]],
         };

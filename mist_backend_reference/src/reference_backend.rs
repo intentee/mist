@@ -20,6 +20,7 @@ use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
+use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
 use mist_token_sampler_top_k_top_p::top_k_top_p_sampler::TopKTopPSampler;
 
@@ -174,6 +175,17 @@ impl ReferenceBackend {
         }
     }
 
+    const fn highest_logits_output(
+        highest_vocabulary_logits: Vec<HighestLogit>,
+    ) -> SequenceReadoutOutput {
+        SequenceReadoutOutput {
+            vectors: Vec::new(),
+            highest_vocabulary_logits,
+            sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: Vec::new(),
+        }
+    }
+
     fn kv_cell_location(
         kv_page_table: &[u32],
         tokens_per_kv_page: NonZeroU64,
@@ -261,11 +273,7 @@ impl ReferenceBackend {
                     .map_err(ReferenceBackendError::HighestVocabularyLogitNotFound)
                 })
                 .collect::<Result<Vec<HighestLogit>, ReferenceBackendError>>()
-                .map(|highest_vocabulary_logits| SequenceReadoutOutput {
-                    vectors: Vec::new(),
-                    highest_vocabulary_logits,
-                    sampled_token_logits: Vec::new(),
-                }),
+                .map(Self::highest_logits_output),
             SequenceReadout::LastNewTokenHighestVocabularyLogit => last_new_token_logits()
                 .map(|logits| {
                     HighestLogit::of_logits(logits, |token_id| {
@@ -274,11 +282,7 @@ impl ReferenceBackend {
                     .map_err(ReferenceBackendError::HighestVocabularyLogitNotFound)
                 })
                 .collect::<Result<Vec<HighestLogit>, ReferenceBackendError>>()
-                .map(|highest_vocabulary_logits| SequenceReadoutOutput {
-                    vectors: Vec::new(),
-                    highest_vocabulary_logits,
-                    sampled_token_logits: Vec::new(),
-                }),
+                .map(Self::highest_logits_output),
             SequenceReadout::LastNewTokenSampled {
                 sampling,
                 allowed_token_mask,
@@ -296,10 +300,15 @@ impl ReferenceBackend {
                     )
                 })
                 .collect::<Result<Vec<SampledTokenLogit>, ReferenceBackendError>>()
-                .map(|sampled_token_logits| SequenceReadoutOutput {
+                .map(Self::sampled_logits_output),
+            SequenceReadout::LastNewTokenSelectedLogits { token_ids } => last_new_token_logits()
+                .map(|logits| Self::selected_token_logits(&logits, token_ids))
+                .collect::<Result<Vec<Vec<TokenLogit>>, ReferenceBackendError>>()
+                .map(|selected_token_logit_rows| SequenceReadoutOutput {
                     vectors: Vec::new(),
                     highest_vocabulary_logits: Vec::new(),
-                    sampled_token_logits,
+                    sampled_token_logits: Vec::new(),
+                    selected_token_logit_rows,
                 }),
             SequenceReadout::LastNewTokenLogits => {
                 Ok(Self::vectors_output(last_new_token_logits().collect()))
@@ -319,11 +328,7 @@ impl ReferenceBackend {
                     )
                 })
                 .collect::<Result<Vec<SampledTokenLogit>, ReferenceBackendError>>()
-                .map(|sampled_token_logits| SequenceReadoutOutput {
-                    vectors: Vec::new(),
-                    highest_vocabulary_logits: Vec::new(),
-                    sampled_token_logits,
-                }),
+                .map(Self::sampled_logits_output),
             SequenceReadout::EveryNewTokenLogits => Ok(Self::vectors_output(
                 new_final_hidden_states
                     .iter()
@@ -494,6 +499,17 @@ impl ReferenceBackend {
         }
     }
 
+    const fn sampled_logits_output(
+        sampled_token_logits: Vec<SampledTokenLogit>,
+    ) -> SequenceReadoutOutput {
+        SequenceReadoutOutput {
+            vectors: Vec::new(),
+            highest_vocabulary_logits: Vec::new(),
+            sampled_token_logits,
+            selected_token_logit_rows: Vec::new(),
+        }
+    }
+
     fn save_snapshots(
         pages: &mut BTreeMap<u32, ReferencePage>,
         tokens: &[u32],
@@ -533,11 +549,31 @@ impl ReferenceBackend {
         )
     }
 
+    fn selected_token_logits(
+        logits: &[f64],
+        token_ids: &[u32],
+    ) -> Result<Vec<TokenLogit>, ReferenceBackendError> {
+        token_ids
+            .iter()
+            .map(|&token_id| {
+                usize::try_from(token_id)
+                    .ok()
+                    .and_then(|index| logits.get(index).copied())
+                    .map(|logit| TokenLogit { token_id, logit })
+                    .ok_or(ReferenceBackendError::SelectedLogitTokenOutOfVocabulary {
+                        token_id,
+                        vocabulary_size: logits.len(),
+                    })
+            })
+            .collect()
+    }
+
     const fn vectors_output(vectors: Vec<Vec<f64>>) -> SequenceReadoutOutput {
         SequenceReadoutOutput {
             vectors,
             highest_vocabulary_logits: Vec::new(),
             sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: Vec::new(),
         }
     }
 

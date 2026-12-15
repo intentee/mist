@@ -1,14 +1,18 @@
 use std::num::NonZeroUsize;
 
+use crate::sequence_scheduling_class::SequenceSchedulingClass;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SequenceTokenCounts {
     pub prompt: usize,
     pub known: usize,
     pub cached: usize,
+    pub scheduling_class: SequenceSchedulingClass,
 }
 
 impl SequenceTokenCounts {
-    pub(crate) const fn is_decoding(&self) -> bool {
+    #[must_use]
+    pub const fn is_decoding(&self) -> bool {
         self.cached >= self.prompt && self.known.saturating_sub(self.cached) <= 1
     }
 

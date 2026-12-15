@@ -11,6 +11,7 @@ use tokio::time;
 
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
 use mist_backend_qwen4_cuda::qwen4_model_dimensions::Qwen4ModelDimensions;
+use mist_continuous_batching_engine::decision_scheduling_policy::DecisionSchedulingPolicy;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_generation_http_server::cuda_generation_server_specification::CudaGenerationServerSpecification;
 use mist_cuda_opened_device_with_kernels::cuda_serving_device::CudaServingDevice;
@@ -99,6 +100,7 @@ impl ServedModelTrialRunner {
                 dimensions: Qwen4ModelDimensions::qwen4_35b_a3b(),
                 precision,
                 capacity,
+                decision_scheduling_policy: DecisionSchedulingPolicy::default(),
                 tensor_schemas: precision.tensor_schemas(),
                 device_profile,
                 weight_shard_paths: file_paths.paths_for_role(CheckpointFileRole::WeightsShard),

@@ -1,8 +1,10 @@
+use std::iter;
 use std::mem;
 use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
 use mist_admission_controller::admission_controller::AdmissionController;
+use mist_admission_controller::admission_workload_class::AdmissionWorkloadClass;
 use mist_admission_controller::submission_outcome::SubmissionOutcome;
 use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
@@ -30,6 +32,7 @@ use crate::generation_id::GenerationId;
 use crate::generation_request::GenerationRequest;
 use crate::inference_engine_error::InferenceEngineError;
 use crate::inference_engine_plan::InferenceEnginePlan;
+use crate::log_probability_request::LogProbabilityRequest;
 use crate::output_constraint::OutputConstraint;
 use crate::pending_engine_step::PendingEngineStep;
 use crate::pending_sequence::PendingSequence;
@@ -48,6 +51,11 @@ use crate::step_participation::StepParticipation;
 
 type EngineError<TBackend> = InferenceEngineError<<TBackend as Backend>::Error>;
 
+struct FinishedSequence {
+    memory: ReleasableSequenceMemory,
+    workload_class: AdmissionWorkloadClass,
+}
+
 pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint> {
     backend: TBackend,
     admission_controller: AdmissionController<PendingSequence<TTokenConstraint>>,
@@ -58,6 +66,7 @@ pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint>
     max_context_tokens: usize,
     admitted_sequences: Vec<AdmittedSequence<TTokenConstraint>>,
     next_arrival_index: u64,
+    pure_decode_streak: usize,
 }
 
 impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
@@ -73,6 +82,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             backend_profile: planned_backend_profile,
             unreserved_sequence_memory,
             step_scheduler,
+            max_mixed_load_decision_slots,
             tokens_per_kv_page,
             state_snapshot_interval_tokens,
         }: &InferenceEnginePlan,
@@ -92,6 +102,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 unreserved_sequence_memory.clone(),
                 capacity_plan,
                 *tokens_per_kv_page,
+                *max_mixed_load_decision_slots,
             ),
             step_scheduler: *step_scheduler,
             tokens_per_kv_page: *tokens_per_kv_page,
@@ -102,6 +113,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 .unwrap_or(usize::MAX),
             admitted_sequences: Vec::new(),
             next_arrival_index: 0,
+            pure_decode_streak: 0,
         })
     }
 
@@ -116,23 +128,40 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     {
         self.schedule_and_ensure_kv_pages()
             .and_then(|token_counts| {
+                let is_pure_completion_decode =
+                    Self::is_pure_completion_decode_step(&self.admitted_sequences, &token_counts);
                 let mut scheduled_commits = Vec::new();
+                let mut in_progress_snapshots = Vec::new();
 
-                match self.plan_and_enqueue_step(token_counts, &mut scheduled_commits) {
-                    Ok(pending_step) => Ok(pending_step),
+                match self.plan_and_enqueue_step(
+                    token_counts,
+                    &mut scheduled_commits,
+                    &mut in_progress_snapshots,
+                ) {
+                    Ok(pending_step) => {
+                        self.pure_decode_streak = if is_pure_completion_decode {
+                            self.pure_decode_streak.saturating_add(1)
+                        } else {
+                            0
+                        };
+                        Ok(pending_step)
+                    }
                     Err(error) => {
                         Self::release_uncommitted_state_snapshots(
                             &mut self.admission_controller.kv_memory,
-                            scheduled_commits.into_iter().map(
-                                |StepParticipation {
-                                     commit:
-                                         SequenceStepCommit {
-                                             planned_state_snapshots,
-                                             ..
-                                         },
-                                     ..
-                                 }| planned_state_snapshots,
-                            ),
+                            scheduled_commits
+                                .into_iter()
+                                .map(
+                                    |StepParticipation {
+                                         commit:
+                                             SequenceStepCommit {
+                                                 planned_state_snapshots,
+                                                 ..
+                                             },
+                                         ..
+                                     }| planned_state_snapshots,
+                                )
+                                .chain(iter::once(in_progress_snapshots)),
                         );
 
                         Err(error)
@@ -162,6 +191,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         self.admitted_sequences = remaining;
 
         if let Some(admitted_sequence) = cancelled {
+            let workload_class = admitted_sequence.workload_class();
             let ReleasableSequenceMemory {
                 private_reservation,
                 referenced_node_path,
@@ -172,6 +202,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 private_reservation,
                 &referenced_node_path,
                 retained_resume_snapshot_node,
+                workload_class,
             )
         } else {
             self.admission_controller
@@ -306,10 +337,18 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     #[must_use]
     pub fn occupancy(&self) -> EngineOccupancy {
+        let queued_decision_requests = self.admission_controller.queued_decision_count();
+        let queued_requests = self.admission_controller.queued_request_count();
+        let admitted_completion_generations = self.admission_controller.admitted_completion_count();
+        let admitted_decision_generations = self.admission_controller.admitted_decision_count();
         EngineOccupancy {
             kv_memory: self.admission_controller.kv_memory.occupancy(),
-            queued_requests: self.admission_controller.queued_request_count(),
+            queued_requests,
+            queued_completion_requests: queued_requests.saturating_sub(queued_decision_requests),
+            queued_decision_requests,
             admitted_generations: self.admitted_sequences.len(),
+            admitted_completion_generations,
+            admitted_decision_generations,
         }
     }
 
@@ -397,6 +436,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                          ..
                      }| *scheduled_index == sequence_index,
                 ) {
+                    let workload_class = admitted_sequence.workload_class();
                     admitted_sequence
                         .advance(
                             step_output,
@@ -409,8 +449,11 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                             SequenceAdvance::Continuing(admitted_sequence) => {
                                 continuing_sequences.push(admitted_sequence);
                             }
-                            SequenceAdvance::Ended(finished_sequence_memory) => {
-                                finished_sequence_memories.push(finished_sequence_memory);
+                            SequenceAdvance::Ended(memory) => {
+                                finished_sequence_memories.push(FinishedSequence {
+                                    memory,
+                                    workload_class,
+                                });
                             }
                         })
                 } else {
@@ -426,16 +469,21 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 finished_sequence_memories
                     .into_iter()
                     .try_for_each(
-                        |ReleasableSequenceMemory {
-                             private_reservation,
-                             referenced_node_path,
-                             retained_resume_snapshot_node,
+                        |FinishedSequence {
+                             memory:
+                                 ReleasableSequenceMemory {
+                                     private_reservation,
+                                     referenced_node_path,
+                                     retained_resume_snapshot_node,
+                                 },
+                             workload_class,
                          }| {
                             self.admission_controller
                                 .finish_sequence(
                                     private_reservation,
                                     &referenced_node_path,
                                     retained_resume_snapshot_node,
+                                    workload_class,
                                 )
                                 .map_err(InferenceEngineError::SequenceReleaseFailed)
                                 .map(|admitted_requests| {
@@ -525,6 +573,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         GenerationRequest {
             prompt_token_ids,
             max_generated_token_count,
+            log_probability_request,
             ..
         }: &GenerationRequest<TTokenConstraint>,
     ) -> Result<AdmissionDemand, InferenceEngineError<TBackend::Error>> {
@@ -537,6 +586,22 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
         self.ensure_token_ids_in_vocabulary(prompt_token_ids)?;
 
+        if let LogProbabilityRequest::SelectedLogits { token_ids } = log_probability_request {
+            if token_ids.is_empty() {
+                return Err(InferenceEngineError::EmptySelectedLogitTokenIds);
+            }
+            let max_count = self.backend.max_selected_logit_columns();
+            if token_ids.len() > max_count {
+                return Err(
+                    InferenceEngineError::SelectedLogitTokenCountExceedsBackendLimit {
+                        requested_count: token_ids.len(),
+                        max_count,
+                    },
+                );
+            }
+            self.ensure_token_ids_in_vocabulary(token_ids.iter())?;
+        }
+
         prompt_token_count
             .checked_add(max_generated_token_count.get())
             .ok_or(InferenceEngineError::WorstCaseTokenCountOverflow {
@@ -548,10 +613,28 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             })
     }
 
+    fn is_pure_completion_decode_step(
+        admitted_sequences: &[AdmittedSequence<TTokenConstraint>],
+        token_counts: &[usize],
+    ) -> bool {
+        let mut has_decoding_completion = false;
+        for (sequence, &count) in admitted_sequences.iter().zip(token_counts) {
+            if count == 0 {
+                continue;
+            }
+            if !sequence.token_counts().is_decoding() {
+                return false;
+            }
+            has_decoding_completion |= !sequence.is_decision();
+        }
+        has_decoding_completion
+    }
+
     fn plan_and_enqueue_step(
         &mut self,
         token_counts: Vec<usize>,
         scheduled_commits: &mut Vec<StepParticipation>,
+        in_progress_snapshots: &mut Vec<PlannedStateSnapshot>,
     ) -> Result<PendingEngineStep<TBackend::PendingStep>, InferenceEngineError<TBackend::Error>>
     {
         let draft_plans = self.run_speculative_drafting(&token_counts)?;
@@ -581,6 +664,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                                 tokens_per_kv_page,
                                 state_snapshot_interval_tokens,
                                 kv_memory,
+                                in_progress_snapshots,
                             ),
                         };
                         planned.map(
@@ -918,6 +1002,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .iter()
                     .map(AdmittedSequence::token_counts)
                     .collect::<Vec<SequenceTokenCounts>>(),
+                self.pure_decode_streak,
             );
             let tokens_per_kv_page = self.tokens_per_kv_page;
             let kv_memory = &mut self.admission_controller.kv_memory;
@@ -1129,6 +1214,7 @@ mod tests {
     use mist_serving_capacity_plan_tests::tiny_backend_profile::tiny_backend_profile;
     use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
     use mist_speculative_verification::speculative_verification_error::SpeculativeVerificationError;
+    use mist_step_scheduler::decision_prefill_deferral_policy::DecisionPrefillDeferralPolicy;
     use mist_token_byte_table::token_byte_table::TokenByteTable;
     use mist_token_byte_table::token_bytes::TokenBytes;
     use mist_token_constraint::grammar_capture::GrammarCapture;
@@ -1151,6 +1237,7 @@ mod tests {
     use mist_tokenizer_fixtures::tiny_token_byte_table::tiny_token_byte_table;
 
     use super::InferenceEngine;
+    use crate::decision_scheduling_policy::DecisionSchedulingPolicy;
     use crate::generated_token::GeneratedToken;
     use crate::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
     use crate::generation_ending::GenerationEnding;
@@ -1216,6 +1303,7 @@ mod tests {
             sampler: Box::new(GreedySampler),
             output_constraint: OutputConstraint::Unconstrained,
             log_probability_request: LogProbabilityRequest::Omitted,
+            explicit_snapshot_prefix_token_counts: Vec::new(),
         }
     }
 
@@ -1323,6 +1411,7 @@ mod tests {
             vectors: Vec::new(),
             highest_vocabulary_logits: Vec::new(),
             sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: Vec::new(),
         }
     }
 
@@ -1331,6 +1420,7 @@ mod tests {
             vectors: Vec::new(),
             highest_vocabulary_logits: Vec::new(),
             sampled_token_logits: rows,
+            selected_token_logit_rows: Vec::new(),
         }
     }
 
@@ -1342,6 +1432,7 @@ mod tests {
                 logit: 1.0,
             })],
             sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: Vec::new(),
         }
     }
 
@@ -1366,6 +1457,7 @@ mod tests {
                 },
             },
             log_probability_request: LogProbabilityRequest::Omitted,
+            explicit_snapshot_prefix_token_counts: Vec::new(),
         }
     }
 
@@ -1382,6 +1474,7 @@ mod tests {
             sampler: Box::new(GreedySampler),
             output_constraint: OutputConstraint::Unconstrained,
             log_probability_request,
+            explicit_snapshot_prefix_token_counts: Vec::new(),
         }
     }
 
@@ -1447,6 +1540,7 @@ mod tests {
         profile: BackendProfile,
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
         max_draft: u32,
+        max_selected_logit_columns: usize,
         draft_responses: VecDeque<Result<Vec<Option<SampledTokenLogit>>, &'static str>>,
         chain_responses: VecDeque<Result<Option<MtpDraftChainOutput>, &'static str>>,
         step_responses: VecDeque<Vec<SequenceReadoutOutput>>,
@@ -1464,6 +1558,7 @@ mod tests {
                 profile: speculative_backend_profile(),
                 vocabulary_token_ids: Arc::new(tiny_vocabulary_token_ids()),
                 max_draft,
+                max_selected_logit_columns: usize::MAX,
                 draft_responses: draft_responses.into_iter().map(Ok).collect(),
                 chain_responses: VecDeque::new(),
                 step_responses: step_responses.into(),
@@ -1511,17 +1606,29 @@ mod tests {
             Ok(sequences
                 .iter()
                 .map(|ScheduledSequence { readout, .. }| match readout {
-                    SequenceReadout::Nothing => SequenceReadoutOutput {
-                        vectors: Vec::new(),
-                        highest_vocabulary_logits: Vec::new(),
-                        sampled_token_logits: Vec::new(),
-                    },
+                    SequenceReadout::Nothing => empty_output(),
                     SequenceReadout::LastNewTokenHighestVocabularyLogit
                     | SequenceReadout::LastNewTokenFilteredArgmaxAndLogit { .. } => {
                         highest_output(2)
                     }
                     SequenceReadout::LastNewTokenSampled { .. } => {
                         sampled_output(vec![sampled_tok(2)])
+                    }
+                    SequenceReadout::LastNewTokenSelectedLogits { token_ids } => {
+                        SequenceReadoutOutput {
+                            vectors: Vec::new(),
+                            highest_vocabulary_logits: Vec::new(),
+                            sampled_token_logits: Vec::new(),
+                            selected_token_logit_rows: vec![
+                                token_ids
+                                    .iter()
+                                    .map(|&token_id| TokenLogit {
+                                        token_id,
+                                        logit: 1.0,
+                                    })
+                                    .collect(),
+                            ],
+                        }
                     }
                     SequenceReadout::EveryNewTokenSpeculativeVerify { rows } => {
                         sampled_output(vec![sampled_tok(2); rows.len()])
@@ -1531,10 +1638,15 @@ mod tests {
                             vectors: vec![vec![1.0; 16]],
                             highest_vocabulary_logits: Vec::new(),
                             sampled_token_logits: Vec::new(),
+                            selected_token_logit_rows: Vec::new(),
                         }
                     }
                 })
                 .collect())
+        }
+
+        fn max_selected_logit_columns(&self) -> usize {
+            self.max_selected_logit_columns
         }
 
         fn max_speculative_draft_tokens(&self) -> u32 {
@@ -2509,6 +2621,7 @@ mod tests {
                     token_constraint: FailingMaskConstraint,
                 },
                 log_probability_request: LogProbabilityRequest::Omitted,
+                explicit_snapshot_prefix_token_counts: Vec::new(),
             })
             .unwrap()
             .unwrap();
@@ -2522,6 +2635,7 @@ mod tests {
                 sampler: Box::new(GreedySampler),
                 output_constraint: OutputConstraint::Unconstrained,
                 log_probability_request: LogProbabilityRequest::Omitted,
+                explicit_snapshot_prefix_token_counts: Vec::new(),
             })
             .unwrap()
             .unwrap();
@@ -2622,6 +2736,7 @@ mod tests {
                 sampler: Box::new(StubTopKTopPSampler(spec)),
                 output_constraint: OutputConstraint::Unconstrained,
                 log_probability_request: LogProbabilityRequest::Omitted,
+                explicit_snapshot_prefix_token_counts: Vec::new(),
             })
             .unwrap()
             .unwrap();
@@ -2723,6 +2838,7 @@ mod tests {
                 sampler: Box::new(GreedySampler),
                 output_constraint: OutputConstraint::Unconstrained,
                 log_probability_request: LogProbabilityRequest::Omitted,
+                explicit_snapshot_prefix_token_counts: Vec::new(),
             })
             .unwrap()
             .unwrap();
@@ -2855,6 +2971,7 @@ mod tests {
             vectors: vec![vec![1.0; 16]],
             highest_vocabulary_logits: Vec::new(),
             sampled_token_logits: Vec::new(),
+            selected_token_logit_rows: Vec::new(),
         };
         let backend = ScriptedSpeculativeBackend::new(
             2,
@@ -3183,6 +3300,250 @@ mod tests {
         assert!(matches!(
             engine.step(),
             Err(InferenceEngineError::BackendStepFailed(_))
+        ));
+    }
+
+    #[test]
+    fn selected_logits_request_matches_full_logits_and_reuses_explicit_shared_checkpoints() {
+        let backend_profile = tiny_backend_profile();
+        let mut capacity_plan = tiny_capacity_plan();
+        capacity_plan.kv_page_count = 32;
+        capacity_plan.max_kv_pages_per_sequence = 8;
+        capacity_plan.served_context_tokens = 32;
+        let plan = planned(&capacity_plan, &backend_profile);
+        let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(
+            ReferenceBackend::new(
+                SyntheticReferenceTransformer::load_tiny_hybrid()
+                    .unwrap()
+                    .transformer,
+                backend_profile,
+                Arc::new(tiny_vocabulary_token_ids()),
+            )
+            .unwrap(),
+            &plan,
+        )
+        .unwrap();
+
+        let prompt_a = vec![0, 1, 2, 3, 1, 2, 3, 0, 2, 1];
+        let subset: Arc<[u32]> = Arc::from([3_u32, 0_u32, 2_u32]);
+        let mut selected_req = greedy_request(prompt_a.clone(), 1, BTreeSet::new());
+        selected_req.log_probability_request = LogProbabilityRequest::SelectedLogits {
+            token_ids: Arc::clone(&subset),
+        };
+        selected_req.explicit_snapshot_prefix_token_counts = vec![4, 8];
+        let selected_id = engine.submit_generation(selected_req).unwrap().unwrap();
+        let selected_events = events_until_generations_end(&mut engine, 1);
+        let selected_logits = selected_events
+            .iter()
+            .find_map(|event| match event {
+                GenerationEvent::TokenGenerated {
+                    generation_id,
+                    output_token,
+                } if *generation_id == selected_id => {
+                    if let GeneratedTokenLogProbabilities::SelectedLogits { logits } =
+                        &output_token.generated_token.log_probabilities
+                    {
+                        Some(logits.clone())
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(selected_logits.len(), subset.len());
+
+        let mut full_req = greedy_request(prompt_a, 1, BTreeSet::new());
+        full_req.log_probability_request = LogProbabilityRequest::Included { top_count: 4 };
+        let full_id = engine.submit_generation(full_req).unwrap().unwrap();
+        let forwarded_before_warm = engine.backend.forwarded_token_count();
+        let full_events = events_until_generations_end(&mut engine, 1);
+        assert_eq!(
+            engine
+                .backend
+                .forwarded_token_count()
+                .saturating_sub(forwarded_before_warm),
+            2
+        );
+        let full_top = full_events
+            .iter()
+            .find_map(|event| match event {
+                GenerationEvent::TokenGenerated {
+                    generation_id,
+                    output_token,
+                } if *generation_id == full_id => {
+                    match &output_token.generated_token.log_probabilities {
+                        GeneratedTokenLogProbabilities::Included { top, .. } => Some(top.clone()),
+                        GeneratedTokenLogProbabilities::Omitted
+                        | GeneratedTokenLogProbabilities::SelectedLogits { .. } => None,
+                    }
+                }
+                _ => None,
+            })
+            .unwrap();
+        let selected_max = selected_logits
+            .iter()
+            .map(|&TokenLogit { logit, .. }| logit)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let top_token = full_top.first().unwrap().token_id;
+        if let Some(matched) = selected_logits
+            .iter()
+            .find(|&&TokenLogit { token_id, .. }| token_id == top_token)
+        {
+            assert!((matched.logit - selected_max).abs() < 1e-9);
+        }
+
+        let mut branch_req = greedy_request(vec![0, 1, 2, 3, 0, 0, 0, 0, 1], 1, BTreeSet::new());
+        branch_req.log_probability_request =
+            LogProbabilityRequest::SelectedLogits { token_ids: subset };
+        let _: GenerationId = engine.submit_generation(branch_req).unwrap().unwrap();
+        let before_branch = engine.backend.forwarded_token_count();
+        assert!(!events_until_generations_end(&mut engine, 1).is_empty());
+        assert_eq!(
+            engine
+                .backend
+                .forwarded_token_count()
+                .saturating_sub(before_branch),
+            5
+        );
+    }
+
+    #[test]
+    fn duty_cycled_decode_window_defers_decision_prefill_and_reports_split_occupancy() {
+        let mut capacity_plan = tiny_capacity_plan();
+        capacity_plan.batch_row_capacity = 3;
+        capacity_plan.kv_page_count = 32;
+        capacity_plan.max_kv_pages_per_sequence = 8;
+        capacity_plan.step_token_budget = 8;
+        capacity_plan.served_context_tokens = 16;
+        let mut profile = tiny_backend_profile();
+        profile.batch_row_capacity = 3;
+        profile.max_kv_pages_per_sequence = 8;
+        profile.step_token_budget = NonZeroU64::new(8).unwrap();
+        let plan = planned(&capacity_plan, &profile).with_decision_scheduling_policy(
+            DecisionSchedulingPolicy {
+                prefill_deferral_policy: DecisionPrefillDeferralPolicy {
+                    completion_decode_window_steps: 2,
+                },
+                max_mixed_load_decision_slots: NonZeroUsize::new(1),
+            },
+        );
+        let backend = ReferenceBackend::new(
+            SyntheticReferenceTransformer::load_tiny_hybrid()
+                .unwrap()
+                .transformer,
+            profile,
+            Arc::new(tiny_vocabulary_token_ids()),
+        )
+        .unwrap();
+        let mut engine =
+            InferenceEngine::<_, LlguidanceTokenConstraint>::new(backend, &plan).unwrap();
+
+        let completion_id = engine
+            .submit_generation(greedy_request(vec![0, 1], 5, BTreeSet::new()))
+            .unwrap()
+            .unwrap();
+        drop(engine.step().unwrap());
+
+        let mut d1 = greedy_request(vec![0, 1, 2, 3], 1, BTreeSet::new());
+        d1.log_probability_request = LogProbabilityRequest::SelectedLogits {
+            token_ids: Arc::from([0_u32, 1]),
+        };
+        let mut d2 = greedy_request(vec![0, 1, 2, 4], 1, BTreeSet::new());
+        d2.log_probability_request = LogProbabilityRequest::SelectedLogits {
+            token_ids: Arc::from([0_u32, 1]),
+        };
+        let d1_id = engine.submit_generation(d1).unwrap().unwrap();
+        let _d2_id = engine.submit_generation(d2).unwrap().unwrap();
+
+        let occupancy = engine.occupancy();
+        assert_eq!(occupancy.admitted_completion_generations, 1);
+        assert_eq!(occupancy.admitted_decision_generations, 1);
+        assert_eq!(occupancy.queued_completion_requests, 0);
+        assert_eq!(occupancy.queued_decision_requests, 1);
+
+        let before_window = engine.backend.forwarded_token_count();
+        let step1 = engine.step().unwrap();
+        assert!(step1.generation_events.iter().all(|event| !matches!(
+            event,
+            GenerationEvent::Ended { generation_id, .. } if *generation_id == d1_id
+        )));
+        assert_eq!(
+            engine
+                .backend
+                .forwarded_token_count()
+                .saturating_sub(before_window),
+            1
+        );
+
+        let before_step2 = engine.backend.forwarded_token_count();
+        let step2 = engine.step().unwrap();
+        assert!(step2.generation_events.iter().all(|event| !matches!(
+            event,
+            GenerationEvent::Ended { generation_id, .. } if *generation_id == d1_id
+        )));
+        assert_eq!(
+            engine
+                .backend
+                .forwarded_token_count()
+                .saturating_sub(before_step2),
+            1
+        );
+
+        let step3 = engine.step().unwrap();
+        assert!(step3.generation_events.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended { generation_id, .. } if *generation_id == d1_id
+        )));
+
+        let remaining = events_until_generations_end(&mut engine, 2);
+        assert!(remaining.iter().any(|event| matches!(
+            event,
+            GenerationEvent::Ended { generation_id, .. } if *generation_id == completion_id
+        )));
+    }
+
+    #[test]
+    fn invalid_selected_logits_requests_are_rejected_at_submission() {
+        let plan = speculative_engine_plan();
+        let mut backend = ScriptedSpeculativeBackend::new(0, Vec::new(), Vec::new());
+        backend.max_selected_logit_columns = 2;
+        let mut engine =
+            InferenceEngine::<_, LlguidanceTokenConstraint>::new(backend, &plan).unwrap();
+
+        let mut empty_req = greedy_request(vec![0, 1], 1, BTreeSet::new());
+        empty_req.log_probability_request = LogProbabilityRequest::SelectedLogits {
+            token_ids: Arc::from([]),
+        };
+        assert!(matches!(
+            engine.submit_generation(empty_req).unwrap(),
+            Err(InferenceEngineError::EmptySelectedLogitTokenIds)
+        ));
+
+        let mut too_many_req = greedy_request(vec![0, 1], 1, BTreeSet::new());
+        too_many_req.log_probability_request = LogProbabilityRequest::SelectedLogits {
+            token_ids: Arc::from([0_u32, 1, 2]),
+        };
+        assert!(matches!(
+            engine.submit_generation(too_many_req).unwrap(),
+            Err(
+                InferenceEngineError::SelectedLogitTokenCountExceedsBackendLimit {
+                    requested_count: 3,
+                    max_count: 2,
+                }
+            )
+        ));
+
+        let mut oov_req = greedy_request(vec![0, 1], 1, BTreeSet::new());
+        oov_req.log_probability_request = LogProbabilityRequest::SelectedLogits {
+            token_ids: Arc::from([0_u32, 99]),
+        };
+        assert!(matches!(
+            engine.submit_generation(oov_req).unwrap(),
+            Err(InferenceEngineError::PromptTokenIdOutsideEmbedding {
+                token_id: 99,
+                embedding_row_count: 16,
+            })
         ));
     }
 }

@@ -50,6 +50,11 @@ pub trait Backend: Debug {
     /// Returns the backend's error when the step cannot be validated or launched.
     fn enqueue_step(&mut self, step: &BackendStep) -> Result<Self::PendingStep, Self::Error>;
 
+    /// Maximum number of token IDs accepted in a single [`SequenceReadout::LastNewTokenSelectedLogits`] request.
+    fn max_selected_logit_columns(&self) -> usize {
+        usize::MAX
+    }
+
     /// Maximum number of speculative draft tokens this backend can draft per decode step (`0` disables MTP).
     fn max_speculative_draft_tokens(&self) -> u32 {
         0
@@ -174,6 +179,7 @@ mod tests {
                 NonZeroU32::new(16).unwrap(),
             )),
         };
+        assert_eq!(backend.max_selected_logit_columns(), usize::MAX);
         assert_eq!(backend.max_speculative_draft_tokens(), 0);
         let drafted = backend
             .run_mtp_draft_step(&[MtpDraftSequence {

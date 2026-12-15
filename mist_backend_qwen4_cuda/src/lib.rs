@@ -47,6 +47,8 @@ pub mod pending_qwen4_step;
 #[cfg(feature = "cuda")]
 mod pending_readout_kind;
 #[cfg(feature = "cuda")]
+mod pending_selected_round_readout;
+#[cfg(feature = "cuda")]
 mod piecewise_mixed_graph_cache;
 #[cfg(feature = "cuda")]
 mod ple_layer_weights;
@@ -82,6 +84,8 @@ mod readout_target;
 mod round_readout_kind;
 #[cfg(feature = "cuda")]
 mod routed_expert_weights;
+#[cfg(feature = "cuda")]
+mod selected_readout_destination;
 #[cfg(feature = "cuda")]
 mod slot_fragment_binding;
 #[cfg(feature = "cuda")]

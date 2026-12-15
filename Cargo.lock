@@ -2049,10 +2049,14 @@ dependencies = [
  "mist_chat_prompt_qwen",
  "mist_checkpoint_location",
  "mist_cli_machine_readable_status_lines",
+ "mist_continuous_batching_engine",
  "mist_cuda_driver_api",
  "mist_cuda_generation_http_server",
  "mist_cuda_kernel_families",
  "mist_cuda_opened_device_with_kernels",
+ "mist_decision_codec",
+ "mist_decision_eval_metrics",
+ "mist_decision_eval_runner",
  "mist_dtype_i64",
  "mist_end_of_generation_token_ids",
  "mist_end_to_end_check_harness",
@@ -2068,7 +2072,9 @@ dependencies = [
  "mist_qwen4_ngram_hash",
  "mist_resolved_checkpoint_files",
  "mist_safetensors_checkpoint",
+ "mist_step_scheduler",
  "mist_supported_devices",
+ "mist_systemd_notify",
  "mist_token_byte_table",
  "mist_token_constraint",
  "mist_token_constraint_llguidance",
@@ -2259,10 +2265,12 @@ dependencies = [
  "mist_cuda_kernel_families",
  "mist_cuda_loaded_engine",
  "mist_cuda_warmed_up_engine_thread",
+ "mist_decision_codec",
  "mist_device_profile",
  "mist_end_of_generation_token_ids",
  "mist_engine_thread",
  "mist_generation_over_engine_client",
+ "mist_http_decision",
  "mist_http_native_generation",
  "mist_http_node_lifecycle",
  "mist_http_openai",
@@ -2589,6 +2597,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_decision_codec"
+version = "0.1.0"
+dependencies = [
+ "mist_chat_prompt",
+ "mist_chat_prompt_qwen",
+ "mist_token_constraint",
+ "mist_token_sampler",
+ "mist_tokenizer",
+ "mist_tokenizer_fixtures",
+ "mist_tokenizer_json_file",
+ "mist_tool_call",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_decision_eval_metrics"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_decision_eval_runner"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "mist_decision_codec",
+ "mist_decision_eval_metrics",
+ "mist_http_test_client",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_decoder_layout_fixtures"
 version = "0.1.0"
 dependencies = [
@@ -2673,6 +2718,7 @@ dependencies = [
  "inventory",
  "mist_backend_qwen4_cuda",
  "mist_checkpoint_location",
+ "mist_continuous_batching_engine",
  "mist_cuda_driver_api",
  "mist_cuda_generation_http_server",
  "mist_cuda_kernel_families",
@@ -2819,6 +2865,58 @@ name = "mist_host_memory_probe"
 version = "0.1.0"
 dependencies = [
  "thiserror",
+]
+
+[[package]]
+name = "mist_http_decision"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "mist_backend",
+ "mist_chat_prompt",
+ "mist_continuous_batching_engine",
+ "mist_decision_codec",
+ "mist_error_chain_message",
+ "mist_generation_over_engine_client",
+ "mist_http_native",
+ "mist_incremental_text_decoder",
+ "mist_token_constraint",
+ "mist_token_sampler",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_http_decision_tests"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "mist_allowed_token_id_set",
+ "mist_backend",
+ "mist_chat_output_splitter",
+ "mist_chat_prompt",
+ "mist_chat_prompt_qwen",
+ "mist_continuous_batching_engine",
+ "mist_decision_codec",
+ "mist_end_of_generation_token_ids",
+ "mist_engine_thread",
+ "mist_engine_thread_tests",
+ "mist_generation_over_engine_client",
+ "mist_http_decision",
+ "mist_http_openai_tests",
+ "mist_http_test_client",
+ "mist_json_object_constraint",
+ "mist_serving_capacity_plan",
+ "mist_serving_capacity_plan_tests",
+ "mist_token_byte_table",
+ "mist_token_constraint_llguidance",
+ "mist_token_sampler",
+ "mist_tokenizer",
+ "mist_tokenizer_fixtures",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -3358,6 +3456,14 @@ dependencies = [
  "mist_split_mix64",
  "mist_tensor_schema",
  "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_systemd_notify"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
  "thiserror",
 ]
 

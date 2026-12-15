@@ -67,6 +67,7 @@ impl Backend for ServingStepsBarrierBackend {
                         logit: 2.0,
                     })],
                     sampled_token_logits: Vec::new(),
+                    selected_token_logit_rows: Vec::new(),
                 })
                 .collect(),
         })

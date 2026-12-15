@@ -208,7 +208,7 @@ where
             tool_call_count,
             grammar_captures,
             content_json_validator,
-            log_probability_request,
+            include_log_probabilities,
             finish_reason,
             prompt_token_count,
             completion_token_count,
@@ -222,7 +222,7 @@ where
 
         Self::whole_tool_calls(&tool_calling, tool_call_count, &grammar_captures).and_then(
             |tool_calls| {
-                self.chat_log_probabilities(log_probability_request, &content_tokens)
+                self.chat_log_probabilities(include_log_probabilities, &content_tokens)
                     .and_then(|logprobs| {
                         Self::creation_time().map(|created| {
                             Json(OpenAiChatCompletion {
@@ -289,13 +289,13 @@ where
         &self,
         chat_output_piece: ChatOutputPiece,
         generated_token: &GeneratedToken,
-        log_probability_request: LogProbabilityRequest,
+        include_log_probabilities: bool,
         tool_call_stream: &mut ToolCallStream,
         generation_id_text: &str,
     ) -> Result<Option<OpenAiChatChunkChoice>, ApiError<TBackend, TCompiler, TRenderer>> {
         match chat_output_piece {
             ChatOutputPiece::Content { text } => self
-                .chat_log_probabilities(log_probability_request, slice::from_ref(generated_token))
+                .chat_log_probabilities(include_log_probabilities, slice::from_ref(generated_token))
                 .map(|logprobs| {
                     Some(OpenAiChatChunkChoice {
                         index: 0,
@@ -398,7 +398,7 @@ where
                                 self.next_chat_stream_choice(
                                     chat_output_piece,
                                     &generated_token,
-                                    metadata.log_probability_request,
+                                    metadata.include_log_probabilities,
                                     &mut stop_matcher,
                                     &mut tool_call_stream,
                                     &generation_id_text,
@@ -471,7 +471,7 @@ where
 
     fn chat_log_probabilities(
         &self,
-        log_probability_request: LogProbabilityRequest,
+        include_log_probabilities: bool,
         content_tokens: &[GeneratedToken],
     ) -> Result<Option<OpenAiChatLogProbabilities>, ApiError<TBackend, TCompiler, TRenderer>> {
         content_tokens
@@ -483,15 +483,13 @@ where
                     GeneratedTokenLogProbabilities::Included { sampled, top } => {
                         Some(self.chat_token_log_probability(*sampled, top))
                     }
-                    GeneratedTokenLogProbabilities::Omitted => None,
+                    GeneratedTokenLogProbabilities::Omitted
+                    | GeneratedTokenLogProbabilities::SelectedLogits { .. } => None,
                 },
             )
             .collect::<Result<Vec<OpenAiChatTokenLogProbability>, ApiError<TBackend, TCompiler, TRenderer>>>()
-            .map(|content| match log_probability_request {
-                LogProbabilityRequest::Included { .. } => {
-                    Some(OpenAiChatLogProbabilities { content })
-                }
-                LogProbabilityRequest::Omitted => None,
+            .map(|content| {
+                include_log_probabilities.then_some(OpenAiChatLogProbabilities { content })
             })
     }
 
@@ -623,7 +621,7 @@ where
         stop_sequences: Vec<String>,
         StreamMetadata {
             created_unix_seconds,
-            log_probability_request,
+            include_log_probabilities,
             prompt_token_count,
             include_usage,
         }: StreamMetadata,
@@ -665,7 +663,7 @@ where
                         continue;
                     }
                     let logprobs = OpenAiCompletionLogProbabilities::if_requested(
-                        log_probability_request,
+                        include_log_probabilities,
                         slice::from_ref(&generated_token),
                         slice::from_ref(&emitted_text),
                         text_offset,
@@ -759,6 +757,7 @@ where
             seed,
             stream,
             stream_options,
+            ignore_eos,
             logprobs,
             stop,
             n: choice_count,
@@ -786,11 +785,20 @@ where
         let max_generated_token_count =
             max_tokens.unwrap_or_else(|| openai_api.default_max_tokens(prompt_token_ids.len()));
 
+        let ignore_eos = ignore_eos == Some(true);
         let specification = GenerationSpecification {
             prompt_token_ids,
             max_generated_token_count,
-            stop_token_ids: openai_api.end_of_generation_token_ids.clone(),
-            disallowed_token_ids: Arc::default(),
+            stop_token_ids: if ignore_eos {
+                BTreeSet::new()
+            } else {
+                openai_api.end_of_generation_token_ids.clone()
+            },
+            disallowed_token_ids: if ignore_eos {
+                openai_api.chat_control_token_mask.all_control_disallowed()
+            } else {
+                Arc::default()
+            },
             single_use_token_ids: BTreeSet::new(),
             token_sampling: OpenAiSampling {
                 temperature,
@@ -807,6 +815,7 @@ where
                         .map(|top_count| LogProbabilityRequest::Included { top_count })
                 },
             )?,
+            explicit_snapshot_prefix_token_counts: Vec::new(),
         };
 
         if stream == Some(true) {
@@ -1026,7 +1035,7 @@ where
         &self,
         chat_output_piece: ChatOutputPiece,
         generated_token: &GeneratedToken,
-        log_probability_request: LogProbabilityRequest,
+        include_log_probabilities: bool,
         stop_matcher: &mut StopSequenceMatcher,
         tool_call_stream: &mut ToolCallStream,
         generation_id_text: &str,
@@ -1065,7 +1074,7 @@ where
         self.chat_chunk_choice(
             piece,
             generated_token,
-            log_probability_request,
+            include_log_probabilities,
             tool_call_stream,
             generation_id_text,
         )
@@ -1265,6 +1274,7 @@ where
                 token_sampling,
                 output_format,
                 log_probability_request,
+                explicit_snapshot_prefix_token_counts: Vec::new(),
             },
             thinking_mode,
             chat_output_splitter: ChatOutputSplitter::new(
@@ -1610,7 +1620,9 @@ where
         }: PreparedChat,
     ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
         let prompt_token_count = specification.prompt_token_ids.len();
-        let log_probability_request = specification.log_probability_request;
+        let include_log_probabilities = specification
+            .log_probability_request
+            .requests_top_log_probabilities();
 
         openai_api
             .generation_gateway
@@ -1630,7 +1642,7 @@ where
                                 stop_sequences,
                                 StreamMetadata {
                                     created_unix_seconds,
-                                    log_probability_request,
+                                    include_log_probabilities,
                                     prompt_token_count,
                                     include_usage: include_stream_usage,
                                 },
@@ -1649,7 +1661,9 @@ where
         include_stream_usage: bool,
     ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
         let prompt_token_count = specification.prompt_token_ids.len();
-        let log_probability_request = specification.log_probability_request;
+        let include_log_probabilities = specification
+            .log_probability_request
+            .requests_top_log_probabilities();
 
         openai_api
             .generation_gateway
@@ -1665,7 +1679,7 @@ where
                                 stop_sequences,
                                 StreamMetadata {
                                     created_unix_seconds,
-                                    log_probability_request,
+                                    include_log_probabilities,
                                     prompt_token_count,
                                     include_usage: include_stream_usage,
                                 },
@@ -1981,7 +1995,9 @@ where
             ..
         } = prepared_chat;
         let prompt_token_count = specification.prompt_token_ids.len();
-        let log_probability_request = specification.log_probability_request;
+        let include_log_probabilities = specification
+            .log_probability_request
+            .requests_top_log_probabilities();
         let completed_generation = self
             .generation_gateway
             .generate(specification)
@@ -2023,7 +2039,7 @@ where
                         tool_call_count,
                         grammar_captures,
                         content_json_validator,
-                        log_probability_request,
+                        include_log_probabilities,
                         finish_reason,
                         prompt_token_count,
                         completion_token_count,
@@ -2045,7 +2061,9 @@ where
         }: PreparedChat,
     ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
         let prompt_token_count = specification.prompt_token_ids.len();
-        let log_probability_request = specification.log_probability_request;
+        let logprobs = specification
+            .log_probability_request
+            .requests_top_log_probabilities();
         let mut generation_stream = self
             .generation_gateway
             .stream(specification)
@@ -2057,13 +2075,10 @@ where
             .arrival_index
             .to_string();
         let mut stop_matcher = StopSequenceMatcher::new(stop_sequences);
-        let mut reasoning = String::new();
-        let mut content = String::new();
-        let mut content_tokens = Vec::new();
-        let mut grammar_captures = Vec::new();
-        let mut tool_call_count = 0_usize;
-        let mut completion_token_count = 0_usize;
-        let mut stopped_by_sequence = false;
+        let (mut reasoning, mut content) = (String::new(), String::new());
+        let (mut content_tokens, mut grammar_captures) = (Vec::new(), Vec::new());
+        let (mut tool_call_count, mut completion_token_count, mut stopped_by_sequence) =
+            (0_usize, 0_usize, false);
 
         while let Some(streamed_token) = generation_stream
             .next_token::<TBackend, TCompiler::Error>()
@@ -2140,7 +2155,7 @@ where
             tool_call_count,
             grammar_captures,
             content_json_validator,
-            log_probability_request,
+            include_log_probabilities: logprobs,
             finish_reason,
             prompt_token_count,
             completion_token_count,
@@ -2153,7 +2168,9 @@ where
         stop_sequences: Vec<String>,
     ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
         let prompt_token_count = specification.prompt_token_ids.len();
-        let log_probability_request = specification.log_probability_request;
+        let include_log_probabilities = specification
+            .log_probability_request
+            .requests_top_log_probabilities();
         let mut generation_stream = self
             .generation_gateway
             .stream(specification)
@@ -2232,7 +2249,7 @@ where
                 choices: vec![OpenAiCompletionChoice {
                     index: 0,
                     logprobs: OpenAiCompletionLogProbabilities::if_requested(
-                        log_probability_request,
+                        include_log_probabilities,
                         &output_tokens,
                         &text_pieces,
                         0,

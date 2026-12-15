@@ -8,6 +8,8 @@ use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
 #[cfg(feature = "cuda")]
 use mist_backend_qwen4_cuda::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 #[cfg(feature = "cuda")]
+use mist_checkpoint_location::checkpoint_location_error::CheckpointLocationError;
+#[cfg(feature = "cuda")]
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 #[cfg(feature = "cuda")]
 use mist_cuda_generation_http_server::cuda_generation_server_error::CudaGenerationServerError;
@@ -33,6 +35,9 @@ pub enum MistCommandError {
     #[cfg(feature = "cuda")]
     #[error("the resolved checkpoint files are incomplete")]
     CheckpointFiles(#[source] CheckpointFilePathsError),
+    #[cfg(feature = "cuda")]
+    #[error("the checkpoint location cannot be read")]
+    CheckpointLocation(#[source] CheckpointLocationError),
     #[cfg(feature = "cuda")]
     #[error("the CUDA driver failed")]
     CudaDriver(#[source] CudaDriverError),

@@ -51,10 +51,23 @@ use crate::unified_fragment_location::UnifiedFragmentLocation;
 use crate::unified_page_layout::UnifiedPageLayout;
 use crate::unified_pool_sizing::UnifiedPoolSizing;
 
-const METADATA_UPLOAD_SLICE_COUNT: usize = 13;
+const METADATA_UPLOAD_SLICE_COUNT: usize = 15;
 const METADATA_UPLOAD_RING_SLOTS: usize = 8;
 const MAX_VERIFY_TOKENS_PER_SLOT: u32 = 4;
 const VERIFY_COMMIT_U32_ARRAY_COUNT: usize = 9;
+const MAX_SELECTED_LOGIT_COLUMNS: u32 = 1_184;
+const SELECTED_LOGIT_COLUMN_ALIGNMENT: u32 = 16;
+
+const fn selected_logit_column_capacity(vocabulary_size: NonZeroU32) -> u32 {
+    let capped = if vocabulary_size.get() < MAX_SELECTED_LOGIT_COLUMNS {
+        vocabulary_size.get()
+    } else {
+        MAX_SELECTED_LOGIT_COLUMNS
+    };
+    capped
+        .div_ceil(SELECTED_LOGIT_COLUMN_ALIGNMENT)
+        .saturating_mul(SELECTED_LOGIT_COLUMN_ALIGNMENT)
+}
 
 fn initialize_or_free_device_allocation<TValue>(
     device: &CudaDevice,
@@ -144,6 +157,7 @@ fn plan_unified_pool(
 
 fn plan_workspace_metadata(
     builder: &mut ArenaBuilder,
+    vocabulary_size: NonZeroU32,
     &Qwen4BackendCapacity {
         max_tokens_per_step,
         max_sequences_per_step,
@@ -156,6 +170,7 @@ fn plan_workspace_metadata(
     let sequences = max_sequences_per_step.get();
     let pages_per_seq = max_kv_pages_per_sequence.get();
     let max_chunks = tokens.saturating_add(sequences);
+    let selected_columns = selected_logit_column_capacity(vocabulary_size);
 
     let token_ids = builder.reserve_elements(&[tokens], size_of::<u32>());
     let token_positions = builder.reserve_elements(&[tokens], size_of::<u32>());
@@ -171,10 +186,13 @@ fn plan_workspace_metadata(
     let conv_token_chunks = builder.reserve_elements(&[max_chunks], size_of::<SegmentChunk>());
     let delta_rule_chunks = builder.reserve_elements(&[max_chunks], size_of::<SegmentChunk>());
     let readout_row_indices = builder.reserve_elements(&[tokens], size_of::<u32>());
+    let selected_readout_row_indices = builder.reserve_elements(&[tokens], size_of::<u32>());
+    let selected_logit_union_token_ids =
+        builder.reserve_elements(&[selected_columns], size_of::<u32>());
 
-    let metadata_bytes = readout_row_indices
+    let metadata_bytes = selected_logit_union_token_ids
         .byte_offset
-        .saturating_add(readout_row_indices.byte_count)
+        .saturating_add(selected_logit_union_token_ids.byte_count)
         .saturating_sub(token_ids.byte_offset);
 
     let empty_seq_snap_starts = builder.reserve_elements(&[sequences], size_of::<u32>());
@@ -198,6 +216,8 @@ fn plan_workspace_metadata(
         conv_token_chunks,
         delta_rule_chunks,
         readout_row_indices,
+        selected_readout_row_indices,
+        selected_logit_union_token_ids,
         empty_seq_snap_starts,
         empty_seq_snap_counts,
         empty_snap_token_counts,
@@ -318,6 +338,7 @@ fn plan_workspace_readout_and_verify(
     let logit_rows = logit_readout_row_capacity.get();
     let readout_rows = tokens.max(logit_rows);
     let vocab = dimensions.vocabulary_size.get();
+    let selected_columns = selected_logit_column_capacity(dimensions.vocabulary_size);
     let vocab_bit_words = vocab.div_ceil(u32::BITS).max(1);
     let gdn_layers = dimensions.gdn_layer_count();
     let qsa_layers = dimensions.qsa_layer_count();
@@ -325,6 +346,10 @@ fn plan_workspace_readout_and_verify(
     WorkspaceReadoutAndVerifyPlan {
         readout_hidden: builder.reserve_elements(&[readout_rows, hidden], size_of::<u16>()),
         logits_f32: builder.reserve_elements(&[logit_rows, vocab], size_of::<f32>()),
+        selected_lm_head_weight: builder
+            .reserve_elements(&[selected_columns, hidden], size_of::<u16>()),
+        selected_logits_f32: builder
+            .reserve_elements(&[readout_rows, selected_columns], size_of::<f32>()),
         highest_logits: builder
             .reserve_elements(&[readout_rows], HighestVocabularyLogitRow::row_byte_count()),
         sampling_row_allowed_bitmasks: builder
@@ -519,6 +544,7 @@ fn plan_pinned_and_device_sizes(
                 sampling_row_disallowed_token_ids,
                 sampling_row_configs,
                 logits_f32,
+                selected_logits_f32,
                 highest_logits,
                 sampled_logit_records,
                 mtp_chain_single_use_token_ids,
@@ -566,14 +592,27 @@ fn plan_pinned_and_device_sizes(
                                         .and_then(|pinned_readout_offset| {
                                             pinned_readout_offset
                                                 .checked_add(readout_bytes)
-                                                .and_then(NonZeroUsize::new)
-                                                .map(|pinned_total| PinnedAndDeviceByteCounts {
-                                                    fixed_device_overhead: total_device_bytes
-                                                        .saturating_sub(allocatable_kv_bytes),
-                                                    pinned_upload_slot,
-                                                    pinned_verify_commit_offset,
-                                                    pinned_readout_offset,
-                                                    pinned_total,
+                                                .and_then(|bytes| {
+                                                    bytes.checked_next_multiple_of(256)
+                                                })
+                                                .and_then(|pinned_selected_readout_offset| {
+                                                    pinned_selected_readout_offset
+                                                        .checked_add(selected_logits_f32.byte_count)
+                                                        .and_then(NonZeroUsize::new)
+                                                        .map(|pinned_total| {
+                                                            PinnedAndDeviceByteCounts {
+                                                                fixed_device_overhead:
+                                                                    total_device_bytes
+                                                                        .saturating_sub(
+                                                                            allocatable_kv_bytes,
+                                                                        ),
+                                                                pinned_upload_slot,
+                                                                pinned_verify_commit_offset,
+                                                                pinned_readout_offset,
+                                                                pinned_selected_readout_offset,
+                                                                pinned_total,
+                                                            }
+                                                        })
                                                 })
                                         })
                                 })
@@ -603,8 +642,12 @@ fn plan_all_pools(
                     &layout,
                 )
                 .and_then(|unified| {
-                    let metadata =
-                        plan_workspace_metadata(&mut builder, capacity, layout.fragments_per_slot);
+                    let metadata = plan_workspace_metadata(
+                        &mut builder,
+                        dimensions.vocabulary_size,
+                        capacity,
+                        layout.fragments_per_slot,
+                    );
                     let attention = plan_workspace_attention(&mut builder, dimensions, capacity);
                     plan_workspace_moe_and_readout(&mut builder, dimensions, capacity).and_then(
                         |moe_readout| {
@@ -622,6 +665,7 @@ fn plan_all_pools(
                                          pinned_upload_slot,
                                          pinned_verify_commit_offset,
                                          pinned_readout_offset,
+                                         pinned_selected_readout_offset,
                                          pinned_total,
                                      }| AllPoolsPlan {
                                         total_device_bytes,
@@ -632,6 +676,8 @@ fn plan_all_pools(
                                         pinned_verify_commit_offset_bytes:
                                             pinned_verify_commit_offset,
                                         pinned_readout_offset_bytes: pinned_readout_offset,
+                                        pinned_selected_readout_offset_bytes:
+                                            pinned_selected_readout_offset,
                                         pinned_total_bytes: pinned_total,
                                         layout,
                                         unified,
@@ -982,6 +1028,8 @@ fn carve_workspace_metadata(
         conv_token_chunks,
         delta_rule_chunks,
         readout_row_indices,
+        selected_readout_row_indices,
+        selected_logit_union_token_ids,
         empty_seq_snap_starts,
         empty_seq_snap_counts,
         empty_snap_token_counts,
@@ -1003,6 +1051,8 @@ fn carve_workspace_metadata(
         conv_token_chunks: carver.carve(conv_token_chunks),
         delta_rule_chunks: carver.carve(delta_rule_chunks),
         readout_row_indices: carver.carve(readout_row_indices),
+        selected_readout_row_indices: carver.carve(selected_readout_row_indices),
+        selected_logit_union_token_ids: carver.carve(selected_logit_union_token_ids),
     };
     let empty_mid_segment_saves = MidSegmentSnapshotSaves {
         sequence_snapshot_starts: carver.carve(empty_seq_snap_starts),
@@ -1065,91 +1115,199 @@ fn carve_workspace(
         moe_readout: moe,
     }: &WorkspacePlan,
 ) -> Result<StepWorkspaceRegions, Qwen4CudaBackendError> {
-    let mut c = ArenaCarver::new(arena);
+    let mut carver = ArenaCarver::new(arena);
     let CarvedWorkspaceMetadata {
         metadata,
         empty_mid_segment_saves,
-    } = carve_workspace_metadata(&mut c, meta);
-    let verify_commit_u32_block = c.carve(moe.readout.verify_commit_u32_block);
-    let mut workspace = StepWorkspaceRegions {
+    } = carve_workspace_metadata(&mut carver, meta);
+    let verify_commit_u32_block = carver.carve(moe.readout.verify_commit_u32_block);
+    let mut workspace = build_carved_workspace(
+        &mut carver,
         metadata,
         empty_mid_segment_saves,
-        embedded_rows: c.carve(attn.embedded_rows),
-        hyper_states: c.carve(attn.hyper_states),
-        hyper_normed: c.carve(attn.hyper_normed),
-        hc_silu: c.carve(attn.hc_silu),
-        hc_silu_split_k_partials: c.carve(attn.hc_silu_split_k_partials),
-        block_input: c.carve(attn.block_input),
-        block_output: c.carve(attn.block_output),
-        ple_fp8_staging: c.carve(attn.ple_fp8_staging),
-        ple_embeddings: c.carve(attn.ple_embeddings),
-        ple_keys: c.carve(attn.ple_keys),
-        ple_values: c.carve(attn.ple_values),
-        ple_keys_normed: c.carve(attn.ple_keys_normed),
-        ple_queries_normed: c.carve(attn.ple_queries_normed),
-        ple_gated_values: c.carve(attn.ple_gated_values),
-        ple_conv_input: c.carve(attn.ple_conv_input),
-        gdn_qkv: c.carve(attn.gdn_qkv),
-        gdn_z: c.carve(attn.gdn_z),
-        gdn_a: c.carve(attn.gdn_a),
-        gdn_b: c.carve(attn.gdn_b),
-        gdn_convolved: c.carve(attn.gdn_convolved),
-        gdn_token_gates: c.carve(attn.gdn_token_gates),
-        gdn_norm_q: c.carve(attn.gdn_norm_q),
-        gdn_norm_k: c.carve(attn.gdn_norm_k),
-        gdn_residual_weights: c.carve(attn.gdn_residual_weights),
-        gdn_query_coefficients: c.carve(attn.gdn_query_coefficients),
-        gdn_decays_to_chunk_end: c.carve(attn.gdn_decays_to_chunk_end),
-        gdn_decays_since_chunk_start: c.carve(attn.gdn_decays_since_chunk_start),
-        gdn_heads_out: c.carve(attn.gdn_heads_out),
-        gdn_gated_out: c.carve(attn.gdn_gated_out),
-        qsa_q_gate: c.carve(attn.qsa_q_gate),
-        qsa_k: c.carve(attn.qsa_k),
-        qsa_v: c.carve(attn.qsa_v),
-        qsa_prepared_q: c.carve(attn.qsa_prepared_q),
-        qsa_gate: c.carve(attn.qsa_gate),
-        qsa_index_qk: c.carve(attn.qsa_index_qk),
-        qsa_index_q: c.carve(attn.qsa_index_q),
-        qsa_selected_counts: c.carve(attn.qsa_selected_counts),
-        qsa_selected_indices: c.carve(attn.qsa_selected_indices),
-        qsa_split_k_scratch: c.carve(attn.qsa_split_k_scratch),
-        qsa_attn_out: c.carve(attn.qsa_attn_out),
-        moe_router_logits: c.carve(moe.moe_router_logits),
-        moe_token_experts: c.carve(moe.moe_token_experts),
-        moe_routing_weights: c.carve(moe.moe_routing_weights),
-        moe_shared_gate_scales: c.carve(moe.moe_shared_gate_scales),
-        moe_grouped_row_token_indices: c.carve(moe.moe_grouped_row_token_indices),
-        moe_assignment_grouped_row_indices: c.carve(moe.moe_assignment_grouped_row_indices),
-        moe_block_histograms: c.carve(moe.moe_block_histograms),
-        moe_tile_experts: c.carve(moe.moe_tile_experts),
-        moe_tile_first_rows: c.carve(moe.moe_tile_first_rows),
-        moe_tile_row_counts: c.carve(moe.moe_tile_row_counts),
-        moe_tile_count: c.carve(moe.moe_tile_count),
-        moe_quantized_input_packed: c.carve(moe.moe_quantized_input_packed),
-        moe_quantized_input_scales: c.carve(moe.moe_quantized_input_scales),
-        moe_routed_gate_up: c.carve(moe.moe_routed_gate_up),
-        moe_routed_swiglu_bf16: c.carve(moe.moe_routed_swiglu_bf16),
-        moe_routed_swiglu_packed: c.carve(moe.moe_routed_swiglu_packed),
-        moe_routed_swiglu_scales: c.carve(moe.moe_routed_swiglu_scales),
-        moe_routed_down: c.carve(moe.moe_routed_down),
-        moe_routed_combined: c.carve(moe.moe_routed_combined),
-        moe_shared_gate: c.carve(moe.moe_shared_gate),
-        moe_shared_up: c.carve(moe.moe_shared_up),
-        moe_shared_swiglu: c.carve(moe.moe_shared_swiglu),
-        moe_shared_out: c.carve(moe.moe_shared_out),
-        readout_hidden: c.carve(moe.readout.readout_hidden),
-        logits_f32: c.carve(moe.readout.logits_f32),
-        highest_logits: c.carve(moe.readout.highest_logits),
-        sampling_row_allowed_bitmasks: c.carve(moe.readout.sampling_row_allowed_bitmasks),
-        sampling_row_disallowed_token_ids: c.carve(moe.readout.sampling_row_disallowed_token_ids),
-        sampling_row_configs: c.carve(moe.readout.sampling_row_configs),
-        sampling_pass1_partials: c.carve(moe.readout.sampling_pass1_partials),
-        sampled_logit_records: c.carve(moe.readout.sampled_logit_records),
-        verify_gdn_conv_inputs: c.carve(moe.readout.verify_gdn_conv_inputs),
-        verify_gdn_a: c.carve(moe.readout.verify_gdn_a),
-        verify_gdn_b: c.carve(moe.readout.verify_gdn_b),
-        verify_qsa_index_qk: c.carve(moe.readout.verify_qsa_index_qk),
-        verify_layer_conv_fragments: c.carve(moe.readout.verify_layer_conv_fragments),
+        attn,
+        moe,
+        verify_commit_u32_block,
+    );
+    finalize_carved_workspace(carver, &mut workspace, verify_commit_u32_block).map(|()| workspace)
+}
+
+fn build_carved_workspace(
+    carver: &mut ArenaCarver<'_>,
+    metadata: StepMetadataDeviceRegions,
+    empty_mid_segment_saves: MidSegmentSnapshotSaves,
+    &WorkspaceAttentionPlan {
+        embedded_rows,
+        hyper_states,
+        hyper_normed,
+        hc_silu,
+        hc_silu_split_k_partials,
+        block_input,
+        block_output,
+        ple_fp8_staging,
+        ple_embeddings,
+        ple_keys,
+        ple_values,
+        ple_keys_normed,
+        ple_queries_normed,
+        ple_gated_values,
+        ple_conv_input,
+        gdn_qkv,
+        gdn_z,
+        gdn_a,
+        gdn_b,
+        gdn_convolved,
+        gdn_token_gates,
+        gdn_norm_q,
+        gdn_norm_k,
+        gdn_residual_weights,
+        gdn_query_coefficients,
+        gdn_decays_to_chunk_end,
+        gdn_decays_since_chunk_start,
+        gdn_heads_out,
+        gdn_gated_out,
+        qsa_q_gate,
+        qsa_k,
+        qsa_v,
+        qsa_prepared_q,
+        qsa_gate,
+        qsa_index_qk,
+        qsa_index_q,
+        qsa_selected_counts,
+        qsa_selected_indices,
+        qsa_split_k_scratch,
+        qsa_attn_out,
+    }: &WorkspaceAttentionPlan,
+    &WorkspaceMoeAndReadoutPlan {
+        moe_router_logits,
+        moe_token_experts,
+        moe_routing_weights,
+        moe_shared_gate_scales,
+        moe_grouped_row_token_indices,
+        moe_assignment_grouped_row_indices,
+        moe_block_histograms,
+        moe_tile_experts,
+        moe_tile_first_rows,
+        moe_tile_row_counts,
+        moe_tile_count,
+        moe_quantized_input_packed,
+        moe_quantized_input_scales,
+        moe_routed_gate_up,
+        moe_routed_swiglu_bf16,
+        moe_routed_swiglu_packed,
+        moe_routed_swiglu_scales,
+        moe_routed_down,
+        moe_routed_combined,
+        moe_shared_gate,
+        moe_shared_up,
+        moe_shared_swiglu,
+        moe_shared_out,
+        readout:
+            WorkspaceReadoutAndVerifyPlan {
+                readout_hidden,
+                logits_f32,
+                selected_lm_head_weight,
+                selected_logits_f32,
+                highest_logits,
+                sampling_row_allowed_bitmasks,
+                sampling_row_disallowed_token_ids,
+                sampling_row_configs,
+                sampling_pass1_partials,
+                sampled_logit_records,
+                verify_gdn_conv_inputs,
+                verify_gdn_a,
+                verify_gdn_b,
+                verify_qsa_index_qk,
+                verify_layer_conv_fragments,
+                verify_identity_segment_chunks,
+                mtp_chain_single_use_token_ids,
+                mtp_chain_sampled_records,
+                ..
+            },
+    }: &WorkspaceMoeAndReadoutPlan,
+    verify_commit_u32_block: CudaDeviceRegion,
+) -> StepWorkspaceRegions {
+    StepWorkspaceRegions {
+        metadata,
+        empty_mid_segment_saves,
+        embedded_rows: carver.carve(embedded_rows),
+        hyper_states: carver.carve(hyper_states),
+        hyper_normed: carver.carve(hyper_normed),
+        hc_silu: carver.carve(hc_silu),
+        hc_silu_split_k_partials: carver.carve(hc_silu_split_k_partials),
+        block_input: carver.carve(block_input),
+        block_output: carver.carve(block_output),
+        ple_fp8_staging: carver.carve(ple_fp8_staging),
+        ple_embeddings: carver.carve(ple_embeddings),
+        ple_keys: carver.carve(ple_keys),
+        ple_values: carver.carve(ple_values),
+        ple_keys_normed: carver.carve(ple_keys_normed),
+        ple_queries_normed: carver.carve(ple_queries_normed),
+        ple_gated_values: carver.carve(ple_gated_values),
+        ple_conv_input: carver.carve(ple_conv_input),
+        gdn_qkv: carver.carve(gdn_qkv),
+        gdn_z: carver.carve(gdn_z),
+        gdn_a: carver.carve(gdn_a),
+        gdn_b: carver.carve(gdn_b),
+        gdn_convolved: carver.carve(gdn_convolved),
+        gdn_token_gates: carver.carve(gdn_token_gates),
+        gdn_norm_q: carver.carve(gdn_norm_q),
+        gdn_norm_k: carver.carve(gdn_norm_k),
+        gdn_residual_weights: carver.carve(gdn_residual_weights),
+        gdn_query_coefficients: carver.carve(gdn_query_coefficients),
+        gdn_decays_to_chunk_end: carver.carve(gdn_decays_to_chunk_end),
+        gdn_decays_since_chunk_start: carver.carve(gdn_decays_since_chunk_start),
+        gdn_heads_out: carver.carve(gdn_heads_out),
+        gdn_gated_out: carver.carve(gdn_gated_out),
+        qsa_q_gate: carver.carve(qsa_q_gate),
+        qsa_k: carver.carve(qsa_k),
+        qsa_v: carver.carve(qsa_v),
+        qsa_prepared_q: carver.carve(qsa_prepared_q),
+        qsa_gate: carver.carve(qsa_gate),
+        qsa_index_qk: carver.carve(qsa_index_qk),
+        qsa_index_q: carver.carve(qsa_index_q),
+        qsa_selected_counts: carver.carve(qsa_selected_counts),
+        qsa_selected_indices: carver.carve(qsa_selected_indices),
+        qsa_split_k_scratch: carver.carve(qsa_split_k_scratch),
+        qsa_attn_out: carver.carve(qsa_attn_out),
+        moe_router_logits: carver.carve(moe_router_logits),
+        moe_token_experts: carver.carve(moe_token_experts),
+        moe_routing_weights: carver.carve(moe_routing_weights),
+        moe_shared_gate_scales: carver.carve(moe_shared_gate_scales),
+        moe_grouped_row_token_indices: carver.carve(moe_grouped_row_token_indices),
+        moe_assignment_grouped_row_indices: carver.carve(moe_assignment_grouped_row_indices),
+        moe_block_histograms: carver.carve(moe_block_histograms),
+        moe_tile_experts: carver.carve(moe_tile_experts),
+        moe_tile_first_rows: carver.carve(moe_tile_first_rows),
+        moe_tile_row_counts: carver.carve(moe_tile_row_counts),
+        moe_tile_count: carver.carve(moe_tile_count),
+        moe_quantized_input_packed: carver.carve(moe_quantized_input_packed),
+        moe_quantized_input_scales: carver.carve(moe_quantized_input_scales),
+        moe_routed_gate_up: carver.carve(moe_routed_gate_up),
+        moe_routed_swiglu_bf16: carver.carve(moe_routed_swiglu_bf16),
+        moe_routed_swiglu_packed: carver.carve(moe_routed_swiglu_packed),
+        moe_routed_swiglu_scales: carver.carve(moe_routed_swiglu_scales),
+        moe_routed_down: carver.carve(moe_routed_down),
+        moe_routed_combined: carver.carve(moe_routed_combined),
+        moe_shared_gate: carver.carve(moe_shared_gate),
+        moe_shared_up: carver.carve(moe_shared_up),
+        moe_shared_swiglu: carver.carve(moe_shared_swiglu),
+        moe_shared_out: carver.carve(moe_shared_out),
+        readout_hidden: carver.carve(readout_hidden),
+        logits_f32: carver.carve(logits_f32),
+        selected_lm_head_weight: carver.carve(selected_lm_head_weight),
+        selected_logits_f32: carver.carve(selected_logits_f32),
+        highest_logits: carver.carve(highest_logits),
+        sampling_row_allowed_bitmasks: carver.carve(sampling_row_allowed_bitmasks),
+        sampling_row_disallowed_token_ids: carver.carve(sampling_row_disallowed_token_ids),
+        sampling_row_configs: carver.carve(sampling_row_configs),
+        sampling_pass1_partials: carver.carve(sampling_pass1_partials),
+        sampled_logit_records: carver.carve(sampled_logit_records),
+        verify_gdn_conv_inputs: carver.carve(verify_gdn_conv_inputs),
+        verify_gdn_a: carver.carve(verify_gdn_a),
+        verify_gdn_b: carver.carve(verify_gdn_b),
+        verify_qsa_index_qk: carver.carve(verify_qsa_index_qk),
+        verify_layer_conv_fragments: carver.carve(verify_layer_conv_fragments),
         verify_commit_u32_block,
         verify_accepted_counts: verify_commit_u32_block,
         verify_conv_accepted_counts: verify_commit_u32_block,
@@ -1160,11 +1318,10 @@ fn carve_workspace(
         verify_crossing_pass1_slots: verify_commit_u32_block,
         verify_crossing_pass1_starts: verify_commit_u32_block,
         verify_crossing_pass1_counts: verify_commit_u32_block,
-        verify_identity_segment_chunks: c.carve(moe.readout.verify_identity_segment_chunks),
-        mtp_chain_single_use_token_ids: c.carve(moe.readout.mtp_chain_single_use_token_ids),
-        mtp_chain_sampled_records: c.carve(moe.readout.mtp_chain_sampled_records),
-    };
-    finalize_carved_workspace(c, &mut workspace, verify_commit_u32_block).map(|()| workspace)
+        verify_identity_segment_chunks: carver.carve(verify_identity_segment_chunks),
+        mtp_chain_single_use_token_ids: carver.carve(mtp_chain_single_use_token_ids),
+        mtp_chain_sampled_records: carver.carve(mtp_chain_sampled_records),
+    }
 }
 
 fn finalize_carved_workspace(
@@ -1260,6 +1417,7 @@ struct PinnedAndDeviceByteCounts {
     pinned_upload_slot: usize,
     pinned_verify_commit_offset: usize,
     pinned_readout_offset: usize,
+    pinned_selected_readout_offset: usize,
     pinned_total: NonZeroUsize,
 }
 
@@ -1303,6 +1461,8 @@ struct WorkspaceMetadataPlan {
     conv_token_chunks: ArenaSlicePlan,
     delta_rule_chunks: ArenaSlicePlan,
     readout_row_indices: ArenaSlicePlan,
+    selected_readout_row_indices: ArenaSlicePlan,
+    selected_logit_union_token_ids: ArenaSlicePlan,
     empty_seq_snap_starts: ArenaSlicePlan,
     empty_seq_snap_counts: ArenaSlicePlan,
     empty_snap_token_counts: ArenaSlicePlan,
@@ -1355,6 +1515,8 @@ struct WorkspaceAttentionPlan {
 struct WorkspaceReadoutAndVerifyPlan {
     readout_hidden: ArenaSlicePlan,
     logits_f32: ArenaSlicePlan,
+    selected_lm_head_weight: ArenaSlicePlan,
+    selected_logits_f32: ArenaSlicePlan,
     highest_logits: ArenaSlicePlan,
     sampling_row_allowed_bitmasks: ArenaSlicePlan,
     sampling_row_disallowed_token_ids: ArenaSlicePlan,
@@ -1419,6 +1581,7 @@ struct AllPoolsPlan {
     pinned_upload_slot_bytes: usize,
     pinned_verify_commit_offset_bytes: usize,
     pinned_readout_offset_bytes: usize,
+    pinned_selected_readout_offset_bytes: usize,
     pinned_total_bytes: NonZeroUsize,
     layout: UnifiedPageLayout,
     unified: UnifiedPoolPlan,
@@ -1491,6 +1654,7 @@ pub struct Qwen4DevicePools {
     pub pinned_upload_slot_bytes: usize,
     pub pinned_verify_commit_offset_bytes: usize,
     pub pinned_readout_offset_bytes: usize,
+    pub pinned_selected_readout_offset_bytes: usize,
     active_upload_slot: usize,
 }
 
@@ -1595,6 +1759,7 @@ impl Qwen4DevicePools {
                     pinned_upload_slot_bytes: plan.pinned_upload_slot_bytes,
                     pinned_verify_commit_offset_bytes: plan.pinned_verify_commit_offset_bytes,
                     pinned_readout_offset_bytes: plan.pinned_readout_offset_bytes,
+                    pinned_selected_readout_offset_bytes: plan.pinned_selected_readout_offset_bytes,
                     active_upload_slot: 0,
                 },
             )
@@ -1645,6 +1810,14 @@ impl Qwen4DevicePools {
                 pages_per_recurrent_state: layout.kv_pages_per_recurrent_state.get(),
             },
         )
+    }
+
+    pub const fn selected_logit_column_alignment() -> u32 {
+        SELECTED_LOGIT_COLUMN_ALIGNMENT
+    }
+
+    pub const fn selected_logit_column_capacity(vocabulary_size: NonZeroU32) -> u32 {
+        selected_logit_column_capacity(vocabulary_size)
     }
 
     pub fn unified_page_region(
@@ -1913,6 +2086,8 @@ impl Qwen4DevicePools {
             conv_token_chunks: conv_token_chunks_region,
             delta_rule_chunks: delta_rule_chunks_region,
             readout_row_indices: readout_row_indices_region,
+            selected_readout_row_indices: selected_readout_row_indices_region,
+            selected_logit_union_token_ids: selected_logit_union_token_ids_region,
         }: StepMetadataDeviceRegions,
         PreparedRound {
             token_ids,
@@ -1928,6 +2103,8 @@ impl Qwen4DevicePools {
             conv_token_chunks,
             delta_rule_chunks,
             readout_row_indices,
+            selected_readout_row_indices,
+            selected_logit_union_token_ids,
             ..
         }: &PreparedRound,
     ) -> [MetadataUploadSlice<'_>; METADATA_UPLOAD_SLICE_COUNT] {
@@ -1983,6 +2160,14 @@ impl Qwen4DevicePools {
             MetadataUploadSlice {
                 words: readout_row_indices,
                 region: readout_row_indices_region,
+            },
+            MetadataUploadSlice {
+                words: selected_readout_row_indices,
+                region: selected_readout_row_indices_region,
+            },
+            MetadataUploadSlice {
+                words: selected_logit_union_token_ids,
+                region: selected_logit_union_token_ids_region,
             },
         ]
     }

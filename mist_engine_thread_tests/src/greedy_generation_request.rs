@@ -22,5 +22,6 @@ pub fn greedy_generation_request(
         sampler: Box::new(GreedySampler),
         output_constraint: OutputConstraint::Unconstrained,
         log_probability_request: LogProbabilityRequest::Omitted,
+        explicit_snapshot_prefix_token_counts: Vec::new(),
     }
 }

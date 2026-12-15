@@ -212,6 +212,7 @@ where
             token_sampling,
             output_format,
             log_probability_request,
+            explicit_snapshot_prefix_token_counts,
         }: GenerationSpecification,
         validate_output: bool,
     ) -> Result<PreparedGeneration<TCompiler::TokenConstraint>, GatewayError<TBackend, TCompiler>>
@@ -273,6 +274,7 @@ where
                 sampler,
                 output_constraint,
                 log_probability_request,
+                explicit_snapshot_prefix_token_counts,
             },
             output_validation,
         })

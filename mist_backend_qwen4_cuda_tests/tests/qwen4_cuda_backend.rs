@@ -32,6 +32,7 @@ use mist_backend_qwen4_cuda_tests::reference_dimensions_of::reference_dimensions
 use mist_backend_qwen4_cuda_tests::synthetic_qwen4_checkpoint::SyntheticQwen4Checkpoint;
 use mist_backend_qwen4_cuda_tests::synthetic_tensor_mutation::SyntheticTensorMutation;
 use mist_backend_qwen4_cuda_tests::tiny_qwen4_dimensions::tiny_qwen4_dimensions;
+use mist_continuous_batching_engine::decision_scheduling_policy::DecisionSchedulingPolicy;
 use mist_continuous_batching_engine::generation_event::GenerationEvent;
 use mist_continuous_batching_engine::generation_id::GenerationId;
 use mist_continuous_batching_engine::generation_request::GenerationRequest;
@@ -65,6 +66,7 @@ use mist_qwen4_fidelity_metrics::token_fidelity_observation::TokenFidelityObserv
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
+use mist_token_sampler::finite_logits::FiniteLogits;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::row_sampling_mode::RowSamplingMode;
 use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
@@ -692,6 +694,7 @@ fn run_synthetic_engine_generation(
             sampler: sampler_factory(),
             output_constraint: OutputConstraint::Unconstrained,
             log_probability_request: LogProbabilityRequest::Omitted,
+            explicit_snapshot_prefix_token_counts: Vec::new(),
         })??;
         ids.push(gen_id);
         if idx == 0 {
@@ -1315,6 +1318,251 @@ fn run_gpu_mtp_chain_precision(precision: Qwen4CheckpointPrecision, seed: u64) -
     verify_gpu_mtp_chain_case(&mut backend, prompts, [1, 3, 2], [&[], &[3], &[4]], true)?;
     verify_gpu_mtp_chain_case(&mut backend, prompts, [2, 1, 3], [&[5], &[], &[]], false)?;
 
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
+}
+
+fn assert_selected_logits_match_reference(
+    selected: &[TokenLogit],
+    reference_row: &[f64],
+    label: &str,
+) -> TestResult {
+    for &TokenLogit { token_id, logit } in selected {
+        let reference = *reference_row
+            .get(token_id as usize)
+            .ok_or("token_id out of reference bounds")?;
+        ensure((logit - reference).abs() <= 1e-4, label)?;
+    }
+    Ok(())
+}
+
+fn assert_invalid_selected_logit_steps_rejected(
+    backend: &mut Qwen4CudaBackend,
+    slot0_pages: &[u32],
+) -> TestResult {
+    for (token_ids, message) in [
+        (
+            Arc::from([] as [u32; 0]),
+            "empty selected logit list must be rejected",
+        ),
+        (
+            Arc::from([99_999_u32]),
+            "out-of-vocabulary selected logit token_id must be rejected",
+        ),
+    ] {
+        ensure(
+            matches!(
+                backend.run_step(&BackendStep {
+                    sequences: vec![ScheduledSequence {
+                        sequence_slot: 0,
+                        pages_source: SequencePagesSource::Assigned {
+                            kv_pages: vec![0],
+                            recurrent_state_pages: slot0_pages.to_vec(),
+                        },
+                        first_new_token_position: 0,
+                        new_token_ids: vec![1],
+                        readout: SequenceReadout::LastNewTokenSelectedLogits { token_ids },
+                        recurrent_state_source: RecurrentStateSource::Zeroed,
+                        recurrent_state_snapshot_saves: Vec::new(),
+                    }],
+                }),
+                Err(Qwen4CudaBackendError::InvalidStep { .. })
+            ),
+            message,
+        )?;
+    }
+    Ok(())
+}
+
+fn scheduled_zeroed_sequence(
+    sequence_slot: u32,
+    kv_page: u32,
+    recurrent_state_pages: Vec<u32>,
+    new_token_ids: Vec<u32>,
+    readout: SequenceReadout,
+) -> ScheduledSequence {
+    ScheduledSequence {
+        sequence_slot,
+        pages_source: SequencePagesSource::Assigned {
+            kv_pages: vec![kv_page],
+            recurrent_state_pages,
+        },
+        first_new_token_position: 0,
+        new_token_ids,
+        readout,
+        recurrent_state_source: RecurrentStateSource::Zeroed,
+        recurrent_state_snapshot_saves: Vec::new(),
+    }
+}
+
+fn assert_mixed_selected_round_matches_reference(
+    backend: &mut Qwen4CudaBackend,
+    [slot0_pages, slot1_pages, slot2_pages]: [&[u32]; 3],
+    [prompt_a, prompt_b]: [&[u32]; 2],
+    [subset_a, subset_b]: [&Arc<[u32]>; 2],
+    [full_a, full_b]: [&[f64]; 2],
+    expected_a_argmax: u32,
+) -> TestResult {
+    let mixed_out = backend.run_step(&BackendStep {
+        sequences: vec![
+            scheduled_zeroed_sequence(
+                0,
+                0,
+                slot0_pages.to_vec(),
+                prompt_a.to_vec(),
+                SequenceReadout::LastNewTokenSampled {
+                    sampling: RowSamplingMode::Greedy,
+                    allowed_token_mask: None,
+                    disallowed_token_ids: Arc::default(),
+                    sequence_position: 5,
+                },
+            ),
+            scheduled_zeroed_sequence(
+                1,
+                1,
+                slot1_pages.to_vec(),
+                prompt_b.to_vec(),
+                SequenceReadout::LastNewTokenSelectedLogits {
+                    token_ids: Arc::clone(subset_b),
+                },
+            ),
+            scheduled_zeroed_sequence(
+                2,
+                2,
+                slot2_pages.to_vec(),
+                prompt_a.to_vec(),
+                SequenceReadout::LastNewTokenSelectedLogits {
+                    token_ids: Arc::clone(subset_a),
+                },
+            ),
+        ],
+    })?;
+    let mixed_completion = mixed_out
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 sampled_token_logits,
+                 ..
+             }| sampled_token_logits.first(),
+        )
+        .copied()
+        .ok_or("missing sampled token in mixed round")?;
+    ensure(
+        matches!(
+            mixed_completion,
+            SampledTokenLogit::Sampled(TokenLogit { token_id, .. })
+                if token_id == expected_a_argmax
+        ),
+        "mixed round completion token must match full-logit argmax",
+    )?;
+    for (seq_idx, reference_row) in [(1_usize, full_b), (2_usize, full_a)] {
+        let selected_row = mixed_out
+            .sequences
+            .get(seq_idx)
+            .and_then(
+                |SequenceReadoutOutput {
+                     selected_token_logit_rows,
+                     ..
+                 }| selected_token_logit_rows.first(),
+            )
+            .ok_or("missing selected logits in mixed round")?;
+        assert_selected_logits_match_reference(
+            selected_row,
+            reference_row,
+            "mixed round selected logit diverges from full logits",
+        )?;
+    }
+    Ok(())
+}
+
+fn run_selected_option_logits_parity(precision: Qwen4CheckpointPrecision, seed: u64) -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic: _synth,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(precision, seed)?;
+
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let slot1_pages = recurrent_pages_for_group(&backend, 1);
+    let slot2_pages = recurrent_pages_for_group(&backend, 2);
+    let prompt_a = vec![1_u32, 5, 9, 13, 17];
+    let prompt_b = vec![2_u32, 6, 10, 14, 18, 22];
+
+    let full_out = backend.run_step(&BackendStep {
+        sequences: vec![
+            scheduled_zeroed_sequence(
+                0,
+                0,
+                slot0_pages.clone(),
+                prompt_a.clone(),
+                SequenceReadout::LastNewTokenLogits,
+            ),
+            scheduled_zeroed_sequence(
+                1,
+                1,
+                slot1_pages.clone(),
+                prompt_b.clone(),
+                SequenceReadout::LastNewTokenLogits,
+            ),
+        ],
+    })?;
+    let full_a = full_out
+        .sequences
+        .first()
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing full logits for prompt_a")?;
+    let full_b = full_out
+        .sequences
+        .get(1)
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing full logits for prompt_b")?;
+    let expected_a_argmax = argmax_f64_row(full_a)?;
+
+    let subset_a: Arc<[u32]> = Arc::from([31_u32, 0, 15, 7, 15, 63]);
+    let subset_b: Arc<[u32]> = Arc::from([2_u32, 7, 19, 44, 62]);
+
+    let selected_only_out = backend.run_step(&BackendStep {
+        sequences: vec![scheduled_zeroed_sequence(
+            0,
+            0,
+            slot0_pages.clone(),
+            prompt_a.clone(),
+            SequenceReadout::LastNewTokenSelectedLogits {
+                token_ids: Arc::clone(&subset_a),
+            },
+        )],
+    })?;
+    let selected_a_only = selected_only_out
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 selected_token_logit_rows,
+                 ..
+             }| selected_token_logit_rows.first(),
+        )
+        .ok_or("missing selected logits for single sequence")?;
+    ensure_eq(
+        &selected_a_only.len(),
+        &subset_a.len(),
+        "selected logit count mismatch",
+    )?;
+    assert_selected_logits_match_reference(
+        selected_a_only,
+        full_a,
+        "single selected logit diverges from full logits",
+    )?;
+
+    assert_mixed_selected_round_matches_reference(
+        &mut backend,
+        [&slot0_pages, &slot1_pages, &slot2_pages],
+        [&prompt_a, &prompt_b],
+        [&subset_a, &subset_b],
+        [full_a, full_b],
+        expected_a_argmax,
+    )?;
+    assert_invalid_selected_logit_steps_rejected(&mut backend, &slot0_pages)?;
     LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
     Ok(())
 }
@@ -1963,6 +2211,7 @@ async fn qwen4_cuda_generation_http_server_serves_openai_and_releases_all_gpu_me
             dimensions: dims,
             precision,
             capacity,
+            decision_scheduling_policy: DecisionSchedulingPolicy::default(),
             tensor_schemas: synthetic.tensor_schemas,
             device_profile,
             weight_shard_paths: vec![synthetic.shard_path],
@@ -2047,6 +2296,7 @@ async fn dropping_qwen4_cuda_server_without_explicit_shutdown_releases_gpu_clean
             dimensions: dims,
             precision,
             capacity: LoadedTinyQwen4Backend::tiny_capacity(),
+            decision_scheduling_policy: DecisionSchedulingPolicy::default(),
             tensor_schemas: synthetic.tensor_schemas,
             device_profile,
             weight_shard_paths: vec![synthetic.shard_path],
@@ -2884,4 +3134,291 @@ fn gpu_chained_mtp_draft_matches_step_by_step_for_variable_initial_step_and_sing
 -> TestResult {
     run_gpu_mtp_chain_precision(Qwen4CheckpointPrecision::Bf16Reference, 0xC406_0001)?;
     run_gpu_mtp_chain_precision(Qwen4CheckpointPrecision::Nvfp4Mixed, 0xC406_0002)
+}
+
+#[test]
+fn selected_option_logits_match_full_logits_for_single_and_mixed_rounds() -> TestResult {
+    run_selected_option_logits_parity(Qwen4CheckpointPrecision::Bf16Reference, 0xC407_0001)?;
+    run_selected_option_logits_parity(Qwen4CheckpointPrecision::Nvfp4Mixed, 0xC407_0002)
+}
+
+#[test]
+fn nvfp4_snapshot_save_and_restore_matches_cold_prefill_logits() -> TestResult {
+    for (precision, max_allowed_diff) in [
+        (Qwen4CheckpointPrecision::Bf16Reference, 1e-4_f64),
+        (Qwen4CheckpointPrecision::Nvfp4Mixed, 5e-2_f64),
+    ] {
+        let LoadedTinyQwen4Backend {
+            synthetic: _synth,
+            mut backend,
+            ..
+        } = LoadedTinyQwen4Backend::load(precision, 0xC408_0001)?;
+
+        let slot0_pages = recurrent_pages_for_group(&backend, 0);
+        let slot1_pages = recurrent_pages_for_group(&backend, 1);
+        let slot2_pages = recurrent_pages_for_group(&backend, 2);
+        let snap_pages = recurrent_pages_for_group(&backend, 3);
+        let full_prompt: Vec<u32> = (1_u32..=20).collect();
+
+        let cold = backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: 0,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![0, 1],
+                    recurrent_state_pages: slot0_pages,
+                },
+                first_new_token_position: 0,
+                new_token_ids: full_prompt.clone(),
+                readout: SequenceReadout::LastNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: Vec::new(),
+            }],
+        })?;
+        let cold_logits = cold
+            .sequences
+            .first()
+            .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+            .ok_or("missing cold logits")?;
+
+        drop(backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: 1,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![2],
+                    recurrent_state_pages: slot1_pages,
+                },
+                first_new_token_position: 0,
+                new_token_ids: full_prompt.get(..16).ok_or("prefix slice")?.to_vec(),
+                readout: SequenceReadout::Nothing,
+                recurrent_state_source: RecurrentStateSource::Zeroed,
+                recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
+                    token_count: 16,
+                    snapshot_kv_pages: snap_pages.clone(),
+                }],
+            }],
+        })?);
+
+        let resumed = backend.run_step(&BackendStep {
+            sequences: vec![ScheduledSequence {
+                sequence_slot: 2,
+                pages_source: SequencePagesSource::Assigned {
+                    kv_pages: vec![2, 3],
+                    recurrent_state_pages: slot2_pages,
+                },
+                first_new_token_position: 16,
+                new_token_ids: full_prompt.get(16..).ok_or("suffix slice")?.to_vec(),
+                readout: SequenceReadout::LastNewTokenLogits,
+                recurrent_state_source: RecurrentStateSource::Snapshot {
+                    snapshot_kv_pages: snap_pages,
+                },
+                recurrent_state_snapshot_saves: Vec::new(),
+            }],
+        })?;
+        let resumed_logits = resumed
+            .sequences
+            .first()
+            .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+            .ok_or("missing resumed logits")?;
+
+        let max_diff = cold_logits
+            .iter()
+            .zip(resumed_logits)
+            .map(|(&left, &right)| (left - right).abs())
+            .fold(0.0_f64, f64::max);
+        let cold_argmax = cold_logits
+            .iter()
+            .enumerate()
+            .max_by(|&(_, left), &(_, right)| left.total_cmp(right))
+            .map(|(index, _)| index);
+        let resumed_argmax = resumed_logits
+            .iter()
+            .enumerate()
+            .max_by(|&(_, left), &(_, right)| left.total_cmp(right))
+            .map(|(index, _)| index);
+        ensure(
+            max_diff <= max_allowed_diff && cold_argmax == resumed_argmax,
+            &format!(
+                "{precision:?} snapshot restore diverged from cold prefill: max_diff={max_diff:.6e} cold_argmax={cold_argmax:?} resumed_argmax={resumed_argmax:?}"
+            ),
+        )?;
+
+        LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cuda_preemption_and_recompute_matches_uninterrupted_tokens() -> TestResult {
+    let dims = tiny_qwen4_dimensions();
+    let precision = Qwen4CheckpointPrecision::Nvfp4Mixed;
+    let synthetic = SyntheticQwen4Checkpoint::build(&dims, precision, 0xC409_0001)?;
+    let prompt_a = vec![1_u32, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27];
+    let prompt_b = vec![2_u32, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28];
+
+    let solo_a = run_synthetic_engine_generation(
+        &synthetic,
+        precision,
+        0,
+        slice::from_ref(&prompt_a),
+        6,
+        || Box::new(GreedySampler),
+    )?;
+    let solo_b = run_synthetic_engine_generation(
+        &synthetic,
+        precision,
+        0,
+        slice::from_ref(&prompt_b),
+        6,
+        || Box::new(GreedySampler),
+    )?;
+
+    let mut tight_capacity = LoadedTinyQwen4Backend::tiny_capacity();
+    tight_capacity.kv_page_count = NonZeroU32::MIN.saturating_add(26);
+    let vocab = Arc::new(AllowedTokenIdSet::every_token_id_below(
+        dims.vocabulary_size,
+    ));
+    let backend = Qwen4CudaBackend::load(
+        LoadedTinyQwen4Backend::open_kernels()?,
+        &synthetic.checkpoint,
+        dims,
+        precision,
+        tight_capacity,
+        vocab,
+    )?;
+    let profile = backend.profile();
+    let total_kv_pages = u64::from(tight_capacity.kv_page_count.get());
+    let memory_budget = profile
+        .memory_footprint
+        .weights_and_workspace_bytes
+        .saturating_add(profile.memory_footprint.graph_pool_bytes)
+        .saturating_add(
+            profile
+                .memory_footprint
+                .bytes_per_kv_page
+                .get()
+                .saturating_mul(
+                    total_kv_pages.max(profile.kv_pages_per_recurrent_state.saturating_add(3)),
+                ),
+        )
+        .saturating_add(
+            profile
+                .memory_footprint
+                .bytes_per_recurrent_state_slot
+                .saturating_mul(profile.memory_footprint.recurrent_state_slot_count),
+        );
+    let mut plan_budget = CapacityPlan::new(
+        SERVED_MODEL_ID,
+        64,
+        memory_budget,
+        profile.memory_footprint.host_pinned_memory_bytes,
+        &profile,
+    )?;
+    plan_budget.kv_page_count = plan_budget.kv_page_count.min(total_kv_pages);
+    let engine_plan = InferenceEnginePlan::new::<Qwen4CudaBackendError>(&plan_budget, &profile)?;
+    let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(backend, &engine_plan)?;
+
+    let make_req = |prompt: Vec<u32>| GenerationRequest {
+        prompt_token_ids: prompt,
+        max_generated_token_count: NonZeroUsize::MIN.saturating_add(5),
+        stop_token_ids: BTreeSet::new(),
+        disallowed_token_ids: Arc::default(),
+        single_use_token_ids: BTreeSet::new(),
+        sampler: Box::new(GreedySampler),
+        output_constraint: OutputConstraint::Unconstrained,
+        log_probability_request: LogProbabilityRequest::Omitted,
+        explicit_snapshot_prefix_token_counts: Vec::new(),
+    };
+    let id_a = engine.submit_generation(make_req(prompt_a))??;
+    let id_b = engine.submit_generation(make_req(prompt_b))??;
+    let ids = [id_a, id_b];
+    let mut collected = vec![Vec::new(), Vec::new()];
+    let mut ended = 0_usize;
+    step_engine_until_ended(&mut engine, &ids, &mut collected, &mut ended, 2)?;
+    LoadedTinyQwen4Backend::close_kernels(engine.into_backend().unload()?)?;
+
+    ensure_eq(
+        &collected.first(),
+        &solo_a.first(),
+        "preempted/recomputed sequence A diverged from uninterrupted run",
+    )?;
+    ensure_eq(
+        &collected.get(1),
+        &solo_b.first(),
+        "preempted/recomputed sequence B diverged from uninterrupted run",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn gpu_top_k_top_p_sampler_matches_cpu_sampler_across_philox_seeds() -> TestResult {
+    let LoadedTinyQwen4Backend {
+        synthetic: _synth,
+        mut backend,
+        ..
+    } = LoadedTinyQwen4Backend::load(Qwen4CheckpointPrecision::Nvfp4Mixed, 0xC40A_0001)?;
+
+    let slot0_pages = recurrent_pages_for_group(&backend, 0);
+    let prompt = vec![1_u32, 7, 13, 19, 25];
+    let full = backend.run_step(&BackendStep {
+        sequences: vec![scheduled_zeroed_sequence(
+            0,
+            0,
+            slot0_pages.clone(),
+            prompt.clone(),
+            SequenceReadout::LastNewTokenLogits,
+        )],
+    })?;
+    let ref_logits = full
+        .sequences
+        .first()
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing reference logits")?
+        .clone();
+    let finite_logits = FiniteLogits::new(ref_logits)?;
+    let top_k = NonZeroU32::new(8).ok_or("non-zero top_k")?;
+    let seq_pos = u32::try_from(prompt.len())?;
+
+    for seed in [11_u64, 42, 1337, 99_991, 0xDEAD_BEEF] {
+        let spec = TopKTopPSpec::new(0.85, top_k, 0.9, seed).ok_or("invalid TopKTopPSpec")?;
+        let cpu_draw = TopKTopPSampler::from_spec(spec).sample(&finite_logits, seq_pos);
+        let gpu_out = backend.run_step(&BackendStep {
+            sequences: vec![scheduled_zeroed_sequence(
+                0,
+                0,
+                slot0_pages.clone(),
+                prompt.clone(),
+                SequenceReadout::LastNewTokenSampled {
+                    sampling: RowSamplingMode::TopKTopP(spec),
+                    allowed_token_mask: None,
+                    disallowed_token_ids: Arc::default(),
+                    sequence_position: seq_pos,
+                },
+            )],
+        })?;
+        let &SampledTokenLogit::Sampled(gpu_draw) = gpu_out
+            .sequences
+            .first()
+            .and_then(
+                |SequenceReadoutOutput {
+                     sampled_token_logits,
+                     ..
+                 }| sampled_token_logits.first(),
+            )
+            .ok_or("missing GPU sampled token")?
+        else {
+            return Err("unexpected non-sampled GPU output".into());
+        };
+        ensure_eq(
+            &gpu_draw.token_id,
+            &cpu_draw.token_id,
+            &format!("GPU vs CPU TopKTopP token mismatch for seed {seed}"),
+        )?;
+        ensure(
+            (gpu_draw.logit - cpu_draw.logit).abs() <= 1e-4,
+            &format!("GPU vs CPU TopKTopP logit mismatch for seed {seed}"),
+        )?;
+    }
+
+    LoadedTinyQwen4Backend::close_kernels(backend.unload()?)?;
+    Ok(())
 }

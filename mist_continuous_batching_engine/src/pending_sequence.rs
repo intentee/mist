@@ -1,4 +1,5 @@
-use mist_admission_controller::prompt_token_ids::PromptTokenIds;
+use mist_admission_controller::admission_request::AdmissionRequest;
+use mist_admission_controller::admission_workload_class::AdmissionWorkloadClass;
 
 use crate::generation_id::GenerationId;
 use crate::generation_request::GenerationRequest;
@@ -21,7 +22,7 @@ impl<TTokenConstraint> PendingSequence<TTokenConstraint> {
     }
 }
 
-impl<TTokenConstraint> PromptTokenIds for PendingSequence<TTokenConstraint> {
+impl<TTokenConstraint> AdmissionRequest for PendingSequence<TTokenConstraint> {
     fn prompt_token_ids(&self) -> &[u32] {
         match self {
             Self::Fresh {
@@ -34,6 +35,28 @@ impl<TTokenConstraint> PromptTokenIds for PendingSequence<TTokenConstraint> {
             Self::Preempted(PreemptedGeneration {
                 known_token_ids, ..
             }) => known_token_ids,
+        }
+    }
+
+    fn workload_class(&self) -> AdmissionWorkloadClass {
+        let is_decision = match self {
+            Self::Fresh {
+                request:
+                    GenerationRequest {
+                        log_probability_request,
+                        ..
+                    },
+                ..
+            }
+            | Self::Preempted(PreemptedGeneration {
+                log_probability_request,
+                ..
+            }) => log_probability_request.is_selected_logits(),
+        };
+        if is_decision {
+            AdmissionWorkloadClass::Decision
+        } else {
+            AdmissionWorkloadClass::Completion
         }
     }
 }

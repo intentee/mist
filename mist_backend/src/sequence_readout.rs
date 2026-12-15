@@ -24,6 +24,9 @@ pub enum SequenceReadout {
         disallowed_token_ids: Arc<BTreeSet<u32>>,
         sequence_position: u32,
     },
+    LastNewTokenSelectedLogits {
+        token_ids: Arc<[u32]>,
+    },
     Nothing,
 }
 
@@ -37,32 +40,44 @@ impl SequenceReadout {
                 vectors: new_token_count,
                 highest_vocabulary_logits: 0,
                 sampled_token_logits: 0,
+                selected_token_logit_rows: 0,
             },
             Self::EveryNewTokenSpeculativeVerify { rows } => SequenceReadoutShape {
                 vectors: 0,
                 highest_vocabulary_logits: 0,
                 sampled_token_logits: rows.len(),
+                selected_token_logit_rows: 0,
             },
             Self::LastNewTokenFilteredArgmaxAndLogit { .. }
             | Self::LastNewTokenHighestVocabularyLogit => SequenceReadoutShape {
                 vectors: 0,
                 highest_vocabulary_logits: last_new_token_count,
                 sampled_token_logits: 0,
+                selected_token_logit_rows: 0,
             },
             Self::LastNewTokenLogits => SequenceReadoutShape {
                 vectors: last_new_token_count,
                 highest_vocabulary_logits: 0,
                 sampled_token_logits: 0,
+                selected_token_logit_rows: 0,
             },
             Self::LastNewTokenSampled { .. } => SequenceReadoutShape {
                 vectors: 0,
                 highest_vocabulary_logits: 0,
                 sampled_token_logits: last_new_token_count,
+                selected_token_logit_rows: 0,
+            },
+            Self::LastNewTokenSelectedLogits { .. } => SequenceReadoutShape {
+                vectors: 0,
+                highest_vocabulary_logits: 0,
+                sampled_token_logits: 0,
+                selected_token_logit_rows: last_new_token_count,
             },
             Self::Nothing => SequenceReadoutShape {
                 vectors: 0,
                 highest_vocabulary_logits: 0,
                 sampled_token_logits: 0,
+                selected_token_logit_rows: 0,
             },
         }
     }
@@ -113,23 +128,33 @@ mod tests {
                     disallowed_token_ids: Arc::new(BTreeSet::new()),
                     sequence_position: 0,
                 },
+                SequenceReadout::LastNewTokenSelectedLogits {
+                    token_ids: Arc::from([1_u32, 2]),
+                },
                 SequenceReadout::Nothing,
             ]
             .map(|readout| readout.output_shape(3)),
             [
-                [3, 0, 0],
-                [0, 0, 2],
-                [0, 1, 0],
-                [0, 1, 0],
-                [1, 0, 0],
-                [0, 0, 1],
-                [0, 0, 0]
+                [3, 0, 0, 0],
+                [0, 0, 2, 0],
+                [0, 1, 0, 0],
+                [0, 1, 0, 0],
+                [1, 0, 0, 0],
+                [0, 0, 1, 0],
+                [0, 0, 0, 1],
+                [0, 0, 0, 0]
             ]
             .map(
-                |[vectors, highest_vocabulary_logits, sampled_token_logits]| SequenceReadoutShape {
+                |[
                     vectors,
                     highest_vocabulary_logits,
                     sampled_token_logits,
+                    selected_token_logit_rows,
+                ]| SequenceReadoutShape {
+                    vectors,
+                    highest_vocabulary_logits,
+                    sampled_token_logits,
+                    selected_token_logit_rows,
                 },
             )
         );

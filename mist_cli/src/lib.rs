@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+mod serve_checkpoint_source;
+#[cfg(feature = "cuda")]
 mod serve_qwen4;
 
 pub mod mist_command;

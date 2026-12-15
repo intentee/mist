@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
@@ -23,6 +24,7 @@ use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 use crate::readout_destination::ReadoutDestination;
 use crate::readout_target::ReadoutTarget;
 use crate::round_readout_kind::RoundReadoutKind;
+use crate::selected_readout_destination::SelectedReadoutDestination;
 use crate::slot_fragment_binding::SlotFragmentBinding;
 use crate::slot_preparation::SlotPreparation;
 use crate::slot_resident_state::SlotResidentState;
@@ -299,12 +301,18 @@ fn segment_readout(readout: &SequenceReadout, is_last: bool) -> SequenceReadout 
             sequence_position: *sequence_position,
         },
         SequenceReadout::LastNewTokenLogits if is_last => SequenceReadout::LastNewTokenLogits,
+        SequenceReadout::LastNewTokenSelectedLogits { token_ids } if is_last => {
+            SequenceReadout::LastNewTokenSelectedLogits {
+                token_ids: Arc::clone(token_ids),
+            }
+        }
         SequenceReadout::Nothing
         | SequenceReadout::EveryNewTokenSpeculativeVerify { .. }
         | SequenceReadout::LastNewTokenFilteredArgmaxAndLogit { .. }
         | SequenceReadout::LastNewTokenHighestVocabularyLogit
         | SequenceReadout::LastNewTokenSampled { .. }
-        | SequenceReadout::LastNewTokenLogits => SequenceReadout::Nothing,
+        | SequenceReadout::LastNewTokenLogits
+        | SequenceReadout::LastNewTokenSelectedLogits { .. } => SequenceReadout::Nothing,
     }
 }
 
@@ -453,6 +461,7 @@ fn append_segment_to_round(
     acc: &mut RoundAccumulators,
     position: RoundSegmentPosition,
     segment: &SequenceSubSegment,
+    vocabulary_size: NonZeroU32,
     ngram_hash: &Qwen4NgramHashParameters,
     slot_states: &mut [SlotResidentState],
     snapshot_prev_two: &mut [[u32; 2]],
@@ -524,7 +533,7 @@ fn append_segment_to_round(
                                     snapshot_prev_two,
                                     &mut acc.snapshot_saves,
                                 )
-                                .map(|()| {
+                                .and_then(|()| {
                                     for (offset, &token_id) in segment.token_ids.iter().enumerate()
                                     {
                                         let offset_u32 = u32::try_from(offset).unwrap_or(0);
@@ -543,7 +552,12 @@ fn append_segment_to_round(
                                         seg_tokens,
                                         chunk_seq_u32,
                                     );
-                                    acc.append_readout(segment, token_start, seg_tokens);
+                                    acc.append_readout(
+                                        segment,
+                                        token_start,
+                                        seg_tokens,
+                                        vocabulary_size,
+                                    )
                                 })
                             })
                     },
@@ -568,13 +582,56 @@ fn round_decode_sequence_count(segments: &[&SequenceSubSegment]) -> usize {
     }
 }
 
-fn build_prepared_round(
-    segments: &[&SequenceSubSegment],
+fn validate_round_invariants(
+    RoundAccumulators {
+        readout_kind,
+        readout_row_indices,
+        selected_readout_row_indices,
+        selected_logit_union_token_ids,
+        token_ids,
+        defer_history_commit,
+        sequence_token_counts,
+        ..
+    }: &RoundAccumulators,
+    vocabulary_size: NonZeroU32,
     &Qwen4BackendCapacity {
         max_tokens_per_step,
         logit_readout_row_capacity,
         ..
     }: &Qwen4BackendCapacity,
+) -> Result<(), Qwen4CudaBackendError> {
+    let readout_row_limit = max_tokens_per_step
+        .get()
+        .max(logit_readout_row_capacity.get()) as usize;
+    let max_readouts = if *readout_kind == RoundReadoutKind::FullLogits {
+        logit_readout_row_capacity.get() as usize
+    } else {
+        readout_row_limit
+    };
+    let selected_column_capacity =
+        Qwen4DevicePools::selected_logit_column_capacity(vocabulary_size) as usize;
+    let selected_within_budget = selected_readout_row_indices.len() <= readout_row_limit
+        && selected_logit_union_token_ids.len() <= selected_column_capacity;
+    let within_budget = token_ids.len() <= max_tokens_per_step.get() as usize
+        && readout_row_indices.len() <= max_readouts
+        && selected_within_budget;
+    let verify_valid = !*defer_history_commit
+        || (*readout_kind != RoundReadoutKind::FullLogits
+            && selected_readout_row_indices.is_empty()
+            && sequence_token_counts
+                .iter()
+                .all(|&count| count <= Qwen4DevicePools::max_verify_tokens_per_slot()));
+    (within_budget && verify_valid)
+        .then_some(())
+        .ok_or(Qwen4CudaBackendError::InvalidStep {
+            reason: "step token, readout, or speculative verify configuration exceeds backend invariants",
+        })
+}
+
+fn build_prepared_round(
+    segments: &[&SequenceSubSegment],
+    vocabulary_size: NonZeroU32,
+    capacity: &Qwen4BackendCapacity,
     ngram_hash: &Qwen4NgramHashParameters,
     slot_states: &mut [SlotResidentState],
     snapshot_prev_two: &mut [[u32; 2]],
@@ -596,34 +653,23 @@ fn build_prepared_round(
                     has_prefill,
                 },
                 segment,
+                vocabulary_size,
                 ngram_hash,
                 slot_states,
                 snapshot_prev_two,
             )
         })
+        .and_then(|()| validate_round_invariants(&acc, vocabulary_size, capacity))
         .and_then(|()| {
-            let max_readouts = if acc.readout_kind == RoundReadoutKind::FullLogits {
-                logit_readout_row_capacity.get() as usize
-            } else {
-                max_tokens_per_step
-                    .get()
-                    .max(logit_readout_row_capacity.get()) as usize
-            };
-            let within_budget = acc.token_ids.len() <= max_tokens_per_step.get() as usize
-                && acc.readout_row_indices.len() <= max_readouts;
-            let verify_valid = !acc.defer_history_commit
-                || (acc.readout_kind != RoundReadoutKind::FullLogits
-                    && acc
-                        .sequence_token_counts
-                        .iter()
-                        .all(|&count| count <= Qwen4DevicePools::max_verify_tokens_per_slot()));
-            (within_budget && verify_valid)
-                .then_some(())
-                .ok_or(Qwen4CudaBackendError::InvalidStep {
-                    reason: "step token, readout, or speculative verify configuration exceeds backend invariants",
-                })
-        })
-        .and_then(|()| {
+            if !acc.selected_logit_union_token_ids.is_empty() {
+                let alignment = Qwen4DevicePools::selected_logit_column_alignment() as usize;
+                let padded_len = acc
+                    .selected_logit_union_token_ids
+                    .len()
+                    .div_ceil(alignment)
+                    .saturating_mul(alignment);
+                acc.selected_logit_union_token_ids.resize(padded_len, 0);
+            }
             u32::try_from(acc.token_ids.len())
                 .ok()
                 .and_then(NonZeroU32::new)
@@ -669,6 +715,9 @@ fn build_prepared_round(
                             readout_row_indices: acc.readout_row_indices,
                             readout_destinations: acc.readout_destinations,
                             readout_kind: acc.readout_kind,
+                            selected_readout_row_indices: acc.selected_readout_row_indices,
+                            selected_readout_destinations: acc.selected_readout_destinations,
+                            selected_logit_union_token_ids: acc.selected_logit_union_token_ids,
                             defer_history_commit: acc.defer_history_commit,
                             pre_round_prev_two_tokens: acc.pre_round_prev_two_tokens,
                         }
@@ -728,6 +777,10 @@ struct RoundAccumulators {
     readout_row_indices: Vec<u32>,
     readout_destinations: Vec<ReadoutDestination>,
     readout_kind: RoundReadoutKind,
+    selected_readout_row_indices: Vec<u32>,
+    selected_readout_destinations: Vec<SelectedReadoutDestination>,
+    selected_logit_union_token_ids: Vec<u32>,
+    selected_logit_union_positions: BTreeMap<u32, usize>,
     defer_history_commit: bool,
     pre_round_prev_two_tokens: Vec<[u32; 2]>,
 }
@@ -754,6 +807,10 @@ impl RoundAccumulators {
             readout_row_indices: Vec::new(),
             readout_destinations: Vec::new(),
             readout_kind: RoundReadoutKind::None,
+            selected_readout_row_indices: Vec::new(),
+            selected_readout_destinations: Vec::new(),
+            selected_logit_union_token_ids: Vec::new(),
+            selected_logit_union_positions: BTreeMap::new(),
             defer_history_commit: false,
             pre_round_prev_two_tokens: Vec::with_capacity(sequence_count),
         }
@@ -768,8 +825,10 @@ impl RoundAccumulators {
         }: &SequenceSubSegment,
         token_start: u32,
         seg_tokens: u32,
-    ) {
+        vocabulary_size: NonZeroU32,
+    ) -> Result<(), Qwen4CudaBackendError> {
         let step_sequence_index = *step_sequence_index;
+        let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
         match readout {
             SequenceReadout::Nothing => {}
             SequenceReadout::LastNewTokenFilteredArgmaxAndLogit {
@@ -778,7 +837,6 @@ impl RoundAccumulators {
                 if self.readout_kind != RoundReadoutKind::FullLogits {
                     self.readout_kind = RoundReadoutKind::GpuSampled;
                 }
-                let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
                 self.readout_row_indices.push(last_row);
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
@@ -791,7 +849,6 @@ impl RoundAccumulators {
                 if self.readout_kind == RoundReadoutKind::None {
                     self.readout_kind = RoundReadoutKind::HighestLogit;
                 }
-                let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
                 self.readout_row_indices.push(last_row);
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
@@ -828,7 +885,6 @@ impl RoundAccumulators {
                 if self.readout_kind != RoundReadoutKind::FullLogits {
                     self.readout_kind = RoundReadoutKind::GpuSampled;
                 }
-                let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
                 self.readout_row_indices.push(last_row);
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
@@ -843,7 +899,6 @@ impl RoundAccumulators {
             }
             SequenceReadout::LastNewTokenLogits => {
                 self.readout_kind = RoundReadoutKind::FullLogits;
-                let last_row = token_start.saturating_add(seg_tokens.saturating_sub(1));
                 self.readout_row_indices.push(last_row);
                 self.readout_destinations.push(ReadoutDestination {
                     step_sequence_index,
@@ -861,7 +916,54 @@ impl RoundAccumulators {
                     });
                 }
             }
+            SequenceReadout::LastNewTokenSelectedLogits { token_ids } => {
+                return self.append_selected_readout(
+                    step_sequence_index,
+                    token_ids,
+                    last_row,
+                    vocabulary_size,
+                );
+            }
         }
+        Ok(())
+    }
+
+    fn append_selected_readout(
+        &mut self,
+        step_sequence_index: usize,
+        token_ids: &Arc<[u32]>,
+        last_row: u32,
+        vocabulary_size: NonZeroU32,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let valid = !token_ids.is_empty()
+            && token_ids
+                .iter()
+                .all(|&token_id| token_id < vocabulary_size.get());
+        if !valid {
+            return Err(Qwen4CudaBackendError::InvalidStep {
+                reason: "selected readout token_ids empty or out of vocabulary",
+            });
+        }
+        let mut union_column_indices = Vec::with_capacity(token_ids.len());
+        for &token_id in token_ids.iter() {
+            let column = *self
+                .selected_logit_union_positions
+                .entry(token_id)
+                .or_insert_with(|| {
+                    let next_column = self.selected_logit_union_token_ids.len();
+                    self.selected_logit_union_token_ids.push(token_id);
+                    next_column
+                });
+            union_column_indices.push(column);
+        }
+        self.selected_readout_row_indices.push(last_row);
+        self.selected_readout_destinations
+            .push(SelectedReadoutDestination {
+                step_sequence_index,
+                token_ids: Arc::clone(token_ids),
+                union_column_indices,
+            });
+        Ok(())
     }
 }
 
@@ -926,6 +1028,7 @@ impl PreparedStepRounds {
                         });
                         build_prepared_round(
                             &active_segments,
+                            dimensions.vocabulary_size,
                             capacity,
                             ngram_hash,
                             &mut working_slot_states,

@@ -72,6 +72,8 @@ pub struct StepWorkspaceRegions {
     pub moe_shared_out: CudaDeviceRegion,
     pub readout_hidden: CudaDeviceRegion,
     pub logits_f32: CudaDeviceRegion,
+    pub selected_lm_head_weight: CudaDeviceRegion,
+    pub selected_logits_f32: CudaDeviceRegion,
     pub highest_logits: CudaDeviceRegion,
     pub sampling_row_allowed_bitmasks: CudaDeviceRegion,
     pub sampling_row_disallowed_token_ids: CudaDeviceRegion,

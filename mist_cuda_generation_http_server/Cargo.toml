@@ -19,10 +19,12 @@ cuda = [
   "dep:mist_cuda_kernel_families",
   "dep:mist_cuda_loaded_engine",
   "dep:mist_cuda_warmed_up_engine_thread",
+  "dep:mist_decision_codec",
   "dep:mist_device_profile",
   "dep:mist_end_of_generation_token_ids",
   "dep:mist_engine_thread",
   "dep:mist_generation_over_engine_client",
+  "dep:mist_http_decision",
   "dep:mist_http_native_generation",
   "dep:mist_http_node_lifecycle",
   "dep:mist_http_openai",
@@ -50,10 +52,12 @@ mist_continuous_batching_engine = { workspace = true, optional = true }
 mist_cuda_kernel_families = { workspace = true, optional = true }
 mist_cuda_loaded_engine = { workspace = true, optional = true }
 mist_cuda_warmed_up_engine_thread = { workspace = true, optional = true }
+mist_decision_codec = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_end_of_generation_token_ids = { workspace = true, optional = true }
 mist_engine_thread = { workspace = true, optional = true }
 mist_generation_over_engine_client = { workspace = true, optional = true }
+mist_http_decision = { workspace = true, optional = true }
 mist_http_native_generation = { workspace = true, optional = true }
 mist_http_node_lifecycle = { workspace = true, optional = true }
 mist_http_openai = { workspace = true, optional = true }

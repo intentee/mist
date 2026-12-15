@@ -12,8 +12,9 @@ use mist_sequence_memory_reservations::sequence_reservation_outcome::SequenceRes
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::admission_controller_error::AdmissionControllerError;
+use crate::admission_request::AdmissionRequest;
+use crate::admission_workload_class::AdmissionWorkloadClass;
 use crate::admitted_request::AdmittedRequest;
-use crate::prompt_token_ids::PromptTokenIds;
 use crate::queued_request_admission::QueuedRequestAdmission;
 use crate::submission_outcome::SubmissionOutcome;
 
@@ -24,7 +25,7 @@ struct QueuedRequest<TRequest> {
     request: TRequest,
     demand: KvPageDemand,
     queue_reservation: Option<SequenceReservation>,
-    bypass_count: usize,
+    times_bypassed_at_head: usize,
 }
 
 #[derive(Debug)]
@@ -32,14 +33,18 @@ pub struct AdmissionController<TRequest> {
     pub kv_memory: KvMemory,
     queue_reservations: SequenceMemoryReservations,
     queued_requests: VecDeque<QueuedRequest<TRequest>>,
+    max_mixed_load_decision_slots: Option<NonZeroUsize>,
+    admitted_completion_count: usize,
+    admitted_decision_count: usize,
 }
 
-impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
+impl<TRequest: AdmissionRequest> AdmissionController<TRequest> {
     #[must_use]
     pub fn new(
         unreserved_sequence_memory: SequenceMemoryReservations,
         capacity_plan: &CapacityPlan,
         tokens_per_kv_page: NonZeroUsize,
+        max_mixed_load_decision_slots: Option<NonZeroUsize>,
     ) -> Self {
         Self {
             kv_memory: KvMemory::new(
@@ -49,6 +54,9 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             ),
             queue_reservations: unreserved_sequence_memory,
             queued_requests: VecDeque::new(),
+            max_mixed_load_decision_slots,
+            admitted_completion_count: 0,
+            admitted_decision_count: 0,
         }
     }
 
@@ -61,20 +69,39 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         &mut self,
     ) -> Result<Vec<AdmittedRequest<TRequest>>, AdmissionControllerError> {
         let mut admitted = Vec::new();
-        let mut remaining = VecDeque::with_capacity(self.queued_requests.len());
+        let mut remaining: VecDeque<QueuedRequest<TRequest>> =
+            VecDeque::with_capacity(self.queued_requests.len());
 
         let outcome = iter::from_fn(|| {
-            if remaining
-                .front()
-                .is_some_and(|&QueuedRequest { bypass_count, .. }| {
-                    bypass_count >= MAX_HEAD_BACKFILL_BYPASSES
-                })
+            let has_remaining_completion =
+                remaining.iter().any(|QueuedRequest { request, .. }| {
+                    request.workload_class() == AdmissionWorkloadClass::Completion
+                });
+            let head_blocked_by_decision_cap = self
+                .mixed_load_decision_slot_cap_reached(has_remaining_completion)
+                && remaining
+                    .front()
+                    .is_some_and(|QueuedRequest { request, .. }| {
+                        request.workload_class() == AdmissionWorkloadClass::Decision
+                    });
+            if !head_blocked_by_decision_cap
+                && remaining.front().is_some_and(
+                    |&QueuedRequest {
+                         times_bypassed_at_head,
+                         ..
+                     }| times_bypassed_at_head >= MAX_HEAD_BACKFILL_BYPASSES,
+                )
             {
                 return None;
             }
 
             self.queued_requests.pop_front().map(|queued_request| {
-                self.try_admit_queued_request(queued_request, &mut remaining, &mut admitted)
+                self.try_admit_queued_request(
+                    queued_request,
+                    &mut remaining,
+                    &mut admitted,
+                    has_remaining_completion,
+                )
             })
         })
         .find(|admission| !matches!(admission, Ok(QueuedRequestAdmission::Continue)))
@@ -84,6 +111,16 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         self.queued_requests = remaining;
 
         outcome.map(|()| admitted)
+    }
+
+    #[must_use]
+    pub const fn admitted_completion_count(&self) -> usize {
+        self.admitted_completion_count
+    }
+
+    #[must_use]
+    pub const fn admitted_decision_count(&self) -> usize {
+        self.admitted_decision_count
     }
 
     /// # Errors
@@ -119,6 +156,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         reservation: SequenceReservation,
         referenced_node_path: &[PrefixNodeId],
         retained_resume_snapshot_node: Option<PrefixNodeId>,
+        workload_class: AdmissionWorkloadClass,
     ) -> Result<Vec<AdmittedRequest<TRequest>>, AdmissionControllerError> {
         self.kv_memory
             .release(
@@ -127,7 +165,10 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                 retained_resume_snapshot_node,
             )
             .map_err(AdmissionControllerError::SequenceReleaseFailed)
-            .and_then(|()| self.admit_queued_requests())
+            .and_then(|()| {
+                self.record_released(workload_class);
+                self.admit_queued_requests()
+            })
     }
 
     /// Releases a preempted sequence's memory and re-queues it at the front for deterministic re-admission.
@@ -143,6 +184,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         retained_resume_snapshot_node: Option<PrefixNodeId>,
         current_token_count: u64,
     ) -> Result<(), AdmissionControllerError> {
+        let workload_class = request.workload_class();
         self.queue_reservations
             .kv_page_demand(current_token_count, 0)
             .map_err(AdmissionControllerError::RequestExceedsSequenceCapacity)
@@ -155,14 +197,32 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                     )
                     .map_err(AdmissionControllerError::SequenceReleaseFailed)
                     .map(|()| {
+                        self.record_released(workload_class);
                         self.queued_requests.push_front(QueuedRequest {
                             request,
                             demand,
                             queue_reservation: None,
-                            bypass_count: MAX_HEAD_BACKFILL_BYPASSES,
+                            times_bypassed_at_head: MAX_HEAD_BACKFILL_BYPASSES,
                         });
                     })
             })
+    }
+
+    #[must_use]
+    pub fn queued_completion_count(&self) -> usize {
+        self.queued_requests
+            .len()
+            .saturating_sub(self.queued_decision_count())
+    }
+
+    #[must_use]
+    pub fn queued_decision_count(&self) -> usize {
+        self.queued_requests
+            .iter()
+            .filter(|QueuedRequest { request, .. }| {
+                request.workload_class() == AdmissionWorkloadClass::Decision
+            })
+            .count()
     }
 
     #[must_use]
@@ -208,7 +268,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                     request,
                     demand,
                     queue_reservation: Some(queue_reservation),
-                    bypass_count: 0,
+                    times_bypassed_at_head: 0,
                 });
 
                 Ok(SubmissionOutcome::Queued)
@@ -226,6 +286,43 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         }
     }
 
+    fn mixed_load_decision_slot_cap_reached(&self, extra_completion_present: bool) -> bool {
+        let Some(limit) = self.max_mixed_load_decision_slots else {
+            return false;
+        };
+        let completions_present = extra_completion_present
+            || self.admitted_completion_count > 0
+            || self
+                .queued_requests
+                .iter()
+                .any(|QueuedRequest { request, .. }| {
+                    request.workload_class() == AdmissionWorkloadClass::Completion
+                });
+        completions_present && self.admitted_decision_count >= limit.get()
+    }
+
+    const fn record_admitted(&mut self, workload_class: AdmissionWorkloadClass) {
+        match workload_class {
+            AdmissionWorkloadClass::Completion => {
+                self.admitted_completion_count = self.admitted_completion_count.saturating_add(1);
+            }
+            AdmissionWorkloadClass::Decision => {
+                self.admitted_decision_count = self.admitted_decision_count.saturating_add(1);
+            }
+        }
+    }
+
+    const fn record_released(&mut self, workload_class: AdmissionWorkloadClass) {
+        match workload_class {
+            AdmissionWorkloadClass::Completion => {
+                self.admitted_completion_count = self.admitted_completion_count.saturating_sub(1);
+            }
+            AdmissionWorkloadClass::Decision => {
+                self.admitted_decision_count = self.admitted_decision_count.saturating_sub(1);
+            }
+        }
+    }
+
     fn submit_with_demand(
         &mut self,
         request: TRequest,
@@ -234,12 +331,27 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         Result<SubmissionOutcome<TRequest>, AdmissionControllerError>,
         AdmissionControllerError,
     > {
-        let can_try_immediate =
-            self.queued_requests
+        let workload_class = request.workload_class();
+        let extra_completion_present = workload_class == AdmissionWorkloadClass::Completion;
+        let decision_cap_active =
+            self.mixed_load_decision_slot_cap_reached(extra_completion_present);
+        let decision_capped =
+            workload_class == AdmissionWorkloadClass::Decision && decision_cap_active;
+        let head_blocked_by_decision_cap = decision_cap_active
+            && self
+                .queued_requests
                 .front()
-                .is_none_or(|&QueuedRequest { bypass_count, .. }| {
-                    bypass_count < MAX_HEAD_BACKFILL_BYPASSES
+                .is_some_and(|QueuedRequest { request, .. }| {
+                    request.workload_class() == AdmissionWorkloadClass::Decision
                 });
+        let can_try_immediate = !decision_capped
+            && (head_blocked_by_decision_cap
+                || self.queued_requests.front().is_none_or(
+                    |&QueuedRequest {
+                         times_bypassed_at_head,
+                         ..
+                     }| times_bypassed_at_head < MAX_HEAD_BACKFILL_BYPASSES,
+                ));
         let immediate_reservation = if can_try_immediate {
             self.kv_memory
                 .reserve_sequence(request.prompt_token_ids(), demand)
@@ -251,8 +363,15 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
         immediate_reservation.map(|immediate_reservation| match immediate_reservation {
             Some(SequenceMemoryReservationOutcome::Reserved(sequence_memory)) => {
-                if let Some(head) = self.queued_requests.front_mut() {
-                    head.bypass_count = head.bypass_count.saturating_add(1);
+                self.record_admitted(workload_class);
+                let head_is_capped_decision = self.mixed_load_decision_slot_cap_reached(false)
+                    && self.queued_requests.front().is_some_and(
+                        |QueuedRequest { request, .. }| {
+                            request.workload_class() == AdmissionWorkloadClass::Decision
+                        },
+                    );
+                if !head_is_capped_decision && let Some(head) = self.queued_requests.front_mut() {
+                    head.times_bypassed_at_head = head.times_bypassed_at_head.saturating_add(1);
                 }
 
                 Ok(SubmissionOutcome::Admitted(AdmittedRequest {
@@ -274,21 +393,42 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             request,
             demand,
             queue_reservation,
-            bypass_count,
+            times_bypassed_at_head,
         }: QueuedRequest<TRequest>,
         remaining: &mut VecDeque<QueuedRequest<TRequest>>,
         admitted: &mut Vec<AdmittedRequest<TRequest>>,
+        has_remaining_completion: bool,
     ) -> Result<QueuedRequestAdmission, AdmissionControllerError> {
+        let workload_class = request.workload_class();
+        if workload_class == AdmissionWorkloadClass::Decision
+            && self.mixed_load_decision_slot_cap_reached(has_remaining_completion)
+        {
+            remaining.push_back(QueuedRequest {
+                request,
+                demand,
+                queue_reservation,
+                times_bypassed_at_head,
+            });
+            return Ok(QueuedRequestAdmission::Continue);
+        }
         self.kv_memory
             .reserve_sequence(request.prompt_token_ids(), demand)
             .map_err(AdmissionControllerError::QueuedRequestKvMemoryFailed)
             .map(|outcome| match outcome {
                 SequenceMemoryReservationOutcome::Reserved(sequence_memory) => {
+                    self.record_admitted(workload_class);
                     if let Some(reservation) = queue_reservation {
                         self.queue_reservations.release_sequence(reservation);
                     }
-                    if let Some(head) = remaining.front_mut() {
-                        head.bypass_count = head.bypass_count.saturating_add(1);
+                    let head_is_capped_decision = self
+                        .mixed_load_decision_slot_cap_reached(has_remaining_completion)
+                        && remaining
+                            .front()
+                            .is_some_and(|QueuedRequest { request, .. }| {
+                                request.workload_class() == AdmissionWorkloadClass::Decision
+                            });
+                    if !head_is_capped_decision && let Some(head) = remaining.front_mut() {
+                        head.times_bypassed_at_head = head.times_bypassed_at_head.saturating_add(1);
                     }
                     admitted.push(AdmittedRequest {
                         request,
@@ -302,7 +442,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                         request,
                         demand,
                         queue_reservation,
-                        bypass_count,
+                        times_bypassed_at_head,
                     });
 
                     QueuedRequestAdmission::Continue
@@ -312,7 +452,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                         request,
                         demand,
                         queue_reservation,
-                        bypass_count,
+                        times_bypassed_at_head,
                     });
 
                     QueuedRequestAdmission::Stop
@@ -335,8 +475,9 @@ mod tests {
     use super::AdmissionController;
     use super::MAX_HEAD_BACKFILL_BYPASSES;
     use crate::admission_controller_error::AdmissionControllerError;
+    use crate::admission_request::AdmissionRequest;
+    use crate::admission_workload_class::AdmissionWorkloadClass;
     use crate::admitted_request::AdmittedRequest;
-    use crate::prompt_token_ids::PromptTokenIds;
     use crate::submission_outcome::SubmissionOutcome;
 
     fn controller() -> AdmissionController<&'static str> {
@@ -345,10 +486,13 @@ mod tests {
                 .unwrap(),
             &tiny_capacity_plan(),
             NonZeroUsize::try_from(tiny_backend_profile().tokens_per_kv_page).unwrap(),
+            None,
         )
     }
 
-    fn admitted_reservation(submission: SubmissionOutcome<&'static str>) -> SequenceReservation {
+    fn admitted_reservation<TRequest>(
+        submission: SubmissionOutcome<TRequest>,
+    ) -> SequenceReservation {
         match submission {
             SubmissionOutcome::Admitted(AdmittedRequest {
                 sequence_memory: SequenceMemory { reservation, .. },
@@ -359,16 +503,36 @@ mod tests {
         .unwrap()
     }
 
-    fn admitted_requests(admitted: Vec<AdmittedRequest<&'static str>>) -> Vec<&'static str> {
+    fn admitted_requests<TRequest>(admitted: Vec<AdmittedRequest<TRequest>>) -> Vec<TRequest> {
         admitted
             .into_iter()
             .map(|AdmittedRequest { request, .. }| request)
             .collect()
     }
 
-    impl PromptTokenIds for &'static str {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    struct TaggedRequest {
+        label: &'static str,
+        workload_class: AdmissionWorkloadClass,
+    }
+
+    impl AdmissionRequest for TaggedRequest {
         fn prompt_token_ids(&self) -> &[u32] {
             &[]
+        }
+
+        fn workload_class(&self) -> AdmissionWorkloadClass {
+            self.workload_class
+        }
+    }
+
+    impl AdmissionRequest for &'static str {
+        fn prompt_token_ids(&self) -> &[u32] {
+            &[]
+        }
+
+        fn workload_class(&self) -> AdmissionWorkloadClass {
+            AdmissionWorkloadClass::Completion
         }
     }
 
@@ -418,11 +582,19 @@ mod tests {
         );
 
         assert_eq!(
-            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
+            admitted_requests(
+                controller
+                    .finish_sequence(first, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap()
+            ),
             ["third"]
         );
         assert_eq!(
-            admitted_requests(controller.finish_sequence(second, &[], None).unwrap()),
+            admitted_requests(
+                controller
+                    .finish_sequence(second, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap()
+            ),
             ["fourth"]
         );
     }
@@ -477,7 +649,11 @@ mod tests {
         for _ in 0..MAX_HEAD_BACKFILL_BYPASSES {
             let bypass =
                 admitted_reservation(controller.submit("bypass", 1, 1, 0).unwrap().unwrap());
-            drop(controller.finish_sequence(bypass, &[], None).unwrap());
+            drop(
+                controller
+                    .finish_sequence(bypass, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap(),
+            );
         }
         assert_eq!(
             controller.submit("third", 1, 1, 0).unwrap().unwrap(),
@@ -501,7 +677,11 @@ mod tests {
             ),
             Vec::<&str>::new()
         );
-        drop(controller.finish_sequence(first, &[], None).unwrap());
+        drop(
+            controller
+                .finish_sequence(first, &[], None, AdmissionWorkloadClass::Completion)
+                .unwrap(),
+        );
     }
 
     #[test]
@@ -515,7 +695,11 @@ mod tests {
             .unwrap();
         assert_eq!(controller.queued_request_count(), 1);
         assert_eq!(
-            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
+            admitted_requests(
+                controller
+                    .finish_sequence(first, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap()
+            ),
             ["second"]
         );
 
@@ -540,9 +724,16 @@ mod tests {
         let second = admitted_reservation(controller.submit("second", 2, 2, 0).unwrap().unwrap());
         let _third = controller.submit("third", 6, 6, 0).unwrap().unwrap();
         let _fourth = controller.submit("fourth", 2, 2, 0).unwrap().unwrap();
-        let after_first = admitted_requests(controller.finish_sequence(first, &[], None).unwrap());
-        let after_second =
-            admitted_requests(controller.finish_sequence(second, &[], None).unwrap());
+        let after_first = admitted_requests(
+            controller
+                .finish_sequence(first, &[], None, AdmissionWorkloadClass::Completion)
+                .unwrap(),
+        );
+        let after_second = admitted_requests(
+            controller
+                .finish_sequence(second, &[], None, AdmissionWorkloadClass::Completion)
+                .unwrap(),
+        );
 
         assert_eq!([after_first, after_second].concat(), ["third", "fourth"]);
     }
@@ -582,7 +773,9 @@ mod tests {
             SubmissionOutcome::Queued
         );
 
-        let backfilled = controller.finish_sequence(second, &[], None).unwrap();
+        let backfilled = controller
+            .finish_sequence(second, &[], None, AdmissionWorkloadClass::Completion)
+            .unwrap();
         assert_eq!(
             backfilled
                 .iter()
@@ -598,13 +791,22 @@ mod tests {
             .reservation;
 
         assert_eq!(
-            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
+            admitted_requests(
+                controller
+                    .finish_sequence(first, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap()
+            ),
             ["large"]
         );
         assert_eq!(
             admitted_requests(
                 controller
-                    .finish_sequence(short_reservation, &[], None)
+                    .finish_sequence(
+                        short_reservation,
+                        &[],
+                        None,
+                        AdmissionWorkloadClass::Completion
+                    )
                     .unwrap()
             ),
             Vec::<&str>::new()
@@ -624,7 +826,11 @@ mod tests {
         for _ in 0..MAX_HEAD_BACKFILL_BYPASSES {
             let short = admitted_reservation(controller.submit("short", 1, 1, 0).unwrap().unwrap());
             assert_eq!(
-                admitted_requests(controller.finish_sequence(short, &[], None).unwrap()),
+                admitted_requests(
+                    controller
+                        .finish_sequence(short, &[], None, AdmissionWorkloadClass::Completion)
+                        .unwrap()
+                ),
                 Vec::<&str>::new()
             );
         }
@@ -641,7 +847,11 @@ mod tests {
             Vec::<&str>::new()
         );
         assert_eq!(
-            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
+            admitted_requests(
+                controller
+                    .finish_sequence(first, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap()
+            ),
             ["large", "blocked_short"]
         );
     }
@@ -662,13 +872,276 @@ mod tests {
         );
 
         assert_eq!(
-            admitted_requests(controller.finish_sequence(first, &[], None).unwrap()),
+            admitted_requests(
+                controller
+                    .finish_sequence(first, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap()
+            ),
             ["third"]
         );
         assert_eq!(controller.queued_request_count(), 1);
         assert_eq!(
-            admitted_requests(controller.finish_sequence(second, &[], None).unwrap()),
+            admitted_requests(
+                controller
+                    .finish_sequence(second, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap()
+            ),
             ["fourth"]
         );
+    }
+
+    #[test]
+    fn queued_completion_admits_ahead_of_capped_queued_decision() {
+        let mut capacity_plan = tiny_capacity_plan();
+        capacity_plan.batch_row_capacity = 3;
+        capacity_plan.kv_page_count = 16;
+        let mut profile = tiny_backend_profile();
+        profile.batch_row_capacity = 3;
+        let mut controller = AdmissionController::new(
+            SequenceMemoryReservations::new(&capacity_plan, &profile).unwrap(),
+            &capacity_plan,
+            NonZeroUsize::try_from(profile.tokens_per_kv_page).unwrap(),
+            NonZeroUsize::new(1),
+        );
+        let completion_one = TaggedRequest {
+            label: "c1",
+            workload_class: AdmissionWorkloadClass::Completion,
+        };
+        let decision_one = TaggedRequest {
+            label: "d1",
+            workload_class: AdmissionWorkloadClass::Decision,
+        };
+        let decision_two = TaggedRequest {
+            label: "d2",
+            workload_class: AdmissionWorkloadClass::Decision,
+        };
+
+        let d1_idle =
+            admitted_reservation(controller.submit(decision_one, 1, 1, 0).unwrap().unwrap());
+        let d2_idle =
+            admitted_reservation(controller.submit(decision_two, 1, 1, 0).unwrap().unwrap());
+        let d3_idle =
+            admitted_reservation(controller.submit(decision_two, 1, 1, 0).unwrap().unwrap());
+        assert_eq!(controller.admitted_decision_count(), 3);
+        assert_eq!(
+            controller.submit(decision_two, 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        assert_eq!(
+            controller.submit(completion_one, 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        let admitted_when_c1_queued = controller
+            .finish_sequence(d3_idle, &[], None, AdmissionWorkloadClass::Decision)
+            .unwrap();
+        assert_eq!(
+            admitted_when_c1_queued
+                .iter()
+                .map(|AdmittedRequest { request, .. }| *request)
+                .collect::<Vec<_>>(),
+            [completion_one]
+        );
+        let c1_from_queue = admitted_when_c1_queued
+            .into_iter()
+            .next()
+            .unwrap()
+            .sequence_memory
+            .reservation;
+        drop(
+            controller
+                .finish_sequence(d1_idle, &[], None, AdmissionWorkloadClass::Decision)
+                .unwrap(),
+        );
+        let d2_after_d1 = controller
+            .finish_sequence(d2_idle, &[], None, AdmissionWorkloadClass::Decision)
+            .unwrap();
+        let d2_res = d2_after_d1
+            .into_iter()
+            .next()
+            .unwrap()
+            .sequence_memory
+            .reservation;
+        drop(
+            controller
+                .finish_sequence(d2_res, &[], None, AdmissionWorkloadClass::Decision)
+                .unwrap(),
+        );
+        drop(
+            controller
+                .finish_sequence(c1_from_queue, &[], None, AdmissionWorkloadClass::Completion)
+                .unwrap(),
+        );
+    }
+
+    #[test]
+    fn work_conserving_decision_slot_cap_limits_decisions_only_when_completions_are_present() {
+        let mut capacity_plan = tiny_capacity_plan();
+        capacity_plan.batch_row_capacity = 3;
+        capacity_plan.kv_page_count = 16;
+        let mut profile = tiny_backend_profile();
+        profile.batch_row_capacity = 3;
+        let mut controller = AdmissionController::new(
+            SequenceMemoryReservations::new(&capacity_plan, &profile).unwrap(),
+            &capacity_plan,
+            NonZeroUsize::try_from(profile.tokens_per_kv_page).unwrap(),
+            NonZeroUsize::new(1),
+        );
+        let completion_one = TaggedRequest {
+            label: "c1",
+            workload_class: AdmissionWorkloadClass::Completion,
+        };
+        let completion_two = TaggedRequest {
+            label: "c2",
+            workload_class: AdmissionWorkloadClass::Completion,
+        };
+        let decision_one = TaggedRequest {
+            label: "d1",
+            workload_class: AdmissionWorkloadClass::Decision,
+        };
+        let decision_two = TaggedRequest {
+            label: "d2",
+            workload_class: AdmissionWorkloadClass::Decision,
+        };
+
+        let d1_idle =
+            admitted_reservation(controller.submit(decision_one, 1, 1, 0).unwrap().unwrap());
+        let d2_idle =
+            admitted_reservation(controller.submit(decision_two, 1, 1, 0).unwrap().unwrap());
+        assert_eq!(controller.admitted_decision_count(), 2);
+        drop(
+            controller
+                .finish_sequence(d1_idle, &[], None, AdmissionWorkloadClass::Decision)
+                .unwrap(),
+        );
+        drop(
+            controller
+                .finish_sequence(d2_idle, &[], None, AdmissionWorkloadClass::Decision)
+                .unwrap(),
+        );
+
+        let c1 = admitted_reservation(controller.submit(completion_one, 1, 1, 0).unwrap().unwrap());
+        let d1 = admitted_reservation(controller.submit(decision_one, 1, 1, 0).unwrap().unwrap());
+        assert_eq!(
+            controller.submit(decision_two, 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        assert_eq!(controller.admitted_completion_count(), 1);
+        assert_eq!(controller.admitted_decision_count(), 1);
+        assert_eq!(controller.queued_decision_count(), 1);
+        assert_eq!(controller.queued_completion_count(), 0);
+
+        let c2 = admitted_reservation(controller.submit(completion_two, 1, 1, 0).unwrap().unwrap());
+        assert_eq!(controller.admitted_completion_count(), 2);
+        assert_eq!(controller.queued_decision_count(), 1);
+
+        assert_eq!(
+            admitted_requests(
+                controller
+                    .finish_sequence(c2, &[], None, AdmissionWorkloadClass::Completion)
+                    .unwrap()
+            ),
+            Vec::<TaggedRequest>::new()
+        );
+        let admitted_after_d1 = controller
+            .finish_sequence(d1, &[], None, AdmissionWorkloadClass::Decision)
+            .unwrap();
+        assert_eq!(admitted_requests(admitted_after_d1), [decision_two]);
+        assert_eq!(controller.queued_decision_count(), 0);
+        drop(
+            controller
+                .finish_sequence(c1, &[], None, AdmissionWorkloadClass::Completion)
+                .unwrap(),
+        );
+    }
+
+    #[test]
+    fn skipped_queued_completion_still_enforces_mixed_load_decision_cap() {
+        let mut capacity_plan = tiny_capacity_plan();
+        capacity_plan.batch_row_capacity = 4;
+        capacity_plan.kv_page_count = 7;
+        let mut profile = tiny_backend_profile();
+        profile.batch_row_capacity = 4;
+        let mut controller = AdmissionController::new(
+            SequenceMemoryReservations::new(&capacity_plan, &profile).unwrap(),
+            &capacity_plan,
+            NonZeroUsize::try_from(profile.tokens_per_kv_page).unwrap(),
+            NonZeroUsize::new(1),
+        );
+        let large_completion = TaggedRequest {
+            label: "large_c",
+            workload_class: AdmissionWorkloadClass::Completion,
+        };
+        let decision = TaggedRequest {
+            label: "d",
+            workload_class: AdmissionWorkloadClass::Decision,
+        };
+
+        let d1 = admitted_reservation(controller.submit(decision, 6, 6, 0).unwrap().unwrap());
+        let d2 = admitted_reservation(controller.submit(decision, 2, 2, 0).unwrap().unwrap());
+        assert_eq!(
+            controller
+                .submit(large_completion, 6, 6, 0)
+                .unwrap()
+                .unwrap(),
+            SubmissionOutcome::Queued
+        );
+        assert_eq!(
+            controller.submit(decision, 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+
+        let admitted = controller
+            .finish_sequence(d2, &[], None, AdmissionWorkloadClass::Decision)
+            .unwrap();
+        assert_eq!(admitted_requests(admitted), Vec::<TaggedRequest>::new());
+        assert_eq!(controller.admitted_decision_count(), 1);
+        assert_eq!(controller.queued_completion_count(), 1);
+        assert_eq!(controller.queued_decision_count(), 1);
+        drop(d1);
+    }
+
+    #[test]
+    fn preempted_decision_at_head_does_not_block_incoming_or_queued_completions() {
+        let mut capacity_plan = tiny_capacity_plan();
+        capacity_plan.batch_row_capacity = 3;
+        capacity_plan.kv_page_count = 16;
+        let mut profile = tiny_backend_profile();
+        profile.batch_row_capacity = 3;
+        let mut controller = AdmissionController::new(
+            SequenceMemoryReservations::new(&capacity_plan, &profile).unwrap(),
+            &capacity_plan,
+            NonZeroUsize::try_from(profile.tokens_per_kv_page).unwrap(),
+            NonZeroUsize::new(1),
+        );
+        let completion = TaggedRequest {
+            label: "c",
+            workload_class: AdmissionWorkloadClass::Completion,
+        };
+        let decision = TaggedRequest {
+            label: "d",
+            workload_class: AdmissionWorkloadClass::Decision,
+        };
+
+        let d1 = admitted_reservation(controller.submit(decision, 1, 1, 0).unwrap().unwrap());
+        let d2 = admitted_reservation(controller.submit(decision, 1, 1, 0).unwrap().unwrap());
+        controller
+            .preempt_sequence(decision, d2, &[], None, 1)
+            .unwrap();
+
+        let c1 = admitted_reservation(controller.submit(completion, 1, 1, 0).unwrap().unwrap());
+        assert_eq!(controller.admitted_completion_count(), 1);
+        assert_eq!(controller.queued_decision_count(), 1);
+
+        let c2 = admitted_reservation(controller.submit(completion, 1, 1, 0).unwrap().unwrap());
+        assert_eq!(
+            controller.submit(completion, 1, 1, 0).unwrap().unwrap(),
+            SubmissionOutcome::Queued
+        );
+        let admitted_c3 = controller
+            .finish_sequence(c2, &[], None, AdmissionWorkloadClass::Completion)
+            .unwrap();
+        assert_eq!(admitted_requests(admitted_c3), [completion]);
+        drop(d1);
+        drop(c1);
     }
 }

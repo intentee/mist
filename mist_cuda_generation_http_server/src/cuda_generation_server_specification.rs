@@ -14,6 +14,7 @@ use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
+use mist_continuous_batching_engine::decision_scheduling_policy::DecisionSchedulingPolicy;
 use mist_continuous_batching_engine::generation_request::GenerationRequest;
 use mist_continuous_batching_engine::log_probability_request::LogProbabilityRequest;
 use mist_continuous_batching_engine::output_constraint::OutputConstraint;
@@ -21,10 +22,13 @@ use mist_cuda_kernel_families::kernel_families::KernelFamilies;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
 use mist_cuda_loaded_engine::loaded_cuda_engine_specification::LoadedCudaEngineSpecification;
 use mist_cuda_warmed_up_engine_thread::ready_cuda_engine::ReadyCudaEngine;
+use mist_decision_codec::decision_prompt_encoder::DecisionPromptEncoder;
+use mist_decision_codec::option_label_table::OptionLabelTable;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
 use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_generation_over_engine_client::generation_gateway::GenerationGateway;
+use mist_http_decision::decision_api::DecisionApi;
 use mist_http_native_generation::native_generation_api::NativeGenerationApi;
 use mist_http_node_lifecycle::mist_server::MistServer;
 use mist_http_openai::chat_control_token_mask::ChatControlTokenMask;
@@ -53,6 +57,7 @@ pub struct CudaGenerationServerSpecification<'model> {
     pub dimensions: Qwen4ModelDimensions,
     pub precision: Qwen4CheckpointPrecision,
     pub capacity: Qwen4BackendCapacity,
+    pub decision_scheduling_policy: DecisionSchedulingPolicy,
     pub tensor_schemas: ConsumedAndIgnoredTensorSchemas,
     pub device_profile: &'model dyn DeviceProfile,
     pub weight_shard_paths: Vec<PathBuf>,
@@ -69,6 +74,7 @@ impl CudaGenerationServerSpecification<'_> {
     ) -> Result<MistServer<Qwen4CudaBackend, LlguidanceTokenConstraint>, CudaGenerationServerError>
     {
         let served_model_id = self.served_model_id;
+        let decision_scheduling_policy = self.decision_scheduling_policy;
 
         Box::pin(future::ready(self.load(kernels)).and_then(
             |LoadedGenerationServer {
@@ -78,6 +84,8 @@ impl CudaGenerationServerSpecification<'_> {
                  chat_marker_token_ids,
                  fixed_text_token_ids,
                  chat_output_marker_token_ids,
+                 option_label_table,
+                 tokens_per_kv_page,
                  warmup_token_id,
                  token_constraint_compiler,
              }| async move {
@@ -92,7 +100,9 @@ impl CudaGenerationServerSpecification<'_> {
                         sampler: Box::new(GreedySampler),
                         output_constraint: OutputConstraint::Unconstrained,
                         log_probability_request: LogProbabilityRequest::Omitted,
+                        explicit_snapshot_prefix_token_counts: Vec::new(),
                     }),
+                    decision_scheduling_policy,
                 )
                 .await
                 .map_err(CudaGenerationServerError::EngineNotStarted)
@@ -122,6 +132,26 @@ impl CudaGenerationServerSpecification<'_> {
                                 generation_gateway: Arc::clone(&generation_gateway),
                             }
                             .into_router()
+                            .merge(
+                                DecisionApi {
+                                    generation_gateway: Arc::clone(&generation_gateway),
+                                    served_model_id: served_model_id.to_owned(),
+                                    end_of_generation_token_ids: end_of_generation_token_ids
+                                        .clone(),
+                                    thinking_end_token_id: chat_output_marker_token_ids.think_end,
+                                    escalation_max_generated_tokens: NonZeroUsize::MIN
+                                        .saturating_add(1_023),
+                                    prompt_encoder: DecisionPromptEncoder {
+                                        chat_prompt_renderer: QwenChatPromptRenderer,
+                                        model_tokenizer: model_tokenizer.clone(),
+                                        chat_marker_token_ids,
+                                        fixed_text_token_ids: fixed_text_token_ids.clone(),
+                                        label_table: option_label_table,
+                                        tokens_per_kv_page,
+                                    },
+                                }
+                                .into_router(),
+                            )
                             .merge(
                                 OpenAiApi {
                                     generation_gateway,
@@ -158,6 +188,7 @@ impl CudaGenerationServerSpecification<'_> {
             dimensions,
             precision,
             capacity,
+            decision_scheduling_policy: _,
             tensor_schemas,
             device_profile,
             weight_shard_paths,
@@ -173,6 +204,7 @@ impl CudaGenerationServerSpecification<'_> {
             further_end_of_generation_token_texts,
             warmup_token_text,
             &model_tokenizer,
+            Qwen4CudaBackend::selected_logit_column_capacity(dimensions.vocabulary_size),
         )
         .and_then(
             |ResolvedServerTokenIds {
@@ -180,8 +212,12 @@ impl CudaGenerationServerSpecification<'_> {
                  chat_marker_token_ids,
                  fixed_text_token_ids,
                  chat_output_marker_token_ids,
+                 option_label_table,
                  warmup_token_id,
              }| {
+                let tokens_per_kv_page =
+                    NonZeroUsize::new(capacity.tokens_per_kv_page.get() as usize)
+                        .unwrap_or(NonZeroUsize::MIN);
                 ValidatedSafetensorsCheckpoint::read_headers_and_validate(
                     &tensor_schemas,
                     &weight_shard_paths,
@@ -219,6 +255,8 @@ impl CudaGenerationServerSpecification<'_> {
                                 chat_marker_token_ids,
                                 fixed_text_token_ids,
                                 chat_output_marker_token_ids,
+                                option_label_table,
+                                tokens_per_kv_page,
                                 warmup_token_id,
                                 token_constraint_compiler,
                             })
@@ -233,6 +271,7 @@ impl CudaGenerationServerSpecification<'_> {
         further_end_of_generation_token_texts: &'static [&'static str],
         warmup_token_text: &'static str,
         model_tokenizer: &ModelTokenizer,
+        max_selected_logit_columns: usize,
     ) -> Result<ResolvedServerTokenIds, CudaGenerationServerError> {
         let mut memoizing_tokenizer = MemoizingTokenizer::new(model_tokenizer);
 
@@ -265,12 +304,22 @@ impl CudaGenerationServerSpecification<'_> {
 
                         ChatOutputMarkerTokenIds::new(&chat_marker_token_ids)
                             .map_err(CudaGenerationServerError::ChatOutputMarkersNotInVocabulary)
-                            .map(|chat_output_marker_token_ids| ResolvedServerTokenIds {
-                                end_of_generation_token_ids,
-                                chat_marker_token_ids,
-                                fixed_text_token_ids,
-                                chat_output_marker_token_ids,
-                                warmup_token_id,
+                            .and_then(|chat_output_marker_token_ids| {
+                                OptionLabelTable::from_tokenizer_with_column_limit(
+                                    model_tokenizer,
+                                    max_selected_logit_columns,
+                                )
+                                .map_err(CudaGenerationServerError::DecisionLabelTableNotCreatable)
+                                .map(|option_label_table| {
+                                    ResolvedServerTokenIds {
+                                        end_of_generation_token_ids,
+                                        chat_marker_token_ids,
+                                        fixed_text_token_ids,
+                                        chat_output_marker_token_ids,
+                                        option_label_table,
+                                        warmup_token_id,
+                                    }
+                                })
                             })
                     })
             })

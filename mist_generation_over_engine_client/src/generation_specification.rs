@@ -17,4 +17,5 @@ pub struct GenerationSpecification {
     pub token_sampling: TokenSampling,
     pub output_format: OutputFormat,
     pub log_probability_request: LogProbabilityRequest,
+    pub explicit_snapshot_prefix_token_counts: Vec<usize>,
 }

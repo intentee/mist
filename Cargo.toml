@@ -48,6 +48,9 @@ members = [
   "mist_cuda_routed_experts_kernels",
   "mist_cuda_swiglu_kernels",
   "mist_cuda_warmed_up_engine_thread",
+  "mist_decision_codec",
+  "mist_decision_eval_metrics",
+  "mist_decision_eval_runner",
   "mist_decoder_layout_fixtures",
   "mist_delta_rule_token_gate",
   "mist_device_profile",
@@ -72,6 +75,8 @@ members = [
   "mist_generation_over_engine_client",
   "mist_generation_over_engine_client_fixtures",
   "mist_host_memory_probe",
+  "mist_http_decision",
+  "mist_http_decision_tests",
   "mist_http_load_generator",
   "mist_http_load_generator_tests",
   "mist_http_native",
@@ -116,6 +121,7 @@ members = [
   "mist_step_scheduler",
   "mist_supported_devices",
   "mist_synthetic_safetensors_shard",
+  "mist_systemd_notify",
   "mist_temporary_file_fixture",
   "mist_tensor_schema",
   "mist_token_byte_table",
@@ -193,6 +199,9 @@ mist_cuda_qwen4_sparse_attention_kernels = { path = "mist_cuda_qwen4_sparse_atte
 mist_cuda_routed_experts_kernels = { path = "mist_cuda_routed_experts_kernels" }
 mist_cuda_swiglu_kernels = { path = "mist_cuda_swiglu_kernels" }
 mist_cuda_warmed_up_engine_thread = { path = "mist_cuda_warmed_up_engine_thread" }
+mist_decision_codec = { path = "mist_decision_codec" }
+mist_decision_eval_metrics = { path = "mist_decision_eval_metrics" }
+mist_decision_eval_runner = { path = "mist_decision_eval_runner" }
 mist_decoder_layout_fixtures = { path = "mist_decoder_layout_fixtures" }
 mist_delta_rule_token_gate = { path = "mist_delta_rule_token_gate" }
 mist_device_profile = { path = "mist_device_profile" }
@@ -217,6 +226,7 @@ mist_fp8_e4m3_token_quantization = { path = "mist_fp8_e4m3_token_quantization" }
 mist_generation_over_engine_client = { path = "mist_generation_over_engine_client" }
 mist_generation_over_engine_client_fixtures = { path = "mist_generation_over_engine_client_fixtures" }
 mist_host_memory_probe = { path = "mist_host_memory_probe" }
+mist_http_decision = { path = "mist_http_decision" }
 mist_http_load_generator = { path = "mist_http_load_generator" }
 mist_http_native = { path = "mist_http_native" }
 mist_http_native_generation = { path = "mist_http_native_generation" }
@@ -258,6 +268,7 @@ mist_split_mix64 = { path = "mist_split_mix64" }
 mist_step_scheduler = { path = "mist_step_scheduler" }
 mist_supported_devices = { path = "mist_supported_devices" }
 mist_synthetic_safetensors_shard = { path = "mist_synthetic_safetensors_shard" }
+mist_systemd_notify = { path = "mist_systemd_notify" }
 mist_temporary_file_fixture = { path = "mist_temporary_file_fixture" }
 mist_tensor_schema = { path = "mist_tensor_schema" }
 mist_token_byte_table = { path = "mist_token_byte_table" }
@@ -350,12 +361,15 @@ test_crates = [
   "mist_cuda_cubin_kernel_launcher_tests",
   "mist_cuda_kernel_families_tests",
   "mist_cuda_primary_context_leak_check_tests",
+  "mist_decision_eval_metrics",
+  "mist_decision_eval_runner",
   "mist_decoder_layout_fixtures",
   "mist_end_to_end_check_harness",
   "mist_end_to_end_check_macro",
   "mist_engine_thread_tests",
   "mist_f64_transformer",
   "mist_generation_over_engine_client_fixtures",
+  "mist_http_decision_tests",
   "mist_http_load_generator_tests",
   "mist_http_native_tests",
   "mist_http_node_lifecycle_tests",

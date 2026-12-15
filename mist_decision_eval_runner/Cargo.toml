@@ -1,0 +1,22 @@
+[package]
+name = "mist_decision_eval_runner"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+futures-util = { workspace = true }
+mist_decision_codec = { workspace = true }
+mist_decision_eval_metrics = { workspace = true }
+mist_http_test_client = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -61,6 +61,19 @@ impl KvMemory {
             .map_err(KvMemoryError::FilledKvPageNotCached)
     }
 
+    /// Attaches a checkpoint snapshot protected from ancestor superseding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KvMemoryError::StateSnapshotNotAttached`] when the prefix cache cannot attach the checkpoint to the page.
+    pub fn cache_protected_state_snapshot(
+        &mut self,
+        node_id: PrefixNodeId,
+        snapshot_pages: Vec<u32>,
+    ) -> Result<(), KvMemoryError> {
+        self.attach_state_snapshot(node_id, snapshot_pages, true)
+    }
+
     /// # Errors
     ///
     /// Returns [`KvMemoryError::StateSnapshotNotAttached`] when the prefix cache cannot attach the snapshot to the page.
@@ -69,17 +82,7 @@ impl KvMemory {
         node_id: PrefixNodeId,
         snapshot_pages: Vec<u32>,
     ) -> Result<(), KvMemoryError> {
-        self.prefix_cache
-            .attach_snapshot(node_id, snapshot_pages)
-            .map_err(KvMemoryError::StateSnapshotNotAttached)
-            .map(|attachment| {
-                if let StateSnapshotAttachment::NotNeeded {
-                    unused_snapshot_pages,
-                } = attachment
-                {
-                    self.release_snapshot_storage(unused_snapshot_pages);
-                }
-            })
+        self.attach_state_snapshot(node_id, snapshot_pages, false)
     }
 
     #[must_use]
@@ -228,6 +231,31 @@ impl KvMemory {
             self.reservations
                 .reserve_kv_pages(self.kv_pages_per_recurrent_state)
         })
+    }
+
+    fn attach_state_snapshot(
+        &mut self,
+        node_id: PrefixNodeId,
+        snapshot_pages: Vec<u32>,
+        protect_from_superseding: bool,
+    ) -> Result<(), KvMemoryError> {
+        let attachment = if protect_from_superseding {
+            self.prefix_cache
+                .attach_protected_snapshot(node_id, snapshot_pages)
+        } else {
+            self.prefix_cache.attach_snapshot(node_id, snapshot_pages)
+        };
+
+        attachment
+            .map_err(KvMemoryError::StateSnapshotNotAttached)
+            .map(|outcome| {
+                if let StateSnapshotAttachment::NotNeeded {
+                    unused_snapshot_pages,
+                } = outcome
+                {
+                    self.release_snapshot_storage(unused_snapshot_pages);
+                }
+            })
     }
 
     const fn evictable_kv_pool_pages(&self) -> u64 {

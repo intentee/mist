@@ -31,6 +31,18 @@ impl FixtureEngine {
         api_arguments: &[&str],
         concurrencies: &str,
     ) -> Result<BenchCommand, MistBenchTestsError> {
+        self.bench_command_with_extra_flags(&[], api_arguments, concurrencies)
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`MistBenchTestsError::BenchCommandNotParsed`] when the arguments do not parse.
+    pub fn bench_command_with_extra_flags(
+        &self,
+        extra_flags: &[&str],
+        api_arguments: &[&str],
+        concurrencies: &str,
+    ) -> Result<BenchCommand, MistBenchTestsError> {
         BenchCommand::try_parse_from(
             [
                 "mist_http_load_generator",
@@ -50,6 +62,7 @@ impl FixtureEngine {
                 "1",
             ]
             .iter()
+            .chain(extra_flags)
             .chain(api_arguments),
         )
         .map_err(MistBenchTestsError::BenchCommandNotParsed)

@@ -19,4 +19,15 @@ async fn response_with_another_token_count_fails_the_bench() {
             requested_output_token_count: 4,
         })
     ));
+    assert!(matches!(
+        engine
+            .bench_command(&["mist-systemone", "--model", "qwen4-35b-a3b"], "1")
+            .unwrap()
+            .run_writing_reports_to(&mut Vec::new())
+            .await,
+        Err(MistBenchCommandError::DecisionCountMismatch {
+            returned_decision_count: 0,
+            requested_question_count: 1,
+        })
+    ));
 }

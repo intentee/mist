@@ -45,6 +45,19 @@ impl PrefixCache {
         }
     }
 
+    /// Attaches a checkpoint snapshot protected from ancestor superseding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PrefixCacheError::NodeNotCached`] when the page is not cached, or [`PrefixCacheError::EvictablePageCountOverflow`] when the evictable snapshot count overflows.
+    pub fn attach_protected_snapshot(
+        &mut self,
+        node_id: PrefixNodeId,
+        snapshot_pages: Vec<u32>,
+    ) -> Result<StateSnapshotAttachment, PrefixCacheError> {
+        self.attach_snapshot_with_protection(node_id, snapshot_pages, true)
+    }
+
     /// # Errors
     ///
     /// Returns [`PrefixCacheError::NodeNotCached`] when the page is not cached, or [`PrefixCacheError::EvictablePageCountOverflow`] when the evictable snapshot count overflows.
@@ -53,51 +66,7 @@ impl PrefixCache {
         node_id: PrefixNodeId,
         snapshot_pages: Vec<u32>,
     ) -> Result<StateSnapshotAttachment, PrefixCacheError> {
-        let attachment = self
-            .nodes
-            .get_mut(&node_id)
-            .ok_or(PrefixCacheError::NodeNotCached { node_id })
-            .map(|node| {
-                if node.state_snapshot == StateSnapshot::Absent {
-                    let previous_candidate = node.snapshot_eviction_candidate();
-                    node.state_snapshot = StateSnapshot::Saved { snapshot_pages };
-                    let snapshot_page_count = node.state_snapshot.page_count();
-                    let updated_candidate = node.snapshot_eviction_candidate();
-
-                    (
-                        StateSnapshotAttachment::Attached,
-                        Some((
-                            node.key.parent,
-                            previous_candidate,
-                            updated_candidate,
-                            snapshot_page_count,
-                        )),
-                    )
-                } else {
-                    (
-                        StateSnapshotAttachment::NotNeeded {
-                            unused_snapshot_pages: snapshot_pages,
-                        },
-                        None,
-                    )
-                }
-            });
-
-        attachment.and_then(|(attachment, attached_info)| {
-            attached_info
-                .map_or(
-                    Ok(()),
-                    |(parent, previous_candidate, updated_candidate, snapshot_page_count)| {
-                        self.sync_snapshot_eviction_membership(
-                            previous_candidate,
-                            updated_candidate,
-                            snapshot_page_count,
-                        )
-                        .and_then(|()| self.mark_ancestors_superseded(parent))
-                    },
-                )
-                .map(|()| attachment)
-        })
+        self.attach_snapshot_with_protection(node_id, snapshot_pages, false)
     }
 
     /// # Errors
@@ -147,6 +116,7 @@ impl PrefixCache {
                             kv_page,
                             state_snapshot: StateSnapshot::Absent,
                             snapshot_superseded: false,
+                            protect_snapshot_from_superseding: false,
                             retain_count: 1,
                             snapshot_retain_count: 0,
                             child_count: 0,
@@ -301,9 +271,16 @@ impl PrefixCache {
                 .nodes
                 .get_mut(&node_id)
                 .ok_or(PrefixCacheError::EvictionCandidateNotCached { node_id })
-                .map(|PrefixNode { state_snapshot, .. }| {
-                    reclaimed_snapshot_pages.extend(state_snapshot.take_snapshot_pages());
-                });
+                .map(
+                    |PrefixNode {
+                         state_snapshot,
+                         snapshot_superseded,
+                         ..
+                     }| {
+                        *snapshot_superseded = false;
+                        reclaimed_snapshot_pages.extend(state_snapshot.take_snapshot_pages());
+                    },
+                );
         }
 
         eviction
@@ -450,6 +427,85 @@ impl PrefixCache {
             )
     }
 
+    fn attach_snapshot_with_protection(
+        &mut self,
+        node_id: PrefixNodeId,
+        snapshot_pages: Vec<u32>,
+        protect_from_superseding: bool,
+    ) -> Result<StateSnapshotAttachment, PrefixCacheError> {
+        let attachment = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or(PrefixCacheError::NodeNotCached { node_id })
+            .map(|node| {
+                if node.state_snapshot == StateSnapshot::Absent {
+                    let previous_candidate = node.snapshot_eviction_candidate();
+                    node.state_snapshot = StateSnapshot::Saved { snapshot_pages };
+                    if protect_from_superseding {
+                        node.protect_snapshot_from_superseding = true;
+                        node.snapshot_superseded = false;
+                    }
+                    let snapshot_page_count = node.state_snapshot.page_count();
+                    let updated_candidate = node.snapshot_eviction_candidate();
+
+                    (
+                        StateSnapshotAttachment::Attached,
+                        Some((
+                            Some(node.key.parent),
+                            previous_candidate,
+                            updated_candidate,
+                            snapshot_page_count,
+                        )),
+                    )
+                } else if protect_from_superseding && !node.protect_snapshot_from_superseding {
+                    let previous_candidate = node.snapshot_eviction_candidate();
+                    node.protect_snapshot_from_superseding = true;
+                    node.snapshot_superseded = false;
+                    let snapshot_page_count = node.state_snapshot.page_count();
+                    let updated_candidate = node.snapshot_eviction_candidate();
+
+                    (
+                        StateSnapshotAttachment::NotNeeded {
+                            unused_snapshot_pages: snapshot_pages,
+                        },
+                        Some((
+                            None,
+                            previous_candidate,
+                            updated_candidate,
+                            snapshot_page_count,
+                        )),
+                    )
+                } else {
+                    (
+                        StateSnapshotAttachment::NotNeeded {
+                            unused_snapshot_pages: snapshot_pages,
+                        },
+                        None,
+                    )
+                }
+            });
+
+        attachment.and_then(|(attachment, attached_info)| {
+            attached_info
+                .map_or(
+                    Ok(()),
+                    |(parent, previous_candidate, updated_candidate, snapshot_page_count)| {
+                        self.sync_snapshot_eviction_membership(
+                            previous_candidate,
+                            updated_candidate,
+                            snapshot_page_count,
+                        )
+                        .and_then(|()| {
+                            parent.map_or(Ok(()), |parent_node| {
+                                self.mark_ancestors_superseded(parent_node)
+                            })
+                        })
+                    },
+                )
+                .map(|()| attachment)
+        })
+    }
+
     fn decrement_child_count(
         &mut self,
         parent_node_id: PrefixNodeId,
@@ -557,18 +613,21 @@ impl PrefixCache {
             } = parent
             && let Some(ancestor) = self.nodes.get_mut(&ancestor_id)
         {
-            let previous_candidate = ancestor.snapshot_eviction_candidate();
-            let snapshot_page_count = ancestor.state_snapshot.page_count();
-
-            ancestor.snapshot_superseded = true;
-            let updated_candidate = ancestor.snapshot_eviction_candidate();
             let next_parent = ancestor.key.parent;
 
-            status = self.sync_snapshot_eviction_membership(
-                previous_candidate,
-                updated_candidate,
-                snapshot_page_count,
-            );
+            if !ancestor.protect_snapshot_from_superseding && ancestor.child_count <= 1 {
+                let previous_candidate = ancestor.snapshot_eviction_candidate();
+                let snapshot_page_count = ancestor.state_snapshot.page_count();
+
+                ancestor.snapshot_superseded = true;
+                let updated_candidate = ancestor.snapshot_eviction_candidate();
+
+                status = self.sync_snapshot_eviction_membership(
+                    previous_candidate,
+                    updated_candidate,
+                    snapshot_page_count,
+                );
+            }
             parent = next_parent;
         }
 
@@ -1048,5 +1107,68 @@ mod tests {
                 snapshot_pages: vec![20],
             }
         );
+    }
+
+    #[test]
+    fn shared_checkpoints_and_branch_junctions_resist_ancestor_superseding() {
+        let mut cache = two_token_page_cache();
+        let root_page = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
+        let child_a = insert(
+            &mut cache,
+            PrefixParent::Node { node_id: root_page },
+            vec![3, 4],
+            11,
+        );
+
+        assert_eq!(
+            cache
+                .attach_protected_snapshot(root_page, vec![20])
+                .unwrap(),
+            StateSnapshotAttachment::Attached
+        );
+        cache.attach_snapshot(child_a, vec![21]).unwrap();
+        assert_eq!(cache.evictable_snapshot_page_count(), 0);
+
+        cache.release(&[root_page, child_a]).unwrap();
+        assert_eq!(cache.evictable_snapshot_page_count(), 2);
+
+        let mut promoted_cache = two_token_page_cache();
+        let prefix = insert(&mut promoted_cache, PrefixParent::Root, vec![1, 2], 10);
+        let suffix = insert(
+            &mut promoted_cache,
+            PrefixParent::Node { node_id: prefix },
+            vec![3, 4],
+            11,
+        );
+        promoted_cache.attach_snapshot(prefix, vec![30]).unwrap();
+        promoted_cache.attach_snapshot(suffix, vec![31]).unwrap();
+        assert_eq!(promoted_cache.evictable_snapshot_page_count(), 1);
+
+        assert_eq!(
+            promoted_cache
+                .attach_protected_snapshot(prefix, vec![99])
+                .unwrap(),
+            StateSnapshotAttachment::NotNeeded {
+                unused_snapshot_pages: vec![99],
+            }
+        );
+        assert_eq!(promoted_cache.evictable_snapshot_page_count(), 0);
+
+        let mut reclaimed_cache = two_token_page_cache();
+        let first = insert(&mut reclaimed_cache, PrefixParent::Root, vec![1, 2], 10);
+        let second = insert(
+            &mut reclaimed_cache,
+            PrefixParent::Node { node_id: first },
+            vec![3, 4],
+            11,
+        );
+        reclaimed_cache.attach_snapshot(first, vec![40]).unwrap();
+        reclaimed_cache.attach_snapshot(second, vec![41]).unwrap();
+        assert_eq!(reclaimed_cache.reclaim_snapshots(1).unwrap(), vec![40]);
+        assert_eq!(
+            reclaimed_cache.attach_snapshot(first, vec![42]).unwrap(),
+            StateSnapshotAttachment::Attached
+        );
+        assert_eq!(reclaimed_cache.evictable_snapshot_page_count(), 0);
     }
 }

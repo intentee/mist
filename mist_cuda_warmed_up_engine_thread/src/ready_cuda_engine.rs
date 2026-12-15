@@ -3,6 +3,7 @@ use futures_util::future;
 
 use mist_backend::backend::Backend;
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
+use mist_continuous_batching_engine::decision_scheduling_policy::DecisionSchedulingPolicy;
 use mist_continuous_batching_engine::inference_engine::InferenceEngine;
 use mist_continuous_batching_engine::inference_engine_plan::InferenceEnginePlan;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
@@ -31,10 +32,14 @@ impl ReadyCudaEngine {
             token_byte_table,
         }: LoadedCudaEngine,
         warmup: EngineWarmup<LlguidanceTokenConstraint>,
+        decision_scheduling_policy: DecisionSchedulingPolicy,
     ) -> Result<Self, ReadyCudaEngineError> {
         future::ready(
             InferenceEnginePlan::new(&capacity_plan, &backend.profile())
                 .map_err(ReadyCudaEngineError::InferenceEngineNotPlanned)
+                .map(|engine_plan| {
+                    engine_plan.with_decision_scheduling_policy(decision_scheduling_policy)
+                })
                 .and_then(|engine_plan| {
                     InferenceEngine::new(backend, &engine_plan)
                         .map_err(ReadyCudaEngineError::InferenceEngineNotBuildable)

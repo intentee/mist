@@ -19,6 +19,7 @@ pub struct OpenAiCompletionRequest {
     pub seed: Option<u64>,
     pub stream: Option<bool>,
     pub stream_options: Option<OpenAiStreamOptions>,
+    pub ignore_eos: Option<bool>,
     pub logprobs: Option<usize>,
     pub stop: Option<OpenAiStopSequences>,
     pub n: Option<NonZeroUsize>,

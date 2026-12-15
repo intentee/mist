@@ -20,6 +20,7 @@ pub struct PreemptedGeneration<TTokenConstraint> {
     pub sampler: Box<dyn TokenSampler + Send>,
     pub output_constraint: OutputConstraint<TTokenConstraint>,
     pub log_probability_request: LogProbabilityRequest,
+    pub explicit_snapshot_prefix_token_counts: Vec<usize>,
     pub vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     pub reported_grammar_capture_count: usize,
 }

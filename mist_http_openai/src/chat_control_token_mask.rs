@@ -8,6 +8,7 @@ use crate::chat_token_restrictions::ChatTokenRestrictions;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChatControlTokenMask {
+    all_control_disallowed: Arc<BTreeSet<u32>>,
     content_disallowed: Arc<BTreeSet<u32>>,
     reasoning_disallowed: Arc<BTreeSet<u32>>,
     think_end_token_id: u32,
@@ -20,9 +21,10 @@ impl ChatControlTokenMask {
         end_of_generation_token_ids: &BTreeSet<u32>,
         think_end_token_id: u32,
     ) -> Self {
-        let content_disallowed: BTreeSet<u32> = token_byte_table
-            .control_token_ids()
-            .into_iter()
+        let all_control: BTreeSet<u32> = token_byte_table.control_token_ids().into_iter().collect();
+        let content_disallowed: BTreeSet<u32> = all_control
+            .iter()
+            .copied()
             .filter(|token_id| !end_of_generation_token_ids.contains(token_id))
             .collect();
         let mut reasoning_disallowed = content_disallowed.clone();
@@ -30,10 +32,16 @@ impl ChatControlTokenMask {
         reasoning_disallowed.remove(&think_end_token_id);
 
         Self {
+            all_control_disallowed: Arc::new(all_control),
             content_disallowed: Arc::new(content_disallowed),
             reasoning_disallowed: Arc::new(reasoning_disallowed),
             think_end_token_id,
         }
+    }
+
+    #[must_use]
+    pub(crate) fn all_control_disallowed(&self) -> Arc<BTreeSet<u32>> {
+        Arc::clone(&self.all_control_disallowed)
     }
 
     #[must_use]

@@ -598,88 +598,27 @@ impl ForwardContext<'_> {
         final_mixer: &HyperConnectionMixWeights,
         use_draft_nvfp4_lm_head: bool,
     ) -> Result<(), Qwen4CudaBackendError> {
-        if self.round.readout_kind == RoundReadoutKind::None {
+        let has_standard_readout = self.round.readout_kind != RoundReadoutKind::None;
+        let has_selected_readout = !self.round.selected_readout_row_indices.is_empty();
+        if !has_standard_readout && !has_selected_readout {
             return Ok(());
         }
 
-        let device = self.kernels.device();
         let ws = &self.pools.workspace;
-        let dims = self.dimensions;
-        u32::try_from(self.round.readout_row_indices.len())
-            .ok()
-            .and_then(NonZeroU32::new)
-            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-            .and_then(|readout_count| {
-                self.enqueue_hc_mix(final_mixer, ws.block_input, self.round.token_count)
-                    .and_then(|()| {
-                        let is_identity_readout = readout_count == self.round.token_count
-                            && self
-                                .round
-                                .readout_row_indices
-                                .iter()
-                                .enumerate()
-                                .all(|(idx, &row)| row as usize == idx);
-
-                        if is_identity_readout {
-                            Ok(ws.block_input)
-                        } else {
-                            self.kernels
-                                .embedding_lookup()
-                                .enqueue_on_stream(
-                                    device,
-                                    self.stream,
-                                    &EmbeddingLookupLaunch::GatherEmbeddingRows(
-                                        GatherEmbeddingRows {
-                                            embedding_rows: ws.block_input,
-                                            embedding_row_count: self.round.token_count,
-                                            column_count: dims.hidden_size,
-                                            token_ids: ws.metadata.readout_row_indices,
-                                            token_count: readout_count,
-                                            gathered_rows: ws.readout_hidden,
-                                        },
-                                    ),
-                                )
-                                .map_err(Qwen4CudaBackendError::EmbeddingLookupKernel)
-                                .map(|()| ws.readout_hidden)
-                        }
-                    })
-                    .and_then(|lm_head_input| {
-                        let chunk_cap = self.capacity.logit_readout_row_capacity.get() as usize;
-                        let total_rows = readout_count.get() as usize;
-                        let hidden_row_bytes =
-                            (dims.hidden_size.get() as usize).saturating_mul(size_of::<u16>());
-
-                        (0..total_rows)
-                            .step_by(chunk_cap)
-                            .try_for_each(|row_offset| {
-                                let chunk_rows_usize =
-                                    total_rows.saturating_sub(row_offset).min(chunk_cap);
-                                u32::try_from(chunk_rows_usize)
-                                    .ok()
-                                    .and_then(NonZeroU32::new)
-                                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                                    .and_then(|chunk_rows| {
-                                        lm_head_input
-                                            .sub_region(
-                                                row_offset.saturating_mul(hidden_row_bytes),
-                                                chunk_rows_usize.saturating_mul(hidden_row_bytes),
-                                            )
-                                            .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
-                                            .and_then(|input_chunk| {
-                                                self.enqueue_logit_projection_chunk(
-                                                    input_chunk,
-                                                    chunk_rows,
-                                                    use_draft_nvfp4_lm_head,
-                                                )
-                                            })
-                                            .and_then(|()| {
-                                                self.enqueue_readout_reduction_chunk(
-                                                    row_offset, chunk_rows,
-                                                )
-                                            })
-                                    })
-                            })
-                    })
+        self.enqueue_hc_mix(final_mixer, ws.block_input, self.round.token_count)
+            .and_then(|()| {
+                if has_standard_readout {
+                    self.enqueue_standard_logit_readout(use_draft_nvfp4_lm_head)
+                } else {
+                    Ok(())
+                }
+            })
+            .and_then(|()| {
+                if has_selected_readout {
+                    self.enqueue_selected_logit_readout()
+                } else {
+                    Ok(())
+                }
             })
     }
 
@@ -2353,6 +2292,88 @@ impl ForwardContext<'_> {
             .map_err(Qwen4CudaBackendError::RoutedExpertsKernel)
     }
 
+    fn enqueue_selected_logit_readout(&self) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        u32::try_from(self.round.selected_readout_row_indices.len())
+            .ok()
+            .and_then(NonZeroU32::new)
+            .zip(
+                u32::try_from(self.round.selected_logit_union_token_ids.len())
+                    .ok()
+                    .and_then(NonZeroU32::new),
+            )
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|(readout_count, selected_column_count)| {
+                let is_identity_readout = readout_count == self.round.token_count
+                    && self
+                        .round
+                        .selected_readout_row_indices
+                        .iter()
+                        .enumerate()
+                        .all(|(idx, &row)| row as usize == idx);
+
+                let input_rows_res = if is_identity_readout {
+                    Ok(ws.block_input)
+                } else {
+                    self.kernels
+                        .embedding_lookup()
+                        .enqueue_on_stream(
+                            device,
+                            self.stream,
+                            &EmbeddingLookupLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
+                                embedding_rows: ws.block_input,
+                                embedding_row_count: self.round.token_count,
+                                column_count: dims.hidden_size,
+                                token_ids: ws.metadata.selected_readout_row_indices,
+                                token_count: readout_count,
+                                gathered_rows: ws.readout_hidden,
+                            }),
+                        )
+                        .map_err(Qwen4CudaBackendError::EmbeddingLookupKernel)
+                        .map(|()| ws.readout_hidden)
+                };
+
+                input_rows_res.and_then(|selected_input_rows| {
+                    self.kernels
+                        .embedding_lookup()
+                        .enqueue_on_stream(
+                            device,
+                            self.stream,
+                            &EmbeddingLookupLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
+                                embedding_rows: self.weights.lm_head,
+                                embedding_row_count: dims.vocabulary_size,
+                                column_count: dims.hidden_size,
+                                token_ids: ws.metadata.selected_logit_union_token_ids,
+                                token_count: selected_column_count,
+                                gathered_rows: ws.selected_lm_head_weight,
+                            }),
+                        )
+                        .map_err(Qwen4CudaBackendError::EmbeddingLookupKernel)
+                        .and_then(|()| {
+                            self.kernels
+                                .dense_projection()
+                                .enqueue_vocabulary_logit_projection_on_stream(
+                                    device,
+                                    self.stream,
+                                    &VocabularyLogitProjection {
+                                        rows: LinearRows {
+                                            input_rows: selected_input_rows,
+                                            weight: ws.selected_lm_head_weight,
+                                            row_count: readout_count,
+                                            input_column_count: dims.hidden_size,
+                                            output_column_count: selected_column_count,
+                                            output_rows: ws.selected_logits_f32,
+                                        },
+                                    },
+                                )
+                                .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+                        })
+                })
+            })
+    }
+
     fn enqueue_shared_expert_and_add(
         &self,
         &MoeLayerWeights {
@@ -2440,6 +2461,87 @@ impl ForwardContext<'_> {
                 }),
             )
             .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+    }
+
+    fn enqueue_standard_logit_readout(
+        &self,
+        use_draft_nvfp4_lm_head: bool,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        u32::try_from(self.round.readout_row_indices.len())
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|readout_count| {
+                let is_identity_readout = readout_count == self.round.token_count
+                    && self
+                        .round
+                        .readout_row_indices
+                        .iter()
+                        .enumerate()
+                        .all(|(idx, &row)| row as usize == idx);
+
+                let input_rows_res = if is_identity_readout {
+                    Ok(ws.block_input)
+                } else {
+                    self.kernels
+                        .embedding_lookup()
+                        .enqueue_on_stream(
+                            device,
+                            self.stream,
+                            &EmbeddingLookupLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
+                                embedding_rows: ws.block_input,
+                                embedding_row_count: self.round.token_count,
+                                column_count: dims.hidden_size,
+                                token_ids: ws.metadata.readout_row_indices,
+                                token_count: readout_count,
+                                gathered_rows: ws.readout_hidden,
+                            }),
+                        )
+                        .map_err(Qwen4CudaBackendError::EmbeddingLookupKernel)
+                        .map(|()| ws.readout_hidden)
+                };
+
+                input_rows_res.and_then(|lm_head_input| {
+                    let chunk_cap = self.capacity.logit_readout_row_capacity.get() as usize;
+                    let total_rows = readout_count.get() as usize;
+                    let hidden_row_bytes =
+                        (dims.hidden_size.get() as usize).saturating_mul(size_of::<u16>());
+
+                    (0..total_rows)
+                        .step_by(chunk_cap)
+                        .try_for_each(|row_offset| {
+                            let chunk_rows_usize =
+                                total_rows.saturating_sub(row_offset).min(chunk_cap);
+                            u32::try_from(chunk_rows_usize)
+                                .ok()
+                                .and_then(NonZeroU32::new)
+                                .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                                .and_then(|chunk_rows| {
+                                    lm_head_input
+                                        .sub_region(
+                                            row_offset.saturating_mul(hidden_row_bytes),
+                                            chunk_rows_usize.saturating_mul(hidden_row_bytes),
+                                        )
+                                        .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                                        .and_then(|input_chunk| {
+                                            self.enqueue_logit_projection_chunk(
+                                                input_chunk,
+                                                chunk_rows,
+                                                use_draft_nvfp4_lm_head,
+                                            )
+                                        })
+                                        .and_then(|()| {
+                                            self.enqueue_readout_reduction_chunk(
+                                                row_offset, chunk_rows,
+                                            )
+                                        })
+                                })
+                        })
+                })
+            })
     }
 
     fn gdn_input_regions(
