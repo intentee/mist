@@ -15,9 +15,7 @@ Website & live benchmark charts: **[mist.intentee.com](https://mist.intentee.com
 
 ## Supported Hardware
 
-GeForce RTX 50 Series (`5090`, `5080`, `5070 Ti`, `5070`, `5060 Ti`, `5060`, `5050`) and RTX PRO Blackwell (`6000`, `5500`, `5000`, `4500`, `4000`, `2000`).
-
-Benchmarks below were measured on a single RTX 5090 (32 GiB VRAM) with 30 GiB usable system RAM.
+We tested Qwen4-35B-A3B on a GeForce RTX 5090 (32 GB VRAM) with 30 GiB of usable system RAM. The results below apply to this GPU.
 
 ## Getting Started
 
@@ -76,9 +74,17 @@ curl -s http://127.0.0.1:8080/v1/systemone \
   }'
 ```
 
-- **Modes (`"mode"`):** `"fast"` (1 pass, `T = 2.9045`), `"balanced"` (default, 2 forward + reversed passes, `T = 2.8687`), `"invariant"` (`min(K, 6)` cyclic passes for `0.00%` cyclic flip when `K <= 6`, `T = 2.7130`).
-- **Enhanced Thinking (`"escalate_below_confidence"`):** if the top option's confidence falls below your `0.0..=1.0` threshold, Mist takes a second pass in Qwen4 thinking mode on the same server and returns the chosen option alongside its reasoning. Omit the threshold to skip the second pass.
+- **Modes (`"mode"`):** `"fast"` (1 pass, `T = 2.9045`), `"balanced"` (default, original and reversed option orders, `T = 2.8687`), `"invariant"` (`min(K, 6)` cyclic passes for `0.00%` cyclic flip when `K <= 6`, `T = 2.7130`).
+- **Enhanced Thinking** uses the same Qwen4 weights that serve completions. Set `escalate_below_confidence` to a number from 0 to 1 to enable it. Omit the field to use option scores alone.
 - **Shared-prefix batching:** send multiple `"questions"` over one `"state"` to reuse the cached context across questions. Also supports `"option_scores"` and custom `"temperature"`.
+
+#### How Enhanced Thinking works
+
+Mist first scores the option labels with thinking disabled. If the highest calibrated probability falls below your threshold, Mist sends the original evidence, question and options through Qwen4 again with high reasoning effort. Qwen4 generates reasoning tokens before choosing a label. This uses Qwen4’s built-in reasoning ability. It costs extra inference time on those questions and requires no additional weights or training.
+
+Both stages use the same loaded [RadixArk Qwen4 NVFP4 checkpoint](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4). The decision API keeps the initial choice and probabilities. For each decision, use `escalation.selected_option` when present and `selected_option` otherwise. The explanation is in `escalation.reasoning`. The benchmark build allows up to 4,096 generated tokens for this step.
+
+For example, on [a public rounding question](https://github.com/fstandhartinger/jevbench/blob/609a664e81f46e03731600bd7bd9f1b7a61257c5/datasets/public/hard.jsonl#L80), Mist initially accepted 23.225 m² as the rounded value of 23.22576 m². Its 89.46% confidence fell below the 90% threshold. Enhanced Thinking rejected the answer. The correct value to three decimal places is 23.226 m².
 
 ### NixOS Service
 
@@ -100,31 +106,74 @@ Each instance runs as a hardened systemd service (`Type=notify`, `DynamicUser=tr
 
 ## Benchmarks (Single RTX 5090, `Qwen4-35B-A3B`)
 
-### Streaming Throughput (Mist vs Basalt vs vLLM)
+[Results](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/RESULTS.md#streaming-completions--original) · [Methods](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/METHODS.md#serving-setup) · [Run the benchmarks](https://github.com/intentee/mist-benchmarks)
 
-Same 45–55 token prompts, 128 streamed output tokens per reply, median of three runs on one RTX 5090 (one server at a time, 64 slots configured on all three). Mist (`fcbb01f2`) and vLLM (`f247de72b`) used `RadixArk/Qwen4-35B-A3B-NVFP4`; Basalt `0.8.0` used `jesdga/Qwen4-35B-A3B-Basalt` with an INT8 cache. Mist and Basalt kept the n-gram table in RAM; vLLM offloaded it to disk. (For interactive use, Mist recommends up to 33 slots on this GPU.)
+### Streaming throughput (output tokens/s)
 
-| Clients | Mist tok/s | Basalt tok/s | vLLM tok/s | Mist req | Basalt req | vLLM req | Mist TTFT | Basalt TTFT | vLLM TTFT |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `1` | `295.2` | **`543.0`** | `161.9` | `427.4 ms` | **`231.7 ms`** | `791.1 ms` | **`19.8 ms`** | `73.5 ms` | `24.4 ms` |
-| `2` | `452.9` | **`867.0`** | `273.9` | `564.0 ms` | **`294.5 ms`** | `934.3 ms` | **`38.1 ms`** | `78.1 ms` | `44.2 ms` |
-| `4` | `724.0` | **`1,251.6`** | `501.7` | `699.7 ms` | **`384.1 ms`** | `1,014.7 ms` | **`49.7 ms`** | `110.7 ms` | `84.8 ms` |
-| `8` | `1,058.1` | **`1,769.8`** | `867.4` | `939.4 ms` | **`534.9 ms`** | `1,183.4 ms` | **`62.1 ms`** | `148.4 ms` | `89.0 ms` |
-| `16` | `2,058.7` | **`2,503.4`** | `1,445.4` | `927.5 ms` | **`789.2 ms`** | `1,413.6 ms` | **`84.0 ms`** | `288.0 ms` | `99.5 ms` |
-| `32` | **`3,416.1`** | `3,088.0` | `2,452.2` | **`1,132.9 ms`** | `1,281.8 ms` | `1,645.8 ms` | **`101.1 ms`** | `533.4 ms` | `124.2 ms` |
-| `64` | **`4,839.7`** | `3,180.1` | `2,748.7` | **`1,578.9 ms`** | `2,506.5 ms` | `2,063.8 ms` | **`127.4 ms`** | `1,101.3 ms` | `210.2 ms` |
+Basalt led at 1–16 clients. Mist led at 32 and 64. At 64, Mist generated **52% more tokens/s than Basalt** and **58% more than the faster vLLM configuration**. With multi-token prediction (MTP), vLLM led Mist at 1–8 clients.
 
-Basalt led at 1–16 concurrent clients on total throughput; Mist led at 32 and 64 — generating **52% more tokens/s than Basalt** and **76% more than vLLM** at 64 clients — while maintaining the lowest median time to first token across every concurrency level. Raw measurements are published on [mist.intentee.com](https://mist.intentee.com/#benchmarks).
+| Clients | Mist | Basalt | vLLM | vLLM + MTP |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 295.5 | **543.0** | 162.2 | 356.9 |
+| 2 | 452.5 | **867.0** | 287.0 | 607.5 |
+| 4 | 724.1 | **1,251.6** | 530.6 | 1,035.3 |
+| 8 | 1,048.7 | **1,769.8** | 912.7 | 1,322.2 |
+| 16 | 2,106.3 | **2,503.4** | 1,592.5 | 1,358.8 |
+| 32 | **3,386.9** | 3,088.0 | 2,636.8 | 1,406.9 |
+| 64 | **4,839.1** | 3,180.1 | 3,068.5 | 1,402.8 |
 
-### Agent, Steady-State & Mixed Workloads
+All three servers kept the n-gram table in RAM. We report median throughput over three trials after warmup, including queueing. Each client sent two 45–55 token prompts in sequence and received 128 tokens per reply at temperature zero. We did not measure coding task success.
 
-- **32-user steady-state decode (`--active-slots 32`, `fcbb01f2`):** **`102.9 tok/s/user`** (**`3,292.1 tok/s` aggregate**, **`150.4 ms`** median TTFT), with `376,000`-token max context and `8,640` guaranteed unshared KV tokens/slot.
-- **64-user steady-state decode (`--active-slots 64`, outside-SLA warning, `fcbb01f2`):** **`74.7 tok/s/user`** p50 (**`4,772.5 tok/s` aggregate**, **`290.8 ms`** median TTFT).
-- **Shared-prefix coding agent workload (`12k` shared + `1.5k` unique tokens × `32` concurrent thinking users, `T = 1.0, top_p = 0.95, top_k = 20`):** **`3.64 s`** p50 TTFT (**`6.07x`** faster than baseline) and **`1,175.5 tok/s`** aggregate (**`2.91x`** faster), with `100%` loop-free output (`<= 2` periodic cycles, `p95` 16-gram repetition `<= 0.084`) and `100%` natural termination. At `64` users: **`42.6 tok/s/user`** p50 (**`1,363.3 tok/s`** aggregate, `7.30 s` p50 TTFT).
+<details>
+<summary>Request time and time to first text</summary>
+
+Median request time in milliseconds, including queueing
+
+| Clients | Mist | Basalt | vLLM | vLLM + MTP |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 426.4 | **231.7** | 789.3 | 346.0 |
+| 2 | 563.9 | **294.5** | 889.7 | 411.8 |
+| 4 | 693.8 | **384.1** | 965.5 | 479.2 |
+| 8 | 950.6 | **534.9** | 1,123.3 | 558.9 |
+| 16 | 910.8 | **789.2** | 1,295.0 | 1,197.1 |
+| 32 | **1,132.5** | 1,281.8 | 1,545.3 | 2,711.8 |
+| 64 | **1,577.2** | 2,506.5 | 1,863.5 | 5,508.8 |
+
+Median time to first nonempty streamed text in milliseconds
+
+| Clients | Mist | Basalt | vLLM | vLLM + MTP |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 41.4 | 73.5 | **32.7** | 35.0 |
+| 2 | 48.9 | 78.1 | 41.9 | **37.2** |
+| 4 | 51.3 | 110.7 | 76.6 | **46.8** |
+| 8 | 61.5 | 148.4 | 75.9 | **58.7** |
+| 16 | **75.4** | 288.0 | 81.1 | 690.5 |
+| 32 | 95.0 | 533.4 | **94.0** | 2,212.6 |
+| 64 | **126.6** | 1,101.3 | 155.4 | 5,008.7 |
+
+</details>
+
+<details>
+<summary>Server configurations and reproducibility</summary>
+
+- Mist (`fcbb01f2`) and vLLM (`f247de72b`) used the same RadixArk NVFP4 checkpoint and kept the n-gram table in system RAM. We disabled disk offloading in both vLLM runs. Mist and vLLM + MTP used up to three draft tokens and NVFP4 draft heads. The vLLM column shows speculative decoding disabled.
+- Basalt 0.8.0 used its own NVFP4 pack, DFlash 2, an INT8 cache and the n-gram table in RAM. We retained its earlier measurements on the same GPU.
+- All servers had a limit of 64 concurrent requests. At 64 clients, we observed 44 requests running at once on vLLM without MTP and six with MTP. Mist admitted all 64, above its recommended limit of 33 for interactive use.
+
+In eight further trials with fresh filenames, Mist produced 4,820.7 tokens/s at 64 clients and the faster vLLM configuration produced 3,030.5 (+59.1% for Mist). At 32 clients the difference was +27.8%. vLLM with MTP led Mist at 1 to 8 clients in both tests.
+
+[Interactive charts](https://mist.intentee.com/#benchmarks) · [Repeat results](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/RESULTS.md#streaming-completions--repeat) · [Raw data](https://github.com/intentee/mist-benchmarks/tree/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/raw)
+
+</details>
+
+### Earlier workloads
+
+The [steady-state and coding agent tests](https://github.com/intentee/mist/blob/080bdeed403936465d17cf9b7ee4df84650977f3/README.md#agent-steady-state--mixed-workloads) and [256-token prompt tests](https://github.com/intentee/mist/blob/3944e8fe5556d91135cc9c8a9e020b2be9a3f3c2/README.md#completion-benchmarks-mist-vs-real-vllm) predate the study. Their raw trials are outside the archive.
+
 - **Mixed completions + decisions (`16` streaming completions + `2` concurrent `/v1/systemone` balanced workers, `256 -> 128`, `3944e8fe`):** **`1,177.4 tok/s`** completions (`81.8 tok/s/user`, `98.5 ms` TTFT p50) alongside **`3.06` decisions/s** on the same GPU (31% lower completion throughput vs `1,708.3 tok/s` completions-only).
 
 <details>
-<summary>Earlier 256-token prompt test (Mist <code>3944e8fe</code> vs vLLM)</summary>
+<summary>Earlier 256-token prompt test with vLLM disk offloading (Mist <code>3944e8fe</code> vs vLLM)</summary>
 
 Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) on `RadixArk/Qwen4-35B-A3B-NVFP4` against `vllm/vllm-openai:qwen4` (`--engram-config '{"disk_offload": true}'`):
 
@@ -138,22 +187,24 @@ Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) on `RadixArk/Qwen4-35B-A
 
 </details>
 
-### Decision Benchmarks (`/v1/systemone`, Zero-Shot Qwen4-35B-A3B vs Jev)
+### Decision Benchmarks (`/v1/systemone`)
 
-Live `/v1/systemone` (`balanced` mode, `0 B` extra weights, scalar temperature calibrated strictly on held-out dev data) compared against published `Jev 1.13.0` and `kev 8B` baselines from [arXiv:2610.29052](https://arxiv.org/abs/2610.29052):
+We compared Mist with [Jev 1.13.0’s published outcomes](https://github.com/fstandhartinger/jevbench/blob/609a664e81f46e03731600bd7bd9f1b7a61257c5/results/v1.2/jevbench-v1.2-per-task.json) on the same [111 public JevBench-Hard questions](https://github.com/fstandhartinger/jevbench/blob/609a664e81f46e03731600bd7bd9f1b7a61257c5/datasets/public/hard.jsonl). We did not rerun Jev or evaluate the 109 nonpublic questions. The methods used different amounts of computation.
 
-| Suite | n | Mist Acc | Jev 1.13.0 | kev 8B | vs Jev | Mist + Think | BSS | SmoothECE | AUROC |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `JevBench-Easy` | 48 | `100.0%` | — | — | — | — | `0.9985` | `0.0225` | — |
-| `JevBench-Original` | 72 | `95.8%` | — | — | — | — | `0.9015` | `0.0820` | `0.961` |
-| `JevBench-Hard` | 111 | `81.1%` | `73.0%` | `45.0%` | `+8.1 pp` | `98.2%` | `0.5486` | `0.0724` | `0.825` |
-| `KEV-Transfer-v1` | 200 | `87.5%` | — | — | — | — | `0.7995` | `0.0342` | `0.910` |
-| `KEV-Transfer-v2` | 200 | `72.5%` | — | — | — | — | `0.4609` | `0.0632` | `0.773` |
-| `KEV-Hard-v1` | 200 | `66.5%` | — | — | — | — | `0.3784` | `0.0754` | `0.785` |
+| System | Correct | Accuracy |
+| --- | ---: | ---: |
+| Mist Balanced with Enhanced Thinking | 109/111 | **98.2%** |
+| Mist Balanced | 90/111 | 81.1% |
+| Mist Fast | 85/111 | 76.6% |
+| Jev 1.13.0 | 81/111 | 73.0% |
 
-- **Enhanced Thinking on `JevBench-Hard` (`escalate_below_confidence = 0.90`):** **109 / 111 (`98.2%`)** correct — Mist answered 43 questions in a single pass (43/43 right) and escalated the remaining 68 to a second pass (66/68 right, with 1 failed request counted as incorrect).
-- **Additional quality metrics:** `KEV-Hard-v1` `Abstention F1 1.000`; `JevBench-Original` macro accuracy `97.6%`, `KEV-Transfer-v1` `93.0%`; permutation flip `0.000` (`JevBench-Easy`), `0.025` (`KEV-Transfer-v1`), `0.050` (`JevBench-Original`); Mist's zero-shot `81.1%` on `JevBench-Hard` exceeds the LoRA-trained `Ours 35B-A3B` reference (`79.3%`) in `arXiv:2610.29052`.
-- **Throughput & prefix-cache latency (`128`-tok state, 1Q × 4 options):** `fast` `56.0 ms` p50 (`35.0 req/s` at `c = 16`), `balanced` `74.5 ms` p50 (`27.8 req/s` at `c = 16`), `invariant` `116.0 ms` p50 (`12.5 req/s` at `c = 8`). Shared-prefix branching over a `2.5k`-token state gives a `4.27x` warm speedup (`347.9 ms` cold 4Q -> `81.5 ms` warm 2Q).
+At a 90% threshold, all 43 direct answers were correct. Of 68 escalations, 21 corrected an error, 45 stayed correct, one regressed and one failed. We counted the failure as wrong. Repeating Balanced and Enhanced Thinking reproduced every final choice and the failure. Fast ran once.
+
+Only Enhanced Thinking reached the 5% significance threshold in exploratory paired tests after Bonferroni correction. We did not compare cost or latency with Jev.
+
+[Decision results](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/RESULTS.md#public-jevbench-hard) · [Scoring and statistical limits](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/METHODS.md#decision-accuracy)
+
+On these 111 questions, Balanced scored 0.5486 Brier skill, 0.0724 SmoothECE and 0.825 error-detection AUROC. [Earlier evaluation suites and latency tests](https://github.com/intentee/mist/blob/080bdeed403936465d17cf9b7ee4df84650977f3/README.md#decision-benchmarks-v1systemone-zero-shot-qwen4-35b-a3b-vs-jev) are separate from this study.
 
 ## Metrics & Scaling
 
