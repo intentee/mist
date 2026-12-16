@@ -1,6 +1,7 @@
 [package]
 name = "mist_cuda_device_region"
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true

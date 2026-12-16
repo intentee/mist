@@ -1,6 +1,7 @@
 [package]
 name = "mist_fp8_e4m3_token_quantization"
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true

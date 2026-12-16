@@ -158,3 +158,7 @@ nix flake check
 ```
 
 Always run tests through `heisenberg` (`make test` / `make test.cuda`), never `cargo test`.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

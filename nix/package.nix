@@ -66,6 +66,7 @@ rustPlatform.buildRustPackage {
   meta = {
     description = "Deterministic Rust + CUDA (sm_120a) inference engine for Qwen4-35B-A3B";
     homepage = "https://github.com/intentee/mist";
+    license = lib.licenses.asl20;
     mainProgram = "mist";
     platforms = [ "x86_64-linux" ];
   };

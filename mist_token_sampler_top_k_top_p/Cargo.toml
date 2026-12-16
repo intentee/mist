@@ -1,6 +1,7 @@
 [package]
 name = "mist_token_sampler_top_k_top_p"
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true

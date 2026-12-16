@@ -3,6 +3,7 @@ name = "mist_cuda_cubin_kernel_launcher_tests"
 autotests = false
 build = "build/main.rs"
 edition.workspace = true
+license.workspace = true
 publish = false
 repository.workspace = true
 rust-version.workspace = true

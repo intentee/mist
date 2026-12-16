@@ -2,6 +2,7 @@
 name = "mist_systemd_notify"
 autotests = false
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true

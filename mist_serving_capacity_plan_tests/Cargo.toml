@@ -2,6 +2,7 @@
 name = "mist_serving_capacity_plan_tests"
 autotests = false
 edition.workspace = true
+license.workspace = true
 publish = false
 repository.workspace = true
 rust-version.workspace = true

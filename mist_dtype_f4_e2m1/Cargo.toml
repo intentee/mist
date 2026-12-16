@@ -1,6 +1,7 @@
 [package]
 name = "mist_dtype_f4_e2m1"
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true

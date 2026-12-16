@@ -2,6 +2,7 @@
 name = "mist_cuda_kernel_buffer_argument_checks"
 autotests = false
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true

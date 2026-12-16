@@ -2,6 +2,7 @@
 name = "mist_mma_reference"
 autotests = false
 edition.workspace = true
+license.workspace = true
 publish = false
 repository.workspace = true
 rust-version.workspace = true

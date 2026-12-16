@@ -1,6 +1,7 @@
 [package]
 name = "mist_f64_transformer"
 edition.workspace = true
+license.workspace = true
 publish = false
 repository.workspace = true
 rust-version.workspace = true

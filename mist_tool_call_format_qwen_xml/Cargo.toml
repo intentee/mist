@@ -1,6 +1,7 @@
 [package]
 name = "mist_tool_call_format_qwen_xml"
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true

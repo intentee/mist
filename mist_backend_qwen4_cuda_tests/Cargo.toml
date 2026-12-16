@@ -2,6 +2,7 @@
 name = "mist_backend_qwen4_cuda_tests"
 autotests = false
 edition.workspace = true
+license.workspace = true
 publish = false
 version.workspace = true
 repository.workspace = true

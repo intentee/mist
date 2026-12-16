@@ -1,6 +1,7 @@
 [package]
 name = "mist_transformer_decoder_tensor_inventory"
 edition.workspace = true
+license.workspace = true
 publish = false
 repository.workspace = true
 rust-version.workspace = true

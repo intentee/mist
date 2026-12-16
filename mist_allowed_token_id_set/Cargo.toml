@@ -1,6 +1,7 @@
 [package]
 name = "mist_allowed_token_id_set"
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true

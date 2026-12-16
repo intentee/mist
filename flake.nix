@@ -50,6 +50,7 @@
               ./.gitignore
               ./.gitmodules
               ./CONTRIBUTING.md
+              ./LICENSE
               ./Makefile
               ./README.md
               ./flake.lock

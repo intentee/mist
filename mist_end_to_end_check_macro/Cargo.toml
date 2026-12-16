@@ -1,6 +1,7 @@
 [package]
 name = "mist_end_to_end_check_macro"
 edition.workspace = true
+license.workspace = true
 publish = false
 repository.workspace = true
 rust-version.workspace = true

@@ -2,6 +2,7 @@
 name = "mist_cuda_compilation_database_printer"
 autotests = false
 edition.workspace = true
+license.workspace = true
 publish = false
 repository.workspace = true
 rust-version.workspace = true

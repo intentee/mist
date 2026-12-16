@@ -2,6 +2,7 @@
 name = "mist_cuda_projection_tile_headers"
 autotests = false
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
