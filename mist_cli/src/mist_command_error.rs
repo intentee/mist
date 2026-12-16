@@ -35,7 +35,7 @@ pub enum MistCommandError {
     #[error("the Qwen4 CUDA backend failed")]
     Backend(#[source] Box<Qwen4CudaBackendError>),
     #[cfg(feature = "cuda")]
-    #[error("the requested serving configuration cannot satisfy the hardware and SLA contract")]
+    #[error("the requested serving configuration exceeds hardware capacity")]
     CapacityPlan(#[source] CapacityPlanError),
     #[cfg(feature = "cuda")]
     #[error("the resolved checkpoint files are incomplete")]

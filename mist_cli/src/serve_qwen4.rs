@@ -1,5 +1,6 @@
 use std::io;
 use std::io::Write;
+use std::io::stderr;
 use std::io::stdout;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
@@ -28,6 +29,7 @@ use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_qwen4_checkpoint_schema::qwen4_nvfp4_repository_pin::qwen4_nvfp4_repository_pin;
 use mist_serving_capacity_plan::serving_sla_contract::ServingSlaContract;
+use mist_serving_capacity_plan::sla_compliance_warning::SlaComplianceWarning;
 use mist_serving_capacity_plan::startup_execution_planner::StartupExecutionPlanner;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_systemd_notify::systemd_notifier::SystemdNotifier;
@@ -182,6 +184,7 @@ async fn start_qwen4_server(
                     });
                 match plan_res {
                     Ok(startup_plan) => {
+                        warn_if_outside_sla(startup_plan.sla_warning);
                         let capacity =
                             Qwen4BackendCapacity::from_startup_execution_plan(&startup_plan);
                         Ok((
@@ -243,6 +246,13 @@ async fn start_qwen4_server(
         .await
 }
 
+fn warn_if_outside_sla(sla_warning: Option<SlaComplianceWarning>) {
+    if let Some(warning) = sla_warning {
+        let mut handle = stderr().lock();
+        let _: io::Result<()> = writeln!(handle, "warning: {warning}");
+    }
+}
+
 pub fn serve_qwen4(
     listen: SocketAddr,
     active_slots: Option<NonZeroU32>,
@@ -262,4 +272,29 @@ pub fn serve_qwen4(
                 &checkpoint_source,
             ))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use mist_serving_capacity_plan::sla_compliance_warning::SlaComplianceWarning;
+
+    use crate::serve_qwen4::warn_if_outside_sla;
+
+    #[test]
+    fn warn_if_outside_sla_handles_none_and_some() {
+        warn_if_outside_sla(None);
+        warn_if_outside_sla(Some(SlaComplianceWarning {
+            served_model_id: "qwen4-35b-a3b",
+            active_slots: 64,
+            max_sla_compliant_active_slots: 32,
+            predicted_decode_millitokens_per_second_per_slot: 74_916,
+            required_decode_millitokens_per_second_per_slot: 100_000,
+            guaranteed_unshared_tokens_per_slot: 2_176,
+            required_guaranteed_unshared_tokens_per_slot: 8_192,
+            served_context_tokens: 65_536,
+            required_served_context_tokens: 32_768,
+            max_prompt_tokens: 65_472,
+            required_max_prompt_tokens: 16_384,
+        }));
+    }
 }

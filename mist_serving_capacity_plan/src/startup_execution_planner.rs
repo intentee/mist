@@ -7,6 +7,7 @@ use mist_device_profile::hardware_capabilities::HardwareCapabilities;
 use crate::capacity_plan_error::CapacityPlanError;
 use crate::embedding_placement::EmbeddingPlacement;
 use crate::serving_sla_contract::ServingSlaContract;
+use crate::sla_compliance_warning::SlaComplianceWarning;
 use crate::startup_execution_plan::StartupExecutionPlan;
 use crate::startup_execution_profile::StartupExecutionProfile;
 use crate::weight_compression::WeightCompression;
@@ -16,15 +17,9 @@ const SUSTAINED_BANDWIDTH_NUMERATOR: u128 = 85;
 const SUSTAINED_BANDWIDTH_DENOMINATOR: NonZeroU128 = NonZeroU128::MIN.saturating_add(99);
 
 #[derive(Clone, Copy)]
-struct PlacementCandidate {
-    embedding_placement: EmbeddingPlacement,
-    weight_compression: WeightCompression,
-}
-
-#[derive(Clone, Copy)]
 struct CandidateEvaluation {
     plan: StartupExecutionPlan,
-    meets_host_memory: bool,
+    physically_feasible: bool,
     meets_speed_sla: bool,
     meets_memory_sla: bool,
 }
@@ -39,6 +34,32 @@ struct MemoryEvaluation {
     max_prompt_tokens: u64,
     guaranteed_unshared_tokens_per_slot: u64,
     meets_host_memory: bool,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct PhysicalCandidateRank {
+    meets_speed_sla: bool,
+    uses_uncompressed_weights: bool,
+    kv_page_count: u32,
+}
+
+#[derive(Clone, Copy)]
+struct PlacementCandidate {
+    embedding_placement: EmbeddingPlacement,
+    weight_compression: WeightCompression,
+}
+
+#[derive(Clone, Copy)]
+struct RankedPhysicalPlan {
+    rank: PhysicalCandidateRank,
+    plan: StartupExecutionPlan,
+}
+
+#[derive(Clone, Copy)]
+enum SlotPlanSelection {
+    Infeasible,
+    OutsideSlaFallback(StartupExecutionPlan),
+    SlaCompliant(StartupExecutionPlan),
 }
 
 /// Deterministic startup optimizer mapping `--active-slots N` to a lossless execution plan or failing fast.
@@ -76,81 +97,59 @@ impl StartupExecutionPlanner {
 
     /// Solves the optimal lossless placement for `requested_active_slots` on `hardware`.
     ///
+    /// Returns an SLA-compliant plan without warnings when possible, or a physically feasible
+    /// outside-SLA plan with [`SlaComplianceWarning`] attached.
+    ///
     /// # Errors
     ///
-    /// Returns [`CapacityPlanError::ActiveSlotsBelowSpeedSla`] or
-    /// [`CapacityPlanError::ActiveSlotsViolateMemorySla`] when no lossless placement satisfies the SLA.
+    /// Returns [`CapacityPlanError::ActiveSlotsExceedPhysicalCapacity`] when no lossless placement
+    /// can physically fit `requested_active_slots` in device and host memory.
     pub fn plan(
         &self,
         requested_active_slots: NonZeroU32,
         hardware: &HardwareCapabilities,
     ) -> Result<StartupExecutionPlan, CapacityPlanError> {
-        if let Some(selected) = self.select_feasible(requested_active_slots, hardware) {
-            return Ok(selected);
-        }
+        let fallback_plan = match self.select_for_slots(requested_active_slots, hardware) {
+            SlotPlanSelection::SlaCompliant(selected) => return Ok(selected),
+            SlotPlanSelection::OutsideSlaFallback(selected) => Some(selected),
+            SlotPlanSelection::Infeasible => None,
+        };
 
-        let max_feasible_active_slots =
-            self.max_feasible_slots(requested_active_slots.get(), hardware);
-
-        let mut best_speed_mtok: u64 = 0;
-        let mut best_unshared_tokens: u64 = 0;
-        let mut best_served_context: u64 = 0;
-        let mut best_max_prompt: u64 = 0;
-        let mut any_memory_fit = false;
-        let mut any_speed_feasible = false;
-
-        for candidate in Self::PLACEMENT_CANDIDATES {
-            if let Some(eval) = self.evaluate_candidate(requested_active_slots, hardware, candidate)
-            {
-                any_memory_fit = true;
-                best_speed_mtok =
-                    best_speed_mtok.max(eval.plan.predicted_decode_millitokens_per_second_per_slot);
-                if eval.meets_speed_sla {
-                    any_speed_feasible = true;
-                }
-                if eval.meets_host_memory {
-                    best_unshared_tokens =
-                        best_unshared_tokens.max(eval.plan.guaranteed_unshared_tokens_per_slot);
-                    best_served_context = best_served_context.max(eval.plan.served_context_tokens);
-                    best_max_prompt = best_max_prompt.max(eval.plan.max_prompt_tokens);
-                }
-            }
-        }
-
-        if any_memory_fit && !any_speed_feasible {
-            return Err(CapacityPlanError::ActiveSlotsBelowSpeedSla {
-                served_model_id: self.profile.served_model_id,
-                requested_active_slots: requested_active_slots.get(),
-                predicted_decode_millitokens_per_second_per_slot: best_speed_mtok,
-                required_decode_millitokens_per_second_per_slot: self
-                    .sla
-                    .min_decode_millitokens_per_second_per_slot,
-                max_feasible_active_slots,
+        let max_sla_compliant_active_slots =
+            Self::max_matching_slots_below(1, requested_active_slots.get(), 0, |slots| {
+                matches!(
+                    self.select_for_slots(slots, hardware),
+                    SlotPlanSelection::SlaCompliant(_)
+                )
             });
+
+        if let Some(selected) = fallback_plan {
+            return Ok(self.attach_sla_warning(selected, max_sla_compliant_active_slots));
         }
 
-        Err(CapacityPlanError::ActiveSlotsViolateMemorySla {
+        let max_physically_feasible_active_slots = Self::max_matching_slots_below(
+            max_sla_compliant_active_slots.saturating_add(1),
+            requested_active_slots.get(),
+            max_sla_compliant_active_slots,
+            |slots| self.has_physically_feasible_candidate(slots, hardware),
+        );
+
+        Err(CapacityPlanError::ActiveSlotsExceedPhysicalCapacity {
             served_model_id: self.profile.served_model_id,
             requested_active_slots: requested_active_slots.get(),
-            guaranteed_unshared_tokens_per_slot: best_unshared_tokens,
-            required_guaranteed_unshared_tokens_per_slot: self
-                .sla
-                .min_guaranteed_unshared_tokens_per_slot,
-            served_context_tokens: best_served_context,
-            required_served_context_tokens: self.sla.min_served_context_tokens,
-            max_prompt_tokens: best_max_prompt,
-            required_max_prompt_tokens: self.sla.required_max_prompt_tokens,
-            max_feasible_active_slots,
+            max_sla_compliant_active_slots,
+            max_physically_feasible_active_slots,
         })
     }
 
     /// Solves the optimal lossless placement for `requested_active_slots`, or picks the largest
-    /// SLA-compliant active slot count when `requested_active_slots` is `None`.
+    /// SLA-compliant active slot count when `requested_active_slots` is `None` (falling back to a
+    /// 1-slot plan with [`SlaComplianceWarning`] if 1 slot fits physically outside the SLA).
     ///
     /// # Errors
     ///
-    /// Returns [`CapacityPlanError::ActiveSlotsBelowSpeedSla`] or
-    /// [`CapacityPlanError::ActiveSlotsViolateMemorySla`] when no lossless placement satisfies the SLA.
+    /// Returns [`CapacityPlanError::ActiveSlotsExceedPhysicalCapacity`] when no lossless placement
+    /// can physically fit in device and host memory.
     pub fn plan_for_requested_or_max_active_slots(
         &self,
         requested_active_slots: Option<NonZeroU32>,
@@ -159,16 +158,57 @@ impl StartupExecutionPlanner {
         if let Some(requested) = requested_active_slots {
             return self.plan(requested, hardware);
         }
-        let mut best: Option<StartupExecutionPlan> = None;
-        for offset in 0_u32..256 {
+        let mut best = match self.select_for_slots(NonZeroU32::MIN, hardware) {
+            SlotPlanSelection::SlaCompliant(selected) => selected,
+            SlotPlanSelection::OutsideSlaFallback(selected) => {
+                return Ok(self.attach_sla_warning(selected, 0));
+            }
+            SlotPlanSelection::Infeasible => {
+                return Err(CapacityPlanError::ActiveSlotsExceedPhysicalCapacity {
+                    served_model_id: self.profile.served_model_id,
+                    requested_active_slots: 1,
+                    max_sla_compliant_active_slots: 0,
+                    max_physically_feasible_active_slots: 0,
+                });
+            }
+        };
+        for offset in 1_u32..256 {
             let nonzero = NonZeroU32::MIN.saturating_add(offset);
-            if let Some(selected) = self.select_feasible(nonzero, hardware) {
-                best = Some(selected);
+            if let SlotPlanSelection::SlaCompliant(selected) =
+                self.select_for_slots(nonzero, hardware)
+            {
+                best = selected;
             } else {
                 break;
             }
         }
-        best.map_or_else(|| self.plan(NonZeroU32::MIN, hardware), Ok)
+        Ok(best)
+    }
+
+    const fn attach_sla_warning(
+        &self,
+        mut plan: StartupExecutionPlan,
+        max_sla_compliant_active_slots: u32,
+    ) -> StartupExecutionPlan {
+        plan.sla_warning = Some(SlaComplianceWarning {
+            served_model_id: self.profile.served_model_id,
+            active_slots: plan.active_slots.get(),
+            max_sla_compliant_active_slots,
+            predicted_decode_millitokens_per_second_per_slot: plan
+                .predicted_decode_millitokens_per_second_per_slot,
+            required_decode_millitokens_per_second_per_slot: self
+                .sla
+                .min_decode_millitokens_per_second_per_slot,
+            guaranteed_unshared_tokens_per_slot: plan.guaranteed_unshared_tokens_per_slot,
+            required_guaranteed_unshared_tokens_per_slot: self
+                .sla
+                .min_guaranteed_unshared_tokens_per_slot,
+            served_context_tokens: plan.served_context_tokens,
+            required_served_context_tokens: self.sla.min_served_context_tokens,
+            max_prompt_tokens: plan.max_prompt_tokens,
+            required_max_prompt_tokens: self.sla.required_max_prompt_tokens,
+        });
+        plan
     }
 
     fn evaluate_candidate(
@@ -192,9 +232,10 @@ impl StartupExecutionPlanner {
                 candidate,
             );
 
+        let physically_feasible = self.is_memory_physically_feasible(&memory);
         let meets_speed_sla = predicted_decode_millitokens_per_second_per_slot
             >= min_decode_millitokens_per_second_per_slot;
-        let meets_memory_sla = memory.meets_host_memory
+        let meets_memory_sla = physically_feasible
             && memory.served_context_tokens >= min_served_context_tokens
             && memory.max_prompt_tokens >= required_max_prompt_tokens
             && memory.guaranteed_unshared_tokens_per_slot
@@ -214,8 +255,9 @@ impl StartupExecutionPlanner {
                 required_host_pinned_bytes: memory.required_host_pinned_bytes,
                 device_weights_bytes: memory.device_weights_bytes,
                 max_kv_pages_per_sequence: memory.max_kv_pages_per_sequence,
+                sla_warning: None,
             },
-            meets_host_memory: memory.meets_host_memory,
+            physically_feasible,
             meets_speed_sla,
             meets_memory_sla,
         })
@@ -303,12 +345,48 @@ impl StartupExecutionPlanner {
         })
     }
 
-    fn max_feasible_slots(&self, upper_exclusive: u32, hardware: &HardwareCapabilities) -> u32 {
-        let mut best: u32 = 0;
-        for offset in 0..upper_exclusive.saturating_sub(1) {
-            let nonzero = NonZeroU32::MIN.saturating_add(offset);
-            if self.select_feasible(nonzero, hardware).is_some() {
-                best = nonzero.get();
+    fn has_physically_feasible_candidate(
+        &self,
+        active_slots: NonZeroU32,
+        hardware: &HardwareCapabilities,
+    ) -> bool {
+        Self::PLACEMENT_CANDIDATES.into_iter().any(|candidate| {
+            self.evaluate_memory(active_slots, hardware, candidate)
+                .is_some_and(|memory| self.is_memory_physically_feasible(&memory))
+        })
+    }
+
+    const fn is_memory_physically_feasible(
+        &self,
+        &MemoryEvaluation {
+            meets_host_memory,
+            guaranteed_unshared_tokens_per_slot,
+            max_prompt_tokens,
+            ..
+        }: &MemoryEvaluation,
+    ) -> bool {
+        meets_host_memory
+            && guaranteed_unshared_tokens_per_slot >= self.profile.tokens_per_kv_page.get()
+            && max_prompt_tokens > 0
+    }
+
+    fn max_matching_slots_below(
+        lower_inclusive: u32,
+        upper_exclusive: u32,
+        initial_best: u32,
+        predicate: impl Fn(NonZeroU32) -> bool,
+    ) -> u32 {
+        let mut low: u32 = lower_inclusive.max(1);
+        let mut high: u32 = upper_exclusive.saturating_sub(1);
+        let mut best: u32 = initial_best;
+        while low <= high {
+            let mid = low.saturating_add(high.saturating_sub(low) / 2);
+            let slots = NonZeroU32::MIN.saturating_add(mid.saturating_sub(1));
+            if predicate(slots) {
+                best = mid;
+                low = mid.saturating_add(1);
+            } else {
+                high = mid.saturating_sub(1);
             }
         }
         best
@@ -370,39 +448,67 @@ impl StartupExecutionPlanner {
         .unwrap_or(u64::MAX)
     }
 
-    fn select_feasible(
+    fn select_for_slots(
         &self,
         active_slots: NonZeroU32,
         hardware: &HardwareCapabilities,
-    ) -> Option<StartupExecutionPlan> {
-        let mut best_by_kv: Option<StartupExecutionPlan> = None;
+    ) -> SlotPlanSelection {
+        let mut best_sla: Option<StartupExecutionPlan> = None;
+        let mut best_physical: Option<RankedPhysicalPlan> = None;
 
         for candidate in Self::PLACEMENT_CANDIDATES {
             let Some(eval) = self.evaluate_candidate(active_slots, hardware, candidate) else {
                 continue;
             };
-            if !(eval.meets_speed_sla && eval.meets_memory_sla) {
-                continue;
-            }
-            if eval.plan.guaranteed_unshared_tokens_per_slot >= self.sla.required_max_prompt_tokens
-                && eval.plan.served_context_tokens
-                    >= self
-                        .sla
-                        .target_served_context_tokens
-                        .min(self.profile.declared_context_tokens)
-            {
-                return Some(eval.plan);
-            }
-            let replace =
-                best_by_kv.is_none_or(|StartupExecutionPlan { kv_page_count, .. }| {
-                    eval.plan.kv_page_count.get() > kv_page_count.get()
-                });
-            if replace {
-                best_by_kv = Some(eval.plan);
+            if eval.meets_speed_sla && eval.meets_memory_sla {
+                if eval.plan.guaranteed_unshared_tokens_per_slot
+                    >= self.sla.required_max_prompt_tokens
+                    && eval.plan.served_context_tokens
+                        >= self
+                            .sla
+                            .target_served_context_tokens
+                            .min(self.profile.declared_context_tokens)
+                {
+                    return SlotPlanSelection::SlaCompliant(eval.plan);
+                }
+                let replace =
+                    best_sla.is_none_or(|StartupExecutionPlan { kv_page_count, .. }| {
+                        eval.plan.kv_page_count.get() > kv_page_count.get()
+                    });
+                if replace {
+                    best_sla = Some(eval.plan);
+                }
+            } else if best_sla.is_none() && eval.physically_feasible {
+                let rank = PhysicalCandidateRank {
+                    meets_speed_sla: eval.meets_speed_sla,
+                    uses_uncompressed_weights: matches!(
+                        eval.plan.weight_compression,
+                        WeightCompression::None
+                    ),
+                    kv_page_count: eval.plan.kv_page_count.get(),
+                };
+                if best_physical.is_none_or(
+                    |RankedPhysicalPlan {
+                         rank: best_rank, ..
+                     }| rank > best_rank,
+                ) {
+                    best_physical = Some(RankedPhysicalPlan {
+                        rank,
+                        plan: eval.plan,
+                    });
+                }
             }
         }
 
-        best_by_kv
+        best_sla.map_or_else(
+            || {
+                best_physical.map_or(
+                    SlotPlanSelection::Infeasible,
+                    |RankedPhysicalPlan { plan, .. }| SlotPlanSelection::OutsideSlaFallback(plan),
+                )
+            },
+            SlotPlanSelection::SlaCompliant,
+        )
     }
 }
 
@@ -473,6 +579,7 @@ mod tests {
         assert_eq!(plan_16.weight_compression, WeightCompression::None);
         assert!(plan_16.served_context_tokens >= 65_536);
         assert!(plan_16.predicted_decode_millitokens_per_second_per_slot >= 100_000);
+        assert!(plan_16.sla_warning.is_none());
 
         let plan_32 = planner
             .plan(NonZeroU32::MIN.saturating_add(31), &hw)
@@ -489,78 +596,67 @@ mod tests {
         assert!(plan_32.max_prompt_tokens >= 16_384);
         assert!(plan_32.guaranteed_unshared_tokens_per_slot >= 10_000);
         assert!(plan_32.predicted_decode_millitokens_per_second_per_slot >= 100_000);
+        assert!(plan_32.sla_warning.is_none());
 
         let plan_auto = planner
             .plan_for_requested_or_max_active_slots(None, &hw)
             .unwrap();
         assert!(plan_auto.active_slots.get() >= 32);
         assert!(plan_auto.predicted_decode_millitokens_per_second_per_slot >= 100_000);
+        assert!(plan_auto.sla_warning.is_none());
     }
 
     #[test]
-    fn rejects_unachievable_active_slots_for_speed_and_memory_slas() {
+    fn warns_for_physically_feasible_outside_sla_plans() {
         let hw = rtx_5090_hardware();
         let planner = StartupExecutionPlanner::new(
             qwen4_rtx5090_profile(),
             ServingSlaContract::qwen4_interactive(),
         );
 
-        let speed_err = planner.plan(NonZeroU32::MIN.saturating_add(63), &hw);
-        assert!(matches!(
-            speed_err,
-            Err(CapacityPlanError::ActiveSlotsBelowSpeedSla {
-                requested_active_slots: 64,
-                max_feasible_active_slots,
-                ..
-            }) if (32..64).contains(&max_feasible_active_slots)
-        ));
+        let plan_64 = planner
+            .plan(NonZeroU32::MIN.saturating_add(63), &hw)
+            .unwrap();
+        assert_eq!(
+            plan_64.embedding_placement,
+            EmbeddingPlacement::MappedPinnedHost
+        );
+        assert_eq!(plan_64.weight_compression, WeightCompression::None);
+        let warning_64 = plan_64.sla_warning.unwrap();
+        assert_eq!(warning_64.active_slots, 64);
+        assert!((32..64).contains(&warning_64.max_sla_compliant_active_slots));
+        assert!(
+            warning_64.predicted_decode_millitokens_per_second_per_slot
+                < warning_64.required_decode_millitokens_per_second_per_slot
+        );
 
         let tight_vram_hw = HardwareCapabilities {
             device_memory_budget_bytes: 27_000_000_000,
             ..hw
         };
-        let memory_err = planner.plan(NonZeroU32::MIN.saturating_add(31), &tight_vram_hw);
-        assert!(matches!(
-            memory_err,
-            Err(CapacityPlanError::ActiveSlotsViolateMemorySla {
-                requested_active_slots: 32,
-                max_feasible_active_slots,
-                ..
-            }) if max_feasible_active_slots < 32
-        ));
+        let plan_32_tight = planner
+            .plan(NonZeroU32::MIN.saturating_add(31), &tight_vram_hw)
+            .unwrap();
+        let warning_tight = plan_32_tight.sla_warning.unwrap();
+        assert_eq!(warning_tight.active_slots, 32);
+        assert!(warning_tight.max_sla_compliant_active_slots < 32);
 
-        let tiny_vram_hw = HardwareCapabilities {
-            device_memory_budget_bytes: 1_000_000_000,
+        let slow_bandwidth_hw = HardwareCapabilities {
+            device_memory_bandwidth_bytes_per_second: NonZeroU64::MIN
+                .saturating_add(400_000_000_000),
             ..hw
         };
-        assert!(matches!(
-            planner.plan_for_requested_or_max_active_slots(None, &tiny_vram_hw),
-            Err(CapacityPlanError::ActiveSlotsViolateMemorySla {
-                max_feasible_active_slots: 0,
-                ..
-            })
-        ));
-
-        let barely_vram_hw = HardwareCapabilities {
-            device_memory_budget_bytes: 22_700_000_000,
-            ..hw
-        };
-        assert!(matches!(
-            planner.plan(NonZeroU32::MIN, &barely_vram_hw),
-            Err(CapacityPlanError::ActiveSlotsViolateMemorySla {
-                max_feasible_active_slots: 0,
-                ..
-            })
-        ));
-
-        let tight_host_hw = HardwareCapabilities {
-            host_available_memory_bytes: 1_000_000_000,
-            ..hw
-        };
-        assert!(matches!(
-            planner.plan(NonZeroU32::MIN.saturating_add(31), &tight_host_hw),
-            Err(CapacityPlanError::ActiveSlotsViolateMemorySla { .. })
-        ));
+        let auto_outside_sla = planner
+            .plan_for_requested_or_max_active_slots(None, &slow_bandwidth_hw)
+            .unwrap();
+        assert_eq!(auto_outside_sla.active_slots, NonZeroU32::MIN);
+        assert_eq!(
+            auto_outside_sla
+                .sla_warning
+                .unwrap()
+                .max_sla_compliant_active_slots,
+            0
+        );
 
         let smaller_dfloat_profile = StartupExecutionProfile {
             dfloat11_net_device_memory_savings_bytes: 900_000_000,
@@ -577,5 +673,75 @@ mod tests {
             plan_32_smaller.weight_compression,
             WeightCompression::Dfloat11StaticBf16
         );
+        assert!(plan_32_smaller.sla_warning.is_none());
+    }
+
+    #[test]
+    fn rejects_physically_impossible_active_slots() {
+        let hw = rtx_5090_hardware();
+        let planner = StartupExecutionPlanner::new(
+            qwen4_rtx5090_profile(),
+            ServingSlaContract::qwen4_interactive(),
+        );
+
+        let impossible_slots_err = planner.plan(NonZeroU32::MIN.saturating_add(199), &hw);
+        assert!(matches!(
+            impossible_slots_err,
+            Err(CapacityPlanError::ActiveSlotsExceedPhysicalCapacity {
+                requested_active_slots: 200,
+                max_sla_compliant_active_slots,
+                max_physically_feasible_active_slots,
+                ..
+            }) if (32..200).contains(&max_sla_compliant_active_slots)
+                && (64..200).contains(&max_physically_feasible_active_slots)
+        ));
+
+        let tiny_vram_hw = HardwareCapabilities {
+            device_memory_budget_bytes: 1_000_000_000,
+            ..hw
+        };
+        assert!(matches!(
+            planner.plan_for_requested_or_max_active_slots(None, &tiny_vram_hw),
+            Err(CapacityPlanError::ActiveSlotsExceedPhysicalCapacity {
+                max_sla_compliant_active_slots: 0,
+                max_physically_feasible_active_slots: 0,
+                ..
+            })
+        ));
+
+        let barely_vram_hw = HardwareCapabilities {
+            device_memory_budget_bytes: 22_700_000_000,
+            ..hw
+        };
+        assert!(matches!(
+            planner.plan(NonZeroU32::MIN, &barely_vram_hw),
+            Err(CapacityPlanError::ActiveSlotsExceedPhysicalCapacity {
+                max_sla_compliant_active_slots: 0,
+                max_physically_feasible_active_slots: 0,
+                ..
+            })
+        ));
+
+        let single_kv_page_hw = HardwareCapabilities {
+            device_memory_budget_bytes: 22_716_500_000,
+            ..hw
+        };
+        assert!(matches!(
+            planner.plan(NonZeroU32::MIN, &single_kv_page_hw),
+            Err(CapacityPlanError::ActiveSlotsExceedPhysicalCapacity {
+                max_sla_compliant_active_slots: 0,
+                max_physically_feasible_active_slots: 0,
+                ..
+            })
+        ));
+
+        let tight_host_hw = HardwareCapabilities {
+            host_available_memory_bytes: 1_000_000_000,
+            ..hw
+        };
+        assert!(matches!(
+            planner.plan(NonZeroU32::MIN.saturating_add(31), &tight_host_hw),
+            Err(CapacityPlanError::ActiveSlotsExceedPhysicalCapacity { .. })
+        ));
     }
 }

@@ -42,6 +42,7 @@ fn memory_after_fixed_costs_is_floored_to_whole_kv_pages() {
             embedding_placement: EmbeddingPlacement::Device,
             weight_compression: WeightCompression::None,
             mtp_draft_kv_window_tokens: 0,
+            sla_warning: None,
         }
     );
 }

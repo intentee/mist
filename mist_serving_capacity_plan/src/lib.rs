@@ -4,6 +4,7 @@ pub mod capacity_plan_error;
 pub mod capacity_plan_json;
 pub mod embedding_placement;
 pub mod serving_sla_contract;
+pub mod sla_compliance_warning;
 pub mod startup_execution_plan;
 pub mod startup_execution_planner;
 pub mod startup_execution_profile;

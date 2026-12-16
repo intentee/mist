@@ -91,8 +91,10 @@ let
           description = ''
             Optional per-GPU active concurrency demand (`--active-slots`).
             Mist solves the optimal lossless placement (`Device` vs `MappedPinnedHost` embeddings,
-            `None` vs `DFloat11` BF16 compression) satisfying `>= 100 tok/s/slot` and context floors,
-            or refuses startup immediately if unachievable. Omit to select the maximum feasible count.
+            `None` vs `DFloat11` BF16 compression). Requests outside the `>= 100 tok/s/slot`
+            interactive SLA emit a startup warning when physically feasible, and fail fast only
+            when they cannot physically fit in device/host memory. Omit to select the maximum
+            SLA-compliant count.
           '';
         };
 

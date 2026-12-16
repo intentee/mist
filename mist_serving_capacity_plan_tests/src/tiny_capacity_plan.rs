@@ -25,5 +25,6 @@ pub const fn tiny_capacity_plan() -> CapacityPlan {
         embedding_placement: EmbeddingPlacement::Device,
         weight_compression: WeightCompression::None,
         mtp_draft_kv_window_tokens: 0,
+        sla_warning: None,
     }
 }

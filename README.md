@@ -6,7 +6,7 @@ Deterministic, single-model Rust + CUDA (`sm_120a`) inference engine specialized
 
 - **Single-model specialization:** Only `Qwen4-35B-A3B` (`RadixArk/Qwen4-35B-A3B-NVFP4`, BF16 dense/attention/hyper-connections + NVFP4 routed MoE experts + draft-only NVFP4 `lm_head` + host-RAM FP8 PLE table with double-buffered pinned staging).
 - **Predictable latency & testability:** Deterministic sampling, exact lossless MTP (`k = 3`) speculative verification, and typed schema-validated inputs with zero string heuristics.
-- **Static resource budgeting & fail-fast SLA planning:** Pass `--active-slots N` (or omit to auto-solve the maximum SLA-compliant slot count); Mist solves an optimal bit-exact placement (`device`, `mapped_pinned_host` embeddings, or `dfloat11_static_bf16` static weights) against the interactive SLA (`>= 100 tok/s/user`, `>= 64k` context, `>= 16k` prompt, `>= 8,192` net unshared KV tokens/slot) and fails fast before loading weights if the target is physically unachievable. All static VRAM/host arenas are exported via `/v1/capacity`, `/v1/occupancy`, and `/v1/metrics`.
+- **Static resource budgeting & startup SLA planning:** Pass `--active-slots N` (or omit to auto-solve the maximum SLA-compliant slot count); Mist solves an optimal bit-exact placement (`device`, `mapped_pinned_host` embeddings, or `dfloat11_static_bf16` static weights) against the interactive SLA (`>= 100 tok/s/user`, `>= 64k` context, `>= 16k` prompt, `>= 8,192` net unshared KV tokens/slot). Physically feasible counts outside the SLA start with a warning on stderr and in `/v1/capacity`; counts that cannot physically fit in device/host memory fail fast before loading weights. All static VRAM/host arenas are exported via `/v1/capacity`, `/v1/occupancy`, and `/v1/metrics`.
 - **Single-purpose crates:** Each crate owns one concern and at most one `thiserror::Error` enum (`heisenberg H082`). `unsafe` is confined strictly to `mist_cuda_driver_api` (`heisenberg H016`).
 
 ## Usage
@@ -20,7 +20,7 @@ mist fetch qwen4-35b-a3b
 # /v1/occupancy, /v1/metrics, /v1/health) APIs
 mist serve qwen4-35b-a3b --listen 127.0.0.1:8080
 
-# Pin exact active slots (fails fast before loading weights if SLA is unachievable)
+# Pin exact active slots (warns if outside SLA; fails fast only if physically impossible)
 mist serve qwen4-35b-a3b --listen 127.0.0.1:8080 \
   --checkpoint-dir /path/to/Qwen4-35B-A3B-NVFP4 \
   --active-slots 32 \
@@ -92,6 +92,7 @@ Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) against `vllm/vllm-opena
 | `64` | `3,211.2` | `1,906.0` | `1.68x` | `55.6` | `33.5` | `232.3 ms` | `2,368.6 ms` |
 
 - **32-user RTX 5090 steady-state decode (`--active-slots 32`, FP32 GDN state, mapped-host embeddings, 1-pass warp-top-32 sampler, tiled HC kernels, bounded `2,048`-tok MTP KV ring):** **`102.9 tok/s/user`** (**`3,292.1 tok/s` aggregate**, **`150.4 ms`** median TTFT; **`1.70x`** aggregate and **`1.72x`** per-user vs vLLM `c = 32`'s `1,931.6 tok/s` / `59.7 tok/s/user`), with `376,000`-token max context and `8,640` guaranteed net unshared KV tokens/slot (`32` slots).
+- **64-user RTX 5090 steady-state decode (`--active-slots 64`, outside-SLA warning, mapped-host embeddings, `5,415` unified pages / `2,176` net unshared KV tokens/slot):** **`74.7 tok/s/user`** p50 (**`4,772.5 tok/s` aggregate decode**, **`290.8 ms`** median TTFT; **`2.50x`** aggregate and **`2.23x`** per-user vs vLLM `c = 64`'s `1,906.0 tok/s` / `33.5 tok/s/user`); on `pi` `12k` shared + `1.5k` unique × `64` thinking users, **`42.6 tok/s/user`** p50 (**`1,363.3 tok/s`** wall aggregate, `7.30 s` p50 TTFT).
 - **Real `pi` shared-prefix agent workload (`12k` shared + `1.5k` unique × `32` concurrent users, official thinking `T = 1.0, top_p = 0.95, top_k = 20`):** **`3.64 s`** p50 TTFT (**`6.07x`** faster than baseline) and **`1,175.5 tok/s`** aggregate (**`2.91x`** faster), with `100%` loop-free (`<= 2` periodic cycles, `p95` 16-gram repetition `<= 0.084`) and `100%` natural termination across the stability suite.
 - **Mixed workload (`c = 16` completions + 2 concurrent `/v1/systemone` balanced workers):** `1,177.4 tok/s` completions (`81.8 tok/s/user`, `98.5 ms` TTFT p50) plus `3.06` balanced decisions/s simultaneously on the same RTX 5090.
 
@@ -113,7 +114,7 @@ Live `/v1/systemone` (`balanced` mode, `0 B` extra weights, scalar temperature c
 
 ## Deterministic Autoscaling
 
-Mist exports static pool sizes and SLA plan metadata at `/v1/capacity` (`active_slots`, `kv_page_count`, `kv_pages_per_recurrent_state`, `guaranteed_unshared_tokens_per_slot`, `served_context_tokens`, `max_prompt_tokens`, `predicted_decode_millitokens_per_second_per_slot`, `embedding_placement`, `weight_compression`, `mtp_draft_kv_window_tokens`) and live gauges at `/v1/occupancy` and `/v1/metrics` (`mist_admitted_generations`, `mist_queued_requests`, `mist_unreserved_sequence_slots`, `mist_unreserved_kv_pages`, `mist_evictable_kv_pages`, plus per-class `{completion,decision}` splits).
+Mist exports static pool sizes and SLA plan metadata at `/v1/capacity` (`active_slots`, `kv_page_count`, `kv_pages_per_recurrent_state`, `guaranteed_unshared_tokens_per_slot`, `served_context_tokens`, `max_prompt_tokens`, `predicted_decode_millitokens_per_second_per_slot`, `embedding_placement`, `weight_compression`, `mtp_draft_kv_window_tokens`, `sla_warning`) and live gauges at `/v1/occupancy` and `/v1/metrics` (`mist_admitted_generations`, `mist_queued_requests`, `mist_unreserved_sequence_slots`, `mist_unreserved_kv_pages`, `mist_evictable_kv_pages`, plus per-class `{completion,decision}` splits).
 
 For each replica $i$, denote:
 - $A_i$: `mist_admitted_generations`, $Q_i$: `mist_queued_requests`, $F_i$: `mist_unreserved_sequence_slots`

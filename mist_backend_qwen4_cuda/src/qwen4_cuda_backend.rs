@@ -3928,6 +3928,7 @@ mod tests {
             .unwrap();
         assert_eq!(plan_16.embedding_placement, EmbeddingPlacement::Device);
         assert_eq!(plan_16.weight_compression, WeightCompression::None);
+        assert!(plan_16.sla_warning.is_none());
 
         let plan_32 = planner
             .plan(NonZeroU32::new(32).unwrap(), &rtx_5090)
@@ -3940,6 +3941,25 @@ mod tests {
         assert!(plan_32.served_context_tokens >= 32_768);
         assert!(plan_32.guaranteed_unshared_tokens_per_slot >= 8_192);
         assert!(plan_32.predicted_decode_millitokens_per_second_per_slot >= 100_000);
+        assert!(plan_32.sla_warning.is_none());
+
+        let plan_64 = planner
+            .plan(NonZeroU32::new(64).unwrap(), &rtx_5090)
+            .unwrap();
+        assert_eq!(
+            plan_64.embedding_placement,
+            EmbeddingPlacement::MappedPinnedHost
+        );
+        assert_eq!(plan_64.weight_compression, WeightCompression::None);
+        let warning_64 = plan_64.sla_warning.unwrap();
+        assert_eq!(warning_64.active_slots, 64);
+        assert!((32..64).contains(&warning_64.max_sla_compliant_active_slots));
+        assert!(plan_64.predicted_decode_millitokens_per_second_per_slot < 100_000);
+        assert!(
+            planner
+                .plan(NonZeroU32::new(200).unwrap(), &rtx_5090)
+                .is_err()
+        );
 
         let tight_vram_hw = HardwareCapabilities {
             device_memory_budget_bytes: 24_800_000_000,
@@ -3956,6 +3976,7 @@ mod tests {
             plan_2_tight.weight_compression,
             WeightCompression::Dfloat11StaticBf16
         );
+        assert!(plan_2_tight.sla_warning.is_none());
     }
 
     #[test]

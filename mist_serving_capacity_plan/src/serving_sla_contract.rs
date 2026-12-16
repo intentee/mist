@@ -1,4 +1,4 @@
-/// Non-negotiable serving throughput and context bounds enforced at startup.
+/// Target interactive serving throughput and context bounds evaluated at startup.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ServingSlaContract {
     pub min_decode_millitokens_per_second_per_slot: u64,

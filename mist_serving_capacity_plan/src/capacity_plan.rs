@@ -9,6 +9,7 @@ use crate::capacity_budget::CapacityBudget;
 use crate::capacity_plan_error::CapacityPlanError;
 use crate::capacity_plan_json::CapacityPlanJson;
 use crate::embedding_placement::EmbeddingPlacement;
+use crate::sla_compliance_warning::SlaComplianceWarning;
 use crate::startup_execution_plan::StartupExecutionPlan;
 use crate::weight_compression::WeightCompression;
 
@@ -34,6 +35,7 @@ pub struct CapacityPlan {
     pub embedding_placement: EmbeddingPlacement,
     pub weight_compression: WeightCompression,
     pub mtp_draft_kv_window_tokens: u64,
+    pub sla_warning: Option<SlaComplianceWarning>,
 }
 
 impl CapacityPlan {
@@ -72,6 +74,7 @@ impl CapacityPlan {
             max_prompt_tokens,
             predicted_decode_millitokens_per_second_per_slot,
             mtp_draft_kv_window_tokens,
+            sla_warning,
             ..
         }: StartupExecutionPlan,
     ) -> Self {
@@ -83,6 +86,7 @@ impl CapacityPlan {
         self.predicted_decode_millitokens_per_second_per_slot =
             predicted_decode_millitokens_per_second_per_slot;
         self.mtp_draft_kv_window_tokens = mtp_draft_kv_window_tokens;
+        self.sla_warning = sla_warning;
         self
     }
 
@@ -158,6 +162,7 @@ impl CapacityPlan {
             embedding_placement: EmbeddingPlacement::Device,
             weight_compression: WeightCompression::None,
             mtp_draft_kv_window_tokens: 0,
+            sla_warning: None,
         })
     }
 
@@ -191,6 +196,7 @@ mod tests {
 
     use crate::capacity_plan::CapacityPlan;
     use crate::embedding_placement::EmbeddingPlacement;
+    use crate::sla_compliance_warning::SlaComplianceWarning;
     use crate::startup_execution_plan::StartupExecutionPlan;
     use crate::weight_compression::WeightCompression;
 
@@ -217,12 +223,30 @@ mod tests {
             embedding_placement: EmbeddingPlacement::Device,
             weight_compression: WeightCompression::None,
             mtp_draft_kv_window_tokens: 0,
+            sla_warning: None,
         };
         assert_eq!(plan.state_snapshot_interval_in_kv_pages().get(), 1);
         plan.kv_pages_per_recurrent_state = 26;
         assert_eq!(plan.state_snapshot_interval_in_kv_pages().get(), 32);
         plan.kv_pages_per_recurrent_state = u64::MAX;
         assert_eq!(plan.state_snapshot_interval_in_kv_pages(), NonZeroU64::MAX);
+
+        let warning = SlaComplianceWarning {
+            served_model_id: "qwen4-35b-a3b",
+            active_slots: 64,
+            max_sla_compliant_active_slots: 32,
+            predicted_decode_millitokens_per_second_per_slot: 74_916,
+            required_decode_millitokens_per_second_per_slot: 100_000,
+            guaranteed_unshared_tokens_per_slot: 2_176,
+            required_guaranteed_unshared_tokens_per_slot: 8_192,
+            served_context_tokens: 65_536,
+            required_served_context_tokens: 32_768,
+            max_prompt_tokens: 65_472,
+            required_max_prompt_tokens: 16_384,
+        };
+        let warning_text = warning.to_string();
+        assert!(warning_text.contains("64 active slots"));
+        assert!(warning_text.contains("max SLA-compliant active slots: 32"));
 
         let updated = plan.with_startup_execution_plan(StartupExecutionPlan {
             active_slots: NonZeroU32::MIN.saturating_add(31),
@@ -237,6 +261,7 @@ mod tests {
             required_host_pinned_bytes: 5_577_000_000,
             device_weights_bytes: 22_130_000_000,
             max_kv_pages_per_sequence: NonZeroU64::MIN.saturating_add(1_023),
+            sla_warning: Some(warning),
         });
         assert_eq!(
             updated.embedding_placement,
@@ -247,5 +272,6 @@ mod tests {
             WeightCompression::Dfloat11StaticBf16
         );
         assert_eq!(updated.mtp_draft_kv_window_tokens, 2_048);
+        assert_eq!(updated.sla_warning, Some(warning));
     }
 }

@@ -87,7 +87,7 @@ fn verify_mist_serve_fast_fail_impossible_active_slots() -> Result<(), String> {
             "serve",
             SERVED_MODEL_ID,
             "--active-slots",
-            "64",
+            "200",
             "--listen",
             "127.0.0.1:0",
         ])
@@ -97,17 +97,17 @@ fn verify_mist_serve_fast_fail_impossible_active_slots() -> Result<(), String> {
         .map_err(|error| format!("failed spawning fast-fail mist serve: {error}"))?;
     let elapsed = start.elapsed();
     if output.status.success() {
-        return Err("mist serve --active-slots 64 unexpectedly succeeded".to_owned());
+        return Err("mist serve --active-slots 200 unexpectedly succeeded".to_owned());
     }
     if elapsed > Duration::from_secs(10) {
         return Err(format!(
-            "mist serve --active-slots 64 failed too slowly ({elapsed:?}); must reject before loading weights"
+            "mist serve --active-slots 200 failed too slowly ({elapsed:?}); must reject before loading weights"
         ));
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
-    if !stderr.contains("64") || !stderr.contains("100") {
+    if !stderr.contains("200") || !stderr.contains("ActiveSlotsExceedPhysicalCapacity") {
         return Err(format!(
-            "mist serve --active-slots 64 stderr missing SLA diagnostic: {stderr:?}"
+            "mist serve --active-slots 200 stderr missing physical-capacity diagnostic: {stderr:?}"
         ));
     }
     CudaDevice::verify_only_visible_released()

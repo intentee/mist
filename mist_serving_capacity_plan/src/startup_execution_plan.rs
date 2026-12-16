@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 
 use crate::embedding_placement::EmbeddingPlacement;
+use crate::sla_compliance_warning::SlaComplianceWarning;
 use crate::weight_compression::WeightCompression;
 
 /// Deterministic execution layout selected before weight loading for `--active-slots N`.
@@ -19,4 +20,5 @@ pub struct StartupExecutionPlan {
     pub required_host_pinned_bytes: u64,
     pub device_weights_bytes: u64,
     pub max_kv_pages_per_sequence: NonZeroU64,
+    pub sla_warning: Option<SlaComplianceWarning>,
 }

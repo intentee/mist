@@ -58,6 +58,7 @@ fn declared_context_beyond_the_pages_is_served_as_the_longest_that_fits() {
             embedding_placement: EmbeddingPlacement::Device,
             weight_compression: WeightCompression::None,
             mtp_draft_kv_window_tokens: 0,
+            sla_warning: None,
         }
     );
 }
