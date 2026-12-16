@@ -6,6 +6,7 @@ use mist_argmax_slice_reduction::highest_vocabulary_logit_row_error::HighestVoca
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
 use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DenseProjectionKernelsError;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
+use mist_cuda_dfloat11_kernels::dfloat11_kernels_error::Dfloat11KernelsError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
@@ -19,6 +20,7 @@ use mist_cuda_qwen4_ple_kernels::qwen4_ple_kernels_error::Qwen4PleKernelsError;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 use mist_cuda_routed_experts_kernels::routed_experts_kernels_error::RoutedExpertsKernelsError;
 use mist_cuda_swiglu_kernels::swiglu_kernels_error::SwigluKernelsError;
+use mist_dfloat11::dfloat11_error::Dfloat11Error;
 use mist_qwen4_host_ngram_table::qwen4_host_ngram_table_error::Qwen4HostNgramTableError;
 use mist_qwen4_ngram_hash::qwen4_ngram_hash_error::Qwen4NgramHashError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
@@ -45,6 +47,10 @@ pub enum Qwen4CudaBackendError {
     CudaDriver(#[source] CudaDriverError),
     #[error("dense projection kernel failed")]
     DenseProjectionKernel(#[source] DenseProjectionKernelsError),
+    #[error("DFloat11 weight encoding failed")]
+    Dfloat11Encoding(#[source] Dfloat11Error),
+    #[error("DFloat11 decompression kernel failed")]
+    Dfloat11Kernel(#[source] Dfloat11KernelsError),
     #[error("embedding lookup kernel failed")]
     EmbeddingLookupKernel(#[source] EmbeddingLookupKernelsError),
     #[error("logit row is not finite or has no allowed token")]

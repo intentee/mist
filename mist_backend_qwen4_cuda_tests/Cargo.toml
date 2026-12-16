@@ -29,6 +29,7 @@ cuda = [
   "dep:mist_qwen4_f64_reference",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_shard_writer",
+  "dep:mist_serving_capacity_plan",
   "dep:mist_split_mix64",
   "dep:mist_tensor_schema",
   "dep:tempfile",
@@ -56,6 +57,7 @@ mist_qwen4_checkpoint_schema = { workspace = true, optional = true }
 mist_qwen4_f64_reference = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_shard_writer = { workspace = true, optional = true }
+mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_split_mix64 = { workspace = true, optional = true }
 mist_tensor_schema = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }

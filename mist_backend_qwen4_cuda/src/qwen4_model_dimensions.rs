@@ -32,6 +32,7 @@ use mist_qwen4_checkpoint_schema::constants::SHARED_EXPERT_INTERMEDIATE_SIZE;
 use mist_qwen4_checkpoint_schema::constants::VOCABULARY_SIZE;
 use mist_qwen4_checkpoint_schema::qwen4_layer_kind::Qwen4LayerKind;
 
+use crate::lm_head_slice_range::LmHeadSliceRange;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
 
 /// Structural dimensions of a Qwen4 hybrid GDN/QSA mixture-of-experts model.
@@ -118,6 +119,72 @@ impl Qwen4ModelDimensions {
             ple_conv_dilation: NonZeroU32::MIN.saturating_add(PLE_CONV_DILATION - 1),
             ple_shard_count: NonZeroU32::MIN.saturating_add(PLE_NGRAM_SHARD_COUNT - 1),
         }
+    }
+
+    /// Maximum decompressed BF16 staging buffer size required by any single `DFloat11`-compressed
+    /// static matrix or `lm_head` slice under these dimensions.
+    #[must_use]
+    pub fn dfloat11_staging_byte_count(&self) -> usize {
+        let hidden = self.hidden_size.get() as usize;
+        let gdn_in_rows = self
+            .gdn_qkv_width()
+            .saturating_add(self.gdn_value_width())
+            .saturating_add(
+                self.linear_attention_value_head_count
+                    .get()
+                    .saturating_mul(2),
+            ) as usize;
+        let gdn_out_cols = self.gdn_value_width() as usize;
+        let qsa_in_rows = self
+            .qsa_query_width()
+            .saturating_mul(2)
+            .saturating_add(self.qsa_kv_width().saturating_mul(2))
+            .saturating_add(self.qsa_indexer_qk_width()) as usize;
+        let qsa_out_cols = self.qsa_query_width() as usize;
+        let moe_in_rows = self
+            .routed_expert_count
+            .get()
+            .saturating_add(self.shared_expert_intermediate_size.get().saturating_mul(2))
+            as usize;
+        let shared_inter = self.shared_expert_intermediate_size.get() as usize;
+        let ple_kv_rows = self.hyper_width().saturating_add(self.hidden_size.get()) as usize;
+        let ple_dim = self.ple_embedding_dim.get() as usize;
+        let max_lm_head_rows =
+            LmHeadSliceRange::split_vocabulary(self.vocabulary_size, self.hidden_size)
+                .into_iter()
+                .map(
+                    |LmHeadSliceRange {
+                         vocabulary_count, ..
+                     }| vocabulary_count.get() as usize,
+                )
+                .max()
+                .unwrap_or(1);
+
+        let max_elements = [
+            gdn_in_rows.saturating_mul(hidden),
+            hidden.saturating_mul(gdn_out_cols),
+            qsa_in_rows.saturating_mul(hidden),
+            hidden.saturating_mul(qsa_out_cols),
+            moe_in_rows.saturating_mul(hidden),
+            hidden.saturating_mul(shared_inter),
+            ple_kv_rows.saturating_mul(ple_dim),
+            max_lm_head_rows.saturating_mul(hidden),
+        ]
+        .into_iter()
+        .max()
+        .unwrap_or(1);
+        max_elements
+            .saturating_mul(size_of::<u16>())
+            .div_ceil(256)
+            .saturating_mul(256)
+    }
+
+    /// Exact byte size of the BF16 token embedding table (`vocabulary_size * hidden_size * 2`).
+    #[must_use]
+    pub const fn embed_tokens_byte_count(&self) -> u64 {
+        (self.vocabulary_size.get() as u64)
+            .saturating_mul(self.hidden_size.get() as u64)
+            .saturating_mul(size_of::<u16>() as u64)
     }
 
     /// Returns the total GDN key projection width across all key heads.
@@ -207,18 +274,10 @@ impl Qwen4ModelDimensions {
         count
     }
 
-    pub(crate) const fn mtp_qsa_layer_index(&self) -> usize {
-        self.qsa_layer_count() as usize
-    }
-
     pub(crate) const fn qsa_layer_count(&self) -> u32 {
         self.layer_count
             .get()
             .saturating_sub(self.gdn_layer_count())
-    }
-
-    pub(crate) const fn total_qsa_kv_layer_count(&self) -> u32 {
-        self.qsa_layer_count().saturating_add(1)
     }
 
     pub(crate) fn validate(&self) -> Result<(), Qwen4CudaBackendError> {

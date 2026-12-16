@@ -33,14 +33,6 @@ struct OutputHyperStatesPtr {
     std::uint32_t* elements;
 };
 
-struct CommittedQsaTailPtr {
-    const std::uint32_t* elements;
-};
-
-struct ScratchQsaTailPtr {
-    std::uint32_t* elements;
-};
-
 struct SequencePageTableOffsetsPtr {
     const std::uint32_t* elements;
 };
@@ -109,19 +101,11 @@ struct OutputHyperRowCount {
     std::uint32_t value;
 };
 
-struct QsaTailSlotWords {
-    std::uint32_t value;
-};
-
 struct ChainStepIndex {
     std::uint32_t value;
 };
 
 struct AdvanceForNextStep {
-    std::uint32_t value;
-};
-
-struct CopyQsaTailFromCommitted {
     std::uint32_t value;
 };
 

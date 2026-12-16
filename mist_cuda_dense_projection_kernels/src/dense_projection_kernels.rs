@@ -76,9 +76,9 @@ impl DenseProjectionKernels {
         let fixed_shape = projection.fixed_launch_shape();
         let planned = projection.planned_launch(fixed_shape);
 
-        projection
-            .validate(fixed_shape)
-            .and_then(|()| self.launch_linear_rows(device, Some(stream), projection.rows, planned))
+        projection.validate(fixed_shape).and_then(|()| {
+            self.launch_vocabulary_logit_projection(device, Some(stream), projection, planned)
+        })
     }
 
     /// # Errors
@@ -405,11 +405,7 @@ impl DenseProjectionKernels {
         arguments: LinearRows,
         planned: PlannedKernelLaunch<DenseProjectionKernel>,
     ) -> Result<(), DenseProjectionKernelsError> {
-        if matches!(
-            planned.kernel,
-            DenseProjectionKernel::LinearMmaLargeRowGridTilesStagedByTma
-                | DenseProjectionKernel::LogitMmaLargeRowGridTilesStagedByTma
-        ) {
+        if planned.kernel == DenseProjectionKernel::LinearMmaLargeRowGridTilesStagedByTma {
             let LinearRows {
                 input_column_count,
                 output_column_count,
@@ -470,8 +466,11 @@ impl DenseProjectionKernels {
         let mut row_count_argument = row_count.get();
         let mut output_rows_pointer = output_rows.device_pointer;
 
-        if planned.kernel == DenseProjectionKernel::LinearMmaSplitKPartialTiles
-            && let Some(partials) = split_k_partials
+        if matches!(
+            planned.kernel,
+            DenseProjectionKernel::LinearMmaSplitKPartialTiles
+                | DenseProjectionKernel::LinearMmaSplitKRowGridPartialTiles
+        ) && let Some(partials) = split_k_partials
         {
             let mut partials_pointer = partials.device_pointer;
             let mut split_k_argument = LINEAR_SCALE_SILU_SPLIT_K_FACTOR;
@@ -682,7 +681,8 @@ impl DenseProjectionKernels {
                 self.launch_router_and_split_output_linear_rows(device, stream, arguments, planned)
             }
             DenseProjectionLaunch::RouterLogitRows(arguments) => {
-                self.launch_projection(device, stream, arguments, planned)
+                let full_projection = VocabularyLogitProjection::full_rows(arguments);
+                self.launch_vocabulary_logit_projection(device, stream, &full_projection, planned)
             }
             DenseProjectionLaunch::Nvfp4LinearRows(arguments)
             | DenseProjectionLaunch::Nvfp4LogitRows(arguments) => {
@@ -906,6 +906,73 @@ impl DenseProjectionKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_segments_argument).cast(),
+            ],
+        )
+    }
+
+    fn launch_vocabulary_logit_projection(
+        &self,
+        device: &CudaDevice,
+        stream: Option<&CudaStream>,
+        projection: &VocabularyLogitProjection,
+        planned: PlannedKernelLaunch<DenseProjectionKernel>,
+    ) -> Result<(), DenseProjectionKernelsError> {
+        let &VocabularyLogitProjection {
+            rows:
+                LinearRows {
+                    input_rows,
+                    weight,
+                    row_count,
+                    input_column_count,
+                    output_column_count,
+                    output_rows,
+                },
+            mut output_column_offset,
+            output_row_stride,
+        } = projection;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut row_count_argument = row_count.get();
+        let mut output_row_stride_argument = output_row_stride.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        if planned.kernel == DenseProjectionKernel::LogitMmaLargeRowGridTilesStagedByTma {
+            return projection
+                .rows
+                .tensor_maps(TensorMapLayout::encoded)
+                .and_then(|mut tensor_maps_argument| {
+                    self.launch_kernel(
+                        device,
+                        stream,
+                        planned,
+                        &mut [
+                            (&raw mut tensor_maps_argument).cast(),
+                            (&raw mut input_column_count_argument).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut row_count_argument).cast(),
+                            (&raw mut output_column_offset).cast(),
+                            (&raw mut output_row_stride_argument).cast(),
+                            (&raw mut output_rows_pointer).cast(),
+                        ],
+                    )
+                });
+        }
+
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut weight_pointer = weight.device_pointer;
+        self.launch_kernel(
+            device,
+            stream,
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut output_column_offset).cast(),
+                (&raw mut output_row_stride_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
             ],
         )
     }

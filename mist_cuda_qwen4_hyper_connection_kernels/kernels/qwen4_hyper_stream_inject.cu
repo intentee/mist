@@ -19,6 +19,7 @@ constexpr float injection_gain = 2.0F;
 constexpr std::uint32_t bf16_per_uint4 = sizeof(uint4) / sizeof(__nv_bfloat16);
 constexpr std::size_t words_per_uint4 = sizeof(uint4) / sizeof(std::uint32_t);
 constexpr std::uint32_t max_fused_streams = 4U;
+constexpr std::uint32_t inject_tokens_per_block = 4U;
 
 __device__ inline void unpack_uint4_bf16(const __nv_bfloat16* const source, float (&values)[bf16_per_uint4])
 {
@@ -157,6 +158,131 @@ __device__ inline void run_fused_streams_inject(
     }
 }
 
+struct TiledInjectContext {
+    const __nv_bfloat16* hyper_input {};
+    const __nv_bfloat16* normed_streams {};
+    const __nv_bfloat16* block_inject_weight {};
+    const __nv_bfloat16* block_output {};
+    __nv_bfloat16* hyper_output {};
+    std::uint32_t stream_count {};
+    std::uint32_t hidden_size {};
+    std::uint32_t first_token {};
+    std::uint32_t local_token_count {};
+};
+
+__device__ inline void accumulate_tiled_inject_dots(
+    const TiledInjectContext& ctx,
+    float (&partial_dot)[inject_tokens_per_block][max_fused_streams])
+{
+    const std::uint32_t hyper_width = ctx.stream_count * ctx.hidden_size;
+    const std::uint32_t hyper_vectors = hyper_width / bf16_per_uint4;
+
+    for (std::uint32_t vec = threadIdx.x; vec < hyper_vectors; vec += blockDim.x) {
+        const std::uint64_t col = static_cast<std::uint64_t>(vec) * bf16_per_uint4;
+        float normed_vals[inject_tokens_per_block][bf16_per_uint4];
+        for (std::uint32_t tok_slot = 0U; tok_slot < ctx.local_token_count; ++tok_slot) {
+            const std::uint64_t token_stream_base =
+                (static_cast<std::uint64_t>(ctx.first_token) + tok_slot) * hyper_width;
+            unpack_uint4_bf16(&ctx.normed_streams[token_stream_base + col], normed_vals[tok_slot]);
+        }
+
+        for (std::uint32_t stream = 0U; stream < ctx.stream_count; ++stream) {
+            const std::uint64_t weight_offset = (static_cast<std::uint64_t>(stream) * hyper_width) + col;
+            float weight_vals[bf16_per_uint4];
+            unpack_uint4_bf16(&ctx.block_inject_weight[weight_offset], weight_vals);
+
+            for (std::uint32_t tok_slot = 0U; tok_slot < ctx.local_token_count; ++tok_slot) {
+                float acc = partial_dot[tok_slot][stream];
+#pragma unroll
+                for (std::size_t idx = 0U; idx < bf16_per_uint4; ++idx) {
+                    acc = __fmaf_rn(normed_vals[tok_slot][idx], weight_vals[idx], acc);
+                }
+                partial_dot[tok_slot][stream] = acc;
+            }
+        }
+    }
+}
+
+__device__ inline void reduce_tiled_inject_dots(
+    const TiledInjectContext& ctx,
+    const float (&partial_dot)[inject_tokens_per_block][max_fused_streams],
+    float (&shared_warp_sums)[inject_tokens_per_block][max_fused_streams][mist::threads_per_warp + 1U])
+{
+    const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
+    const std::uint32_t warp = threadIdx.x / mist::threads_per_warp;
+    const std::uint32_t warp_count = blockDim.x / mist::threads_per_warp;
+
+    for (std::uint32_t tok_slot = 0U; tok_slot < ctx.local_token_count; ++tok_slot) {
+        for (std::uint32_t stream = 0U; stream < ctx.stream_count; ++stream) {
+            const float sum = mist::warp_sum(partial_dot[tok_slot][stream]);
+            if (lane == 0U) {
+                shared_warp_sums[tok_slot][stream][warp] = sum;
+            }
+        }
+    }
+    __syncthreads();
+
+    if (warp == 0U) {
+        for (std::uint32_t tok_slot = 0U; tok_slot < ctx.local_token_count; ++tok_slot) {
+            for (std::uint32_t stream = 0U; stream < ctx.stream_count; ++stream) {
+                const float block_total =
+                    mist::warp_sum(lane < warp_count ? shared_warp_sums[tok_slot][stream][lane] : 0.0F);
+                if (lane == 0U) {
+                    shared_warp_sums[tok_slot][stream][mist::threads_per_warp] = block_total;
+                }
+            }
+        }
+    }
+    __syncthreads();
+}
+
+__device__ inline void apply_tiled_stream_inject(
+    const TiledInjectContext& ctx,
+    const float (&shared_warp_sums)[inject_tokens_per_block][max_fused_streams][mist::threads_per_warp + 1U])
+{
+    const std::uint32_t hyper_width = ctx.stream_count * ctx.hidden_size;
+    const std::uint32_t hidden_vectors = ctx.hidden_size / bf16_per_uint4;
+
+    for (std::uint32_t tok_slot = 0U; tok_slot < ctx.local_token_count; ++tok_slot) {
+        float inject_weights[max_fused_streams] {};
+        for (std::uint32_t stream = 0U; stream < ctx.stream_count; ++stream) {
+            inject_weights[stream] = inject_weight_of_sum(
+                shared_warp_sums[tok_slot][stream][mist::threads_per_warp],
+                mist::HyperStreamCount {ctx.stream_count});
+        }
+
+        const auto token_index = static_cast<std::uint64_t>(ctx.first_token) + tok_slot;
+        const std::uint64_t token_stream_base = token_index * hyper_width;
+        const std::uint64_t token_hidden_base = token_index * ctx.hidden_size;
+
+        for (std::uint32_t vec = threadIdx.x; vec < hidden_vectors; vec += blockDim.x) {
+            const std::uint64_t col = static_cast<std::uint64_t>(vec) * bf16_per_uint4;
+            float block_vals[bf16_per_uint4];
+            unpack_uint4_bf16(&ctx.block_output[token_hidden_base + col], block_vals);
+
+            for (std::uint32_t stream = 0U; stream < ctx.stream_count; ++stream) {
+                const std::uint64_t stream_offset =
+                    token_stream_base + (static_cast<std::uint64_t>(stream) * ctx.hidden_size) + col;
+                inject_unpacked_uint4_bf16(
+                    &ctx.hyper_input[stream_offset],
+                    block_vals,
+                    inject_weights[stream],
+                    &ctx.hyper_output[stream_offset]);
+            }
+        }
+    }
+}
+
+__device__ inline void run_tiled_streams_inject(
+    const TiledInjectContext& ctx,
+    float (&shared_warp_sums)[inject_tokens_per_block][max_fused_streams][mist::threads_per_warp + 1U])
+{
+    float partial_dot[inject_tokens_per_block][max_fused_streams] {};
+    accumulate_tiled_inject_dots(ctx, partial_dot);
+    reduce_tiled_inject_dots(ctx, partial_dot, shared_warp_sums);
+    apply_tiled_stream_inject(ctx, shared_warp_sums);
+}
+
 }
 
 extern "C" __global__ void qwen4_hyper_stream_inject(
@@ -174,18 +300,43 @@ extern "C" __global__ void qwen4_hyper_stream_inject(
     mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
     __shared__ mist::BlockReductionScratch<float> warp_sums;
-    __shared__ float fused_warp_sums[max_fused_streams][mist::threads_per_warp + 1U];
-
-    const std::uint32_t token = blockIdx.x;
-    if (token >= token_count.value) {
-        return;
-    }
+    __shared__ float tiled_warp_sums[inject_tokens_per_block][max_fused_streams][mist::threads_per_warp + 1U];
 
     const bool all_buffers_aligned = mist::is_uint4_aligned(hyper_input) &&
         mist::is_uint4_aligned(normed_streams.elements) &&
         mist::is_uint4_aligned(block_inject_weight.elements) &&
         mist::is_uint4_aligned(block_output.elements) &&
         mist::is_uint4_aligned(hyper_output);
+
+    if (gridDim.y == 1U && gridDim.x < token_count.value && stream_count.value <= max_fused_streams &&
+        (hidden_size.value % bf16_per_uint4) == 0U && all_buffers_aligned) {
+        const std::uint32_t first_token = blockIdx.x * inject_tokens_per_block;
+        if (first_token >= token_count.value) {
+            return;
+        }
+        const std::uint32_t remaining = token_count.value - first_token;
+        const std::uint32_t local_token_count =
+            remaining < inject_tokens_per_block ? remaining : inject_tokens_per_block;
+        run_tiled_streams_inject(
+            TiledInjectContext {
+                hyper_input,
+                normed_streams.elements,
+                block_inject_weight.elements,
+                block_output.elements,
+                hyper_output,
+                stream_count.value,
+                hidden_size.value,
+                first_token,
+                local_token_count,
+            },
+            tiled_warp_sums);
+        return;
+    }
+
+    const std::uint32_t token = blockIdx.x;
+    if (token >= token_count.value) {
+        return;
+    }
 
     if (gridDim.y == 1U && stream_count.value <= max_fused_streams &&
         (hidden_size.value % bf16_per_uint4) == 0U && all_buffers_aligned) {
@@ -200,7 +351,7 @@ extern "C" __global__ void qwen4_hyper_stream_inject(
                 hidden_size.value,
                 token,
             },
-            fused_warp_sums);
+            tiled_warp_sums[0]);
         return;
     }
 

@@ -52,15 +52,24 @@ extern "C" __global__ void __launch_bounds__(mist::logit_sampling::sampling_bloc
     const std::uint32_t first_token = min(split_index * blocks_per_split * sampling_block_threads, logit_row_width);
     const std::uint32_t end_token = min(first_token + (blocks_per_split * sampling_block_threads), logit_row_width);
 
-    const Pass1Accumulator partial = pass1_scan_range(ctx, TokenScanRange {first_token, end_token}, scratch);
+    const bool collect_top_k = should_collect_fast_top_k(config);
+    const Pass1Accumulator partial =
+        pass1_scan_range(ctx, TokenScanRange {first_token, end_token}, Pass1ScanOptions {collect_top_k}, scratch);
 
+    std::uint32_t* const out = pass1_partials.elements +
+        (((static_cast<std::uint64_t>(row_index) * gridDim.y) + split_index) * pass1_partial_word_count);
     if (threadIdx.x == 0U) {
-        std::uint32_t* const out = pass1_partials.elements +
-            (((static_cast<std::uint64_t>(row_index) * gridDim.y) + split_index) * pass1_partial_word_count);
         out[0] = partial.has_non_finite;
         out[1] = partial.non_finite_token_id;
         out[2] = partial.allowed_count;
         out[3] = __float_as_uint(partial.best.logit);
         out[4] = partial.best.token_id;
+        out[pass1_header_word_count - 1U] = 0U;
+    }
+    if (collect_top_k && threadIdx.x < fast_top_k_capacity) {
+        const Candidate cand = scratch.candidates[threadIdx.x];
+        const std::uint32_t base = pass1_header_word_count + (threadIdx.x * words_per_candidate);
+        out[base] = __float_as_uint(cand.logit);
+        out[base + 1U] = cand.token_id;
     }
 }

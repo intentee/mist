@@ -9,11 +9,14 @@ use mist_cuda_driver_api::cuda_stream::CudaStream;
 use crate::capture_executable_graph::capture_executable_graph;
 use crate::decode_graph_key::DecodeGraphKey;
 use crate::mtp_chain_graph_key::MtpChainGraphKey;
+use crate::mtp_chain_initial_graph_key::MtpChainInitialGraphKey;
 use crate::mtp_draft_graph_key::MtpDraftGraphKey;
 use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+use crate::verify_commit_graph_key::VerifyCommitGraphKey;
 
 const DECODE_GRAPH_BUCKETS: [u32; 16] =
     [1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128];
+const MAX_VERIFY_COMMIT_GRAPHS: usize = 32;
 
 #[derive(Debug)]
 struct PrePostPleGraph {
@@ -21,13 +24,15 @@ struct PrePostPleGraph {
     post_ple: CudaExecutableGraph,
 }
 
-/// Bucketed cache of pre/post-PLE decode/verify CUDA graph pairs, single-token MTP draft graphs,
-/// and GPU-chained multi-step MTP draft graphs.
+/// Bucketed cache of pre/post-PLE decode/verify CUDA graph pairs, MTP draft/initial/chain graphs,
+/// and deferred speculative-verification commit graphs.
 #[derive(Debug)]
 pub struct DecodeGraphCache {
     graphs: BTreeMap<DecodeGraphKey, PrePostPleGraph>,
     mtp_draft_graphs: BTreeMap<MtpDraftGraphKey, CudaExecutableGraph>,
+    mtp_chain_initial_graphs: BTreeMap<MtpChainInitialGraphKey, CudaExecutableGraph>,
     mtp_chain_graphs: BTreeMap<MtpChainGraphKey, CudaExecutableGraph>,
+    verify_commit_graphs: BTreeMap<VerifyCommitGraphKey, CudaExecutableGraph>,
     max_batch_size: u32,
 }
 
@@ -37,24 +42,29 @@ impl DecodeGraphCache {
         Self {
             graphs: BTreeMap::new(),
             mtp_draft_graphs: BTreeMap::new(),
+            mtp_chain_initial_graphs: BTreeMap::new(),
             mtp_chain_graphs: BTreeMap::new(),
+            verify_commit_graphs: BTreeMap::new(),
             max_batch_size,
         }
     }
 
     #[must_use]
     pub fn bucket_for_batch_size(&self, batch_size: NonZeroU32) -> Option<NonZeroU32> {
-        let requested = batch_size.get();
-        if requested > self.max_batch_size {
+        Self::bucket_within_limit(batch_size, self.max_batch_size)
+    }
+
+    #[must_use]
+    pub fn bucket_within_limit(count: NonZeroU32, limit: u32) -> Option<NonZeroU32> {
+        let requested = count.get();
+        if requested > limit {
             return None;
         }
         let bucket = DECODE_GRAPH_BUCKETS
             .iter()
             .copied()
             .find(|&candidate| candidate >= requested)
-            .map_or(self.max_batch_size, |candidate| {
-                candidate.min(self.max_batch_size)
-            });
+            .map_or(limit, |candidate| candidate.min(limit));
         NonZeroU32::new(bucket)
     }
 
@@ -76,13 +86,47 @@ impl DecodeGraphCache {
                 .map_err(Qwen4CudaBackendError::CudaDriver);
             status = status.and(graph_res);
         }
+        for (_, graph) in self.mtp_chain_initial_graphs {
+            let graph_res = graph
+                .destroy(device)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+            status = status.and(graph_res);
+        }
         for (_, graph) in self.mtp_chain_graphs {
             let graph_res = graph
                 .destroy(device)
                 .map_err(Qwen4CudaBackendError::CudaDriver);
             status = status.and(graph_res);
         }
+        for (_, graph) in self.verify_commit_graphs {
+            let graph_res = graph
+                .destroy(device)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+            status = status.and(graph_res);
+        }
         status
+    }
+
+    /// Launches the cached MTP chain initial-step graph for `key`, or captures and caches it on first use.
+    pub fn launch_mtp_chain_initial_or_capture(
+        &mut self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        key: MtpChainInitialGraphKey,
+        enqueue_initial: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        if let Some(graph) = self.mtp_chain_initial_graphs.get(&key) {
+            return stream
+                .launch_graph(device, graph)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+        }
+
+        let graph = capture_executable_graph(device, stream, enqueue_initial)?;
+        let launch = stream
+            .launch_graph(device, &graph)
+            .map_err(Qwen4CudaBackendError::CudaDriver);
+        self.mtp_chain_initial_graphs.insert(key, graph);
+        launch
     }
 
     /// Launches the cached multi-step MTP chain graph for `key`, or captures and caches it on first use.
@@ -174,6 +218,32 @@ impl DecodeGraphCache {
             }
         }
     }
+
+    /// Launches the cached deferred verification commit graph for `key`, or captures and caches it
+    /// up to `MAX_VERIFY_COMMIT_GRAPHS`, falling back to eager launch once the cache is full.
+    pub fn launch_verify_commit_or_capture(
+        &mut self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        key: VerifyCommitGraphKey,
+        enqueue_commit: impl FnOnce() -> Result<(), Qwen4CudaBackendError>,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        if let Some(graph) = self.verify_commit_graphs.get(&key) {
+            return stream
+                .launch_graph(device, graph)
+                .map_err(Qwen4CudaBackendError::CudaDriver);
+        }
+        if self.verify_commit_graphs.len() >= MAX_VERIFY_COMMIT_GRAPHS {
+            return enqueue_commit();
+        }
+
+        let graph = capture_executable_graph(device, stream, enqueue_commit)?;
+        let launch = stream
+            .launch_graph(device, &graph)
+            .map_err(Qwen4CudaBackendError::CudaDriver);
+        self.verify_commit_graphs.insert(key, graph);
+        launch
+    }
 }
 
 #[cfg(test)]
@@ -187,8 +257,10 @@ mod tests {
     use crate::decode_graph_key::DecodeGraphKey;
     use crate::decode_graph_readout_kind::DecodeGraphReadoutKind;
     use crate::mtp_chain_graph_key::MtpChainGraphKey;
+    use crate::mtp_chain_initial_graph_key::MtpChainInitialGraphKey;
     use crate::mtp_draft_graph_key::MtpDraftGraphKey;
     use crate::qwen4_cuda_backend_error::Qwen4CudaBackendError;
+    use crate::verify_commit_graph_key::VerifyCommitGraphKey;
 
     #[test]
     fn decode_graph_cache_buckets_captures_replays_and_cleans_up_on_failure() {
@@ -304,7 +376,6 @@ mod tests {
         let allocation = device.allocate_memory(64).unwrap();
         let mut cache = DecodeGraphCache::with_max_batch_size(65);
         let mtp_key = MtpDraftGraphKey {
-            use_speculative_tail_scratch: true,
             bucket_size: NonZeroU32::new(4).unwrap(),
         };
         cache
@@ -323,7 +394,6 @@ mod tests {
             &device,
             &stream,
             MtpDraftGraphKey {
-                use_speculative_tail_scratch: false,
                 bucket_size: NonZeroU32::new(2).unwrap(),
             },
             || Err(Qwen4CudaBackendError::ByteSizeOverflow),
@@ -362,6 +432,103 @@ mod tests {
             chain_failed,
             Err(Qwen4CudaBackendError::ByteSizeOverflow)
         ));
+
+        stream.synchronize(&device).unwrap();
+        cache.destroy(&device).unwrap();
+        device.free_memory(allocation).unwrap();
+        stream.destroy(&device).unwrap();
+        device.close().unwrap();
+        assert!(CudaDevice::verify_only_visible_released().is_ok());
+    }
+
+    #[test]
+    fn mtp_chain_initial_and_verify_commit_graph_cache_captures_replays_and_propagates_errors() {
+        let device = CudaDevice::open_only_visible().unwrap();
+        let stream = CudaStream::new(&device).unwrap();
+        let allocation = device.allocate_memory(64).unwrap();
+        let mut cache = DecodeGraphCache::with_max_batch_size(65);
+
+        let initial_key = MtpChainInitialGraphKey {
+            sequence_bucket_size: NonZeroU32::new(4).unwrap(),
+            token_bucket_size: NonZeroU32::new(8).unwrap(),
+        };
+        cache
+            .launch_mtp_chain_initial_or_capture(&device, &stream, initial_key, || {
+                stream
+                    .zero_memory_async(&device, &allocation.region)
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            })
+            .unwrap();
+        cache
+            .launch_mtp_chain_initial_or_capture(&device, &stream, initial_key, || {
+                Err(Qwen4CudaBackendError::ByteSizeOverflow)
+            })
+            .unwrap();
+        assert!(matches!(
+            cache.launch_mtp_chain_initial_or_capture(
+                &device,
+                &stream,
+                MtpChainInitialGraphKey {
+                    sequence_bucket_size: NonZeroU32::new(2).unwrap(),
+                    token_bucket_size: NonZeroU32::new(4).unwrap(),
+                },
+                || Err(Qwen4CudaBackendError::ByteSizeOverflow),
+            ),
+            Err(Qwen4CudaBackendError::ByteSizeOverflow)
+        ));
+
+        let commit_key = VerifyCommitGraphKey {
+            sequence_count: NonZeroU32::new(4).unwrap(),
+            token_count: NonZeroU32::new(16).unwrap(),
+            gdn_chunk_crossings: 2,
+            gdn_crossing_pass1_sequences: 1,
+        };
+        cache
+            .launch_verify_commit_or_capture(&device, &stream, commit_key, || {
+                stream
+                    .zero_memory_async(&device, &allocation.region)
+                    .map_err(Qwen4CudaBackendError::CudaDriver)
+            })
+            .unwrap();
+        cache
+            .launch_verify_commit_or_capture(&device, &stream, commit_key, || {
+                Err(Qwen4CudaBackendError::ByteSizeOverflow)
+            })
+            .unwrap();
+        assert!(matches!(
+            cache.launch_verify_commit_or_capture(
+                &device,
+                &stream,
+                VerifyCommitGraphKey {
+                    sequence_count: NonZeroU32::new(2).unwrap(),
+                    token_count: NonZeroU32::new(8).unwrap(),
+                    gdn_chunk_crossings: 0,
+                    gdn_crossing_pass1_sequences: 0,
+                },
+                || Err(Qwen4CudaBackendError::ByteSizeOverflow),
+            ),
+            Err(Qwen4CudaBackendError::ByteSizeOverflow)
+        ));
+
+        for idx in 1_u32..=34 {
+            cache
+                .launch_verify_commit_or_capture(
+                    &device,
+                    &stream,
+                    VerifyCommitGraphKey {
+                        sequence_count: NonZeroU32::new(4).unwrap(),
+                        token_count: NonZeroU32::new(16).unwrap(),
+                        gdn_chunk_crossings: idx.saturating_add(10),
+                        gdn_crossing_pass1_sequences: 0,
+                    },
+                    || {
+                        stream
+                            .zero_memory_async(&device, &allocation.region)
+                            .map_err(Qwen4CudaBackendError::CudaDriver)
+                    },
+                )
+                .unwrap();
+        }
 
         stream.synchronize(&device).unwrap();
         cache.destroy(&device).unwrap();

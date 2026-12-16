@@ -39,6 +39,7 @@ use mist_http_openai::required_sampling_parameters::RequiredSamplingParameters;
 use mist_json_object_constraint::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+use mist_serving_capacity_plan::startup_execution_plan::StartupExecutionPlan;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
@@ -60,6 +61,7 @@ pub struct CudaGenerationServerSpecification<'model> {
     pub dimensions: Qwen4ModelDimensions,
     pub precision: Qwen4CheckpointPrecision,
     pub capacity: Qwen4BackendCapacity,
+    pub startup_execution_plan: Option<StartupExecutionPlan>,
     pub decision_scheduling_policy: DecisionSchedulingPolicy,
     pub tensor_schemas: ConsumedAndIgnoredTensorSchemas,
     pub device_profile: &'model dyn DeviceProfile,
@@ -161,6 +163,7 @@ impl CudaGenerationServerSpecification<'_> {
                                     chat_output_marker_token_ids,
                                     chat_control_token_mask,
                                     required_chat_sampling,
+                                    tokens_per_kv_page,
                                     next_chat_seed: AtomicU64::new(1),
                                 }
                                 .into_router(),
@@ -201,6 +204,7 @@ impl CudaGenerationServerSpecification<'_> {
             dimensions,
             precision,
             capacity,
+            startup_execution_plan,
             decision_scheduling_policy: _,
             tensor_schemas,
             device_profile,
@@ -244,6 +248,7 @@ impl CudaGenerationServerSpecification<'_> {
                             dimensions,
                             precision,
                             capacity,
+                            startup_execution_plan,
                         },
                         device_profile,
                         &checkpoint,

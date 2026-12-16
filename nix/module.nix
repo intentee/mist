@@ -84,14 +84,15 @@ let
           '';
         };
 
-        maxActiveSlots = lib.mkOption {
+        activeSlots = lib.mkOption {
           type = lib.types.nullOr lib.types.ints.positive;
           default = null;
-          example = 16;
+          example = 32;
           description = ''
-            Optional per-GPU active slot cap (`--max-active-slots`).
-            Use `16` on RTX 5090 to pin the `>= 100 tok/s/user` SLO knee and convert freed
-            recurrent-state pages into KV cache.
+            Optional per-GPU active concurrency demand (`--active-slots`).
+            Mist solves the optimal lossless placement (`Device` vs `MappedPinnedHost` embeddings,
+            `None` vs `DFloat11` BF16 compression) satisfying `>= 100 tok/s/slot` and context floors,
+            or refuses startup immediately if unachievable. Omit to select the maximum feasible count.
           '';
         };
 
@@ -168,9 +169,9 @@ let
         "--decision-decode-window"
         (toString instance.decisionDecodeWindow)
       ]
-      ++ lib.optionals (instance.maxActiveSlots != null) [
-        "--max-active-slots"
-        (toString instance.maxActiveSlots)
+      ++ lib.optionals (instance.activeSlots != null) [
+        "--active-slots"
+        (toString instance.activeSlots)
       ]
       ++ lib.optionals (instance.maxDecisionSlots != null) [
         "--max-decision-slots"

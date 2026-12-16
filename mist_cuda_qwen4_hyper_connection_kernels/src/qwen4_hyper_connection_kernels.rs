@@ -25,6 +25,8 @@ const WARP_THREADS: u32 = 32;
 const BF16_PER_UINT4: u32 = 8;
 const FUSED_INJECT_MAX_STREAMS: u32 = 4;
 const FUSED_INJECT_MIN_TOKENS: u32 = 8;
+const FUSED_INJECT_TOKENS_PER_BLOCK: u32 = 4;
+const UINT4_ALIGNMENT_BYTES: u64 = 16;
 const MIX_DOWN_BLOCK_THREADS: u32 = 32;
 const MIX_DOWN_ROWS_PER_BLOCK: u32 = 1;
 const MIX_DOWN_TOKENS_PER_BLOCK: u32 = 4;
@@ -320,9 +322,20 @@ impl Qwen4HyperConnectionKernels {
         let [stream_count_arg, hidden_size_arg, token_count_arg] = &mut counts;
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
 
+        let all_aligned = input_streams_pointer.is_multiple_of(UINT4_ALIGNMENT_BYTES)
+            && normed_streams_pointer.is_multiple_of(UINT4_ALIGNMENT_BYTES)
+            && block_inject_weight_pointer.is_multiple_of(UINT4_ALIGNMENT_BYTES)
+            && block_output_pointer.is_multiple_of(UINT4_ALIGNMENT_BYTES)
+            && output_streams_pointer.is_multiple_of(UINT4_ALIGNMENT_BYTES);
         let fuse_streams = token_count.get() >= FUSED_INJECT_MIN_TOKENS
             && stream_count.get() <= FUSED_INJECT_MAX_STREAMS
             && hidden_size.get().is_multiple_of(BF16_PER_UINT4);
+        let tile_tokens = fuse_streams && all_aligned;
+        let block_count_x = if tile_tokens {
+            token_count.get().div_ceil(FUSED_INJECT_TOKENS_PER_BLOCK)
+        } else {
+            token_count.get()
+        };
         let block_count_y = if fuse_streams { 1 } else { stream_count.get() };
 
         self.launch_kernel_on_stream(
@@ -331,7 +344,7 @@ impl Qwen4HyperConnectionKernels {
             PlannedKernelLaunch {
                 kernel: Qwen4HyperConnectionKernel::HyperStreamInject,
                 shape: GridAndBlockDimensions {
-                    block_count_x: token_count.get(),
+                    block_count_x,
                     block_count_y,
                     threads_per_block: BLOCK_THREADS,
                 },

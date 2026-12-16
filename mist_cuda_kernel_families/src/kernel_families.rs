@@ -1,5 +1,6 @@
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels::ActivationQuantizationKernels;
 use mist_cuda_dense_projection_kernels::dense_projection_kernels::DenseProjectionKernels;
+use mist_cuda_dfloat11_kernels::dfloat11_kernels::Dfloat11Kernels;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels::EmbeddingLookupKernels;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels::GatedDeltaRuleKernels;
@@ -32,6 +33,7 @@ pub struct KernelFamilies {
     activation_quantization: ActivationQuantizationKernels,
     dense_projection: DenseProjectionKernels,
     device: CudaDevice,
+    dfloat11: Dfloat11Kernels,
     embedding_lookup: EmbeddingLookupKernels,
     gated_delta_rule: GatedDeltaRuleKernels,
     logit_argmax: LogitArgmaxKernels,
@@ -57,6 +59,7 @@ impl KernelFamilies {
                 activation_quantization,
                 dense_projection,
                 device,
+                dfloat11,
                 embedding_lookup,
                 gated_delta_rule,
                 logit_argmax,
@@ -72,6 +75,7 @@ impl KernelFamilies {
             },
             [
                 dense_projection: DenseProjectionKernels => KernelFamiliesError::DenseProjectionKernelsNotLoaded,
+                dfloat11: Dfloat11Kernels => KernelFamiliesError::Dfloat11KernelsNotLoaded,
                 activation_quantization: ActivationQuantizationKernels => KernelFamiliesError::ActivationQuantizationKernelsNotLoaded,
                 embedding_lookup: EmbeddingLookupKernels => KernelFamiliesError::EmbeddingLookupKernelsNotLoaded,
                 normalization: NormalizationKernels => KernelFamiliesError::NormalizationKernelsNotLoaded,
@@ -102,6 +106,11 @@ impl KernelFamilies {
     #[must_use]
     pub const fn device(&self) -> &CudaDevice {
         &self.device
+    }
+
+    #[must_use]
+    pub const fn dfloat11(&self) -> &Dfloat11Kernels {
+        &self.dfloat11
     }
 
     #[must_use]
@@ -172,6 +181,7 @@ impl KernelFamilies {
             activation_quantization,
             dense_projection,
             device,
+            dfloat11,
             embedding_lookup,
             gated_delta_rule,
             logit_argmax,
@@ -191,6 +201,9 @@ impl KernelFamilies {
             dense_projection
                 .unload(&device)
                 .map_err(KernelFamiliesError::DenseProjectionKernelsNotUnloaded),
+            dfloat11
+                .unload(&device)
+                .map_err(KernelFamiliesError::Dfloat11KernelsNotUnloaded),
             activation_quantization
                 .unload(&device)
                 .map_err(KernelFamiliesError::ActivationQuantizationKernelsNotUnloaded),

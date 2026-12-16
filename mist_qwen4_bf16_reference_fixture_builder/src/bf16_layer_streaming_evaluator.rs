@@ -1254,16 +1254,14 @@ impl StreamingPass<'_> {
             .enqueue_vocabulary_logit_projection_on_stream(
                 device,
                 self.stream,
-                &VocabularyLogitProjection {
-                    rows: LinearRows {
-                        input_rows: arenas.ws.readout_hidden,
-                        weight: arenas.weights.vocab_matrix,
-                        row_count: self.meta.sequence_count,
-                        input_column_count: dims.hidden_size,
-                        output_column_count: dims.vocabulary_size,
-                        output_rows: arenas.ws.logits_f32,
-                    },
-                },
+                &VocabularyLogitProjection::full_rows(LinearRows {
+                    input_rows: arenas.ws.readout_hidden,
+                    weight: arenas.weights.vocab_matrix,
+                    row_count: self.meta.sequence_count,
+                    input_column_count: dims.hidden_size,
+                    output_column_count: dims.vocabulary_size,
+                    output_rows: arenas.ws.logits_f32,
+                }),
             )
             .map_err(Bf16ReferenceFixtureError::DenseProjectionKernel)?;
         self.stream

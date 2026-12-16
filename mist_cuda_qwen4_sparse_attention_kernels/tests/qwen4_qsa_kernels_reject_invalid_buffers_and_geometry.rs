@@ -4,10 +4,12 @@ use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
+use mist_cuda_qwen4_sparse_attention_kernels::attend_kv_ring_and_gate::AttendKvRingAndGate;
 use mist_cuda_qwen4_sparse_attention_kernels::commit_qsa_tail_history::CommitQsaTailHistory;
 use mist_cuda_qwen4_sparse_attention_kernels::compress_index_keys::CompressIndexKeys;
 use mist_cuda_qwen4_sparse_attention_kernels::prepare_index_queries::PrepareIndexQueries;
 use mist_cuda_qwen4_sparse_attention_kernels::prepare_qkv_and_write_kv_pages::PrepareQkvAndWriteKvPages;
+use mist_cuda_qwen4_sparse_attention_kernels::prepare_qkv_and_write_kv_ring::PrepareQkvAndWriteKvRing;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_buffer_argument::Qwen4SparseAttentionBufferArgument;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels::Qwen4SparseAttentionKernels;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
@@ -22,7 +24,7 @@ fn nz(value: u32) -> NonZeroU32 {
 fn undersized_attention_launches(
     tiny: CudaDeviceRegion,
     big: CudaDeviceRegion,
-) -> [Qwen4SparseAttentionLaunch; 2] {
+) -> [Qwen4SparseAttentionLaunch; 4] {
     let [n2, n4, n8, n64] = [nz(2), nz(4), nz(8), nz(64)];
     [
         Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvPages(PrepareQkvAndWriteKvPages {
@@ -73,15 +75,56 @@ fn undersized_attention_launches(
             attention_output: big,
             kv_position_offset: 0,
         }),
+        Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvRing(PrepareQkvAndWriteKvRing {
+            query_gate_rows: tiny,
+            raw_keys: big,
+            raw_values: big,
+            query_norm_weight: big,
+            key_norm_weight: big,
+            rotary_inv_freq: big,
+            token_slots: big,
+            token_positions: big,
+            epsilon: 1e-6_f64,
+            query_head_count: n4,
+            kv_head_count: n2,
+            head_dim: n8,
+            rotary_dim: n4,
+            slot_count: n2,
+            ring_capacity: n8,
+            token_count: n4,
+            prepared_queries: big,
+            attention_gate_rows: big,
+            key_ring: big,
+            value_ring: big,
+            kv_position_offset: 0,
+        }),
+        Qwen4SparseAttentionLaunch::AttendKvRingAndGate(AttendKvRingAndGate {
+            prepared_queries: tiny,
+            attention_gate_rows: big,
+            key_ring: big,
+            value_ring: big,
+            token_slots: big,
+            token_positions: big,
+            slot_min_valid_kv_positions: big,
+            query_head_count: n4,
+            kv_head_count: n2,
+            head_dim: n8,
+            slot_count: n2,
+            ring_capacity: n8,
+            effective_window: n4,
+            token_count: n4,
+            attention_output: big,
+            kv_position_offset: 0,
+        }),
     ]
 }
 
 fn undersized_launches(
     tiny: CudaDeviceRegion,
     big: CudaDeviceRegion,
-) -> [Qwen4SparseAttentionLaunch; 6] {
+) -> [Qwen4SparseAttentionLaunch; 8] {
     let [n1, n2, n4, n8, n16] = [nz(1), nz(2), nz(4), nz(8), nz(16)];
-    let [prep, attend] = undersized_attention_launches(tiny, big);
+    let [prep, attend, prep_ring, attend_ring] = undersized_attention_launches(tiny, big);
     [
         Qwen4SparseAttentionLaunch::PrepareIndexQueries(PrepareIndexQueries {
             index_qk_rows: tiny,
@@ -158,6 +201,8 @@ fn undersized_launches(
         }),
         prep,
         attend,
+        prep_ring,
+        attend_ring,
     ]
 }
 
@@ -251,7 +296,7 @@ fn bad_indexer_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttention
     ]
 }
 
-fn bad_attention_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttentionLaunch; 2] {
+fn bad_attention_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttentionLaunch; 4] {
     [
         Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvPages(PrepareQkvAndWriteKvPages {
             query_gate_rows: big,
@@ -301,6 +346,47 @@ fn bad_attention_geometry_launches(big: CudaDeviceRegion) -> [Qwen4SparseAttenti
             attention_output: big,
             kv_position_offset: 0,
         }),
+        Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvRing(PrepareQkvAndWriteKvRing {
+            query_gate_rows: big,
+            raw_keys: big,
+            raw_values: big,
+            query_norm_weight: big,
+            key_norm_weight: big,
+            rotary_inv_freq: big,
+            token_slots: big,
+            token_positions: big,
+            epsilon: 1e-6_f64,
+            query_head_count: nz(4),
+            kv_head_count: nz(2),
+            head_dim: nz(8),
+            rotary_dim: nz(3),
+            slot_count: nz(1),
+            ring_capacity: nz(8),
+            token_count: nz(4),
+            prepared_queries: big,
+            attention_gate_rows: big,
+            key_ring: big,
+            value_ring: big,
+            kv_position_offset: 0,
+        }),
+        Qwen4SparseAttentionLaunch::AttendKvRingAndGate(AttendKvRingAndGate {
+            prepared_queries: big,
+            attention_gate_rows: big,
+            key_ring: big,
+            value_ring: big,
+            token_slots: big,
+            token_positions: big,
+            slot_min_valid_kv_positions: big,
+            query_head_count: nz(4),
+            kv_head_count: nz(2),
+            head_dim: nz(8),
+            slot_count: nz(1),
+            ring_capacity: nz(4),
+            effective_window: nz(8),
+            token_count: nz(4),
+            attention_output: big,
+            kv_position_offset: 0,
+        }),
     ]
 }
 
@@ -316,6 +402,7 @@ fn qwen4_qsa_buffer_argument_names_and_undersized_buffers_are_rejected() {
         Qwen4SparseAttentionBufferArgument::IndexerQueryNormWeight,
         Qwen4SparseAttentionBufferArgument::KeyNormWeight,
         Qwen4SparseAttentionBufferArgument::KeyPages,
+        Qwen4SparseAttentionBufferArgument::KeyRing,
         Qwen4SparseAttentionBufferArgument::PageTables,
         Qwen4SparseAttentionBufferArgument::PreparedIndexerQueries,
         Qwen4SparseAttentionBufferArgument::PreparedQueries,
@@ -331,10 +418,13 @@ fn qwen4_qsa_buffer_argument_names_and_undersized_buffers_are_rejected() {
         Qwen4SparseAttentionBufferArgument::SequenceSlots,
         Qwen4SparseAttentionBufferArgument::SequenceTokenCounts,
         Qwen4SparseAttentionBufferArgument::SequenceTokenStarts,
+        Qwen4SparseAttentionBufferArgument::SlotMinValidKvPositions,
         Qwen4SparseAttentionBufferArgument::SplitKScratch,
         Qwen4SparseAttentionBufferArgument::TokenPageTableOffsets,
         Qwen4SparseAttentionBufferArgument::TokenPositions,
+        Qwen4SparseAttentionBufferArgument::TokenSlots,
         Qwen4SparseAttentionBufferArgument::ValuePages,
+        Qwen4SparseAttentionBufferArgument::ValueRing,
     ] {
         assert_ne!(argument.to_string(), "");
     }

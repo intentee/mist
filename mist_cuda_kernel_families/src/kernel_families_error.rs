@@ -2,6 +2,7 @@ use thiserror::Error;
 
 use mist_cuda_activation_quantization_kernels::activation_quantization_kernels_error::ActivationQuantizationKernelsError;
 use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DenseProjectionKernelsError;
+use mist_cuda_dfloat11_kernels::dfloat11_kernels_error::Dfloat11KernelsError;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_kernels_error::EmbeddingLookupKernelsError;
 use mist_cuda_gated_delta_rule_kernels::gated_delta_rule_kernels_error::GatedDeltaRuleKernelsError;
 use mist_cuda_logit_argmax_kernels::logit_argmax_kernels_error::LogitArgmaxKernelsError;
@@ -29,6 +30,10 @@ pub enum KernelFamiliesError {
     DenseProjectionKernelsNotLoaded(#[source] DenseProjectionKernelsError),
     #[error("the dense projection kernels cannot be unloaded")]
     DenseProjectionKernelsNotUnloaded(#[source] DenseProjectionKernelsError),
+    #[error("the DFloat11 kernels cannot be loaded")]
+    Dfloat11KernelsNotLoaded(#[source] Dfloat11KernelsError),
+    #[error("the DFloat11 kernels cannot be unloaded")]
+    Dfloat11KernelsNotUnloaded(#[source] Dfloat11KernelsError),
     #[error("the routed-experts kernels cannot be loaded")]
     RoutedExpertsKernelsNotLoaded(#[source] RoutedExpertsKernelsError),
     #[error("the routed-experts kernels cannot be unloaded")]

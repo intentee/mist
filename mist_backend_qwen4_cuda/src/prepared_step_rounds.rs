@@ -538,6 +538,7 @@ fn append_segment_to_round(
                                     {
                                         let offset_u32 = u32::try_from(offset).unwrap_or(0);
                                         acc.token_ids.push(token_id);
+                                        acc.token_slots.push(segment.slot);
                                         acc.token_positions.push(
                                             segment.first_position.saturating_add(offset_u32),
                                         );
@@ -700,6 +701,7 @@ fn build_prepared_round(
                             conv_chunk_count,
                             delta_rule_chunk_count,
                             token_ids: acc.token_ids,
+                            token_slots: acc.token_slots,
                             token_positions: acc.token_positions,
                             token_page_table_offsets: acc.token_page_table_offsets,
                             page_tables: acc.page_tables,
@@ -726,11 +728,62 @@ fn build_prepared_round(
         })
 }
 
+fn partition_step_segments(
+    per_sequence_segments: &[Vec<SequenceSubSegment>],
+) -> PartitionedStepSegments<'_> {
+    let has_speculative_verify = per_sequence_segments.iter().any(|segments| {
+        segments.iter().any(|SequenceSubSegment { readout, .. }| {
+            matches!(
+                readout,
+                SequenceReadout::EveryNewTokenSpeculativeVerify { .. }
+            )
+        })
+    });
+    if !has_speculative_verify {
+        return PartitionedStepSegments {
+            non_verify_sequences: per_sequence_segments.iter().map(Vec::as_slice).collect(),
+            verify_segments: Vec::new(),
+        };
+    }
+    let mut non_verify_sequences = Vec::new();
+    let mut verify_segments = Vec::new();
+    for segments in per_sequence_segments {
+        match segments.as_slice() {
+            [segment]
+                if matches!(
+                    segment.readout,
+                    SequenceReadout::EveryNewTokenSpeculativeVerify { .. }
+                ) || (segment.token_ids.len() == 1
+                    && !matches!(
+                        segment.readout,
+                        SequenceReadout::LastNewTokenLogits
+                            | SequenceReadout::EveryNewTokenLogits
+                            | SequenceReadout::LastNewTokenSelectedLogits { .. }
+                    )) =>
+            {
+                verify_segments.push(segment);
+            }
+            other => {
+                non_verify_sequences.push(other);
+            }
+        }
+    }
+    PartitionedStepSegments {
+        non_verify_sequences,
+        verify_segments,
+    }
+}
+
 #[derive(Clone, Copy)]
 struct RoundSegmentPosition {
     local_seq_index: usize,
     decode_sequence_count: usize,
     has_prefill: bool,
+}
+
+struct PartitionedStepSegments<'seg> {
+    non_verify_sequences: Vec<&'seg [SequenceSubSegment]>,
+    verify_segments: Vec<&'seg SequenceSubSegment>,
 }
 
 struct ValidatedSequenceSlot {
@@ -762,6 +815,7 @@ struct RoundAccumulators {
     preparations: Vec<SlotPreparation>,
     snapshot_saves: Vec<SnapshotSaveOp>,
     token_ids: Vec<u32>,
+    token_slots: Vec<u32>,
     token_positions: Vec<u32>,
     token_page_table_offsets: Vec<u32>,
     page_tables: Vec<u32>,
@@ -792,6 +846,7 @@ impl RoundAccumulators {
             preparations: Vec::new(),
             snapshot_saves: Vec::new(),
             token_ids: Vec::new(),
+            token_slots: Vec::new(),
             token_positions: Vec::new(),
             token_page_table_offsets: Vec::new(),
             page_tables: Vec::new(),
@@ -857,9 +912,7 @@ impl RoundAccumulators {
             }
             SequenceReadout::EveryNewTokenSpeculativeVerify { rows } => {
                 self.defer_history_commit = true;
-                if self.readout_kind != RoundReadoutKind::FullLogits {
-                    self.readout_kind = RoundReadoutKind::GpuSampled;
-                }
+                self.readout_kind = RoundReadoutKind::GpuSampled;
                 for (offset, row) in rows.iter().enumerate() {
                     let offset_u32 = u32::try_from(offset).unwrap_or(0);
                     self.readout_row_indices
@@ -1012,41 +1065,53 @@ impl PreparedStepRounds {
                     .collect::<Result<Vec<Vec<SequenceSubSegment>>, Qwen4CudaBackendError>>()
             })
             .and_then(|per_sequence_segments| {
-                let max_sub_rounds = per_sequence_segments
+                let PartitionedStepSegments {
+                    non_verify_sequences,
+                    mut verify_segments,
+                } = partition_step_segments(&per_sequence_segments);
+                let max_non_verify_rounds = non_verify_sequences
                     .iter()
-                    .map(Vec::len)
+                    .map(|segments| segments.len())
                     .max()
                     .unwrap_or(0);
-                (0..max_sub_rounds)
-                    .map(|round_index| {
-                        let mut active_segments: Vec<&SequenceSubSegment> = per_sequence_segments
-                            .iter()
-                            .filter_map(|segments| segments.get(round_index))
-                            .collect();
-                        active_segments.sort_by_key(|SequenceSubSegment { token_ids, .. }| {
-                            token_ids.len() > 1
-                        });
-                        build_prepared_round(
-                            &active_segments,
-                            dimensions.vocabulary_size,
-                            capacity,
-                            ngram_hash,
-                            &mut working_slot_states,
-                            &mut working_snapshot_prev_two,
-                        )
-                    })
-                    .collect::<Result<Vec<PreparedRound>, Qwen4CudaBackendError>>()
-                    .map(|rounds| {
-                        for (dst, src) in slot_states.iter_mut().zip(working_slot_states) {
-                            *dst = src;
-                        }
-                        for (dst, src) in
-                            snapshot_prev_two.iter_mut().zip(working_snapshot_prev_two)
-                        {
-                            *dst = src;
-                        }
-                        Self { rounds }
-                    })
+                let mut rounds = Vec::with_capacity(
+                    max_non_verify_rounds.saturating_add(usize::from(!verify_segments.is_empty())),
+                );
+                for round_index in 0..max_non_verify_rounds {
+                    let mut active_segments: Vec<&SequenceSubSegment> = non_verify_sequences
+                        .iter()
+                        .filter_map(|segments| segments.get(round_index))
+                        .collect();
+                    active_segments
+                        .sort_by_key(|SequenceSubSegment { token_ids, .. }| token_ids.len() > 1);
+                    rounds.push(build_prepared_round(
+                        &active_segments,
+                        dimensions.vocabulary_size,
+                        capacity,
+                        ngram_hash,
+                        &mut working_slot_states,
+                        &mut working_snapshot_prev_two,
+                    )?);
+                }
+                if !verify_segments.is_empty() {
+                    verify_segments
+                        .sort_by_key(|SequenceSubSegment { token_ids, .. }| token_ids.len() > 1);
+                    rounds.push(build_prepared_round(
+                        &verify_segments,
+                        dimensions.vocabulary_size,
+                        capacity,
+                        ngram_hash,
+                        &mut working_slot_states,
+                        &mut working_snapshot_prev_two,
+                    )?);
+                }
+                for (dst, src) in slot_states.iter_mut().zip(working_slot_states) {
+                    *dst = src;
+                }
+                for (dst, src) in snapshot_prev_two.iter_mut().zip(working_snapshot_prev_two) {
+                    *dst = src;
+                }
+                Ok(Self { rounds })
             })
     }
 }

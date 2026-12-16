@@ -11,7 +11,13 @@ fn only_visible_rtx_5090_reports_its_name_and_compute_capability() {
         CudaDeviceProperties {
             name,
             compute_capability: CudaComputeCapability { major: 12, minor: 0 },
+            multiprocessor_count,
+            memory_bandwidth_bytes_per_second,
+            l2_cache_bytes,
             ..
         } if name == Rtx5090.device_name()
+            && multiprocessor_count.get() == 170
+            && memory_bandwidth_bytes_per_second.get() >= 1_000_000_000_000
+            && l2_cache_bytes >= 32 * 1024 * 1024
     ));
 }

@@ -16,6 +16,7 @@ use mist_cuda_dense_projection_kernels::split_output_linear_rows::SplitOutputLin
 use mist_cuda_dense_projection_kernels::vocabulary_logit_projection::VocabularyLogitProjection;
 use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_dfloat11_kernels::decompress_dfloat11_bf16::DecompressDfloat11Bf16;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 use mist_cuda_embedding_lookup_kernels::embedding_lookup_launch::EmbeddingLookupLaunch;
 use mist_cuda_embedding_lookup_kernels::gather_embedding_rows::GatherEmbeddingRows;
@@ -49,6 +50,7 @@ use mist_cuda_qwen4_hyper_connection_kernels::add_broadcast_to_hyper_streams::Ad
 use mist_cuda_qwen4_hyper_connection_kernels::expand_hyper_streams::ExpandHyperStreams;
 use mist_cuda_qwen4_hyper_connection_kernels::grouped_zero_centered_rms_norm_rows::GroupedZeroCenteredRmsNormRows;
 use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_inject::HyperStreamInject;
+use mist_cuda_qwen4_hyper_connection_kernels::hyper_stream_mix_from_logits::HyperStreamMixFromLogits;
 use mist_cuda_qwen4_hyper_connection_kernels::qwen4_hyper_connection_launch::Qwen4HyperConnectionLaunch;
 use mist_cuda_qwen4_moe_kernels::add_gated_shared_expert::AddGatedSharedExpert;
 use mist_cuda_qwen4_moe_kernels::bf16_expert_linear_gathering_rows::Bf16ExpertLinearGatheringRows;
@@ -59,9 +61,11 @@ use mist_cuda_qwen4_ple_kernels::dequantize_fp8_ngram_rows::DequantizeFp8NgramRo
 use mist_cuda_qwen4_ple_kernels::dilated_conv1d_silu_add::DilatedConv1dSiluAdd;
 use mist_cuda_qwen4_ple_kernels::qwen4_ple_launch::Qwen4PleLaunch;
 use mist_cuda_qwen4_ple_kernels::signed_sqrt_gate::SignedSqrtGate;
+use mist_cuda_qwen4_sparse_attention_kernels::attend_kv_ring_and_gate::AttendKvRingAndGate;
 use mist_cuda_qwen4_sparse_attention_kernels::compress_index_keys::CompressIndexKeys;
 use mist_cuda_qwen4_sparse_attention_kernels::prepare_index_queries::PrepareIndexQueries;
 use mist_cuda_qwen4_sparse_attention_kernels::prepare_qkv_and_write_kv_pages::PrepareQkvAndWriteKvPages;
+use mist_cuda_qwen4_sparse_attention_kernels::prepare_qkv_and_write_kv_ring::PrepareQkvAndWriteKvRing;
 use mist_cuda_qwen4_sparse_attention_kernels::qwen4_sparse_attention_launch::Qwen4SparseAttentionLaunch;
 use mist_cuda_qwen4_sparse_attention_kernels::score_and_select_key_blocks::ScoreAndSelectKeyBlocks;
 use mist_cuda_qwen4_sparse_attention_kernels::sparse_attend_and_gate::SparseAttendAndGate;
@@ -82,11 +86,15 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::attention_layer_weights::AttentionLayerWeights;
 use crate::decoder_layer_weights::DecoderLayerWeights;
+use crate::dfloat11_device_matrix::Dfloat11DeviceMatrix;
+use crate::dfloat11_lm_head_slice::Dfloat11LmHeadSlice;
 use crate::gdn_layer_fragment_offsets::GdnLayerFragmentOffsets;
 use crate::gdn_layer_weights::GdnLayerWeights;
 use crate::hyper_connection_mix_weights::HyperConnectionMixWeights;
 use crate::hyper_connection_weights::HyperConnectionWeights;
+use crate::lm_head_weight::LmHeadWeight;
 use crate::moe_layer_weights::MoeLayerWeights;
+use crate::mtp_qsa_layer_weights::MtpQsaLayerWeights;
 use crate::nvfp4_dense_weight::Nvfp4DenseWeight;
 use crate::ple_layer_weights::PleLayerWeights;
 use crate::prepared_round::PreparedRound;
@@ -99,6 +107,9 @@ use crate::qwen4_device_weights::Qwen4DeviceWeights;
 use crate::qwen4_model_dimensions::Qwen4ModelDimensions;
 use crate::round_readout_kind::RoundReadoutKind;
 use crate::routed_expert_weights::RoutedExpertWeights;
+use crate::static_bf16_matrix::StaticBf16Matrix;
+
+const HC_UP_GEMM_MIN_TOKENS: u32 = 64;
 
 struct GdnInputRegions {
     qkv: CudaDeviceRegion,
@@ -165,10 +176,38 @@ impl ForwardContext<'_> {
     /// Enqueues one batched MTP speculative forward pass reading input hyper-states from `ws.ple_keys`
     /// and token IDs from `ws.metadata.token_ids`, writing post-MTP hyper-states to `ws.hyper_states`
     /// and optional drafted token readouts via `mtp.final_hc_mixer` + `lm_head`.
-    pub fn enqueue_mtp_forward(
-        &self,
-        use_speculative_tail_scratch: bool,
-    ) -> Result<(), Qwen4CudaBackendError> {
+    pub fn enqueue_mtp_forward(&self) -> Result<(), Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        let mtp = &self.weights.mtp;
+        let tokens = self.round.token_count;
+
+        self.enqueue_mtp_sync_kv_only()
+            .and_then(|()| self.enqueue_mtp_qsa_attend_kv_ring())
+            .and_then(|()| {
+                NonZeroU32::new(dims.qsa_query_width())
+                    .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+                    .and_then(|q_width| {
+                        self.enqueue_linear(
+                            ws.qsa_attn_out,
+                            StaticBf16Matrix::Uncompressed(mtp.qsa.o_proj),
+                            self.compute_token_count,
+                            q_width,
+                            dims.hidden_size,
+                            ws.block_output,
+                        )
+                    })
+            })
+            .and_then(|()| self.enqueue_hc_inject(&mtp.attn_hc))
+            .and_then(|()| self.enqueue_hc_mix(&mtp.mlp_hc.mix, ws.block_input, tokens))
+            .and_then(|()| self.enqueue_moe_layer(&mtp.moe))
+            .and_then(|()| self.enqueue_hc_inject(&mtp.mlp_hc))
+            .and_then(|()| self.enqueue_final_readout_with_mixer(&mtp.final_hc_mixer, true))
+    }
+
+    /// Writes MTP QSA keys and values into the bounded per-slot KV ring without running
+    /// attention, output projection, or `MoE` (whose outputs are unused during prompt sync).
+    pub fn enqueue_mtp_sync_kv_only(&self) -> Result<(), Qwen4CudaBackendError> {
         let ws = &self.pools.workspace;
         let dims = self.dimensions;
         let mtp = &self.weights.mtp;
@@ -179,25 +218,8 @@ impl ForwardContext<'_> {
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|stream_rows| self.enqueue_mtp_input_fusion(tokens, stream_rows))
             .and_then(|()| self.enqueue_hc_mix(&mtp.attn_hc.mix, ws.block_input, tokens))
-            .and_then(|()| self.enqueue_qsa_projections(&mtp.qsa, None))
-            .and_then(|()| {
-                let mtp_qsa_index = dims.mtp_qsa_layer_index();
-                let tail_override =
-                    use_speculative_tail_scratch.then_some(self.pools.mtp_qsa_tail_scratch);
-                self.enqueue_qsa_attention_core_with_tail(
-                    mtp_qsa_index,
-                    &mtp.qsa,
-                    tail_override,
-                    None,
-                    1,
-                )
-            })
-            .and_then(|()| self.enqueue_qsa_post_attn(&mtp.qsa))
-            .and_then(|()| self.enqueue_hc_inject(&mtp.attn_hc))
-            .and_then(|()| self.enqueue_hc_mix(&mtp.mlp_hc.mix, ws.block_input, tokens))
-            .and_then(|()| self.enqueue_moe_layer(&mtp.moe))
-            .and_then(|()| self.enqueue_hc_inject(&mtp.mlp_hc))
-            .and_then(|()| self.enqueue_final_readout_with_mixer(&mtp.final_hc_mixer, true))
+            .and_then(|()| self.enqueue_mtp_qsa_projections(&mtp.qsa))
+            .and_then(|()| self.enqueue_mtp_qsa_write_kv_ring(&mtp.qsa))
     }
 
     /// Runs a mixed or prefill forward pass by delegating token-only compute segments to `run_piece`
@@ -549,6 +571,47 @@ impl ForwardContext<'_> {
             .and_then(|()| self.enqueue_layer_post_attn_and_moe(layer))
     }
 
+    fn enqueue_dfloat11_sliced_logits(
+        &self,
+        input_chunk: CudaDeviceRegion,
+        chunk_rows: NonZeroU32,
+        slices: &[Dfloat11LmHeadSlice],
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        slices.iter().try_for_each(
+            |&Dfloat11LmHeadSlice {
+                 matrix,
+                 vocabulary_offset,
+                 vocabulary_count,
+             }| {
+                self.materialize_static_bf16(StaticBf16Matrix::Dfloat11(matrix))
+                    .and_then(|weight_region| {
+                        self.kernels
+                            .dense_projection()
+                            .enqueue_vocabulary_logit_projection_on_stream(
+                                device,
+                                self.stream,
+                                &VocabularyLogitProjection {
+                                    rows: LinearRows {
+                                        input_rows: input_chunk,
+                                        weight: weight_region,
+                                        row_count: chunk_rows,
+                                        input_column_count: dims.hidden_size,
+                                        output_column_count: vocabulary_count,
+                                        output_rows: ws.logits_f32,
+                                    },
+                                    output_column_offset: vocabulary_offset,
+                                    output_row_stride: dims.vocabulary_size,
+                                },
+                            )
+                            .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+                    })
+            },
+        )
+    }
+
     fn enqueue_embed_and_expand(&self) -> Result<(), Qwen4CudaBackendError> {
         let device = self.kernels.device();
         let ws = &self.pools.workspace;
@@ -852,11 +915,7 @@ impl ForwardContext<'_> {
                     outputs: slice.heads_out,
                     defer_state_update: self.round.defer_history_commit,
                 };
-                let launch = if self.pools.gdn_f16_state {
-                    GatedDeltaRuleLaunch::GatedDeltaRuleHeadsF16State(heads_args)
-                } else {
-                    GatedDeltaRuleLaunch::GatedDeltaRuleHeads(heads_args)
-                };
+                let launch = GatedDeltaRuleLaunch::GatedDeltaRuleHeads(heads_args);
                 self.kernels
                     .gated_delta_rule()
                     .enqueue_on_stream(device, self.stream, &launch)
@@ -990,23 +1049,64 @@ impl ForwardContext<'_> {
                     split_k_partials: Some(ws.hc_silu_split_k_partials),
                 }),
             )
-            .and_then(|()| {
-                self.kernels.dense_projection().enqueue_on_stream(
-                    device,
-                    self.stream,
-                    &DenseProjectionLaunch::LinearStreamMixRows(LinearStreamMixRows {
-                        input_rows: ws.hc_silu,
-                        weight: input_mix_up,
-                        normed_streams: ws.hyper_normed,
-                        stream_count: dims.hyper_connection_stream_count,
-                        hidden_size: dims.hidden_size,
-                        low_rank: dims.hyper_connection_low_rank,
-                        row_count: tokens,
-                        output_rows,
-                    }),
-                )
-            })
             .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+            .and_then(|()| {
+                if tokens.get() >= HC_UP_GEMM_MIN_TOKENS {
+                    self.kernels
+                        .dense_projection()
+                        .enqueue_on_stream(
+                            device,
+                            self.stream,
+                            &DenseProjectionLaunch::LinearRows(LinearRows {
+                                input_rows: ws.hc_silu,
+                                weight: input_mix_up,
+                                row_count: tokens,
+                                input_column_count: dims.hyper_connection_low_rank,
+                                output_column_count: hc_width,
+                                output_rows: ws.ple_keys_normed,
+                            }),
+                        )
+                        .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+                        .and_then(|()| {
+                            self.kernels
+                                .qwen4_hyper_connection()
+                                .launch_on_stream(
+                                    device,
+                                    self.stream,
+                                    &Qwen4HyperConnectionLaunch::HyperStreamMixFromLogits(
+                                        HyperStreamMixFromLogits {
+                                            mix_logits: ws.ple_keys_normed,
+                                            normed_streams: ws.hyper_normed,
+                                            stream_count: dims.hyper_connection_stream_count,
+                                            hidden_size: dims.hidden_size,
+                                            token_count: tokens,
+                                            mixed_output: output_rows,
+                                        },
+                                    ),
+                                    DependentLaunch::for_round_token_count(tokens),
+                                )
+                                .map_err(Qwen4CudaBackendError::HyperConnectionKernel)
+                        })
+                } else {
+                    self.kernels
+                        .dense_projection()
+                        .enqueue_on_stream(
+                            device,
+                            self.stream,
+                            &DenseProjectionLaunch::LinearStreamMixRows(LinearStreamMixRows {
+                                input_rows: ws.hc_silu,
+                                weight: input_mix_up,
+                                normed_streams: ws.hyper_normed,
+                                stream_count: dims.hyper_connection_stream_count,
+                                hidden_size: dims.hidden_size,
+                                low_rank: dims.hyper_connection_low_rank,
+                                row_count: tokens,
+                                output_rows,
+                            }),
+                        )
+                        .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+                }
+            })
     }
 
     fn enqueue_layer_attn_core(
@@ -1072,27 +1172,30 @@ impl ForwardContext<'_> {
     fn enqueue_linear(
         &self,
         input_rows: CudaDeviceRegion,
-        weight: CudaDeviceRegion,
+        weight: StaticBf16Matrix,
         row_count: NonZeroU32,
         input_column_count: NonZeroU32,
         output_column_count: NonZeroU32,
         output_rows: CudaDeviceRegion,
     ) -> Result<(), Qwen4CudaBackendError> {
-        self.kernels
-            .dense_projection()
-            .enqueue_on_stream(
-                self.kernels.device(),
-                self.stream,
-                &DenseProjectionLaunch::LinearRows(LinearRows {
-                    input_rows,
-                    weight,
-                    row_count,
-                    input_column_count,
-                    output_column_count,
-                    output_rows,
-                }),
-            )
-            .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+        self.materialize_static_bf16(weight)
+            .and_then(|weight_region| {
+                self.kernels
+                    .dense_projection()
+                    .enqueue_on_stream(
+                        self.kernels.device(),
+                        self.stream,
+                        &DenseProjectionLaunch::LinearRows(LinearRows {
+                            input_rows,
+                            weight: weight_region,
+                            row_count,
+                            input_column_count,
+                            output_column_count,
+                            output_rows,
+                        }),
+                    )
+                    .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+            })
     }
 
     fn enqueue_logit_projection_chunk(
@@ -1158,23 +1261,27 @@ impl ForwardContext<'_> {
                 });
         }
 
-        self.kernels
-            .dense_projection()
-            .enqueue_vocabulary_logit_projection_on_stream(
-                device,
-                self.stream,
-                &VocabularyLogitProjection {
-                    rows: LinearRows {
+        match &self.weights.lm_head {
+            LmHeadWeight::Uncompressed(lm_head_weight) => self
+                .kernels
+                .dense_projection()
+                .enqueue_vocabulary_logit_projection_on_stream(
+                    device,
+                    self.stream,
+                    &VocabularyLogitProjection::full_rows(LinearRows {
                         input_rows: input_chunk,
-                        weight: self.weights.lm_head,
+                        weight: *lm_head_weight,
                         row_count: chunk_rows,
                         input_column_count: dims.hidden_size,
                         output_column_count: dims.vocabulary_size,
                         output_rows: ws.logits_f32,
-                    },
-                },
-            )
-            .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+                    }),
+                )
+                .map_err(Qwen4CudaBackendError::DenseProjectionKernel),
+            LmHeadWeight::Dfloat11Sliced(slices) => {
+                self.enqueue_dfloat11_sliced_logits(input_chunk, chunk_rows, slices)
+            }
+        }
     }
 
     fn enqueue_moe_layer(&self, moe: &MoeLayerWeights) -> Result<(), Qwen4CudaBackendError> {
@@ -1272,33 +1379,36 @@ impl ForwardContext<'_> {
         let dims = self.dimensions;
         let tokens = self.compute_token_count;
 
-        self.kernels
-            .dense_projection()
-            .enqueue_on_stream(
-                device,
-                self.stream,
-                &DenseProjectionLaunch::RouterAndSplitOutputLinearRows(
-                    RouterAndSplitOutputLinearRows {
-                        input_rows: ws.block_input,
-                        weight: router_and_shared_gate_up_proj,
-                        row_count: tokens,
-                        input_column_count: dims.hidden_size,
-                        router_column_count: dims.routed_expert_count,
-                        router_logits: ws.moe_router_logits,
-                        output_segments: ProjectionOutputSegments::Two([
-                            ProjectionOutputSegment {
-                                output_column_count: dims.shared_expert_intermediate_size,
-                                output_rows: ws.moe_shared_gate,
+        self.materialize_static_bf16(router_and_shared_gate_up_proj)
+            .and_then(|weight_region| {
+                self.kernels
+                    .dense_projection()
+                    .enqueue_on_stream(
+                        device,
+                        self.stream,
+                        &DenseProjectionLaunch::RouterAndSplitOutputLinearRows(
+                            RouterAndSplitOutputLinearRows {
+                                input_rows: ws.block_input,
+                                weight: weight_region,
+                                row_count: tokens,
+                                input_column_count: dims.hidden_size,
+                                router_column_count: dims.routed_expert_count,
+                                router_logits: ws.moe_router_logits,
+                                output_segments: ProjectionOutputSegments::Two([
+                                    ProjectionOutputSegment {
+                                        output_column_count: dims.shared_expert_intermediate_size,
+                                        output_rows: ws.moe_shared_gate,
+                                    },
+                                    ProjectionOutputSegment {
+                                        output_column_count: dims.shared_expert_intermediate_size,
+                                        output_rows: ws.moe_shared_up,
+                                    },
+                                ]),
                             },
-                            ProjectionOutputSegment {
-                                output_column_count: dims.shared_expert_intermediate_size,
-                                output_rows: ws.moe_shared_up,
-                            },
-                        ]),
-                    },
-                ),
-            )
-            .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+                        ),
+                    )
+                    .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+            })
             .and_then(|()| {
                 self.kernels
                     .qwen4_moe()
@@ -1393,7 +1503,7 @@ impl ForwardContext<'_> {
             .and_then(|()| {
                 self.enqueue_linear(
                     ws.hyper_normed,
-                    mtp.fc_hidden,
+                    StaticBf16Matrix::Uncompressed(mtp.fc_hidden),
                     stream_rows,
                     dims.hidden_size,
                     dims.hidden_size,
@@ -1403,7 +1513,7 @@ impl ForwardContext<'_> {
             .and_then(|()| {
                 self.enqueue_linear(
                     ws.block_input,
-                    mtp.fc_embedding,
+                    StaticBf16Matrix::Uncompressed(mtp.fc_embedding),
                     tokens,
                     dims.hidden_size,
                     dims.hidden_size,
@@ -1430,6 +1540,127 @@ impl ForwardContext<'_> {
                     )
                     .map_err(Qwen4CudaBackendError::HyperConnectionKernel)
             })
+    }
+
+    fn enqueue_mtp_qsa_attend_kv_ring(&self) -> Result<(), Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        let tokens = self.round.token_count;
+        let token_slots = if self.round.token_count == self.round.sequence_count {
+            ws.metadata.sequence_slots
+        } else {
+            ws.metadata.token_slots
+        };
+        let dep = DependentLaunch::for_round_token_count(tokens);
+
+        self.kernels
+            .qwen4_sparse_attention()
+            .launch_on_stream(
+                self.kernels.device(),
+                self.stream,
+                &Qwen4SparseAttentionLaunch::AttendKvRingAndGate(AttendKvRingAndGate {
+                    prepared_queries: ws.qsa_prepared_q,
+                    attention_gate_rows: ws.qsa_gate,
+                    key_ring: self.pools.mtp_kv_ring_keys,
+                    value_ring: self.pools.mtp_kv_ring_values,
+                    token_slots,
+                    token_positions: ws.metadata.token_positions,
+                    slot_min_valid_kv_positions: self.pools.mtp_kv_ring_min_valid_positions,
+                    query_head_count: dims.full_attention_query_head_count,
+                    kv_head_count: dims.full_attention_kv_head_count,
+                    head_dim: dims.full_attention_head_dim,
+                    slot_count: self.pools.total_active_slots,
+                    ring_capacity: self.pools.mtp_kv_ring_capacity,
+                    effective_window: self.pools.mtp_kv_effective_window,
+                    token_count: tokens,
+                    attention_output: ws.qsa_attn_out,
+                    kv_position_offset: 1,
+                }),
+                dep,
+            )
+            .map_err(Qwen4CudaBackendError::SparseAttentionKernel)
+    }
+
+    fn enqueue_mtp_qsa_projections(
+        &self,
+        &MtpQsaLayerWeights { in_proj_qkv, .. }: &MtpQsaLayerWeights,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        let tokens = self.compute_token_count;
+
+        NonZeroU32::new(dims.qsa_query_width().saturating_mul(2))
+            .zip(NonZeroU32::new(dims.qsa_kv_width()))
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+            .and_then(|(q_gate_width, kv_width)| {
+                self.enqueue_split_linear(
+                    ws.block_input,
+                    StaticBf16Matrix::Uncompressed(in_proj_qkv),
+                    tokens,
+                    dims.hidden_size,
+                    ProjectionOutputSegments::Three([
+                        ProjectionOutputSegment {
+                            output_column_count: q_gate_width,
+                            output_rows: ws.qsa_q_gate,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: kv_width,
+                            output_rows: ws.qsa_k,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: kv_width,
+                            output_rows: ws.qsa_v,
+                        },
+                    ]),
+                )
+            })
+    }
+
+    fn enqueue_mtp_qsa_write_kv_ring(
+        &self,
+        &MtpQsaLayerWeights { q_norm, k_norm, .. }: &MtpQsaLayerWeights,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        let tokens = self.round.token_count;
+        let token_slots = if self.round.token_count == self.round.sequence_count {
+            ws.metadata.sequence_slots
+        } else {
+            ws.metadata.token_slots
+        };
+        let dep = DependentLaunch::for_round_token_count(tokens);
+
+        self.kernels
+            .qwen4_sparse_attention()
+            .launch_on_stream(
+                self.kernels.device(),
+                self.stream,
+                &Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvRing(PrepareQkvAndWriteKvRing {
+                    query_gate_rows: ws.qsa_q_gate,
+                    raw_keys: ws.qsa_k,
+                    raw_values: ws.qsa_v,
+                    query_norm_weight: q_norm,
+                    key_norm_weight: k_norm,
+                    rotary_inv_freq: self.weights.rotary_inv_freq_f32,
+                    token_slots,
+                    token_positions: ws.metadata.token_positions,
+                    epsilon: f64::from(dims.rms_norm_epsilon),
+                    query_head_count: dims.full_attention_query_head_count,
+                    kv_head_count: dims.full_attention_kv_head_count,
+                    head_dim: dims.full_attention_head_dim,
+                    rotary_dim: dims.full_attention_rotary_dim,
+                    slot_count: self.pools.total_active_slots,
+                    ring_capacity: self.pools.mtp_kv_ring_capacity,
+                    token_count: tokens,
+                    prepared_queries: ws.qsa_prepared_q,
+                    attention_gate_rows: ws.qsa_gate,
+                    key_ring: self.pools.mtp_kv_ring_keys,
+                    value_ring: self.pools.mtp_kv_ring_values,
+                    kv_position_offset: 1,
+                }),
+                dep,
+            )
+            .map_err(Qwen4CudaBackendError::SparseAttentionKernel)
     }
 
     fn enqueue_ple_conv_and_gate(
@@ -1580,34 +1811,17 @@ impl ForwardContext<'_> {
         qsa_layer_index: usize,
         qsa: &QsaLayerWeights,
     ) -> Result<(), Qwen4CudaBackendError> {
-        self.enqueue_qsa_attention_core_with_tail(
-            qsa_layer_index,
-            qsa,
-            None,
-            Some(qsa_layer_index),
-            0,
-        )
-    }
-
-    fn enqueue_qsa_attention_core_with_tail(
-        &self,
-        qsa_layer_index: usize,
-        qsa: &QsaLayerWeights,
-        tail_override: Option<CudaDeviceRegion>,
-        verify_qsa_layer_index: Option<usize>,
-        kv_position_offset: u32,
-    ) -> Result<(), Qwen4CudaBackendError> {
         let dims = self.dimensions;
         let cap = self.capacity;
 
         NonZeroU32::new(cap.key_blocks_per_kv_page(dims))
             .zip(self.pools.kv_layers.get(qsa_layer_index).copied())
-            .zip(tail_override.or_else(|| self.pools.qsa_tail_states.get(qsa_layer_index).copied()))
+            .zip(self.pools.qsa_tail_states.get(qsa_layer_index).copied())
             .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
             .and_then(|((key_blocks_per_page, kv_pages), tail_states)| {
-                self.qsa_index_qk_region(verify_qsa_layer_index)
+                self.qsa_index_qk_region(Some(qsa_layer_index))
                     .and_then(|index_qk_rows| {
-                        self.enqueue_qsa_prep_qkv(qsa, kv_pages, kv_position_offset)
+                        self.enqueue_qsa_prep_qkv(qsa, kv_pages, 0)
                             .and_then(|()| {
                                 self.enqueue_qsa_indexer(
                                     qsa,
@@ -1615,12 +1829,10 @@ impl ForwardContext<'_> {
                                     kv_pages,
                                     tail_states,
                                     key_blocks_per_page,
-                                    kv_position_offset,
+                                    0,
                                 )
                             })
-                            .and_then(|()| {
-                                self.enqueue_qsa_sparse_attend(kv_pages, kv_position_offset)
-                            })
+                            .and_then(|()| self.enqueue_qsa_sparse_attend(kv_pages, 0))
                     })
             })
     }
@@ -2336,37 +2548,21 @@ impl ForwardContext<'_> {
                 };
 
                 input_rows_res.and_then(|selected_input_rows| {
-                    self.kernels
-                        .embedding_lookup()
-                        .enqueue_on_stream(
-                            device,
-                            self.stream,
-                            &EmbeddingLookupLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
-                                embedding_rows: self.weights.lm_head,
-                                embedding_row_count: dims.vocabulary_size,
-                                column_count: dims.hidden_size,
-                                token_ids: ws.metadata.selected_logit_union_token_ids,
-                                token_count: selected_column_count,
-                                gathered_rows: ws.selected_lm_head_weight,
-                            }),
-                        )
-                        .map_err(Qwen4CudaBackendError::EmbeddingLookupKernel)
+                    self.gather_selected_lm_head_weights(selected_column_count)
                         .and_then(|()| {
                             self.kernels
                                 .dense_projection()
                                 .enqueue_vocabulary_logit_projection_on_stream(
                                     device,
                                     self.stream,
-                                    &VocabularyLogitProjection {
-                                        rows: LinearRows {
-                                            input_rows: selected_input_rows,
-                                            weight: ws.selected_lm_head_weight,
-                                            row_count: readout_count,
-                                            input_column_count: dims.hidden_size,
-                                            output_column_count: selected_column_count,
-                                            output_rows: ws.selected_logits_f32,
-                                        },
-                                    },
+                                    &VocabularyLogitProjection::full_rows(LinearRows {
+                                        input_rows: selected_input_rows,
+                                        weight: ws.selected_lm_head_weight,
+                                        row_count: readout_count,
+                                        input_column_count: dims.hidden_size,
+                                        output_column_count: selected_column_count,
+                                        output_rows: ws.selected_logits_f32,
+                                    }),
                                 )
                                 .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
                         })
@@ -2442,25 +2638,28 @@ impl ForwardContext<'_> {
     fn enqueue_split_linear(
         &self,
         input_rows: CudaDeviceRegion,
-        weight: CudaDeviceRegion,
+        weight: StaticBf16Matrix,
         row_count: NonZeroU32,
         input_column_count: NonZeroU32,
         output_segments: ProjectionOutputSegments,
     ) -> Result<(), Qwen4CudaBackendError> {
-        self.kernels
-            .dense_projection()
-            .enqueue_on_stream(
-                self.kernels.device(),
-                self.stream,
-                &DenseProjectionLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
-                    input_rows,
-                    weight,
-                    row_count,
-                    input_column_count,
-                    output_segments,
-                }),
-            )
-            .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+        self.materialize_static_bf16(weight)
+            .and_then(|weight_region| {
+                self.kernels
+                    .dense_projection()
+                    .enqueue_on_stream(
+                        self.kernels.device(),
+                        self.stream,
+                        &DenseProjectionLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
+                            input_rows,
+                            weight: weight_region,
+                            row_count,
+                            input_column_count,
+                            output_segments,
+                        }),
+                    )
+                    .map_err(Qwen4CudaBackendError::DenseProjectionKernel)
+            })
     }
 
     fn enqueue_standard_logit_readout(
@@ -2544,6 +2743,97 @@ impl ForwardContext<'_> {
             })
     }
 
+    fn gather_selected_lm_head_weights(
+        &self,
+        selected_column_count: NonZeroU32,
+    ) -> Result<(), Qwen4CudaBackendError> {
+        let device = self.kernels.device();
+        let ws = &self.pools.workspace;
+        let dims = self.dimensions;
+        match &self.weights.lm_head {
+            LmHeadWeight::Uncompressed(lm_head_weight) => self
+                .kernels
+                .embedding_lookup()
+                .enqueue_on_stream(
+                    device,
+                    self.stream,
+                    &EmbeddingLookupLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
+                        embedding_rows: *lm_head_weight,
+                        embedding_row_count: dims.vocabulary_size,
+                        column_count: dims.hidden_size,
+                        token_ids: ws.metadata.selected_logit_union_token_ids,
+                        token_count: selected_column_count,
+                        gathered_rows: ws.selected_lm_head_weight,
+                    }),
+                )
+                .map_err(Qwen4CudaBackendError::EmbeddingLookupKernel),
+            LmHeadWeight::Dfloat11Sliced(slices) => {
+                let row_bytes = (dims.hidden_size.get() as usize).saturating_mul(size_of::<u16>());
+                slices
+                    .iter()
+                    .filter(
+                        |&&Dfloat11LmHeadSlice {
+                             vocabulary_offset,
+                             vocabulary_count,
+                             ..
+                         }| {
+                            let slice_end =
+                                vocabulary_offset.saturating_add(vocabulary_count.get());
+                            self.round
+                                .selected_logit_union_token_ids
+                                .iter()
+                                .any(|&tok| tok >= vocabulary_offset && tok < slice_end)
+                        },
+                    )
+                    .try_for_each(
+                        |&Dfloat11LmHeadSlice {
+                             matrix,
+                             vocabulary_offset,
+                             vocabulary_count,
+                         }| {
+                            let slice_end =
+                                vocabulary_offset.saturating_add(vocabulary_count.get());
+                            self.materialize_static_bf16(StaticBf16Matrix::Dfloat11(matrix))
+                                .and_then(|slice_region| {
+                                    self.round
+                                        .selected_logit_union_token_ids
+                                        .iter()
+                                        .enumerate()
+                                        .filter(|&(_, &tok)| {
+                                            tok >= vocabulary_offset && tok < slice_end
+                                        })
+                                        .try_for_each(|(dst_col, &tok)| {
+                                            let local_row =
+                                                tok.saturating_sub(vocabulary_offset) as usize;
+                                            slice_region
+                                                .sub_region(
+                                                    local_row.saturating_mul(row_bytes),
+                                                    row_bytes,
+                                                )
+                                                .and_then(|src| {
+                                                    ws.selected_lm_head_weight
+                                                        .sub_region(
+                                                            dst_col.saturating_mul(row_bytes),
+                                                            row_bytes,
+                                                        )
+                                                        .map(|dst| (src, dst))
+                                                })
+                                                .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                                                .and_then(|(src, dst)| {
+                                                    self.stream
+                                                        .copy_device_to_device_async(
+                                                            device, &src, &dst,
+                                                        )
+                                                        .map_err(Qwen4CudaBackendError::CudaDriver)
+                                                })
+                                        })
+                                })
+                        },
+                    )
+            }
+        }
+    }
+
     fn gdn_input_regions(
         &self,
         gdn_layer_index: usize,
@@ -2557,7 +2847,7 @@ impl ForwardContext<'_> {
                 beta_b: ws.gdn_b,
             });
         }
-        let max_tokens = self.capacity.max_tokens_per_step.get() as usize;
+        let max_tokens = self.pools.verify_token_capacity.get() as usize;
         let qkv_stride = max_tokens
             .saturating_mul(qkv_width.get() as usize)
             .saturating_mul(size_of::<u16>());
@@ -2582,6 +2872,49 @@ impl ForwardContext<'_> {
             .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
     }
 
+    fn materialize_static_bf16(
+        &self,
+        weight: StaticBf16Matrix,
+    ) -> Result<CudaDeviceRegion, Qwen4CudaBackendError> {
+        match weight {
+            StaticBf16Matrix::Uncompressed(region) => Ok(region),
+            StaticBf16Matrix::Dfloat11(Dfloat11DeviceMatrix {
+                codebook_words,
+                sign_mantissa,
+                exponent_bitstream,
+                block_bit_offsets,
+                thread_bit_offsets,
+                element_count,
+                uncompressed_bytes,
+            }) => self
+                .pools
+                .workspace
+                .dfloat11_staging
+                .sub_region(0, uncompressed_bytes)
+                .map_err(Qwen4CudaBackendError::CudaDeviceRegion)
+                .and_then(|staging| {
+                    self.kernels
+                        .dfloat11()
+                        .enqueue_on_stream(
+                            self.kernels.device(),
+                            self.stream,
+                            DecompressDfloat11Bf16 {
+                                codebook_words,
+                                sign_mantissa,
+                                exponent_bitstream,
+                                block_bit_offsets,
+                                thread_bit_offsets,
+                                element_count,
+                                output_bf16: staging,
+                            },
+                            DependentLaunch::AtCompletion,
+                        )
+                        .map_err(Qwen4CudaBackendError::Dfloat11Kernel)
+                        .map(|()| staging)
+                }),
+        }
+    }
+
     fn qsa_index_qk_region(
         &self,
         verify_qsa_layer_index: Option<usize>,
@@ -2593,7 +2926,7 @@ impl ForwardContext<'_> {
             return Ok(ws.qsa_index_qk);
         };
         let qk_width = self.dimensions.qsa_indexer_qk_width() as usize;
-        let max_tokens = self.capacity.max_tokens_per_step.get() as usize;
+        let max_tokens = self.pools.verify_token_capacity.get() as usize;
         let layer_stride_bytes = max_tokens
             .saturating_mul(qk_width)
             .saturating_mul(size_of::<u16>());

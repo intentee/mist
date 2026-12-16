@@ -54,9 +54,6 @@ fn allocate_mtp_chain_buffers(
     let input_hyper: Vec<u32> = (0_u32..24)
         .map(|idx| 0x2000_u32.saturating_add(idx))
         .collect();
-    let committed_tail: Vec<u32> = (0_u32..12)
-        .map(|idx| 0x3000_u32.saturating_add(idx))
-        .collect();
     let sampled = vec![
         0_u32,
         42,
@@ -77,17 +74,13 @@ fn allocate_mtp_chain_buffers(
     ];
     let chain_records = mem.allocated(192)?;
     let output_hyper = mem.allocated(96)?;
-    let scratch_tail = mem.allocated(48)?;
     device.zero_memory(&chain_records)?;
     device.zero_memory(&output_hyper)?;
-    device.zero_memory(&scratch_tail)?;
 
     Ok(MtpChainKernelBuffers {
         slot_hyper_states: upload_u32s(mem, &slot_hyper)?,
         input_hyper_states: upload_u32s(mem, &input_hyper)?,
         output_hyper_states: output_hyper,
-        committed_qsa_tail: upload_u32s(mem, &committed_tail)?,
-        scratch_qsa_tail: scratch_tail,
         sampled_records: upload_u32s(mem, &sampled)?,
         chain_sampled_records: chain_records,
         sequence_slots: upload_u32s(mem, &[1, 0, 2, 3])?,
@@ -145,7 +138,6 @@ fn verify_advanced_mtp_chain_state(
     device: &CudaDevice,
     MtpChainKernelBuffers {
         output_hyper_states,
-        scratch_qsa_tail,
         chain_sampled_records,
         sequence_token_starts,
         sequence_token_counts,
@@ -216,22 +208,6 @@ fn verify_advanced_mtp_chain_state(
         "out_dummy",
     )?;
 
-    let scratch_tail = download_u32s(device, scratch_qsa_tail)?;
-    ensure_eq(
-        &scratch_tail.get(0..9),
-        &Some(
-            &[
-                0x3000, 0x3001, 0x3002, 0x3003, 0x3004, 0x3005, 0x3006, 0x3007, 0x3008,
-            ][..],
-        ),
-        "scratch_tail",
-    )?;
-    ensure_eq(
-        &scratch_tail.get(9..12),
-        &Some(&[0, 0, 0][..]),
-        "dummy_tail",
-    )?;
-
     let cfgs = download_u32s(device, sampling_row_configs)?;
     ensure_eq(
         &cfgs.get(8).copied(),
@@ -265,8 +241,6 @@ fn free_mtp_chain_buffers(
         slot_hyper_states,
         input_hyper_states,
         output_hyper_states,
-        committed_qsa_tail,
-        scratch_qsa_tail,
         sampled_records,
         chain_sampled_records,
         sequence_slots,
@@ -296,8 +270,6 @@ fn free_mtp_chain_buffers(
         sequence_slots,
         chain_sampled_records,
         sampled_records,
-        scratch_qsa_tail,
-        committed_qsa_tail,
         output_hyper_states,
         input_hyper_states,
         slot_hyper_states,
@@ -311,8 +283,6 @@ struct MtpChainKernelBuffers {
     slot_hyper_states: CudaDeviceAllocation,
     input_hyper_states: CudaDeviceAllocation,
     output_hyper_states: CudaDeviceAllocation,
-    committed_qsa_tail: CudaDeviceAllocation,
-    scratch_qsa_tail: CudaDeviceAllocation,
     sampled_records: CudaDeviceAllocation,
     chain_sampled_records: CudaDeviceAllocation,
     sequence_slots: CudaDeviceAllocation,
@@ -338,7 +308,6 @@ fn qwen4_mtp_chain_kernels_gather_slot_states_and_advance_chain_steps() -> Resul
 
     let four = NonZeroU32::new(4).ok_or("non-zero")?;
     let six = NonZeroU32::new(6).ok_or("non-zero")?;
-    let three = NonZeroU32::new(3).ok_or("non-zero")?;
     let vocab = NonZeroU32::new(100).ok_or("non-zero")?;
 
     kernels
@@ -369,8 +338,6 @@ fn qwen4_mtp_chain_kernels_gather_slot_states_and_advance_chain_steps() -> Resul
         chain_sampled_records: *bufs.chain_sampled_records,
         input_hyper_states: *bufs.input_hyper_states,
         output_hyper_states: *bufs.output_hyper_states,
-        committed_qsa_tail: *bufs.committed_qsa_tail,
-        scratch_qsa_tail: *bufs.scratch_qsa_tail,
         sequence_slots: *bufs.sequence_slots,
         sequence_page_table_offsets: *bufs.sequence_page_table_offsets,
         sequence_token_starts: *bufs.sequence_token_starts,
@@ -388,10 +355,8 @@ fn qwen4_mtp_chain_kernels_gather_slot_states_and_advance_chain_steps() -> Resul
         vocabulary_size: vocab,
         hyper_row_u32_words: four,
         input_hyper_row_count: six,
-        qsa_tail_slot_u32_words: three,
         step_index: 0,
         advance_for_next_step: true,
-        copy_qsa_tail_from_committed: true,
     };
 
     kernels
@@ -410,7 +375,6 @@ fn qwen4_mtp_chain_kernels_gather_slot_states_and_advance_chain_steps() -> Resul
             &AdvanceMtpChainStep {
                 step_index: 1,
                 advance_for_next_step: false,
-                copy_qsa_tail_from_committed: false,
                 ..base_advance
             },
             DependentLaunch::AtCompletion,

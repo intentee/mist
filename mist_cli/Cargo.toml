@@ -32,6 +32,7 @@ cuda = [
   "dep:mist_http_node_lifecycle",
   "dep:mist_huggingface_pinned_repository",
   "dep:mist_resolved_checkpoint_files",
+  "dep:mist_serving_capacity_plan",
   "dep:mist_step_scheduler",
   "dep:mist_supported_devices",
   "dep:mist_systemd_notify",
@@ -63,6 +64,7 @@ mist_huggingface_download = { workspace = true }
 mist_huggingface_pinned_repository = { workspace = true, optional = true }
 mist_qwen4_checkpoint_schema = { workspace = true }
 mist_resolved_checkpoint_files = { workspace = true, optional = true }
+mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_step_scheduler = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 mist_systemd_notify = { workspace = true, optional = true }

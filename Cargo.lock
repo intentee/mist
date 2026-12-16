@@ -1904,6 +1904,7 @@ dependencies = [
  "mist_cuda_dense_projection_kernels",
  "mist_cuda_dependent_launch",
  "mist_cuda_device_region",
+ "mist_cuda_dfloat11_kernels",
  "mist_cuda_driver_api",
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_gated_delta_rule_kernels",
@@ -1921,6 +1922,8 @@ dependencies = [
  "mist_cuda_routed_experts_kernels",
  "mist_cuda_swiglu_kernels",
  "mist_delta_rule_token_gate",
+ "mist_device_profile",
+ "mist_dfloat11",
  "mist_dtype_bf16",
  "mist_nvfp4_activation_quantization",
  "mist_nvfp4_row_bytes",
@@ -1929,6 +1932,7 @@ dependencies = [
  "mist_qwen4_ngram_hash",
  "mist_safetensors_checkpoint",
  "mist_segment_chunk",
+ "mist_serving_capacity_plan",
  "mist_token_sampler",
  "mist_token_sampler_top_k_top_p",
  "thiserror",
@@ -2073,6 +2077,7 @@ dependencies = [
  "mist_qwen4_ngram_hash",
  "mist_resolved_checkpoint_files",
  "mist_safetensors_checkpoint",
+ "mist_serving_capacity_plan",
  "mist_step_scheduler",
  "mist_supported_devices",
  "mist_systemd_notify",
@@ -2157,6 +2162,7 @@ dependencies = [
  "mist_cuda_activation_quantization_kernels",
  "mist_cuda_cubin_kernel_launcher_tests",
  "mist_cuda_dense_projection_kernels",
+ "mist_cuda_dfloat11_kernels",
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_gated_delta_rule_kernels",
  "mist_cuda_logit_argmax_kernels",
@@ -2214,6 +2220,20 @@ version = "0.1.0"
 name = "mist_cuda_device_region"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_dfloat11_kernels"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_build",
+ "mist_cuda_cubin_kernel_launcher",
+ "mist_cuda_dependent_launch",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernel_buffer_argument_checks",
+ "mist_dfloat11",
  "thiserror",
 ]
 
@@ -2278,6 +2298,7 @@ dependencies = [
  "mist_json_object_constraint",
  "mist_qwen4_checkpoint_schema",
  "mist_safetensors_checkpoint",
+ "mist_serving_capacity_plan",
  "mist_tensor_schema",
  "mist_token_constraint_llguidance",
  "mist_token_sampler_greedy",
@@ -2299,6 +2320,7 @@ version = "0.1.0"
 dependencies = [
  "mist_cuda_activation_quantization_kernels",
  "mist_cuda_dense_projection_kernels",
+ "mist_cuda_dfloat11_kernels",
  "mist_cuda_driver_api",
  "mist_cuda_embedding_lookup_kernels",
  "mist_cuda_gated_delta_rule_kernels",
@@ -2369,7 +2391,6 @@ dependencies = [
  "mist_backend_qwen4_cuda",
  "mist_cuda_kernel_families",
  "mist_device_profile",
- "mist_host_memory_probe",
  "mist_qwen4_checkpoint_schema",
  "mist_safetensors_checkpoint",
  "mist_serving_capacity_plan",
@@ -2665,6 +2686,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_dfloat11"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "mist_dtype"
 version = "0.1.0"
 
@@ -2729,6 +2757,7 @@ dependencies = [
  "mist_huggingface_pinned_repository",
  "mist_qwen4_checkpoint_schema",
  "mist_resolved_checkpoint_files",
+ "mist_serving_capacity_plan",
  "mist_supported_devices",
  "mist_token_constraint_llguidance",
  "mist_tokenizer",
@@ -3409,6 +3438,7 @@ name = "mist_serving_capacity_plan"
 version = "0.1.0"
 dependencies = [
  "mist_backend",
+ "mist_device_profile",
  "serde",
  "serde_json",
  "thiserror",

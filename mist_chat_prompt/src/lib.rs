@@ -7,6 +7,7 @@ pub mod chat_prompt_error;
 pub mod chat_prompt_renderer;
 mod chat_segment;
 pub mod chat_text_location;
+pub mod encoded_chat_prompt;
 pub mod fixed_text_token_ids;
 pub mod reasoning_effort;
 pub mod reasoning_effort_request;

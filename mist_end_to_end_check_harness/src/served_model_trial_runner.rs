@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 use std::time::Instant;
@@ -9,6 +10,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time;
 
+use mist_backend_qwen4_cuda::qwen4_backend_capacity::Qwen4BackendCapacity;
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
 use mist_backend_qwen4_cuda::qwen4_model_dimensions::Qwen4ModelDimensions;
 use mist_continuous_batching_engine::decision_scheduling_policy::DecisionSchedulingPolicy;
@@ -19,6 +21,8 @@ use mist_http_node_lifecycle::mist_server_error::MistServerError;
 use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
 use mist_qwen4_checkpoint_schema::constants::MAX_CONTEXT_TOKENS;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
+use mist_serving_capacity_plan::serving_sla_contract::ServingSlaContract;
+use mist_serving_capacity_plan::startup_execution_planner::StartupExecutionPlanner;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 
@@ -76,18 +80,38 @@ impl ServedModelTrialRunner {
         let CudaServingDevice {
             kernels,
             device_profile,
+            hardware_capabilities,
         } = CudaServingDevice::open(&supported_devices).map_err(|source| {
             ModelTrialsError::CudaServingDeviceNotOpened {
                 source: Box::new(source),
             }
         })?;
-        let capacity = Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget(
-            device_profile.memory_budget_bytes(),
-        )
-        .map_err(|source| ModelTrialsError::BackendCapacityNotDerived {
-            served_model_id,
-            source: Box::new(source),
-        })?;
+        let plan_result = Qwen4CudaBackend::qwen4_35b_a3b_startup_execution_profile()
+            .map_err(|source| ModelTrialsError::BackendCapacityNotDerived {
+                served_model_id,
+                source: Box::new(source),
+            })
+            .and_then(|startup_profile| {
+                StartupExecutionPlanner::new(
+                    startup_profile,
+                    ServingSlaContract::qwen4_interactive(),
+                )
+                .plan(NonZeroU32::MIN.saturating_add(31), &hardware_capabilities)
+                .map_err(|source| ModelTrialsError::CapacityPlanRejected {
+                    served_model_id,
+                    source,
+                })
+            });
+        let startup_plan = match plan_result {
+            Ok(plan) => plan,
+            Err(error) => {
+                if let Ok(device) = kernels.unload() {
+                    let _: Result<(), _> = device.close();
+                }
+                return Err(error);
+            }
+        };
+        let capacity = Qwen4BackendCapacity::from_startup_execution_plan(&startup_plan);
         let precision = Qwen4CheckpointPrecision::Nvfp4Mixed;
         let model_tokenizer = tokenizer.model_tokenizer.clone();
         let mist_server = Box::pin(
@@ -100,6 +124,7 @@ impl ServedModelTrialRunner {
                 dimensions: Qwen4ModelDimensions::qwen4_35b_a3b(),
                 precision,
                 capacity,
+                startup_execution_plan: Some(startup_plan),
                 decision_scheduling_policy: DecisionSchedulingPolicy::default(),
                 tensor_schemas: precision.tensor_schemas(),
                 device_profile,

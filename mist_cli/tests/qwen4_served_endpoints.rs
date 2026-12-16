@@ -10,6 +10,12 @@ use mist_http_test_client::socket_json_response::SocketJsonResponse;
 use mist_qwen4_checkpoint_schema::constants::END_OF_TEXT_TOKEN_ID;
 use mist_qwen4_checkpoint_schema::constants::IM_END_TOKEN_ID;
 
+fn field_u64(resp: &SocketJsonResponse, pointer: &str) -> u64 {
+    resp.field(pointer)
+        .and_then(|value| value.as_u64())
+        .unwrap_or(0)
+}
+
 #[model_trial(fixture = Served)]
 async fn served_qwen4_reports_unified_pool_capacity_and_health(
     ServedModel { address, .. }: &ServedModel,
@@ -20,35 +26,72 @@ async fn served_qwen4_reports_unified_pool_capacity_and_health(
         "GET /v1/capacity failed: {capacity:?}"
     );
     if let Ok(resp) = capacity {
-        let host_pinned_budget = resp
-            .field("/host_pinned_memory_budget_bytes")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0);
-        let recurrent_slots = resp
-            .field("/recurrent_state_slot_count")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0);
-        let kv_pages = resp
-            .field("/kv_page_count")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0);
-        let pages_per_recurrent = resp
-            .field("/kv_pages_per_recurrent_state")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0);
+        let host_pinned_budget = field_u64(&resp, "/host_pinned_memory_budget_bytes");
+        let active_slots = field_u64(&resp, "/active_slots");
+        let recurrent_slots = field_u64(&resp, "/recurrent_state_slot_count");
+        let kv_pages = field_u64(&resp, "/kv_page_count");
+        let pages_per_recurrent = field_u64(&resp, "/kv_pages_per_recurrent_state");
+        let predicted_speed = field_u64(&resp, "/predicted_decode_millitokens_per_second_per_slot");
+        let guaranteed_unshared = field_u64(&resp, "/guaranteed_unshared_tokens_per_slot");
+        let served_context = field_u64(&resp, "/served_context_tokens");
+        let max_prompt = field_u64(&resp, "/max_prompt_tokens");
         assert!(
             host_pinned_budget >= 20_000_000_000,
             "expected >= 20 GB host pinned budget, got {host_pinned_budget}: {}",
             resp.body
         );
+        assert_eq!(
+            active_slots, 32,
+            "expected 32 active slots, got {active_slots}: {}",
+            resp.body
+        );
         assert!(
-            recurrent_slots >= 64,
-            "expected >= 64 recurrent slots on RTX 5090, got {recurrent_slots}: {}",
+            recurrent_slots >= 32,
+            "expected >= 32 recurrent slots on RTX 5090, got {recurrent_slots}: {}",
             resp.body
         );
         assert!(
             kv_pages >= 4_096 && pages_per_recurrent > 0,
             "expected unified pool >= 4096 pages with pages_per_recurrent > 0, got kv_pages={kv_pages} pages_per_recurrent={pages_per_recurrent}: {}",
+            resp.body
+        );
+        assert!(
+            predicted_speed >= 100_000,
+            "expected predicted decode >= 100 tok/s/slot, got {predicted_speed}: {}",
+            resp.body
+        );
+        let expected_unshared = kv_pages
+            .saturating_sub(active_slots.saturating_mul(pages_per_recurrent))
+            .checked_div(active_slots)
+            .unwrap_or(0)
+            .saturating_mul(64);
+        assert_eq!(
+            guaranteed_unshared, expected_unshared,
+            "guaranteed_unshared_tokens_per_slot must equal net KV pages per slot * 64: got {guaranteed_unshared}, expected {expected_unshared}: {}",
+            resp.body
+        );
+        assert!(
+            guaranteed_unshared >= 8_192 && served_context >= 65_536 && max_prompt >= 16_384,
+            "SLA capacity floors violated: unshared={guaranteed_unshared} context={served_context} max_prompt={max_prompt}: {}",
+            resp.body
+        );
+        assert_eq!(
+            resp.field("/embedding_placement"),
+            Some(Value::String("mapped_pinned_host".to_owned())),
+            "expected mapped_pinned_host embedding placement at 32 slots: {}",
+            resp.body
+        );
+        assert_eq!(
+            resp.field("/weight_compression"),
+            Some(Value::String("none".to_owned())),
+            "expected uncompressed static BF16 at 32 slots for >= 100 tok/s/slot SLA: {}",
+            resp.body
+        );
+        assert_eq!(
+            resp.field("/mtp_draft_kv_window_tokens")
+                .and_then(|value| value.as_u64()),
+            Some(2_048),
+            "expected bounded 2048-token MTP draft KV ring: {}",
             resp.body
         );
     }
@@ -1057,20 +1100,35 @@ async fn served_qwen4_lists_model_and_accepts_openai_wire_fields(
 }
 
 #[model_trial(fixture = Served)]
-async fn served_qwen4_serves_128_concurrent_burst_users_with_prefix_deduplication(
+async fn served_qwen4_serves_active_slot_concurrent_burst_users_with_prefix_deduplication(
     ServedModel {
         address,
         model_tokenizer,
         ..
     }: &ServedModel,
 ) {
+    let capacity = SocketJsonResponse::get(*address, "/v1/capacity").await;
+    let burst_users = capacity
+        .as_ref()
+        .ok()
+        .and_then(|resp| resp.field("/active_slots"))
+        .and_then(|value| value.as_u64())
+        .and_then(|slots| usize::try_from(slots).ok())
+        .unwrap_or(0);
+    assert!(
+        burst_users >= 32,
+        "expected >= 32 active slots for concurrent burst, got {burst_users}: {capacity:?}"
+    );
+
     let prefix_unit = model_tokenizer
-        .encode("Deterministic unified dynamic pool burst prefix deduplication across 128 users. ")
+        .encode(
+            "Deterministic unified dynamic pool burst prefix deduplication across active slots. ",
+        )
         .unwrap_or_else(|_| vec![1, 2, 3, 4]);
     let shared_prompt: Vec<u32> = prefix_unit.iter().copied().cycle().take(128).collect();
     let target = *address;
 
-    let requests = (0_usize..128).map(|_| {
+    let requests = (0_usize..burst_users).map(|_| {
         let body = json!({
             "prompt_token_ids": shared_prompt,
             "max_generated_token_count": 16,
@@ -1089,13 +1147,13 @@ async fn served_qwen4_serves_128_concurrent_burst_users_with_prefix_deduplicatio
         .and_then(|resp| resp.field("/generated_tokens"));
     assert!(
         first_tokens.is_some(),
-        "first request in 128-user burst failed: {:?}",
+        "first request in {burst_users}-user burst failed: {:?}",
         responses.first()
     );
     for (idx, response) in responses.iter().enumerate() {
         assert!(
             matches!(response, Ok(resp) if resp.status.is_success() && resp.field("/generated_tokens") == first_tokens),
-            "128-user burst response {idx} failed or diverged: {response:?}"
+            "{burst_users}-user burst response {idx} failed or diverged: {response:?}"
         );
     }
 
@@ -1108,6 +1166,71 @@ async fn served_qwen4_serves_128_concurrent_burst_users_with_prefix_deduplicatio
                     && resp.field("/admitted_generations").and_then(|val| val.as_u64()) == Some(0)
                     && resp.field("/queued_requests").and_then(|val| val.as_u64()) == Some(0)
         ),
-        "occupancy must return to 0 after 128-user burst: {occupancy:?}"
+        "occupancy must return to 0 after {burst_users}-user burst: {occupancy:?}"
+    );
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_preserves_chat_structural_system_prefix_cache_equivalence(
+    ServedModel {
+        model_id: served_model_id,
+        address,
+        ..
+    }: &ServedModel,
+) {
+    let shared_system = "You are a deterministic systems engineering assistant verifying repository configuration, type safety, and CUDA kernel invariants across multi-file Rust workspaces. Always reply concisely with exact factual answers and no extra commentary. ".repeat(6);
+    let make_body = |user_content: &str| {
+        json!({
+            "model": served_model_id,
+            "messages": [
+                {"role": "system", "content": shared_system},
+                {"role": "user", "content": user_content}
+            ],
+            "max_completion_tokens": 24,
+            "seed": 42,
+            "thinking": "disabled"
+        })
+    };
+
+    let req_a = make_body("What is 8 * 7? Reply with only the integer.");
+    let req_b = make_body("What is 9 * 6? Reply with only the integer.");
+    let cold_a = SocketJsonResponse::post(*address, "/v1/chat/completions", &req_a).await;
+    let cached_b = SocketJsonResponse::post(*address, "/v1/chat/completions", &req_b).await;
+    let replay_a = SocketJsonResponse::post(*address, "/v1/chat/completions", &req_a).await;
+    let replay_b = SocketJsonResponse::post(*address, "/v1/chat/completions", &req_b).await;
+
+    for (label, response) in [
+        ("cold_a", &cold_a),
+        ("cached_b", &cached_b),
+        ("replay_a", &replay_a),
+        ("replay_b", &replay_b),
+    ] {
+        assert!(
+            matches!(response, Ok(resp) if resp.status.is_success()),
+            "structural system-prefix chat request {label} failed: {response:?}"
+        );
+    }
+    let content_of = |res: &Result<SocketJsonResponse, _>| {
+        res.as_ref()
+            .ok()
+            .and_then(|resp| resp.field("/choices/0/message/content"))
+            .and_then(|val| val.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    let text_a = content_of(&cold_a);
+    let text_b = content_of(&cached_b);
+    assert!(
+        text_a.contains("56") && text_b.contains("54"),
+        "structural system-prefix chat answers wrong: a={text_a:?} b={text_b:?}"
+    );
+    assert_eq!(
+        text_a,
+        content_of(&replay_a),
+        "structural system-prefix replay diverged on turn A"
+    );
+    assert_eq!(
+        text_b,
+        content_of(&replay_b),
+        "structural system-prefix replay diverged on turn B"
     );
 }

@@ -6,6 +6,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use futures_util::future;
 use serde_json::Value;
 use serde_json::json;
 
@@ -206,6 +207,18 @@ async fn verify_escalation_and_shared_prefix(address: SocketAddr) {
         matches!(&multi_q_resp, Ok(resp) if resp.status.is_success()),
         "multi-question /v1/systemone failed: {multi_q_resp:?}"
     );
+    let expected_multi_indices: [u64; 4] = [1, 1, 1, 0];
+    if let Ok(resp) = &multi_q_resp {
+        for (q_idx, expected_idx) in expected_multi_indices.iter().enumerate() {
+            assert_eq!(
+                resp.field(&format!("/decisions/{q_idx}/selected_option_index"))
+                    .and_then(|value: Value| value.as_u64()),
+                Some(*expected_idx),
+                "multi-question /v1/systemone question {q_idx} mismatch: {}",
+                resp.body
+            );
+        }
+    }
 
     let warm_start = Instant::now();
     let warm_resp = SocketJsonResponse::post(
@@ -227,7 +240,178 @@ async fn verify_escalation_and_shared_prefix(address: SocketAddr) {
         matches!(&warm_resp, Ok(resp) if resp.status.is_success()),
         "warm multi-question /v1/systemone failed: {warm_resp:?}"
     );
+    if let (Ok(cold), Ok(warm)) = (&multi_q_resp, &warm_resp) {
+        for q_idx in 0_usize..2 {
+            assert_eq!(
+                warm.field(&format!("/decisions/{q_idx}/selected_option_index")),
+                cold.field(&format!("/decisions/{q_idx}/selected_option_index")),
+                "warm shared-prefix decision {q_idx} diverged from cold: warm={} cold={}",
+                warm.body,
+                cold.body
+            );
+        }
+    }
     println!("DecisionEval [shared-prefix] 2.5k-tok cold_4q={cold_ms:.1}ms warm_2q={warm_ms:.1}ms");
+}
+
+async fn post_balanced_decision_probs(address: SocketAddr, state: &str) -> BalancedDecisionOutcome {
+    let resp = SocketJsonResponse::post(
+        address,
+        "/v1/systemone",
+        &json!({
+            "model": SERVED_MODEL_ID,
+            "mode": "balanced",
+            "state": state,
+            "questions": [{
+                "criterion": "Did the cryptographic audit pass without error?",
+                "options": ["No", "Yes", "Abstain"]
+            }]
+        }),
+    )
+    .await;
+    assert!(
+        matches!(&resp, Ok(ok) if ok.status.is_success()),
+        "balanced /v1/systemone batch invariance request failed: {resp:?}"
+    );
+    let selected_option_index = resp
+        .as_ref()
+        .ok()
+        .and_then(|ok| ok.field("/decisions/0/selected_option_index"))
+        .and_then(|value| value.as_u64())
+        .unwrap_or(u64::MAX);
+    let probabilities = resp
+        .ok()
+        .and_then(|ok| ok.field("/decisions/0/probabilities"))
+        .and_then(|value| value.as_array().cloned())
+        .map_or_default(|items| items.iter().filter_map(Value::as_f64).collect());
+    BalancedDecisionOutcome {
+        selected_option_index,
+        probabilities,
+    }
+}
+
+async fn verify_batched_decision_probability_invariance(address: SocketAddr) {
+    let states: Vec<String> = (0_usize..8)
+        .map(|idx| {
+            let verdict = if idx % 2 == 0 {
+                "all checksums verified cleanly"
+            } else {
+                "signature verification failed on shard 4"
+            };
+            let filler = format!(
+                "Batch invariance telemetry record #{idx}: subsystem ledger entry confirmed deterministic replay with zero drift across multi-chunk spans. "
+            )
+            .repeat(36);
+            format!("{filler} Final verdict: {verdict}.")
+        })
+        .collect();
+
+    let batched = future::join_all(
+        states
+            .iter()
+            .map(|state| post_balanced_decision_probs(address, state)),
+    )
+    .await;
+
+    for (
+        idx,
+        (
+            state,
+            BalancedDecisionOutcome {
+                selected_option_index: batched_selected,
+                probabilities: batched_probs,
+            },
+        ),
+    ) in states.iter().zip(batched.iter()).enumerate()
+    {
+        let BalancedDecisionOutcome {
+            selected_option_index: solo_selected,
+            probabilities: solo_probs,
+        } = post_balanced_decision_probs(address, state).await;
+        assert_eq!(
+            *batched_selected, solo_selected,
+            "c=8 vs c=1 /v1/systemone selected option diverged on item {idx}: batched={batched_selected} solo={solo_selected}"
+        );
+        let max_diff = batched_probs
+            .iter()
+            .zip(solo_probs.iter())
+            .map(|(lhs, rhs)| (lhs - rhs).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            batched_probs.len() == solo_probs.len() && max_diff < 1e-5,
+            "c=8 vs c=1 /v1/systemone probabilities diverged on item {idx}: max_diff={max_diff:.6e} batched={batched_probs:?} solo={solo_probs:?}"
+        );
+    }
+}
+
+fn assert_cached_suite_regression_gates(
+    suite_name: &str,
+    &DecisionEvalSummary {
+        accuracy,
+        brier_skill_score,
+        calibration,
+        selective_prediction,
+        abstention,
+        ..
+    }: &DecisionEvalSummary,
+    &InvarianceMetrics {
+        prediction_flip_rate,
+        ..
+    }: &InvarianceMetrics,
+) {
+    match suite_name {
+        "jevbench_easy" => {
+            assert!(
+                accuracy >= 0.98 && brier_skill_score >= 0.95 && prediction_flip_rate <= 0.025,
+                "jevbench_easy regression: acc={accuracy:.3} bss={brier_skill_score:.4} flip={prediction_flip_rate:.3}"
+            );
+        }
+        "jevbench_original" => {
+            assert!(
+                accuracy >= 0.94 && brier_skill_score >= 0.85 && prediction_flip_rate <= 0.08,
+                "jevbench_original regression: acc={accuracy:.3} bss={brier_skill_score:.4} flip={prediction_flip_rate:.3}"
+            );
+        }
+        "jevbench_hard" => {
+            assert!(
+                accuracy >= 0.78
+                    && brier_skill_score >= 0.50
+                    && selective_prediction.error_detection_auroc >= 0.80,
+                "jevbench_hard regression: acc={accuracy:.3} bss={brier_skill_score:.4} auroc={:.3}",
+                selective_prediction.error_detection_auroc
+            );
+        }
+        "kev_transfer_v1_test" => {
+            assert!(
+                accuracy >= 0.85 && brier_skill_score >= 0.75 && prediction_flip_rate <= 0.05,
+                "kev_transfer_v1_test regression: acc={accuracy:.3} bss={brier_skill_score:.4} flip={prediction_flip_rate:.3}"
+            );
+        }
+        "kev_transfer_v2_test" => {
+            assert!(
+                accuracy >= 0.70 && brier_skill_score >= 0.42 && prediction_flip_rate <= 0.16,
+                "kev_transfer_v2_test regression: acc={accuracy:.3} bss={brier_skill_score:.4} flip={prediction_flip_rate:.3}"
+            );
+        }
+        "kev_hard_v1" => {
+            assert!(
+                accuracy >= 0.64
+                    && abstention.f1 >= 0.90
+                    && selective_prediction.error_detection_auroc >= 0.75,
+                "kev_hard_v1 regression: acc={accuracy:.3} abst_f1={:.3} auroc={:.3}",
+                abstention.f1,
+                selective_prediction.error_detection_auroc
+            );
+        }
+        "eikos_val" => {
+            assert!(
+                accuracy >= 0.91 && calibration.expected_calibration_error_10_bin <= 0.06,
+                "eikos_val regression: acc={accuracy:.3} ece10={:.4}",
+                calibration.expected_calibration_error_10_bin
+            );
+        }
+        _ => {}
+    }
 }
 
 async fn evaluate_optional_cached_suites(runner: SystemOneBenchmarkRunner<'_>, dir: &Path) {
@@ -292,6 +476,7 @@ async fn evaluate_optional_cached_suites(runner: SystemOneBenchmarkRunner<'_>, d
                         &report.summary,
                         &inv_metrics,
                     );
+                    assert_cached_suite_regression_gates(name, &report.summary, &inv_metrics);
                 }
             }
         }
@@ -433,25 +618,63 @@ async fn verify_core_modes(
                 &inv_inv,
             );
 
-            assert!(
-                bal_summary.accuracy >= 0.83,
-                "balanced accuracy regression on core suite: {:.3}",
-                bal_summary.accuracy
-            );
-            assert!(
-                inv_summary.accuracy >= 0.83,
-                "invariant accuracy regression on core suite: {:.3}",
-                inv_summary.accuracy
-            );
-            assert!(
-                bal_inv.prediction_flip_rate <= 0.17,
-                "balanced permutation flip rate too high: {:.3}",
-                bal_inv.prediction_flip_rate
+            assert_core_mode_gates(
+                &fast_summary,
+                &bal_summary,
+                &bal_inv,
+                &inv_summary,
+                &inv_inv,
             );
         }
 
         log_paired_mode_comparison(&fast_obs, &bal_obs);
     }
+}
+
+fn assert_core_mode_gates(
+    &DecisionEvalSummary {
+        accuracy: fast_accuracy,
+        ..
+    }: &DecisionEvalSummary,
+    &DecisionEvalSummary {
+        accuracy: bal_accuracy,
+        brier_skill_score: bal_bss,
+        calibration: bal_cal,
+        ..
+    }: &DecisionEvalSummary,
+    &InvarianceMetrics {
+        prediction_flip_rate: bal_flip,
+        paraphrase_consistency: bal_para,
+        ..
+    }: &InvarianceMetrics,
+    &DecisionEvalSummary {
+        accuracy: inv_accuracy,
+        brier_skill_score: inv_bss,
+        ..
+    }: &DecisionEvalSummary,
+    &InvarianceMetrics {
+        prediction_flip_rate: inv_flip,
+        paraphrase_consistency: inv_para,
+        ..
+    }: &InvarianceMetrics,
+) {
+    assert!(
+        fast_accuracy >= 1.0,
+        "fast accuracy regression on core suite: {fast_accuracy:.3}"
+    );
+    assert!(
+        bal_accuracy >= 1.0
+            && bal_bss >= 0.90
+            && bal_cal.expected_calibration_error_10_bin <= 0.08
+            && bal_flip <= 1e-12
+            && bal_para == Some(1.0),
+        "balanced core suite regression: acc={bal_accuracy:.3} bss={bal_bss:.4} ece10={:.4} flip={bal_flip:.3} para={bal_para:?}",
+        bal_cal.expected_calibration_error_10_bin
+    );
+    assert!(
+        inv_accuracy >= 1.0 && inv_bss >= 0.90 && inv_flip <= 1e-12 && inv_para == Some(1.0),
+        "invariant core suite regression: acc={inv_accuracy:.3} bss={inv_bss:.4} flip={inv_flip:.3} para={inv_para:?}"
+    );
 }
 
 #[model_trial(fixture = Served)]
@@ -466,6 +689,7 @@ async fn served_qwen4_systemone_serves_calibrated_decisions_escalates_and_reuses
 
     verify_core_modes(runner, &core_items).await;
     verify_escalation_and_shared_prefix(*address).await;
+    verify_batched_decision_probability_invariance(*address).await;
 }
 
 #[model_trial(fixture = Served)]
@@ -479,4 +703,9 @@ async fn served_qwen4_systemone_evaluates_cached_decision_suites(
         };
         evaluate_optional_cached_suites(runner, &PathBuf::from(eval_dir)).await;
     }
+}
+
+struct BalancedDecisionOutcome {
+    selected_option_index: u64,
+    probabilities: Vec<f64>,
 }

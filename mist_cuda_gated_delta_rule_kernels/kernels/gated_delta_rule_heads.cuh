@@ -804,7 +804,12 @@ __device__ __forceinline__ void run_chunk_passes(
                 output_rows,
                 state,
                 !mist::delta_rule_chunk_completes(computed_chunk));
-            state_advanced = state_advanced || mist::delta_rule_chunk_completes(computed_chunk);
+            if (mist::delta_rule_chunk_completes(computed_chunk)) {
+                state_advanced = true;
+                if (chunk_ordinal + 1 < chunk_count) {
+                    quantize_warp_state<StateScalar>(state);
+                }
+            }
             __syncthreads();
         }
 

@@ -5,6 +5,7 @@ use std::ffi::c_uint;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::num::NonZeroU32;
+use std::num::NonZeroU64;
 use std::ptr;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
@@ -22,8 +23,16 @@ const COMPUTE_CAPABILITY_MAJOR_ATTRIBUTE: c_int = 75;
 const COMPUTE_CAPABILITY_MINOR_ATTRIBUTE: c_int = 76;
 /// `CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT` = 16 in CUDA 13.2's `cuda.h`.
 const MULTIPROCESSOR_COUNT_ATTRIBUTE: c_int = 16;
+/// `CU_DEVICE_ATTRIBUTE_MEMORY_CLOCK_RATE` = 36 (in kHz) in CUDA 13.2's `cuda.h`.
+const MEMORY_CLOCK_RATE_ATTRIBUTE: c_int = 36;
+/// `CU_DEVICE_ATTRIBUTE_GLOBAL_MEMORY_BUS_WIDTH` = 37 (in bits) in CUDA 13.2's `cuda.h`.
+const GLOBAL_MEMORY_BUS_WIDTH_ATTRIBUTE: c_int = 37;
+/// `CU_DEVICE_ATTRIBUTE_L2_CACHE_SIZE` = 38 (in bytes) in CUDA 13.2's `cuda.h`.
+const L2_CACHE_SIZE_ATTRIBUTE: c_int = 38;
 /// `CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_MULTIPROCESSOR` = 39 in CUDA 13.2's `cuda.h`.
 const MAX_THREADS_PER_MULTIPROCESSOR_ATTRIBUTE: c_int = 39;
+/// Converts `(clock_khz * bus_width_bits)` to DDR/GDDR bytes/s: `1_000 * 2 / 8 = 250`.
+const DDR_KHZ_BITS_TO_BYTES_PER_SECOND: u64 = 250;
 /// Bytes of the buffer `cuDeviceGetName` fills: the 256-byte `name` of the runtime's `cudaDeviceProp` in CUDA 13.2's `driver_types.h`.
 const DEVICE_NAME_CAPACITY: usize = 256;
 
@@ -305,16 +314,30 @@ impl CudaDevice {
 
     /// # Errors
     ///
-    /// Returns the [`CudaDriverError`] of a device name, compute capability, total memory or driver version the driver does not report.
+    /// Returns the [`CudaDriverError`] of a device name, compute capability, total memory, hardware attribute, or driver version the driver does not report.
     pub fn properties(&self) -> Result<CudaDeviceProperties, CudaDriverError> {
         self.name().and_then(|name| {
             self.compute_capability().and_then(|compute_capability| {
                 self.total_memory_bytes().and_then(|total_memory_bytes| {
-                    Self::driver_cuda_version().map(|driver_cuda_version| CudaDeviceProperties {
-                        name,
-                        compute_capability,
-                        total_memory_bytes,
-                        driver_cuda_version,
+                    Self::driver_cuda_version().and_then(|driver_cuda_version| {
+                        self.multiprocessor_count()
+                            .and_then(|multiprocessor_count| {
+                                self.memory_bandwidth_bytes_per_second().and_then(
+                                    |memory_bandwidth_bytes_per_second| {
+                                        self.l2_cache_bytes().map(|l2_cache_bytes| {
+                                            CudaDeviceProperties {
+                                                name,
+                                                compute_capability,
+                                                total_memory_bytes,
+                                                driver_cuda_version,
+                                                multiprocessor_count,
+                                                memory_bandwidth_bytes_per_second,
+                                                l2_cache_bytes,
+                                            }
+                                        })
+                                    },
+                                )
+                            })
                     })
                 })
             })
@@ -453,6 +476,32 @@ impl CudaDevice {
         })
     }
 
+    fn compute_memory_bandwidth_bytes_per_second(
+        clock_khz: i32,
+        bus_width_bits: i32,
+    ) -> Result<NonZeroU64, CudaDriverError> {
+        let clock_u64 = u64::try_from(clock_khz).ok().ok_or(
+            CudaDriverError::InvalidHardwareCapabilityAttribute {
+                attribute: "MEMORY_CLOCK_RATE",
+                value: clock_khz,
+            },
+        )?;
+        let width_u64 = u64::try_from(bus_width_bits).ok().ok_or(
+            CudaDriverError::InvalidHardwareCapabilityAttribute {
+                attribute: "GLOBAL_MEMORY_BUS_WIDTH",
+                value: bus_width_bits,
+            },
+        )?;
+        clock_u64
+            .checked_mul(width_u64)
+            .and_then(|product| product.checked_mul(DDR_KHZ_BITS_TO_BYTES_PER_SECOND))
+            .and_then(NonZeroU64::new)
+            .ok_or(CudaDriverError::InvalidHardwareCapabilityAttribute {
+                attribute: "MEMORY_BANDWIDTH_BYTES_PER_SECOND",
+                value: clock_khz,
+            })
+    }
+
     fn driver_cuda_version() -> Result<CudaVersion, CudaDriverError> {
         let mut encoded_driver_cuda_version: c_int = 0;
 
@@ -461,6 +510,30 @@ impl CudaDevice {
             CudaDriverError::DriverCudaVersionNotQueried,
         )
         .map(|()| CudaVersion::from_driver_encoding(encoded_driver_cuda_version))
+    }
+
+    fn l2_cache_bytes(&self) -> Result<u64, CudaDriverError> {
+        self.attribute(
+            L2_CACHE_SIZE_ATTRIBUTE,
+            CudaDriverError::L2CacheSizeNotQueried,
+        )
+        .and_then(Self::parse_l2_cache_bytes)
+    }
+
+    fn memory_bandwidth_bytes_per_second(&self) -> Result<NonZeroU64, CudaDriverError> {
+        self.attribute(
+            MEMORY_CLOCK_RATE_ATTRIBUTE,
+            CudaDriverError::MemoryClockRateNotQueried,
+        )
+        .and_then(|clock_khz| {
+            self.attribute(
+                GLOBAL_MEMORY_BUS_WIDTH_ATTRIBUTE,
+                CudaDriverError::GlobalMemoryBusWidthNotQueried,
+            )
+            .and_then(|bus_width_bits| {
+                Self::compute_memory_bandwidth_bytes_per_second(clock_khz, bus_width_bits)
+            })
+        })
     }
 
     fn name(&self) -> Result<String, CudaDriverError> {
@@ -502,6 +575,15 @@ impl CudaDevice {
             })
     }
 
+    fn parse_l2_cache_bytes(bytes: i32) -> Result<u64, CudaDriverError> {
+        u64::try_from(bytes)
+            .ok()
+            .ok_or(CudaDriverError::InvalidHardwareCapabilityAttribute {
+                attribute: "L2_CACHE_SIZE",
+                value: bytes,
+            })
+    }
+
     fn total_memory_bytes(&self) -> Result<usize, CudaDriverError> {
         let mut total_memory_bytes: usize = 0;
 
@@ -516,5 +598,43 @@ impl CudaDevice {
 impl Drop for CudaDevice {
     fn drop(&mut self) {
         unsafe { cu_device_primary_ctx_release(self.device) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cuda_device::CudaDevice;
+    use crate::cuda_driver_error::CudaDriverError;
+
+    #[test]
+    fn rejects_invalid_hardware_capability_attributes() {
+        assert!(matches!(
+            CudaDevice::parse_l2_cache_bytes(-1),
+            Err(CudaDriverError::InvalidHardwareCapabilityAttribute {
+                attribute: "L2_CACHE_SIZE",
+                value: -1,
+            })
+        ));
+        assert!(matches!(
+            CudaDevice::compute_memory_bandwidth_bytes_per_second(-5, 512),
+            Err(CudaDriverError::InvalidHardwareCapabilityAttribute {
+                attribute: "MEMORY_CLOCK_RATE",
+                value: -5,
+            })
+        ));
+        assert!(matches!(
+            CudaDevice::compute_memory_bandwidth_bytes_per_second(14_001_000, -1),
+            Err(CudaDriverError::InvalidHardwareCapabilityAttribute {
+                attribute: "GLOBAL_MEMORY_BUS_WIDTH",
+                value: -1,
+            })
+        ));
+        assert!(matches!(
+            CudaDevice::compute_memory_bandwidth_bytes_per_second(0, 512),
+            Err(CudaDriverError::InvalidHardwareCapabilityAttribute {
+                attribute: "MEMORY_BANDWIDTH_BYTES_PER_SECOND",
+                value: 0,
+            })
+        ));
     }
 }

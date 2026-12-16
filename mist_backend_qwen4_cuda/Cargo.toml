@@ -17,6 +17,7 @@ cuda = [
   "dep:mist_argmax_slice_reduction",
   "dep:mist_backend",
   "dep:mist_cuda_dependent_launch",
+  "dep:mist_cuda_dfloat11_kernels",
   "dep:mist_cuda_activation_quantization_kernels",
   "dep:mist_cuda_dense_projection_kernels",
   "dep:mist_cuda_device_region",
@@ -37,6 +38,7 @@ cuda = [
   "dep:mist_cuda_routed_experts_kernels",
   "dep:mist_cuda_swiglu_kernels",
   "dep:mist_delta_rule_token_gate",
+  "dep:mist_dfloat11",
   "dep:mist_dtype_bf16",
   "dep:mist_nvfp4_activation_quantization",
   "dep:mist_nvfp4_row_bytes",
@@ -45,11 +47,13 @@ cuda = [
   "dep:mist_qwen4_ngram_hash",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_segment_chunk",
+  "dep:mist_serving_capacity_plan",
   "dep:mist_token_sampler",
   "dep:mist_token_sampler_top_k_top_p",
   "dep:thiserror",
   "mist_cuda_activation_quantization_kernels/cuda",
   "mist_cuda_dense_projection_kernels/cuda",
+  "mist_cuda_dfloat11_kernels/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_embedding_lookup_kernels/cuda",
   "mist_cuda_gated_delta_rule_kernels/cuda",
@@ -73,6 +77,7 @@ mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_argmax_slice_reduction = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
 mist_cuda_dependent_launch = { workspace = true, optional = true }
+mist_cuda_dfloat11_kernels = { workspace = true, optional = true }
 mist_cuda_activation_quantization_kernels = { workspace = true, optional = true }
 mist_cuda_dense_projection_kernels = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
@@ -93,6 +98,7 @@ mist_cuda_qwen4_sparse_attention_kernels = { workspace = true, optional = true }
 mist_cuda_routed_experts_kernels = { workspace = true, optional = true }
 mist_cuda_swiglu_kernels = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }
+mist_dfloat11 = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_nvfp4_activation_quantization = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }
@@ -101,6 +107,10 @@ mist_qwen4_host_ngram_table = { workspace = true, optional = true }
 mist_qwen4_ngram_hash = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_segment_chunk = { workspace = true, optional = true }
+mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
 mist_token_sampler_top_k_top_p = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
+
+[dev-dependencies]
+mist_device_profile = { workspace = true }

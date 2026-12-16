@@ -54,6 +54,109 @@ fn encode_or_assert(tokenizer: &ModelTokenizer, text: &str) -> Vec<u32> {
     encoded.unwrap_or_default()
 }
 
+async fn post_greedy_first_token_and_logprob(
+    address: SocketAddr,
+    prompt_token_ids: &[u32],
+) -> FirstTokenObservation {
+    let response = SocketJsonResponse::post(
+        address,
+        "/v1/generate",
+        &json!({
+            "prompt_token_ids": prompt_token_ids,
+            "max_generated_token_count": 1,
+            "stop_token_ids": [],
+            "sampling": "greedy",
+            "output_constraint": "unconstrained",
+            "log_probabilities": {"included": {"top_count": 1}}
+        }),
+    )
+    .await;
+    assert!(
+        matches!(&response, Ok(resp) if resp.status.is_success()),
+        "greedy logprob /v1/generate failed: {response:?}"
+    );
+    let token_id = response
+        .as_ref()
+        .ok()
+        .and_then(|resp| resp.field("/generated_tokens/0/token_id"))
+        .and_then(|value| value.as_u64())
+        .unwrap_or(u64::MAX);
+    let log_probability_bits = response
+        .ok()
+        .and_then(|resp| {
+            resp.field("/generated_tokens/0/log_probabilities/included/sampled/log_probability")
+        })
+        .and_then(|value| value.as_f64())
+        .map_or(u64::MAX, f64::to_bits);
+    FirstTokenObservation {
+        token_id,
+        log_probability_bits,
+    }
+}
+
+fn deterministic_token_sequence(seed: u32, length: usize) -> Vec<u32> {
+    let mut state = seed;
+    (0..length)
+        .map(|index| {
+            if index == 0 {
+                seed
+            } else {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                100_u32.saturating_add(state % 49_900)
+            }
+        })
+        .collect()
+}
+
+#[model_trial(fixture = Served)]
+async fn served_qwen4_preserves_chunked_prefill_cut_and_concurrent_batch_invariance(
+    ServedModel { address, .. }: &ServedModel,
+) {
+    let cut_prompt = deterministic_token_sequence(71_088, 1_088);
+    let cold_cut = post_greedy_first_token_and_logprob(*address, &cut_prompt).await;
+    if let Some(prefix_448) = cut_prompt.get(..448) {
+        let _: FirstTokenObservation =
+            post_greedy_first_token_and_logprob(*address, prefix_448).await;
+    }
+    let after_non_aligned_cut = post_greedy_first_token_and_logprob(*address, &cut_prompt).await;
+    assert_eq!(
+        cold_cut, after_non_aligned_cut,
+        "chunked prefill after non-512-aligned cut (448) diverged from cold prefill: cold={cold_cut:?} cut={after_non_aligned_cut:?}"
+    );
+
+    let concurrent_prompt = deterministic_token_sequence(71_280, 1_280);
+    let (copy_zero, copy_one) = future::join(
+        post_greedy_first_token_and_logprob(*address, &concurrent_prompt),
+        post_greedy_first_token_and_logprob(*address, &concurrent_prompt),
+    )
+    .await;
+    let warm_solo = post_greedy_first_token_and_logprob(*address, &concurrent_prompt).await;
+    assert_eq!(
+        copy_zero, copy_one,
+        "concurrent c=2 chunked-prefill copies diverged: copy_zero={copy_zero:?} copy_one={copy_one:?}"
+    );
+    assert_eq!(
+        copy_zero, warm_solo,
+        "concurrent c=2 chunked-prefill diverged from solo replay: concurrent={copy_zero:?} solo={warm_solo:?}"
+    );
+
+    let multi_token_prompt = deterministic_token_sequence(71_344, 1_152);
+    let (seq_zero, seq_one) = future::join(
+        post_greedy_tokens(*address, &multi_token_prompt),
+        post_greedy_tokens(*address, &multi_token_prompt),
+    )
+    .await;
+    let seq_solo = post_greedy_tokens(*address, &multi_token_prompt).await;
+    assert_eq!(
+        seq_zero, seq_one,
+        "16-token greedy continuation under c=2 chunked prefill diverged: seq_zero={seq_zero:?} seq_one={seq_one:?}"
+    );
+    assert_eq!(
+        seq_zero, seq_solo,
+        "16-token greedy continuation under c=2 diverged from warm solo: concurrent={seq_zero:?} solo={seq_solo:?}"
+    );
+}
+
 #[model_trial(fixture = Served)]
 async fn served_qwen4_preserves_prefix_cache_and_batch_size_invariance(
     ServedModel {
@@ -174,4 +277,10 @@ async fn served_qwen4_passes_ruler_multi_key_and_variable_tracking_battery(
             "RULER {target_tokens}-token retrieval failed: expected {secret_val}, got {content:?}"
         );
     }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct FirstTokenObservation {
+    token_id: u64,
+    log_probability_bits: u64,
 }

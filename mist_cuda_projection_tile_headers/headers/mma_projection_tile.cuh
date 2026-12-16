@@ -734,6 +734,131 @@ __device__ inline void accumulate_row_grid_tile(
         });
 }
 
+struct RowGridKSegmentRange {
+    std::uint32_t first_k_group;
+    std::uint32_t end_k_group;
+};
+
+template <typename Shape>
+__device__ inline void accumulate_row_grid_tile_k_segment(
+    const typename Shape::StagedElement* const input_rows,
+    const WeightRows<const typename Shape::StagedElement> weight_rows,
+    const InputColumnCount input_column_count,
+    const ProjectionTile tile,
+    const RowGridKSegmentRange segment_range,
+    typename Shape::Staging& staging,
+    typename Shape::Accumulators& segment_accumulators)
+{
+    set_to_zero(segment_accumulators);
+
+    const std::uint32_t segment_k_group_count = segment_range.end_k_group - segment_range.first_k_group;
+    if (segment_k_group_count == 0U) {
+        cudaGridDependencySynchronize();
+        return;
+    }
+
+    const std::uint32_t local_chunk_count =
+        (segment_k_group_count + Shape::k_groups_per_chunk - 1U) / Shape::k_groups_per_chunk;
+
+    if (threadIdx.x == 0U) {
+#pragma unroll
+        for (std::uint32_t buffer_index = 0U; buffer_index < Shape::chunk_buffer_count; ++buffer_index) {
+            cutlass::arch::ClusterBarrier::init(&staging.buffer_filled_barriers[buffer_index], row_grid_tile_staging_threads);
+            cutlass::arch::ClusterBarrier::init(&staging.buffer_released_barriers[buffer_index], Shape::mma_warps);
+        }
+
+        cutlass::arch::fence_barrier_init();
+    }
+
+    __syncthreads();
+
+    if (thread_is_in_row_grid_staging_warp<Shape>()) {
+        const std::uint32_t copying_thread_index = threadIdx.x - Shape::mma_threads;
+        const std::uint32_t prefetched_chunk_count = lesser(Shape::chunk_buffer_count, local_chunk_count);
+
+        for (std::uint32_t local_chunk = 0U; local_chunk < prefetched_chunk_count; ++local_chunk) {
+            const std::uint32_t chunk_first_input_column =
+                (segment_range.first_k_group + (local_chunk * Shape::k_groups_per_chunk)) * Shape::k_group_input_columns;
+            stage_rows_of_chunk<row_grid_tile_staging_threads, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
+                weight_rows.elements + (static_cast<std::uint64_t>(tile.first_column) * input_column_count.value),
+                RowCount {tile.column_count},
+                input_column_count,
+                chunk_first_input_column,
+                staging.chunk_buffers[local_chunk].weights,
+                copying_thread_index);
+        }
+
+        cudaGridDependencySynchronize();
+
+        for (std::uint32_t local_chunk = 0U; local_chunk < local_chunk_count; ++local_chunk) {
+            const std::uint32_t buffer_index = local_chunk % Shape::chunk_buffer_count;
+            const std::uint32_t chunk_first_input_column =
+                (segment_range.first_k_group + (local_chunk * Shape::k_groups_per_chunk)) * Shape::k_group_input_columns;
+
+            if (local_chunk >= Shape::chunk_buffer_count) {
+                cutlass::arch::ClusterBarrier::wait(
+                    &staging.buffer_released_barriers[buffer_index], ((local_chunk / Shape::chunk_buffer_count) - 1U) % 2U);
+                stage_rows_of_chunk<row_grid_tile_staging_threads, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
+                    weight_rows.elements + (static_cast<std::uint64_t>(tile.first_column) * input_column_count.value),
+                    RowCount {tile.column_count},
+                    input_column_count,
+                    chunk_first_input_column,
+                    staging.chunk_buffers[buffer_index].weights,
+                    copying_thread_index);
+            }
+
+            stage_rows_of_chunk<row_grid_tile_staging_threads, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
+                input_rows + (static_cast<std::uint64_t>(tile.first_row) * input_column_count.value),
+                RowCount {tile.row_count},
+                input_column_count,
+                chunk_first_input_column,
+                staging.chunk_buffers[buffer_index].inputs,
+                copying_thread_index);
+            cutlass::arch::cpasync_barrier_arrive_noinc(&staging.buffer_filled_barriers[buffer_index]);
+        }
+
+        __pipeline_commit();
+        __pipeline_wait_prior(0);
+    } else {
+        cudaGridDependencySynchronize();
+
+        const auto accumulate_chunks = [&](const auto tile_fills_row_capacity) {
+            for (std::uint32_t local_chunk = 0U; local_chunk < local_chunk_count; ++local_chunk) {
+                const std::uint32_t buffer_index = local_chunk % Shape::chunk_buffer_count;
+                const std::uint32_t chunk_first_k_group =
+                    segment_range.first_k_group + (local_chunk * Shape::k_groups_per_chunk);
+                const std::uint32_t chunk_k_group_count =
+                    lesser(Shape::k_groups_per_chunk, segment_range.end_k_group - chunk_first_k_group);
+
+                cutlass::arch::ClusterBarrier::wait(
+                    &staging.buffer_filled_barriers[buffer_index], (local_chunk / Shape::chunk_buffer_count) % 2U);
+
+#pragma unroll
+                for (std::uint32_t k_group_in_chunk = 0U; k_group_in_chunk < Shape::k_groups_per_chunk; ++k_group_in_chunk) {
+                    if (k_group_in_chunk < chunk_k_group_count) {
+                        accumulate_row_grid_k_group<Shape, decltype(tile_fills_row_capacity)::value>(
+                            staging.chunk_buffers[buffer_index],
+                            row_grid_warp_k_group_position<Shape>(k_group_in_chunk),
+                            RowCount {tile.row_count},
+                            segment_accumulators);
+                    }
+                }
+                __syncwarp();
+
+                if (threadIdx.x % threads_per_warp == 0U) {
+                    cutlass::arch::ClusterBarrier::arrive(&staging.buffer_released_barriers[buffer_index]);
+                }
+            }
+        };
+
+        if (tile.row_count == Shape::rows) {
+            accumulate_chunks(std::true_type {});
+        } else {
+            accumulate_chunks(std::false_type {});
+        }
+    }
+}
+
 struct TileClampedOutputElement {
     ProjectionOutputElement element;
     bool is_in_tile;

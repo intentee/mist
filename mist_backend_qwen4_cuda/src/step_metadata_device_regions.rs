@@ -3,6 +3,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 #[derive(Clone, Copy, Debug)]
 pub struct StepMetadataDeviceRegions {
     pub token_ids: CudaDeviceRegion,
+    pub token_slots: CudaDeviceRegion,
     pub token_positions: CudaDeviceRegion,
     pub token_page_table_offsets: CudaDeviceRegion,
     pub page_tables: CudaDeviceRegion,

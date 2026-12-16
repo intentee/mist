@@ -12,6 +12,7 @@ pub enum Qwen4SparseAttentionBufferArgument {
     IndexerQueryNormWeight,
     KeyNormWeight,
     KeyPages,
+    KeyRing,
     PageTables,
     PreparedIndexerQueries,
     PreparedQueries,
@@ -27,10 +28,13 @@ pub enum Qwen4SparseAttentionBufferArgument {
     SequenceSlots,
     SequenceTokenCounts,
     SequenceTokenStarts,
+    SlotMinValidKvPositions,
     SplitKScratch,
     TokenPageTableOffsets,
     TokenPositions,
+    TokenSlots,
     ValuePages,
+    ValueRing,
 }
 
 impl fmt::Display for Qwen4SparseAttentionBufferArgument {
@@ -45,6 +49,7 @@ impl fmt::Display for Qwen4SparseAttentionBufferArgument {
             Self::IndexerQueryNormWeight => "sparse_attention.indexer_query_norm_weight",
             Self::KeyNormWeight => "sparse_attention.key_norm_weight",
             Self::KeyPages => "sparse_attention.key_pages",
+            Self::KeyRing => "sparse_attention.key_ring",
             Self::PageTables => "sparse_attention.page_tables",
             Self::PreparedIndexerQueries => "sparse_attention.prepared_indexer_queries",
             Self::PreparedQueries => "sparse_attention.prepared_queries",
@@ -60,10 +65,13 @@ impl fmt::Display for Qwen4SparseAttentionBufferArgument {
             Self::SequenceSlots => "sparse_attention.sequence_slots",
             Self::SequenceTokenCounts => "sparse_attention.sequence_token_counts",
             Self::SequenceTokenStarts => "sparse_attention.sequence_token_starts",
+            Self::SlotMinValidKvPositions => "sparse_attention.slot_min_valid_kv_positions",
             Self::SplitKScratch => "sparse_attention.split_k_scratch",
             Self::TokenPageTableOffsets => "sparse_attention.token_page_table_offsets",
             Self::TokenPositions => "sparse_attention.token_positions",
+            Self::TokenSlots => "sparse_attention.token_slots",
             Self::ValuePages => "sparse_attention.value_pages",
+            Self::ValueRing => "sparse_attention.value_ring",
         })
     }
 }

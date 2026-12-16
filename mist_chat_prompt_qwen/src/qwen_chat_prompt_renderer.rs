@@ -114,6 +114,7 @@ impl QwenChatPromptRenderer {
 
         prompt.push_marker(ChatMarker::MessageEnd);
         prompt.push_fixed_text(QwenFixedText::LineEnd.text());
+        prompt.push_prefix_boundary();
     }
 
     fn push_message(
@@ -133,6 +134,7 @@ impl QwenChatPromptRenderer {
                     content,
                     index,
                 );
+                prompt.push_prefix_boundary();
             }
             ChatMessage::User { content } => {
                 Self::push_role_message(prompt, QwenFixedText::UserRoleAndLineEnd, content, index);

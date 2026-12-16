@@ -17,6 +17,12 @@ mod decode_graph_readout_kind;
 #[cfg(feature = "cuda")]
 mod decoder_layer_weights;
 #[cfg(feature = "cuda")]
+mod dfloat11_device_matrix;
+#[cfg(feature = "cuda")]
+mod dfloat11_lm_head_slice;
+#[cfg(feature = "cuda")]
+mod dfloat11_weight_uploader;
+#[cfg(feature = "cuda")]
 mod forward_context;
 #[cfg(feature = "cuda")]
 mod gdn_layer_fragment_offsets;
@@ -27,13 +33,23 @@ mod hyper_connection_mix_weights;
 #[cfg(feature = "cuda")]
 mod hyper_connection_weights;
 #[cfg(feature = "cuda")]
+mod initialized_device_allocation;
+#[cfg(feature = "cuda")]
+mod lm_head_slice_range;
+#[cfg(feature = "cuda")]
+mod lm_head_weight;
+#[cfg(feature = "cuda")]
 mod moe_layer_weights;
 #[cfg(feature = "cuda")]
 mod mtp_chain_graph_key;
 #[cfg(feature = "cuda")]
+mod mtp_chain_initial_graph_key;
+#[cfg(feature = "cuda")]
 mod mtp_draft_graph_key;
 #[cfg(feature = "cuda")]
 mod mtp_layer_weights;
+#[cfg(feature = "cuda")]
+mod mtp_qsa_layer_weights;
 #[cfg(feature = "cuda")]
 mod nvfp4_dense_weight;
 #[cfg(feature = "cuda")]
@@ -81,6 +97,8 @@ mod readout_destination;
 #[cfg(feature = "cuda")]
 mod readout_target;
 #[cfg(feature = "cuda")]
+mod resolved_dfloat11_upload;
+#[cfg(feature = "cuda")]
 mod round_readout_kind;
 #[cfg(feature = "cuda")]
 mod routed_expert_weights;
@@ -95,6 +113,8 @@ mod slot_resident_state;
 #[cfg(feature = "cuda")]
 mod snapshot_save_op;
 #[cfg(feature = "cuda")]
+mod static_bf16_matrix;
+#[cfg(feature = "cuda")]
 mod step_metadata_device_regions;
 #[cfg(feature = "cuda")]
 mod step_workspace_regions;
@@ -104,3 +124,5 @@ mod unified_fragment_location;
 mod unified_page_layout;
 #[cfg(feature = "cuda")]
 mod unified_pool_sizing;
+#[cfg(feature = "cuda")]
+mod verify_commit_graph_key;

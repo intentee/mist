@@ -7,6 +7,7 @@ use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParamet
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProjectionOutputSegments {
     Two([ProjectionOutputSegment; 2]),
+    Three([ProjectionOutputSegment; 3]),
     Four([ProjectionOutputSegment; SPLIT_OUTPUT_SEGMENT_COUNT]),
 }
 
@@ -15,6 +16,9 @@ impl ProjectionOutputSegments {
     pub fn output_column_count(&self) -> NonZeroU32 {
         match self {
             Self::Two([first_segment, later_segments @ ..]) => {
+                Self::column_count_of(first_segment, later_segments)
+            }
+            Self::Three([first_segment, later_segments @ ..]) => {
                 Self::column_count_of(first_segment, later_segments)
             }
             Self::Four([first_segment, later_segments @ ..]) => {
@@ -27,6 +31,7 @@ impl ProjectionOutputSegments {
     pub const fn segments(&self) -> &[ProjectionOutputSegment] {
         match self {
             Self::Two(segments) => segments,
+            Self::Three(segments) => segments,
             Self::Four(segments) => segments,
         }
     }
@@ -60,6 +65,41 @@ impl ProjectionOutputSegments {
                         second_end_column,
                         second_end_column,
                         second_end_column,
+                    ],
+                }
+            }
+            Self::Three(
+                [
+                    ProjectionOutputSegment {
+                        output_column_count: first_column_count,
+                        output_rows: first_rows,
+                    },
+                    ProjectionOutputSegment {
+                        output_column_count: second_column_count,
+                        output_rows: second_rows,
+                    },
+                    ProjectionOutputSegment {
+                        output_column_count: third_column_count,
+                        output_rows: third_rows,
+                    },
+                ],
+            ) => {
+                let first_end_column = first_column_count.get();
+                let second_end_column = first_end_column.saturating_add(second_column_count.get());
+                let third_end_column = second_end_column.saturating_add(third_column_count.get());
+
+                ProjectionOutputSegmentsParameter {
+                    output_rows: [
+                        first_rows.device_pointer,
+                        second_rows.device_pointer,
+                        third_rows.device_pointer,
+                        third_rows.device_pointer,
+                    ],
+                    end_columns: [
+                        first_end_column,
+                        second_end_column,
+                        third_end_column,
+                        third_end_column,
                     ],
                 }
             }

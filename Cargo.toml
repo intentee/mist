@@ -23,6 +23,7 @@ members = [
   "mist_cuda_dense_projection_kernels",
   "mist_cuda_dependent_launch",
   "mist_cuda_device_region",
+  "mist_cuda_dfloat11_kernels",
   "mist_cuda_driver_api",
   "mist_cuda_embedding_lookup_kernels",
   "mist_cuda_gated_delta_rule_kernels",
@@ -55,6 +56,7 @@ members = [
   "mist_delta_rule_token_gate",
   "mist_device_profile",
   "mist_device_profile_rtx_5090",
+  "mist_dfloat11",
   "mist_dtype",
   "mist_dtype_bf16",
   "mist_dtype_f32",
@@ -177,6 +179,7 @@ mist_cuda_cubin_kernel_launcher_tests = { path = "mist_cuda_cubin_kernel_launche
 mist_cuda_dense_projection_kernels = { path = "mist_cuda_dense_projection_kernels" }
 mist_cuda_dependent_launch = { path = "mist_cuda_dependent_launch" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }
+mist_cuda_dfloat11_kernels = { path = "mist_cuda_dfloat11_kernels" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }
 mist_cuda_embedding_lookup_kernels = { path = "mist_cuda_embedding_lookup_kernels" }
 mist_cuda_gated_delta_rule_kernels = { path = "mist_cuda_gated_delta_rule_kernels" }
@@ -207,6 +210,7 @@ mist_decoder_layout_fixtures = { path = "mist_decoder_layout_fixtures" }
 mist_delta_rule_token_gate = { path = "mist_delta_rule_token_gate" }
 mist_device_profile = { path = "mist_device_profile" }
 mist_device_profile_rtx_5090 = { path = "mist_device_profile_rtx_5090" }
+mist_dfloat11 = { path = "mist_dfloat11" }
 mist_dtype = { path = "mist_dtype" }
 mist_dtype_bf16 = { path = "mist_dtype_bf16" }
 mist_dtype_f32 = { path = "mist_dtype_f32" }
@@ -297,6 +301,9 @@ tokenizers = { version = "0.23", default-features = false, features = ["fancy-re
 tokio = { version = "1.54", default-features = false }
 toktrie = "1.9"
 tower = { version = "0.5", default-features = false }
+
+[profile.dev.package.mist_dfloat11]
+opt-level = 3
 
 [profile.dev.package.mist_dtype_bf16]
 opt-level = 3

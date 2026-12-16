@@ -19,6 +19,14 @@ pub enum DenseProjectionKernelsError {
     #[error("a dense projection launch does not fit its tile shapes")]
     LaunchOutsideTileShapes(#[source] ProjectionTileShapesError<DenseProjectionKernel>),
     #[error(
+        "vocabulary logit slice offset {output_column_offset} + width {output_column_count} exceeds stride {output_row_stride}"
+    )]
+    VocabularyLogitSliceOutOfStride {
+        output_column_offset: u32,
+        output_column_count: NonZeroU32,
+        output_row_stride: NonZeroU32,
+    },
+    #[error(
         "the operands of {kernel:?} are not 16-byte aligned rows, which its tensor-core tiles stage"
     )]
     MmaOperandsNotVectorAligned { kernel: DenseProjectionKernel },

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -70,6 +71,7 @@ where
                         chat_output_marker_token_ids,
                         chat_control_token_mask,
                         required_chat_sampling: RequiredChatSampling::qwen4_official(),
+                        tokens_per_kv_page: NonZeroUsize::MIN.saturating_add(1),
                         next_chat_seed: AtomicU64::new(1),
                     }
                 })

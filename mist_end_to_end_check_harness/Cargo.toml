@@ -21,6 +21,7 @@ cuda = [
   "dep:mist_cuda_opened_device_with_kernels",
   "dep:mist_http_node_lifecycle",
   "dep:mist_qwen4_checkpoint_schema",
+  "dep:mist_serving_capacity_plan",
   "dep:mist_supported_devices",
   "dep:mist_token_constraint_llguidance",
   "dep:tokio",
@@ -46,6 +47,7 @@ mist_huggingface_download = { workspace = true }
 mist_huggingface_pinned_repository = { workspace = true }
 mist_qwen4_checkpoint_schema = { workspace = true, optional = true }
 mist_resolved_checkpoint_files = { workspace = true }
+mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 mist_token_constraint_llguidance = { workspace = true, optional = true }
 mist_tokenizer = { workspace = true }

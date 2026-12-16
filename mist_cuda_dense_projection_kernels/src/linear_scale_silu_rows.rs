@@ -13,6 +13,7 @@ use crate::constants::LINEAR_SCALE_SILU_SPLIT_K_FACTOR;
 use crate::constants::LINEAR_SCALE_SILU_SPLIT_K_MAX_OUTPUT_COLUMNS;
 use crate::constants::LINEAR_SCALE_SILU_SPLIT_K_MAX_ROWS;
 use crate::constants::LINEAR_SCALE_SILU_SPLIT_K_MIN_INPUT_COLUMNS;
+use crate::constants::LINEAR_SCALE_SILU_SPLIT_K_TALL_MAX_ROWS;
 use crate::dense_projection_buffer_argument::DenseProjectionBufferArgument;
 use crate::dense_projection_kernel::DenseProjectionKernel;
 use crate::dense_projection_kernels_error::DenseProjectionKernelsError;
@@ -35,18 +36,47 @@ impl LinearScaleSiluRows {
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch<DenseProjectionKernel> {
         if self.uses_split_k() {
-            let row_tiles = self
-                .rows
-                .row_count
-                .get()
-                .div_ceil(PROJECTION_TILE.mma_tall_tile_rows);
-            PlannedKernelLaunch {
-                kernel: DenseProjectionKernel::LinearMmaSplitKPartialTiles,
-                shape: GridAndBlockDimensions {
-                    block_count_x: row_tiles.saturating_mul(LINEAR_SCALE_SILU_SPLIT_K_FACTOR),
-                    block_count_y: fixed_shape.block_count_y,
-                    threads_per_block: THREADS_PER_WARP,
-                },
+            if self.rows.row_count.get() <= LINEAR_SCALE_SILU_SPLIT_K_TALL_MAX_ROWS {
+                let row_tiles = self
+                    .rows
+                    .row_count
+                    .get()
+                    .div_ceil(PROJECTION_TILE.mma_tall_tile_rows);
+                let column_tiles = self
+                    .rows
+                    .output_column_count
+                    .get()
+                    .div_ceil(PROJECTION_TILE.mma_output_columns_per_warp);
+                PlannedKernelLaunch {
+                    kernel: DenseProjectionKernel::LinearMmaSplitKPartialTiles,
+                    shape: GridAndBlockDimensions {
+                        block_count_x: row_tiles.saturating_mul(LINEAR_SCALE_SILU_SPLIT_K_FACTOR),
+                        block_count_y: column_tiles,
+                        threads_per_block: THREADS_PER_WARP,
+                    },
+                }
+            } else {
+                let row_tiles = self
+                    .rows
+                    .row_count
+                    .get()
+                    .div_ceil(PROJECTION_TILE.mma_row_grid_tile.rows);
+                let column_tiles = self
+                    .rows
+                    .output_column_count
+                    .get()
+                    .div_ceil(PROJECTION_TILE.mma_row_grid_tile.columns);
+                PlannedKernelLaunch {
+                    kernel: DenseProjectionKernel::LinearMmaSplitKRowGridPartialTiles,
+                    shape: GridAndBlockDimensions {
+                        block_count_x: row_tiles.saturating_mul(LINEAR_SCALE_SILU_SPLIT_K_FACTOR),
+                        block_count_y: column_tiles,
+                        threads_per_block: PROJECTION_TILE
+                            .mma_row_grid_tile
+                            .warps
+                            .saturating_mul(THREADS_PER_WARP),
+                    },
+                }
             }
         } else {
             self.rows

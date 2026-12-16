@@ -278,6 +278,25 @@ impl GdnDeferredBoundaryWorkspace {
         })
     }
 
+    fn download_output_slice(
+        &self,
+        device: &CudaDevice,
+        start_token: u32,
+        seg_tokens: u32,
+    ) -> Result<Vec<u8>, Box<dyn Error>> {
+        let mem = KernelCaseDeviceMemory { device };
+        let row_bytes = (VALUE_HEADS as usize)
+            .saturating_mul(VALUE_DIM as usize)
+            .saturating_mul(size_of::<u16>());
+        let all_bytes = mem.downloaded_bytes(&self.outputs)?;
+        let start_byte = (start_token as usize).saturating_mul(row_bytes);
+        let end_byte = start_byte.saturating_add((seg_tokens as usize).saturating_mul(row_bytes));
+        Ok(all_bytes
+            .get(start_byte..end_byte)
+            .ok_or("output slice out of bounds")?
+            .to_vec())
+    }
+
     fn free(self, device: &CudaDevice) -> Result<(), Box<dyn Error>> {
         for alloc in self.slot_fragments {
             device.free_memory(alloc)?;
@@ -318,12 +337,16 @@ impl GdnDeferredBoundaryWorkspace {
         }: SegmentLaunch,
     ) -> Result<Vec<u8>, Box<dyn Error>> {
         let device = kernels.device();
-        let mem = KernelCaseDeviceMemory { device };
         device.copy_to_device(&self.seq_slots, 0, &slot.to_le_bytes())?;
         device.copy_to_device(&self.seq_starts, 0, &start_token.to_le_bytes())?;
         device.copy_to_device(&self.seq_counts, 0, &seg_tokens.to_le_bytes())?;
 
         let total_tokens = NonZeroU32::new(TOTAL_TOKENS).ok_or("non-zero")?;
+        let launch_tokens = if start_token == 0 && seg_tokens == 1 {
+            NonZeroU32::MIN
+        } else {
+            total_tokens
+        };
         let row_cols = NonZeroU32::new(ROW_COLUMNS).ok_or("non-zero")?;
         let sequences = SlottedSequences {
             token_starts: *self.seq_starts,
@@ -355,7 +378,7 @@ impl GdnDeferredBoundaryWorkspace {
                     first_key_column: QK_HEADS * KEY_DIM,
                     token_gates: *self.token_gates,
                     token_positions: *self.token_positions,
-                    token_count: total_tokens,
+                    token_count: launch_tokens,
                     sequences,
                     chunks: SegmentChunks {
                         chunks: *self.identity_chunks,
@@ -383,7 +406,7 @@ impl GdnDeferredBoundaryWorkspace {
                 },
                 token_gates: *self.token_gates,
                 token_positions: *self.token_positions,
-                token_count: total_tokens,
+                token_count: launch_tokens,
             },
             chunk_coefficients,
             sequences,
@@ -408,16 +431,7 @@ impl GdnDeferredBoundaryWorkspace {
             .enqueue_on_stream(device, stream, &launch)?;
         stream.synchronize(device)?;
 
-        let row_bytes = (VALUE_HEADS as usize)
-            .saturating_mul(VALUE_DIM as usize)
-            .saturating_mul(size_of::<u16>());
-        let all_bytes = mem.downloaded_bytes(&self.outputs)?;
-        let start_byte = (start_token as usize).saturating_mul(row_bytes);
-        let end_byte = start_byte.saturating_add((seg_tokens as usize).saturating_mul(row_bytes));
-        Ok(all_bytes
-            .get(start_byte..end_byte)
-            .ok_or("output slice out of bounds")?
-            .to_vec())
+        self.download_output_slice(device, start_token, seg_tokens)
     }
 
     fn zero_states(&self, device: &CudaDevice) -> Result<(), Box<dyn Error>> {
@@ -436,6 +450,75 @@ fn deferred_gated_delta_rule_heads_match_unbatched_across_chunk_boundaries() {
     let ws = GdnDeferredBoundaryWorkspace::allocate(device).unwrap();
 
     for f16_state in [false, true] {
+        ws.zero_states(device).unwrap();
+        let whole_out = ws
+            .run_segment(
+                &kernels,
+                &stream,
+                SegmentLaunch {
+                    slot: 0,
+                    start_token: 0,
+                    seg_tokens: TOTAL_TOKENS,
+                    defer_state_update: false,
+                    f16_state,
+                },
+            )
+            .unwrap();
+        let mut split_out = ws
+            .run_segment(
+                &kernels,
+                &stream,
+                SegmentLaunch {
+                    slot: 1,
+                    start_token: 0,
+                    seg_tokens: 16,
+                    defer_state_update: false,
+                    f16_state,
+                },
+            )
+            .unwrap();
+        split_out.extend(
+            ws.run_segment(
+                &kernels,
+                &stream,
+                SegmentLaunch {
+                    slot: 1,
+                    start_token: 16,
+                    seg_tokens: TOTAL_TOKENS - 16,
+                    defer_state_update: false,
+                    f16_state,
+                },
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            whole_out, split_out,
+            "non-deferred GDN prefill split across 16-token chunk boundary diverged (f16_state={f16_state})"
+        );
+
+        ws.zero_states(device).unwrap();
+        let mut one_by_one_out = Vec::with_capacity(whole_out.len());
+        for token_idx in 0..TOTAL_TOKENS {
+            one_by_one_out.extend(
+                ws.run_segment(
+                    &kernels,
+                    &stream,
+                    SegmentLaunch {
+                        slot: 0,
+                        start_token: token_idx,
+                        seg_tokens: 1,
+                        defer_state_update: false,
+                        f16_state,
+                    },
+                )
+                .unwrap(),
+            );
+        }
+        assert_eq!(
+            whole_out, one_by_one_out,
+            "non-deferred 1-token GDN decode diverged from multi-chunk prefill (f16_state={f16_state})"
+        );
+
         for first_row in 11_u32..=15 {
             for verify_tokens in 1_u32..=4 {
                 for accepted in 1_u32..=verify_tokens {

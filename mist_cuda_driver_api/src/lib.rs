@@ -21,6 +21,8 @@ pub mod cuda_graph;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernel_execution_configuration;
 #[cfg(feature = "cuda")]
+pub mod cuda_mapped_pinned_host_allocation;
+#[cfg(feature = "cuda")]
 pub mod cuda_module;
 #[cfg(feature = "cuda")]
 pub mod cuda_pinned_host_allocation;

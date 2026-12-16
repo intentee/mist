@@ -8,6 +8,7 @@ use mist_cuda_dependent_launch::dependent_launch::DependentLaunch;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_stream::CudaStream;
 
+use crate::attend_kv_ring_and_gate::AttendKvRingAndGate;
 use crate::commit_qsa_tail_history::CommitQsaTailHistory;
 use crate::compress_index_keys::CompressIndexKeys;
 use crate::constants::QWEN4_SPARSE_ATTENTION_GQA8_SPLIT_K;
@@ -15,6 +16,7 @@ use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM;
 use crate::constants::QWEN4_SPARSE_ATTENTION_MAX_INDEXER_HEAD_DIM;
 use crate::prepare_index_queries::PrepareIndexQueries;
 use crate::prepare_qkv_and_write_kv_pages::PrepareQkvAndWriteKvPages;
+use crate::prepare_qkv_and_write_kv_ring::PrepareQkvAndWriteKvRing;
 use crate::qwen4_sparse_attention_kernel::Qwen4SparseAttentionKernel;
 use crate::qwen4_sparse_attention_kernels_error::Qwen4SparseAttentionKernelsError;
 use crate::qwen4_sparse_attention_launch::Qwen4SparseAttentionLaunch;
@@ -54,6 +56,9 @@ impl Qwen4SparseAttentionKernels {
         dependent_launch: DependentLaunch,
     ) -> Result<(), Qwen4SparseAttentionKernelsError> {
         match *launch {
+            Qwen4SparseAttentionLaunch::AttendKvRingAndGate(arguments) => {
+                self.launch_attend_kv_ring_and_gate(device, stream, arguments, dependent_launch)
+            }
             Qwen4SparseAttentionLaunch::CommitQsaTailHistory(arguments) => {
                 self.launch_commit_qsa_tail_history(device, stream, arguments, dependent_launch)
             }
@@ -65,6 +70,8 @@ impl Qwen4SparseAttentionKernels {
             }
             Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvPages(arguments) => self
                 .launch_prepare_qkv_and_write_kv_pages(device, stream, arguments, dependent_launch),
+            Qwen4SparseAttentionLaunch::PrepareQkvAndWriteKvRing(arguments) => self
+                .launch_prepare_qkv_and_write_kv_ring(device, stream, arguments, dependent_launch),
             Qwen4SparseAttentionLaunch::ScoreAndSelectKeyBlocks(arguments) => {
                 self.launch_score_and_select_key_blocks(device, stream, arguments, dependent_launch)
             }
@@ -83,6 +90,86 @@ impl Qwen4SparseAttentionKernels {
         self.kernels
             .unload(device)
             .map_err(Qwen4SparseAttentionKernelsError::KernelsNotUnloaded)
+    }
+
+    fn launch_attend_kv_ring_and_gate(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: AttendKvRingAndGate,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), Qwen4SparseAttentionKernelsError> {
+        let total_heads = arguments.validate()?;
+        let mut pointers = [
+            arguments.prepared_queries.device_pointer,
+            arguments.attention_gate_rows.device_pointer,
+            arguments.key_ring.device_pointer,
+            arguments.value_ring.device_pointer,
+            arguments.token_slots.device_pointer,
+            arguments.token_positions.device_pointer,
+            arguments.slot_min_valid_kv_positions.device_pointer,
+            arguments.attention_output.device_pointer,
+        ];
+        let [
+            prepared_queries_ptr,
+            gate_rows_ptr,
+            key_ring_ptr,
+            value_ring_ptr,
+            token_slots_ptr,
+            token_positions_ptr,
+            slot_min_valid_kv_ptr,
+            attention_output_ptr,
+        ] = &mut pointers;
+        let mut dims = [
+            arguments.query_head_count.get(),
+            arguments.kv_head_count.get(),
+            arguments.head_dim.get(),
+            arguments.ring_capacity.get(),
+            arguments.effective_window.get(),
+            arguments.token_count.get(),
+            arguments.kv_position_offset,
+        ];
+        let [
+            query_heads_arg,
+            kv_heads_arg,
+            head_dim_arg,
+            ring_capacity_arg,
+            effective_window_arg,
+            token_count_arg,
+            kv_position_offset_arg,
+        ] = &mut dims;
+        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+
+        self.launch_kernel_on_stream(
+            device,
+            stream,
+            PlannedKernelLaunch {
+                kernel: Qwen4SparseAttentionKernel::AttendKvRingAndGate,
+                shape: GridAndBlockDimensions {
+                    block_count_x: total_heads,
+                    block_count_y: 1,
+                    threads_per_block: SPARSE_ATTEND_BLOCK_THREADS,
+                },
+            },
+            &mut [
+                ptr::from_mut(prepared_queries_ptr).cast(),
+                ptr::from_mut(gate_rows_ptr).cast(),
+                ptr::from_mut(key_ring_ptr).cast(),
+                ptr::from_mut(value_ring_ptr).cast(),
+                ptr::from_mut(token_slots_ptr).cast(),
+                ptr::from_mut(token_positions_ptr).cast(),
+                ptr::from_mut(slot_min_valid_kv_ptr).cast(),
+                ptr::from_mut(query_heads_arg).cast(),
+                ptr::from_mut(kv_heads_arg).cast(),
+                ptr::from_mut(head_dim_arg).cast(),
+                ptr::from_mut(ring_capacity_arg).cast(),
+                ptr::from_mut(effective_window_arg).cast(),
+                ptr::from_mut(token_count_arg).cast(),
+                ptr::from_mut(attention_output_ptr).cast(),
+                ptr::from_mut(kv_position_offset_arg).cast(),
+                (&raw mut dependent_launch_arg).cast(),
+            ],
+        )
     }
 
     fn launch_commit_qsa_tail_history(
@@ -447,6 +534,100 @@ impl Qwen4SparseAttentionKernels {
                 ptr::from_mut(gate_output_ptr).cast(),
                 ptr::from_mut(key_pages_ptr).cast(),
                 ptr::from_mut(value_pages_ptr).cast(),
+                ptr::from_mut(kv_position_offset_arg).cast(),
+                (&raw mut dependent_launch_arg).cast(),
+            ],
+        )
+    }
+
+    fn launch_prepare_qkv_and_write_kv_ring(
+        &self,
+        device: &CudaDevice,
+        stream: &CudaStream,
+        arguments: PrepareQkvAndWriteKvRing,
+        dependent_launch: DependentLaunch,
+    ) -> Result<(), Qwen4SparseAttentionKernelsError> {
+        let total_blocks = arguments.validate()?;
+        let mut epsilon = arguments.epsilon;
+        let mut pointers = [
+            arguments.query_gate_rows.device_pointer,
+            arguments.raw_keys.device_pointer,
+            arguments.raw_values.device_pointer,
+            arguments.query_norm_weight.device_pointer,
+            arguments.key_norm_weight.device_pointer,
+            arguments.rotary_inv_freq.device_pointer,
+            arguments.token_slots.device_pointer,
+            arguments.token_positions.device_pointer,
+            arguments.prepared_queries.device_pointer,
+            arguments.attention_gate_rows.device_pointer,
+            arguments.key_ring.device_pointer,
+            arguments.value_ring.device_pointer,
+        ];
+        let [
+            q_gate_ptr,
+            raw_keys_ptr,
+            raw_values_ptr,
+            q_norm_ptr,
+            k_norm_ptr,
+            inv_freq_ptr,
+            token_slots_ptr,
+            token_positions_ptr,
+            prepared_queries_ptr,
+            gate_output_ptr,
+            key_ring_ptr,
+            value_ring_ptr,
+        ] = &mut pointers;
+        let mut dims = [
+            arguments.query_head_count.get(),
+            arguments.kv_head_count.get(),
+            arguments.head_dim.get(),
+            arguments.rotary_dim.get(),
+            arguments.ring_capacity.get(),
+            arguments.token_count.get(),
+            arguments.kv_position_offset,
+        ];
+        let [
+            query_heads_arg,
+            kv_heads_arg,
+            head_dim_arg,
+            rotary_dim_arg,
+            ring_capacity_arg,
+            token_count_arg,
+            kv_position_offset_arg,
+        ] = &mut dims;
+        let mut dependent_launch_arg = dependent_launch.kernel_parameter();
+
+        self.launch_kernel_on_stream(
+            device,
+            stream,
+            PlannedKernelLaunch {
+                kernel: Qwen4SparseAttentionKernel::PrepareQkvAndWriteKvRing,
+                shape: GridAndBlockDimensions {
+                    block_count_x: total_blocks,
+                    block_count_y: 1,
+                    threads_per_block: QWEN4_SPARSE_ATTENTION_MAX_HEAD_DIM,
+                },
+            },
+            &mut [
+                ptr::from_mut(q_gate_ptr).cast(),
+                ptr::from_mut(raw_keys_ptr).cast(),
+                ptr::from_mut(raw_values_ptr).cast(),
+                ptr::from_mut(q_norm_ptr).cast(),
+                ptr::from_mut(k_norm_ptr).cast(),
+                ptr::from_mut(inv_freq_ptr).cast(),
+                ptr::from_mut(token_slots_ptr).cast(),
+                ptr::from_mut(token_positions_ptr).cast(),
+                (&raw mut epsilon).cast(),
+                ptr::from_mut(query_heads_arg).cast(),
+                ptr::from_mut(kv_heads_arg).cast(),
+                ptr::from_mut(head_dim_arg).cast(),
+                ptr::from_mut(rotary_dim_arg).cast(),
+                ptr::from_mut(ring_capacity_arg).cast(),
+                ptr::from_mut(token_count_arg).cast(),
+                ptr::from_mut(prepared_queries_ptr).cast(),
+                ptr::from_mut(gate_output_ptr).cast(),
+                ptr::from_mut(key_ring_ptr).cast(),
+                ptr::from_mut(value_ring_ptr).cast(),
                 ptr::from_mut(kv_position_offset_arg).cast(),
                 (&raw mut dependent_launch_arg).cast(),
             ],

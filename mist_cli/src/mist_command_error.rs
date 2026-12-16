@@ -23,6 +23,8 @@ use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadEr
 #[cfg(feature = "cuda")]
 use mist_resolved_checkpoint_files::checkpoint_file_paths_error::CheckpointFilePathsError;
 #[cfg(feature = "cuda")]
+use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
+#[cfg(feature = "cuda")]
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 #[cfg(feature = "cuda")]
 use mist_tokenizer::tokenizer_error::TokenizerError;
@@ -32,6 +34,9 @@ pub enum MistCommandError {
     #[cfg(feature = "cuda")]
     #[error("the Qwen4 CUDA backend failed")]
     Backend(#[source] Box<Qwen4CudaBackendError>),
+    #[cfg(feature = "cuda")]
+    #[error("the requested serving configuration cannot satisfy the hardware and SLA contract")]
+    CapacityPlan(#[source] CapacityPlanError),
     #[cfg(feature = "cuda")]
     #[error("the resolved checkpoint files are incomplete")]
     CheckpointFiles(#[source] CheckpointFilePathsError),

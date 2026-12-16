@@ -2,6 +2,30 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CapacityPlanError {
+    #[error(
+        "{served_model_id} cannot serve {requested_active_slots} active slots at >= {required_decode_millitokens_per_second_per_slot} millitokens/s/slot (predicted {predicted_decode_millitokens_per_second_per_slot} millitokens/s/slot; max feasible active slots: {max_feasible_active_slots})"
+    )]
+    ActiveSlotsBelowSpeedSla {
+        served_model_id: &'static str,
+        requested_active_slots: u32,
+        predicted_decode_millitokens_per_second_per_slot: u64,
+        required_decode_millitokens_per_second_per_slot: u64,
+        max_feasible_active_slots: u32,
+    },
+    #[error(
+        "{served_model_id} cannot serve {requested_active_slots} active slots within the memory SLA (guaranteed {guaranteed_unshared_tokens_per_slot} < {required_guaranteed_unshared_tokens_per_slot} unshared tokens/slot, context {served_context_tokens} < {required_served_context_tokens}, prompt {max_prompt_tokens} < {required_max_prompt_tokens}; max feasible active slots: {max_feasible_active_slots})"
+    )]
+    ActiveSlotsViolateMemorySla {
+        served_model_id: &'static str,
+        requested_active_slots: u32,
+        guaranteed_unshared_tokens_per_slot: u64,
+        required_guaranteed_unshared_tokens_per_slot: u64,
+        served_context_tokens: u64,
+        required_served_context_tokens: u64,
+        max_prompt_tokens: u64,
+        required_max_prompt_tokens: u64,
+        max_feasible_active_slots: u32,
+    },
     #[error("the backend of {served_model_id} states no batch row")]
     BackendWithoutBatchRows { served_model_id: &'static str },
     #[error(

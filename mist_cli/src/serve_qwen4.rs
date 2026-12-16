@@ -13,6 +13,7 @@ use tokio::signal::unix::Signal;
 use tokio::signal::unix::SignalKind;
 use tokio::signal::unix::signal;
 
+use mist_backend_qwen4_cuda::qwen4_backend_capacity::Qwen4BackendCapacity;
 use mist_backend_qwen4_cuda::qwen4_cuda_backend::Qwen4CudaBackend;
 use mist_backend_qwen4_cuda::qwen4_model_dimensions::Qwen4ModelDimensions;
 use mist_cli_machine_readable_status_lines::mist_command_announcement::MistCommandAnnouncement;
@@ -26,6 +27,8 @@ use mist_qwen4_checkpoint_schema::constants::MAX_CONTEXT_TOKENS;
 use mist_qwen4_checkpoint_schema::constants::SERVED_MODEL_ID;
 use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 use mist_qwen4_checkpoint_schema::qwen4_nvfp4_repository_pin::qwen4_nvfp4_repository_pin;
+use mist_serving_capacity_plan::serving_sla_contract::ServingSlaContract;
+use mist_serving_capacity_plan::startup_execution_planner::StartupExecutionPlanner;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_systemd_notify::systemd_notifier::SystemdNotifier;
 use mist_systemd_notify::systemd_notify_error::SystemdNotifyError;
@@ -85,7 +88,7 @@ async fn serve_on_bound_listener(
 
 async fn serve_async(
     listen: SocketAddr,
-    max_active_slots: Option<NonZeroU32>,
+    active_slots: Option<NonZeroU32>,
     decision_scheduling_policy: DecisionSchedulingPolicy,
     checkpoint_source: &ServeCheckpointSource,
 ) -> Result<(), MistCommandError> {
@@ -107,29 +110,39 @@ async fn serve_async(
         })
         .and_then(
             move |(bound_listener, address, sigint, sigterm)| async move {
-                start_qwen4_server(
-                    max_active_slots,
-                    decision_scheduling_policy,
-                    checkpoint_source,
-                )
-                .and_then(move |mist_server| {
-                    serve_on_bound_listener(
-                        bound_listener,
-                        address,
-                        sigint,
-                        sigterm,
-                        systemd_notifier,
-                        mist_server,
-                    )
-                })
-                .await
+                start_qwen4_server(active_slots, decision_scheduling_policy, checkpoint_source)
+                    .and_then(move |mist_server| {
+                        serve_on_bound_listener(
+                            bound_listener,
+                            address,
+                            sigint,
+                            sigterm,
+                            systemd_notifier,
+                            mist_server,
+                        )
+                    })
+                    .await
             },
         )
         .await
 }
 
+fn release_serving_device(
+    CudaServingDevice { kernels, .. }: CudaServingDevice<'_>,
+) -> Result<(), MistCommandError> {
+    kernels
+        .unload()
+        .map_err(MistCommandError::CudaKernels)
+        .and_then(|device| {
+            device
+                .close()
+                .and_then(|()| CudaDevice::verify_only_visible_released())
+                .map_err(MistCommandError::CudaDriver)
+        })
+}
+
 async fn start_qwen4_server(
-    max_active_slots: Option<NonZeroU32>,
+    active_slots: Option<NonZeroU32>,
     decision_scheduling_policy: DecisionSchedulingPolicy,
     checkpoint_source: &ServeCheckpointSource,
 ) -> Result<MistServer<Qwen4CudaBackend, LlguidanceTokenConstraint>, MistCommandError> {
@@ -153,13 +166,38 @@ async fn start_qwen4_server(
             .map_err(Box::new)
             .map_err(MistCommandError::CudaServingDevice)
             .and_then(|serving_device| {
-                Qwen4CudaBackend::qwen4_35b_a3b_capacity_for_memory_budget_with_max_active_slots(
-                    serving_device.device_profile.memory_budget_bytes(),
-                    max_active_slots,
-                )
-                .map_err(Box::new)
-                .map_err(MistCommandError::Backend)
-                .map(|capacity| (file_paths, tokenizer, serving_device, capacity))
+                let plan_res = Qwen4CudaBackend::qwen4_35b_a3b_startup_execution_profile()
+                    .map_err(Box::new)
+                    .map_err(MistCommandError::Backend)
+                    .and_then(|profile| {
+                        StartupExecutionPlanner::new(
+                            profile,
+                            ServingSlaContract::qwen4_interactive(),
+                        )
+                        .plan_for_requested_or_max_active_slots(
+                            active_slots,
+                            &serving_device.hardware_capabilities,
+                        )
+                        .map_err(MistCommandError::CapacityPlan)
+                    });
+                match plan_res {
+                    Ok(startup_plan) => {
+                        let capacity =
+                            Qwen4BackendCapacity::from_startup_execution_plan(&startup_plan);
+                        Ok((
+                            file_paths,
+                            tokenizer,
+                            serving_device,
+                            capacity,
+                            startup_plan,
+                        ))
+                    }
+                    Err(error) => {
+                        let _: Result<(), MistCommandError> =
+                            release_serving_device(serving_device);
+                        Err(error)
+                    }
+                }
             })
     });
 
@@ -171,8 +209,10 @@ async fn start_qwen4_server(
                 CudaServingDevice {
                     kernels,
                     device_profile,
+                    ..
                 },
                 capacity,
+                startup_plan,
             )| async move {
                 let precision = Qwen4CheckpointPrecision::Nvfp4Mixed;
                 Box::pin(
@@ -185,6 +225,7 @@ async fn start_qwen4_server(
                         dimensions: Qwen4ModelDimensions::qwen4_35b_a3b(),
                         precision,
                         capacity,
+                        startup_execution_plan: Some(startup_plan),
                         decision_scheduling_policy,
                         tensor_schemas: precision.tensor_schemas(),
                         device_profile,
@@ -204,7 +245,7 @@ async fn start_qwen4_server(
 
 pub fn serve_qwen4(
     listen: SocketAddr,
-    max_active_slots: Option<NonZeroU32>,
+    active_slots: Option<NonZeroU32>,
     decision_scheduling_policy: DecisionSchedulingPolicy,
     checkpoint_dir: Option<&Path>,
 ) -> Result<(), MistCommandError> {
@@ -216,7 +257,7 @@ pub fn serve_qwen4(
         .and_then(|runtime| {
             runtime.block_on(serve_async(
                 listen,
-                max_active_slots,
+                active_slots,
                 decision_scheduling_policy,
                 &checkpoint_source,
             ))

@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_dense_projection_kernels::dense_projection_kernels_error::DenseProjectionKernelsError;
 use mist_cuda_dense_projection_kernels::linear_rows::LinearRows;
 use mist_cuda_dense_projection_kernels::vocabulary_logit_projection::VocabularyLogitProjection;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
@@ -46,16 +47,14 @@ fn vocabulary_logit_projection_large_tma_call_equals_single_row_short_tile_proje
         .enqueue_vocabulary_logit_projection_on_stream(
             kernels.device(),
             &stream,
-            &VocabularyLogitProjection {
-                rows: LinearRows {
-                    input_rows: *d_input,
-                    weight: *d_weight,
-                    row_count: rows,
-                    input_column_count: in_cols,
-                    output_column_count: out_cols,
-                    output_rows: *d_large_out,
-                },
-            },
+            &VocabularyLogitProjection::full_rows(LinearRows {
+                input_rows: *d_input,
+                weight: *d_weight,
+                row_count: rows,
+                input_column_count: in_cols,
+                output_column_count: out_cols,
+                output_rows: *d_large_out,
+            }),
         )
         .unwrap();
     kernels
@@ -63,19 +62,17 @@ fn vocabulary_logit_projection_large_tma_call_equals_single_row_short_tile_proje
         .enqueue_vocabulary_logit_projection_on_stream(
             kernels.device(),
             &stream,
-            &VocabularyLogitProjection {
-                rows: LinearRows {
-                    input_rows: d_input
-                        .region
-                        .sub_region(0, (in_cols.get() as usize) * size_of::<u16>())
-                        .unwrap(),
-                    weight: *d_weight,
-                    row_count: single_row,
-                    input_column_count: in_cols,
-                    output_column_count: out_cols,
-                    output_rows: *d_single_out,
-                },
-            },
+            &VocabularyLogitProjection::full_rows(LinearRows {
+                input_rows: d_input
+                    .region
+                    .sub_region(0, (in_cols.get() as usize) * size_of::<u16>())
+                    .unwrap(),
+                weight: *d_weight,
+                row_count: single_row,
+                input_column_count: in_cols,
+                output_column_count: out_cols,
+                output_rows: *d_single_out,
+            }),
         )
         .unwrap();
     stream.synchronize(kernels.device()).unwrap();
@@ -86,6 +83,113 @@ fn vocabulary_logit_projection_large_tma_call_equals_single_row_short_tile_proje
         large_out.get(..out_cols.get() as usize).unwrap(),
         single_out
     );
+
+    stream.destroy(kernels.device()).unwrap();
+}
+
+#[test]
+fn vocabulary_logit_projection_column_slices_equal_full_projection_and_reject_out_of_stride() {
+    let kernels = KernelFamilies::load(CudaDevice::open(0).unwrap()).unwrap();
+    let stream = CudaStream::new(kernels.device()).unwrap();
+    let memory = KernelCaseDeviceMemory {
+        device: kernels.device(),
+    };
+    let rows = NonZeroU32::new(128).unwrap();
+    let in_cols = NonZeroU32::new(2_048).unwrap();
+    let out_cols = NonZeroU32::new(16_384).unwrap();
+    let slice_cols = NonZeroU32::new(4_096).unwrap();
+    let mut generator = SplitMix64::new(91);
+    let input_f32: Vec<f32> = (0..(rows.get() as usize) * (in_cols.get() as usize))
+        .map(|_| generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive())
+        .collect();
+    let weight_f32: Vec<f32> = (0..(out_cols.get() as usize) * (in_cols.get() as usize))
+        .map(|_| generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive())
+        .collect();
+    let d_input = memory
+        .uploaded(&Bf16Dtype.encode_from_f32(&input_f32))
+        .unwrap();
+    let d_weight = memory
+        .uploaded(&Bf16Dtype.encode_from_f32(&weight_f32))
+        .unwrap();
+    let out_bytes = (rows.get() as usize) * (out_cols.get() as usize) * size_of::<f32>();
+    let d_full_out = memory.allocated(out_bytes).unwrap();
+    let d_sliced_out = memory.allocated(out_bytes).unwrap();
+
+    kernels
+        .dense_projection()
+        .enqueue_vocabulary_logit_projection_on_stream(
+            kernels.device(),
+            &stream,
+            &VocabularyLogitProjection::full_rows(LinearRows {
+                input_rows: *d_input,
+                weight: *d_weight,
+                row_count: rows,
+                input_column_count: in_cols,
+                output_column_count: out_cols,
+                output_rows: *d_full_out,
+            }),
+        )
+        .unwrap();
+
+    let slice_weight_bytes = (slice_cols.get() as usize)
+        .saturating_mul(in_cols.get() as usize)
+        .saturating_mul(size_of::<u16>());
+    for slice_index in 0_u32..4 {
+        let weight_slice = d_weight
+            .region
+            .sub_region(
+                (slice_index as usize).saturating_mul(slice_weight_bytes),
+                slice_weight_bytes,
+            )
+            .unwrap();
+        kernels
+            .dense_projection()
+            .enqueue_vocabulary_logit_projection_on_stream(
+                kernels.device(),
+                &stream,
+                &VocabularyLogitProjection {
+                    rows: LinearRows {
+                        input_rows: *d_input,
+                        weight: weight_slice,
+                        row_count: rows,
+                        input_column_count: in_cols,
+                        output_column_count: slice_cols,
+                        output_rows: *d_sliced_out,
+                    },
+                    output_column_offset: slice_index.saturating_mul(slice_cols.get()),
+                    output_row_stride: out_cols,
+                },
+            )
+            .unwrap();
+    }
+    stream.synchronize(kernels.device()).unwrap();
+    assert_eq!(
+        memory.downloaded_u32s(&d_sliced_out).unwrap(),
+        memory.downloaded_u32s(&d_full_out).unwrap()
+    );
+
+    let out_of_stride = kernels
+        .dense_projection()
+        .enqueue_vocabulary_logit_projection_on_stream(
+            kernels.device(),
+            &stream,
+            &VocabularyLogitProjection {
+                rows: LinearRows {
+                    input_rows: *d_input,
+                    weight: d_weight.region.sub_region(0, slice_weight_bytes).unwrap(),
+                    row_count: rows,
+                    input_column_count: in_cols,
+                    output_column_count: slice_cols,
+                    output_rows: *d_sliced_out,
+                },
+                output_column_offset: out_cols.get(),
+                output_row_stride: out_cols,
+            },
+        );
+    assert!(matches!(
+        out_of_stride,
+        Err(DenseProjectionKernelsError::VocabularyLogitSliceOutOfStride { .. })
+    ));
 
     stream.destroy(kernels.device()).unwrap();
 }

@@ -45,6 +45,9 @@ extern "C" __global__ void __launch_bounds__(mist::logit_sampling::sampling_bloc
         (config.flags & flag_has_allowed_bitmask) != 0U,
     };
 
-    const Pass1Accumulator pass1 = pass1_scan_range(ctx, TokenScanRange {0U, logit_row_width}, scratch);
-    finish_sampling_from_pass1(ctx, config, pass1, row_index, scratch, sampled_records);
+    const bool collect_top_k = should_collect_fast_top_k(config);
+    const Pass1Accumulator pass1 =
+        pass1_scan_range(ctx, TokenScanRange {0U, logit_row_width}, Pass1ScanOptions {collect_top_k}, scratch);
+    finish_sampling_from_pass1(
+        ctx, config, pass1, PrecomputedTopKFlag {collect_top_k}, row_index, scratch, sampled_records);
 }

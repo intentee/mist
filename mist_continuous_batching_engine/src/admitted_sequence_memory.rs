@@ -427,14 +427,51 @@ impl AdmittedSequenceMemory {
             requested_snapshots
                 .entry(prompt_last_full_page_tokens)
                 .or_insert(false);
-        } else if next_cached_token_count > first_new_token_index
-            && next_cached_token_count <= prompt_last_full_page_tokens
-            && next_cached_token_count.is_multiple_of(state_snapshot_interval_tokens.get())
-        {
-            requested_snapshots
-                .entry(next_cached_token_count)
-                .or_insert(false);
+        }
+        let interval = state_snapshot_interval_tokens.get();
+        let upper_bound = next_cached_token_count.min(prompt_last_full_page_tokens);
+        if upper_bound > first_new_token_index {
+            let mut next_multiple = (first_new_token_index / state_snapshot_interval_tokens)
+                .checked_add(1)
+                .and_then(|next_index| next_index.checked_mul(interval));
+            while let Some(prefix) = next_multiple.filter(|&prefix| prefix <= upper_bound) {
+                requested_snapshots.entry(prefix).or_insert(false);
+                next_multiple = prefix.checked_add(interval);
+            }
         }
         requested_snapshots
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroUsize;
+
+    use super::AdmittedSequenceMemory;
+
+    #[test]
+    fn multi_token_chunk_emits_all_crossed_snapshot_intervals_and_explicit_boundaries() {
+        let page = NonZeroUsize::new(64).unwrap();
+        let interval = NonZeroUsize::new(128).unwrap();
+
+        let snapshots = AdmittedSequenceMemory::requested_state_snapshots(
+            64,
+            448,
+            512,
+            &[192, 256],
+            page,
+            interval,
+        );
+        assert_eq!(
+            snapshots.into_iter().collect::<Vec<(usize, bool)>>(),
+            vec![(128, false), (192, true), (256, true), (384, false)]
+        );
+
+        let final_chunk =
+            AdmittedSequenceMemory::requested_state_snapshots(384, 576, 576, &[], page, interval);
+        assert_eq!(
+            final_chunk.into_iter().collect::<Vec<(usize, bool)>>(),
+            vec![(512, false), (576, false)]
+        );
     }
 }

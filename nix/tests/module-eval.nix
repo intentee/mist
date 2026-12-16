@@ -37,7 +37,7 @@ let
         checkpointDir = fakeStoreCheckpoint;
         listenAddress = "127.0.0.1:8080";
         cudaDeviceIndex = 0;
-        maxActiveSlots = 16;
+        activeSlots = 32;
         decisionDecodeWindow = 5;
         maxDecisionSlots = 4;
       };
@@ -167,8 +167,8 @@ let
     (lib.assertMsg (gpu0Svc.IPAddressDeny == "any" && gpu0Svc.IPAddressAllow == [ "localhost" ])
       "loopback instance must default IPAddressAllow to localhost"
     )
-    (lib.assertMsg (lib.hasInfix "--max-active-slots 16" gpu0Svc.ExecStart)
-      "gpu0 ExecStart must pass --max-active-slots 16"
+    (lib.assertMsg (lib.hasInfix "--active-slots 32" gpu0Svc.ExecStart)
+      "gpu0 ExecStart must pass --active-slots 32"
     )
     (lib.assertMsg (lib.hasInfix "--decision-decode-window 5" gpu0Svc.ExecStart)
       "gpu0 ExecStart must pass --decision-decode-window 5"
@@ -176,8 +176,8 @@ let
     (lib.assertMsg (lib.hasInfix "--max-decision-slots 4" gpu0Svc.ExecStart)
       "gpu0 ExecStart must pass --max-decision-slots 4"
     )
-    (lib.assertMsg (!(lib.hasInfix "--max-active-slots" gpu1Svc.ExecStart))
-      "gpu1 ExecStart must omit --max-active-slots when null"
+    (lib.assertMsg (!(lib.hasInfix "--active-slots" gpu1Svc.ExecStart))
+      "gpu1 ExecStart must omit --active-slots when null"
     )
     (lib.assertMsg (lib.hasInfix "--decision-decode-window 3" gpu1Svc.ExecStart)
       "gpu1 ExecStart must default --decision-decode-window to 3"

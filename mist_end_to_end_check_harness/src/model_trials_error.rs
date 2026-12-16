@@ -22,6 +22,8 @@ use mist_http_node_lifecycle::mist_server_error::MistServerError;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_resolved_checkpoint_files::checkpoint_file_paths_error::CheckpointFilePathsError;
 #[cfg(feature = "cuda")]
+use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
+#[cfg(feature = "cuda")]
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
@@ -42,6 +44,13 @@ pub enum ModelTrialsError {
         served_model_id: &'static str,
         #[source]
         source: Box<Qwen4CudaBackendError>,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("the startup execution plan for {served_model_id} was rejected")]
+    CapacityPlanRejected {
+        served_model_id: &'static str,
+        #[source]
+        source: CapacityPlanError,
     },
     #[error("the checkpoint of {served_model_id} cannot be provisioned")]
     CheckpointNotProvisioned {

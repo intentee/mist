@@ -160,7 +160,7 @@ pkgs.testers.runNixOSTest {
           checkpointDir = "/srv/models/qwen4";
           listenAddress = "127.0.0.1:18080";
           cudaDeviceIndex = 0;
-          maxActiveSlots = 16;
+          activeSlots = 32;
         };
 
         real = {

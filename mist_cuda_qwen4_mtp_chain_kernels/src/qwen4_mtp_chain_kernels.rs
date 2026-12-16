@@ -49,8 +49,6 @@ impl Qwen4MtpChainKernels {
             chain_sampled_records,
             input_hyper_states,
             output_hyper_states,
-            committed_qsa_tail,
-            scratch_qsa_tail,
             sequence_slots,
             sequence_page_table_offsets,
             sequence_token_starts,
@@ -68,10 +66,8 @@ impl Qwen4MtpChainKernels {
             vocabulary_size,
             hyper_row_u32_words,
             input_hyper_row_count,
-            qsa_tail_slot_u32_words,
             step_index,
             advance_for_next_step,
-            copy_qsa_tail_from_committed,
         } = arguments;
 
         let mut ptrs = [
@@ -79,8 +75,6 @@ impl Qwen4MtpChainKernels {
             chain_sampled_records.device_pointer,
             input_hyper_states.device_pointer,
             output_hyper_states.device_pointer,
-            committed_qsa_tail.device_pointer,
-            scratch_qsa_tail.device_pointer,
             sequence_slots.device_pointer,
             sequence_page_table_offsets.device_pointer,
             sequence_token_starts.device_pointer,
@@ -100,13 +94,11 @@ impl Qwen4MtpChainKernels {
             vocabulary_size.get(),
             hyper_row_u32_words.get(),
             input_hyper_row_count.get(),
-            qsa_tail_slot_u32_words.get(),
             step_index,
             u32::from(advance_for_next_step),
-            u32::from(copy_qsa_tail_from_committed),
         ];
         let mut dependent_launch_arg = dependent_launch.kernel_parameter();
-        let mut kernel_parameters: [*mut c_void; 28] = [ptr::null_mut(); 28];
+        let mut kernel_parameters: [*mut c_void; 24] = [ptr::null_mut(); 24];
         for (dst, src) in kernel_parameters.iter_mut().zip(&mut ptrs) {
             *dst = ptr::from_mut(src).cast();
         }

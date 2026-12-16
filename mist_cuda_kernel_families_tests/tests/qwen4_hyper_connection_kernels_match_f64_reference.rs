@@ -561,8 +561,89 @@ fn qwen4_35b_scale_grouped_rms_norm_matches_f64_reference() {
         2,
         2_048,
     );
-    assert_max_diff_below(&rms_actual, &rms_expected, 2e-2_f64);
+    for (idx, (&actual_val, &expected_val)) in
+        rms_actual.iter().zip(rms_expected.iter()).enumerate()
+    {
+        let one_bf16_ulp = (expected_val.abs() / 128.0_f64).max(1e-6_f64);
+        let diff = (actual_val - expected_val).abs();
+        assert!(
+            diff <= one_bf16_ulp,
+            "grouped_rms_norm diverged by >1 BF16 ULP at index {idx}: actual={actual_val} expected={expected_val} diff={diff} bound={one_bf16_ulp}"
+        );
+    }
+
     for region in [rms_out_dev, rms_w_dev, rms_in_dev] {
+        device.free_memory(region).unwrap();
+    }
+    stream.destroy(device).unwrap();
+    kernels.unload().unwrap().close().unwrap();
+    assert!(CudaDevice::verify_only_visible_released().is_ok());
+}
+
+#[test]
+fn grouped_rms_norm_preserves_fp64_accumulation_without_f32_overflow() {
+    let kernels = KernelFamilies::load(CudaDevice::open_only_visible().unwrap()).unwrap();
+    let device = kernels.device();
+    let stream = CudaStream::new(device).unwrap();
+    let mem = KernelCaseDeviceMemory { device };
+
+    let mut wide_input = vec![1.0_f32; 4_096];
+    if let Some(first) = wide_input.first_mut() {
+        *first = 1.0e19_f32;
+    }
+    if let Some(second_group) = wide_input.get_mut(2_048) {
+        *second_group = -1.0e19_f32;
+    }
+    let rms_weight: Vec<f32> = (0_u32..4_096)
+        .map(|idx| (f32::from(u16::try_from(idx % 17).unwrap()) - 8.0_f32) * 0.05_f32)
+        .collect();
+    let wide_in_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&wide_input))
+        .unwrap();
+    let rms_w_dev = mem
+        .uploaded(&Bf16Dtype.encode_from_f32(&rms_weight))
+        .unwrap();
+    let rms_out_dev = mem.allocated(4_096 * 2).unwrap();
+
+    kernels
+        .qwen4_hyper_connection()
+        .launch_on_stream(
+            device,
+            &stream,
+            &Qwen4HyperConnectionLaunch::GroupedZeroCenteredRmsNormRows(
+                GroupedZeroCenteredRmsNormRows {
+                    input_rows: *wide_in_dev,
+                    unit_offset_weight: *rms_w_dev,
+                    epsilon: 1e-6_f64,
+                    group_count: NonZeroU32::new(2).unwrap(),
+                    group_size: NonZeroU32::new(2_048).unwrap(),
+                    token_count: NonZeroU32::new(1).unwrap(),
+                    output_rows: *rms_out_dev,
+                },
+            ),
+            DependentLaunch::AtCompletion,
+        )
+        .unwrap();
+    stream.synchronize(device).unwrap();
+
+    let wide_actual = mem.downloaded(&rms_out_dev, &Bf16Dtype).unwrap();
+    let wide_expected = reference_grouped_rms_norm(
+        &Bf16Rounding::rounded_values(&wide_input).unwrap(),
+        &Bf16Rounding::rounded_values(&rms_weight).unwrap(),
+        1,
+        2,
+        2_048,
+    );
+    assert!(
+        wide_actual
+            .first()
+            .is_some_and(|&val| val.is_finite() && val.abs() > 10.0),
+        "grouped_rms_norm must accumulate in FP64 without f32 overflow: got {:?}",
+        wide_actual.first()
+    );
+    assert_max_diff_below(&wide_actual, &wide_expected, 0.5_f64);
+
+    for region in [rms_out_dev, rms_w_dev, wide_in_dev] {
         device.free_memory(region).unwrap();
     }
     stream.destroy(device).unwrap();

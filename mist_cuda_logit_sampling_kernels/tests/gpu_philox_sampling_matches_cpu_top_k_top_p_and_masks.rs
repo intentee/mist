@@ -593,3 +593,141 @@ fn gpu_split_pass1_sampling_matches_cpu_on_large_vocab_with_disallowed_tokens()
     CudaDevice::verify_only_visible_released()?;
     Ok(())
 }
+
+#[test]
+fn gpu_fast_one_pass_top32_split_matches_cpu_including_ties() -> Result<(), Box<dyn Error>> {
+    let device = CudaDevice::open_only_visible()?;
+    let stream = CudaStream::new(&device)?;
+    let kernels = LogitSamplingKernels::load(&device)?;
+
+    let split_vocab_size = 16_384_usize;
+    let split_words = split_vocab_size.div_ceil(32);
+    let split_vocab_bits = full_bitmask(split_vocab_size);
+    let spec_k20 = TopKTopPSpec::new(0.6, NonZeroU32::new(20).ok_or("k")?, 0.95, 4242)
+        .ok_or("invalid k20 spec")?;
+    let spec_k32 = TopKTopPSpec::new(0.8, NonZeroU32::new(32).ok_or("k")?, 0.9, 9876)
+        .ok_or("invalid k32 spec")?;
+
+    let mut row_skewed: Vec<f32> = (0..split_vocab_size)
+        .map(|tok| deterministic_logit(tok.saturating_add(503)))
+        .collect();
+    for offset in 0..40_usize {
+        if let Some(slot) = row_skewed.get_mut(128_usize.saturating_add(offset)) {
+            *slot = 25.0_f32;
+        }
+    }
+    let row_ties = vec![1.5_f32; split_vocab_size];
+
+    let mut split_logits = Vec::with_capacity(split_vocab_size.saturating_mul(2));
+    split_logits.extend_from_slice(&row_skewed);
+    split_logits.extend_from_slice(&row_ties);
+    let split_configs = vec![
+        RowSamplingConfig {
+            mode: RowSamplingMode::TopKTopP(spec_k20),
+            sequence_position: 17,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+            speculative_draft_token_id: None,
+        },
+        RowSamplingConfig {
+            mode: RowSamplingMode::TopKTopP(spec_k32),
+            sequence_position: 23,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+            speculative_draft_token_id: None,
+        },
+    ];
+    let split_expected = vec![
+        cpu_sample_row(&row_skewed, spec_k20, 17)?,
+        cpu_sample_row(&row_ties, spec_k32, 23)?,
+    ];
+    let split_masks = vec![0_u32; split_configs.len().saturating_mul(split_words)];
+    let disallowed_ids = vec![0_u32];
+    let split_gpu = run_gpu_sampling(
+        &device,
+        &stream,
+        &kernels,
+        &SamplingBatchInputs {
+            vocab_size: split_vocab_size,
+            logit_rows: &split_logits,
+            vocab_bits: &split_vocab_bits,
+            row_masks: &split_masks,
+            disallowed_ids: &disallowed_ids,
+            configs: &split_configs,
+        },
+    )?;
+    if split_gpu != split_expected {
+        return Err(format!(
+            "split fast top32 mismatch:\n  gpu: {split_gpu:?}\n  cpu: {split_expected:?}"
+        )
+        .into());
+    }
+
+    stream.destroy(&device)?;
+    kernels.unload(&device)?;
+    device.close()?;
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}
+
+#[test]
+fn gpu_fast_one_pass_top32_unaligned_batch_matches_cpu() -> Result<(), Box<dyn Error>> {
+    let device = CudaDevice::open_only_visible()?;
+    let stream = CudaStream::new(&device)?;
+    let kernels = LogitSamplingKernels::load(&device)?;
+
+    let spec_k20 = TopKTopPSpec::new(0.6, NonZeroU32::new(20).ok_or("k")?, 0.95, 4242)
+        .ok_or("invalid k20 spec")?;
+    let odd_vocab_size = 517_usize;
+    let odd_words = odd_vocab_size.div_ceil(32);
+    let odd_vocab_bits = full_bitmask(odd_vocab_size);
+    let batch_rows = 20_usize;
+    let mut batch_logits = Vec::with_capacity(batch_rows.saturating_mul(odd_vocab_size));
+    let mut batch_configs = Vec::with_capacity(batch_rows);
+    let mut batch_expected = Vec::with_capacity(batch_rows);
+    for row_idx in 0..batch_rows {
+        let row: Vec<f32> = (0..odd_vocab_size)
+            .map(|tok| deterministic_logit(row_idx.saturating_mul(997).saturating_add(tok)))
+            .collect();
+        let pos = u32::try_from(row_idx)?;
+        batch_expected.push(cpu_sample_row(&row, spec_k20, pos)?);
+        batch_logits.extend_from_slice(&row);
+        batch_configs.push(RowSamplingConfig {
+            mode: RowSamplingMode::TopKTopP(spec_k20),
+            sequence_position: pos,
+            has_allowed_bitmask: false,
+            disallowed_offset: 0,
+            disallowed_count: 0,
+            speculative_draft_token_id: None,
+        });
+    }
+    let batch_masks = vec![0_u32; batch_rows.saturating_mul(odd_words)];
+    let disallowed_ids = vec![0_u32];
+    let batch_gpu = run_gpu_sampling(
+        &device,
+        &stream,
+        &kernels,
+        &SamplingBatchInputs {
+            vocab_size: odd_vocab_size,
+            logit_rows: &batch_logits,
+            vocab_bits: &odd_vocab_bits,
+            row_masks: &batch_masks,
+            disallowed_ids: &disallowed_ids,
+            configs: &batch_configs,
+        },
+    )?;
+    if batch_gpu != batch_expected {
+        return Err(format!(
+            "unaligned fast top32 mismatch:\n  gpu: {batch_gpu:?}\n  cpu: {batch_expected:?}"
+        )
+        .into());
+    }
+
+    stream.destroy(&device)?;
+    kernels.unload(&device)?;
+    device.close()?;
+    CudaDevice::verify_only_visible_released()?;
+    Ok(())
+}

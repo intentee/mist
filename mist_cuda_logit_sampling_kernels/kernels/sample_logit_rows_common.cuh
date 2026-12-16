@@ -2,12 +2,14 @@
 #define MIST_SAMPLE_LOGIT_ROWS_COMMON_CUH
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 
 #include <cuda_device_runtime_api.h>
 #include <device_atomic_functions.h>
+#include <vector_types.h>
 
 #include "reductions.cuh"
 
@@ -18,7 +20,17 @@ constexpr std::uint32_t warps_per_block = sampling_block_threads / mist::threads
 constexpr std::uint32_t token_ids_per_bitmask_word = std::numeric_limits<std::uint32_t>::digits;
 constexpr std::uint32_t config_word_count = 12U;
 constexpr std::uint32_t result_word_count = 4U;
-constexpr std::uint32_t pass1_partial_word_count = 5U;
+constexpr std::uint32_t fast_top_k_capacity = mist::threads_per_warp;
+constexpr std::uint32_t pass1_header_word_count = 6U;
+constexpr std::uint32_t words_per_candidate = 2U;
+constexpr std::uint32_t pass1_partial_word_count =
+    pass1_header_word_count + (fast_top_k_capacity * words_per_candidate);
+constexpr std::uint32_t floats_per_float4 = sizeof(float4) / sizeof(float);
+constexpr std::uint32_t warp_vector_stride = mist::threads_per_warp * floats_per_float4;
+constexpr std::uint32_t block_vector_stride = sampling_block_threads * floats_per_float4;
+constexpr std::uint32_t block_warp_top_count = warps_per_block * fast_top_k_capacity;
+constexpr std::uint32_t last_warp_lane = mist::threads_per_warp - 1U;
+constexpr std::uint32_t two_half_merge_count = fast_top_k_capacity * 2U;
 
 constexpr std::uint32_t flag_is_greedy = 1U << 0U;
 constexpr std::uint32_t flag_has_allowed_bitmask = 1U << 1U;
@@ -169,7 +181,21 @@ struct SharedScratch {
 struct Pass1SharedScratch {
     std::uint32_t disallowed_ids[smem_disallowed_capacity];
     std::uint32_t disallowed_word_bitmap[disallowed_word_bitmap_words];
+    Candidate candidates[block_warp_top_count];
     Pass1Accumulator warp_pass1[warps_per_block];
+};
+
+struct WarpTop32State {
+    Candidate lane_top;
+    Candidate threshold;
+};
+
+struct Pass1ScanOptions {
+    bool collect_top_k;
+};
+
+struct PrecomputedTopKFlag {
+    bool ready;
 };
 
 struct VocabularyTokenBitsPtr {
@@ -413,43 +439,181 @@ __device__ inline Pass1Accumulator warp_reduce_pass1(Pass1Accumulator acc)
     return acc;
 }
 
+__device__ inline bool should_collect_fast_top_k(const RowSamplingConfig& config)
+{
+    const bool is_greedy = (config.flags & flag_is_greedy) != 0U;
+    return !is_greedy && config.top_k > 1U && config.top_k <= fast_top_k_capacity;
+}
+
+__device__ inline bool is_float4_aligned(const float* const pointer)
+{
+    std::uintptr_t address = 0U;
+    std::memcpy(&address, static_cast<const void*>(&pointer), sizeof(address));
+    return (address % sizeof(float4)) == 0U;
+}
+
+__device__ inline void warp_insert_top32(
+    std::uint32_t qualifying_mask,
+    const Candidate lane_candidate,
+    const std::uint32_t lane,
+    WarpTop32State& state)
+{
+    while (qualifying_mask != 0U) {
+        const auto source_lane = static_cast<std::uint32_t>(__ffs(static_cast<int>(qualifying_mask)) - 1);
+        qualifying_mask &= (qualifying_mask - 1U);
+        const Candidate incoming {
+            __shfl_sync(mist::full_warp_mask, lane_candidate.logit, static_cast<int>(source_lane)),
+            __shfl_sync(mist::full_warp_mask, lane_candidate.token_id, static_cast<int>(source_lane)),
+        };
+        const bool better = candidate_outranks(incoming, state.lane_top);
+        const std::uint32_t insert_mask = __ballot_sync(mist::full_warp_mask, better);
+        if (insert_mask != 0U) {
+            const auto insert_pos = static_cast<std::uint32_t>(__ffs(static_cast<int>(insert_mask)) - 1);
+            const Candidate shifted {
+                __shfl_up_sync(mist::full_warp_mask, state.lane_top.logit, 1U),
+                __shfl_up_sync(mist::full_warp_mask, state.lane_top.token_id, 1U),
+            };
+            if (lane == insert_pos) {
+                state.lane_top = incoming;
+            } else if (lane > insert_pos) {
+                state.lane_top = shifted;
+            }
+            state.threshold = Candidate {
+                __shfl_sync(mist::full_warp_mask, state.lane_top.logit, static_cast<int>(last_warp_lane)),
+                __shfl_sync(mist::full_warp_mask, state.lane_top.token_id, static_cast<int>(last_warp_lane)),
+            };
+        }
+    }
+}
+
+template <std::size_t Capacity>
+__device__ inline void bitonic_sort_candidates(
+    Candidate (&items)[Capacity],
+    const std::uint32_t padded_count)
+{
+    const std::uint32_t tid = threadIdx.x;
+
+    for (std::uint32_t size = 2U; size <= padded_count; size <<= 1U) {
+        for (std::uint32_t stride = size >> 1U; stride > 0U; stride >>= 1U) {
+            for (std::uint32_t idx = tid; idx < padded_count; idx += sampling_block_threads) {
+                const std::uint32_t partner = idx ^ stride;
+                if (partner > idx) {
+                    const bool ascending = (idx & size) == 0U;
+                    const Candidate first = items[idx];
+                    const Candidate second = items[partner];
+                    const bool swap_needed =
+                        ascending ? candidate_outranks(second, first) : candidate_outranks(first, second);
+                    if (swap_needed) {
+                        items[idx] = second;
+                        items[partner] = first;
+                    }
+                }
+            }
+            __syncthreads();
+        }
+    }
+}
+
 template <typename Scratch>
 __device__ inline Pass1Accumulator pass1_scan_range(
     const RowContext& ctx,
     const TokenScanRange range,
+    const Pass1ScanOptions options,
     Scratch& scratch)
 {
     const std::uint32_t tid = threadIdx.x;
     const std::uint32_t warp = tid / mist::threads_per_warp;
     const std::uint32_t lane = tid % mist::threads_per_warp;
-    const std::uint32_t bit_mask = 1U << lane;
+    const bool row_aligned = is_float4_aligned(ctx.logit_row) && ((range.first_token % floats_per_float4) == 0U);
 
     Pass1Accumulator acc = empty_pass1();
+    WarpTop32State warp_top_state {
+        Candidate {0.0F, invalid_token_id},
+        Candidate {0.0F, invalid_token_id},
+    };
 
-#pragma unroll 4
-    for (std::uint32_t token_id = range.first_token + tid; token_id < range.end_token;
-         token_id += sampling_block_threads) {
-        const float logit = ctx.logit_row[token_id];
-        if (!isfinite(logit)) {
-            if (acc.has_non_finite == 0U || token_id < acc.non_finite_token_id) {
-                acc.has_non_finite = 1U;
-                acc.non_finite_token_id = token_id;
+    for (std::uint32_t warp_base = range.first_token + (warp * warp_vector_stride); warp_base < range.end_token;
+         warp_base += block_vector_stride) {
+        const std::uint32_t lane_base = warp_base + (lane * floats_per_float4);
+        float logits[floats_per_float4] {};
+        std::uint32_t allowed_bits = 0U;
+
+        if (row_aligned && lane_base + floats_per_float4 <= range.end_token) {
+            float4 packed {};
+            std::memcpy(
+                &packed, __builtin_assume_aligned(ctx.logit_row + lane_base, sizeof(float4)), sizeof(packed));
+            logits[0] = packed.x;
+            logits[1] = packed.y;
+            logits[2] = packed.z;
+            logits[3] = packed.w;
+
+            const std::uint32_t word_idx = lane_base / token_ids_per_bitmask_word;
+            const std::uint32_t nibble_shift = lane_base % token_ids_per_bitmask_word;
+            std::uint32_t word_mask = ctx.vocabulary_token_bits[word_idx];
+            if (ctx.has_allowed_bitmask) {
+                word_mask &= ctx.row_allowed_bitmask[word_idx];
+            }
+            const bool check_disallowed = word_may_contain_disallowed(ctx, word_idx);
+            const std::uint32_t raw_nibble = word_mask >> nibble_shift;
+
+#pragma unroll
+            for (std::uint32_t sub = 0U; sub < floats_per_float4; ++sub) {
+                const std::uint32_t token_id = lane_base + sub;
+                if (((raw_nibble >> sub) & 1U) != 0U && token_id != ctx.excluded_token_id &&
+                    (!check_disallowed || !is_token_disallowed_slow(ctx, token_id))) {
+                    allowed_bits |= (1U << sub);
+                }
             }
         } else {
-            const std::uint32_t word_idx = token_id / token_ids_per_bitmask_word;
-            std::uint32_t allowed_word = ctx.vocabulary_token_bits[word_idx];
-            if (ctx.has_allowed_bitmask) {
-                allowed_word &= ctx.row_allowed_bitmask[word_idx];
-            }
-            if ((allowed_word & bit_mask) != 0U && token_id != ctx.excluded_token_id &&
-                (!word_may_contain_disallowed(ctx, word_idx) || !is_token_disallowed_slow(ctx, token_id))) {
-                acc.allowed_count += 1U;
-                const Candidate cand {logit, token_id};
-                if (candidate_outranks(cand, acc.best)) {
-                    acc.best = cand;
+#pragma unroll
+            for (std::uint32_t sub = 0U; sub < floats_per_float4; ++sub) {
+                const std::uint32_t token_id = lane_base + sub;
+                if (token_id < range.end_token) {
+                    logits[sub] = ctx.logit_row[token_id];
+                    if (is_token_allowed(ctx, token_id)) {
+                        allowed_bits |= (1U << sub);
+                    }
                 }
             }
         }
+
+#pragma unroll
+        for (std::uint32_t sub = 0U; sub < floats_per_float4; ++sub) {
+            const std::uint32_t token_id = lane_base + sub;
+            const bool in_bounds = token_id < range.end_token;
+            bool qualifies = false;
+            Candidate cand {0.0F, invalid_token_id};
+
+            if (in_bounds) {
+                const float logit = logits[sub];
+                if (!isfinite(logit)) {
+                    if (acc.has_non_finite == 0U || token_id < acc.non_finite_token_id) {
+                        acc.has_non_finite = 1U;
+                        acc.non_finite_token_id = token_id;
+                    }
+                } else if (((allowed_bits >> sub) & 1U) != 0U) {
+                    acc.allowed_count += 1U;
+                    cand = Candidate {logit, token_id};
+                    if (candidate_outranks(cand, acc.best)) {
+                        acc.best = cand;
+                    }
+                    if (options.collect_top_k && candidate_outranks(cand, warp_top_state.threshold)) {
+                        qualifies = true;
+                    }
+                }
+            }
+
+            if (options.collect_top_k) {
+                const std::uint32_t qmask = __ballot_sync(mist::full_warp_mask, qualifies);
+                if (qmask != 0U) {
+                    warp_insert_top32(qmask, cand, lane, warp_top_state);
+                }
+            }
+        }
+    }
+
+    if (options.collect_top_k) {
+        scratch.candidates[(warp * fast_top_k_capacity) + lane] = warp_top_state.lane_top;
     }
 
     acc = warp_reduce_pass1(acc);
@@ -466,6 +630,10 @@ __device__ inline Pass1Accumulator pass1_scan_range(
         }
     }
     __syncthreads();
+
+    if (options.collect_top_k) {
+        bitonic_sort_candidates(scratch.candidates, block_warp_top_count);
+    }
 
     return scratch.warp_pass1[0];
 }
@@ -602,33 +770,6 @@ __device__ inline RadixCountResult radix_select_kth_ordered(
     }
 
     return RadixCountResult {prefix, strictly_above, at_cutoff};
-}
-
-__device__ inline void bitonic_sort_candidates(
-    Candidate (&items)[smem_sort_capacity],
-    const std::uint32_t padded_count)
-{
-    const std::uint32_t tid = threadIdx.x;
-
-    for (std::uint32_t size = 2U; size <= padded_count; size <<= 1U) {
-        for (std::uint32_t stride = size >> 1U; stride > 0U; stride >>= 1U) {
-            for (std::uint32_t idx = tid; idx < padded_count; idx += sampling_block_threads) {
-                const std::uint32_t partner = idx ^ stride;
-                if (partner > idx) {
-                    const bool ascending = (idx & size) == 0U;
-                    const Candidate first = items[idx];
-                    const Candidate second = items[partner];
-                    const bool swap_needed =
-                        ascending ? candidate_outranks(second, first) : candidate_outranks(first, second);
-                    if (swap_needed) {
-                        items[idx] = second;
-                        items[partner] = first;
-                    }
-                }
-            }
-            __syncthreads();
-        }
-    }
 }
 
 struct SmemNucleusSummary {
@@ -1091,6 +1232,7 @@ __device__ inline void finish_sampling_from_pass1(
     const RowContext& ctx,
     const RowSamplingConfig& config,
     const Pass1Accumulator& pass1,
+    const PrecomputedTopKFlag precomputed_top_k,
     const std::uint32_t row_index,
     SharedScratch& scratch,
     std::uint32_t* const sampled_records)
@@ -1123,6 +1265,14 @@ __device__ inline void finish_sampling_from_pass1(
                     ? status_speculative_draft_accepted
                     : status_sampled;
             write_result_record(sampled_records, OutputWriteTarget {row_index, greedy_status}, pass1.best);
+        }
+        return;
+    }
+
+    if (precomputed_top_k.ready) {
+        if (tid == 0U) {
+            const SampleOutcome outcome = sample_from_sorted_smem(config, eff_k, scratch);
+            write_result_record(sampled_records, OutputWriteTarget {row_index, outcome.status}, outcome.candidate);
         }
         return;
     }

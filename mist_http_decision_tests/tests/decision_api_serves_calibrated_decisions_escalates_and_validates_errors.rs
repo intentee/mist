@@ -115,10 +115,9 @@ async fn systemone_serves_calibrated_decisions_in_all_modes_and_escalates_when_r
 
 #[tokio::test(flavor = "current_thread")]
 async fn systemone_returns_internal_error_when_escalation_truncates_before_label() {
-    let truncated_server =
-        DecisionTestServer::start(vec![u32::from(b'x'), 0xC3], NonZeroUsize::new(2).unwrap())
-            .await
-            .unwrap();
+    let truncated_server = DecisionTestServer::start(vec![0xC3, 0xC3], NonZeroUsize::MIN)
+        .await
+        .unwrap();
     let truncated_response = JsonResponse::post(
         truncated_server.router.clone(),
         "/v1/systemone",

@@ -98,4 +98,5 @@ pub struct StepWorkspaceRegions {
     pub verify_identity_segment_chunks: CudaDeviceRegion,
     pub mtp_chain_single_use_token_ids: CudaDeviceRegion,
     pub mtp_chain_sampled_records: CudaDeviceRegion,
+    pub dfloat11_staging: CudaDeviceRegion,
 }

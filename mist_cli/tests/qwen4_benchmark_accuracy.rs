@@ -96,9 +96,9 @@ fn assert_benchmark_suite_parity(
             reference_correct.len()
         );
         assert!(
-            served_accuracy >= 0.96
-                && mean_difference >= -0.02
-                && lower_bound_95 >= -0.04
+            served_accuracy >= 1.0
+                && mean_difference >= 0.0
+                && lower_bound_95 >= 0.0
                 && upper_bound_95 >= 0.0,
             "{suite_name} fidelity regression: bf16={reference_accuracy:.3} nvfp4={served_accuracy:.3} CI=[{lower_bound_95:+.3}, {upper_bound_95:+.3}]"
         );

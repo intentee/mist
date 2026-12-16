@@ -39,6 +39,7 @@ use mist_chat_output_splitter::chat_output_splitter::ChatOutputSplitter;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::encoded_chat_prompt::EncodedChatPrompt;
 use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
@@ -165,6 +166,7 @@ pub struct OpenAiApi<
     pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
     pub chat_control_token_mask: ChatControlTokenMask,
     pub required_chat_sampling: RequiredChatSampling,
+    pub tokens_per_kv_page: NonZeroUsize,
     pub next_chat_seed: AtomicU64,
 }
 
@@ -884,6 +886,23 @@ where
         NonZeroUsize::new(default_tokens).unwrap_or(NonZeroUsize::MIN)
     }
 
+    fn encode_chat_prompt(
+        &self,
+        chat_messages: &[ChatMessage],
+        prompt_tool_declarations: &[ToolDeclaration],
+        thinking_mode: ThinkingMode,
+    ) -> Result<EncodedChatPrompt, ApiError<TBackend, TCompiler, TRenderer>> {
+        self.chat_prompt_renderer
+            .render_with_generation_prompt(chat_messages, prompt_tool_declarations, thinking_mode)
+            .map_err(OpenAiApiError::ChatPromptNotRenderable)?
+            .encode_with_prefix_boundaries(
+                &self.model_tokenizer,
+                &self.chat_marker_token_ids,
+                &self.fixed_text_token_ids,
+            )
+            .map_err(OpenAiApiError::ChatPromptNotEncodable)
+    }
+
     fn ensure_served_model(
         &self,
         requested_model: String,
@@ -1154,6 +1173,21 @@ where
         }
     }
 
+    fn page_aligned_snapshot_boundaries(
+        boundary_token_counts: &[usize],
+        tokens_per_kv_page: NonZeroUsize,
+    ) -> Vec<usize> {
+        let page_tokens = tokens_per_kv_page.get();
+        let mut aligned = Vec::with_capacity(boundary_token_counts.len());
+        for &boundary in boundary_token_counts {
+            let floored = (boundary / tokens_per_kv_page).saturating_mul(page_tokens);
+            if floored > 0 && aligned.last().copied() != Some(floored) {
+                aligned.push(floored);
+            }
+        }
+        aligned
+    }
+
     fn parsed_tool_calls(
         DeclaredTools { tool_call_format }: &DeclaredTools,
         grammar_captures: &[GrammarCapture],
@@ -1251,16 +1285,14 @@ where
             .collect::<Result<Vec<ChatMessage>, ApiError<TBackend, TCompiler, TRenderer>>>()?;
 
         Self::ensure_tool_calls_answered_in_order(&tool_call_turns)?;
-        let prompt_token_ids = self
-            .chat_prompt_renderer
-            .render_with_generation_prompt(&chat_messages, &prompt_tool_declarations, thinking_mode)
-            .map_err(OpenAiApiError::ChatPromptNotRenderable)?
-            .encode(
-                &self.model_tokenizer,
-                &self.chat_marker_token_ids,
-                &self.fixed_text_token_ids,
-            )
-            .map_err(OpenAiApiError::ChatPromptNotEncodable)?;
+        let EncodedChatPrompt {
+            token_ids: prompt_token_ids,
+            prefix_boundary_token_counts,
+        } = self.encode_chat_prompt(&chat_messages, &prompt_tool_declarations, thinking_mode)?;
+        let explicit_snapshot_prefix_token_counts = Self::page_aligned_snapshot_boundaries(
+            &prefix_boundary_token_counts,
+            self.tokens_per_kv_page,
+        );
         let max_generated_token_count = self.resolve_max_tokens(
             max_completion_tokens,
             max_tokens,
@@ -1292,7 +1324,7 @@ where
                 token_sampling,
                 output_format,
                 log_probability_request,
-                explicit_snapshot_prefix_token_counts: Vec::new(),
+                explicit_snapshot_prefix_token_counts,
             },
             thinking_mode,
             chat_output_splitter: ChatOutputSplitter::new(
@@ -2377,6 +2409,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use mist_backend_reference::reference_backend::ReferenceBackend;
     use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
     use mist_incremental_text_decoder::decoded_token::DecodedToken;
@@ -2451,5 +2485,18 @@ mod tests {
             >::format_token_log_probability(&TokenBytes::Unassigned, 248_077, -1.0),
             Err(OpenAiApiError::LogProbabilityTokenIdUnassigned { token_id: 248_077 })
         ));
+    }
+
+    #[test]
+    fn page_aligned_snapshot_boundaries_floors_deduplicates_and_skips_zero() {
+        let page = NonZeroUsize::new(64).unwrap();
+        assert_eq!(
+            OpenAiApi::<
+                ReferenceBackend,
+                LlguidanceTokenConstraintFactory,
+                QwenChatPromptRenderer,
+            >::page_aligned_snapshot_boundaries(&[0, 12, 64, 95, 130], page),
+            vec![64, 128]
+        );
     }
 }

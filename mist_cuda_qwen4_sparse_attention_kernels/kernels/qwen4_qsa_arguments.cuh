@@ -57,6 +57,14 @@ struct QsaKvPositionOffset {
     std::uint32_t value;
 };
 
+struct QsaKvRingCapacity {
+    std::uint32_t value;
+};
+
+struct QsaKvRingEffectiveWindow {
+    std::uint32_t value;
+};
+
 struct QsaLayerCount {
     std::uint32_t value;
 };
@@ -146,6 +154,26 @@ struct QsaKeyPages {
 
 template <typename Element>
 struct QsaValuePages {
+    Element* elements;
+};
+
+template <typename Element>
+struct QsaKeyRing {
+    Element* elements;
+};
+
+template <typename Element>
+struct QsaValueRing {
+    Element* elements;
+};
+
+template <typename Element>
+struct QsaTokenSlots {
+    Element* elements;
+};
+
+template <typename Element>
+struct QsaSlotMinValidKvPositions {
     Element* elements;
 };
 

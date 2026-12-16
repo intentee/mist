@@ -2,7 +2,6 @@ use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 
 use mist_cuda_gated_delta_rule_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
-use mist_qwen4_checkpoint_schema::qwen4_checkpoint_precision::Qwen4CheckpointPrecision;
 
 use crate::arena_builder::ArenaBuilder;
 use crate::gdn_layer_fragment_offsets::GdnLayerFragmentOffsets;
@@ -110,18 +109,26 @@ struct FragmentSizes {
     last_hyper_state: usize,
 }
 
+struct OpenChunkCounts {
+    open_chunk_slot_bytes: usize,
+    fragments_per_slot: NonZeroU32,
+    kv_pages_per_recurrent_state: NonZeroU32,
+}
+
 struct PackedRecurrentLayout {
     persistent_page_count: usize,
     kv_pages_per_recurrent_state: NonZeroU32,
     fragments_per_slot: NonZeroU32,
     fragment_locations: Vec<UnifiedFragmentLocation>,
+    open_chunk_slot_bytes: usize,
+    open_chunk_fragment_offsets: Vec<usize>,
     layer_fragments: Vec<GdnLayerFragmentOffsets>,
     ple_snapshot_slices: Vec<PageByteSlice>,
     qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>>,
     last_hyper_state_snapshot_slices: Vec<PageByteSlice>,
 }
 
-/// Deterministic page-major layout shared by QSA KV pages and recurrent state slots in one unified GPU pool.
+/// Deterministic page-major layout shared by QSA KV pages and persistent recurrent state slots in one unified GPU pool.
 #[derive(Clone, Debug)]
 pub struct UnifiedPageLayout {
     pub page_stride_bytes: usize,
@@ -132,6 +139,8 @@ pub struct UnifiedPageLayout {
     pub kv_pages_per_recurrent_state: NonZeroU32,
     pub fragments_per_slot: NonZeroU32,
     pub fragment_locations: Vec<UnifiedFragmentLocation>,
+    pub open_chunk_slot_bytes: usize,
+    pub open_chunk_fragment_offsets: Vec<usize>,
     pub layer_fragments: Vec<GdnLayerFragmentOffsets>,
     pub ple_slot_bytes: usize,
     pub qsa_tail_slot_bytes: usize,
@@ -145,7 +154,6 @@ impl UnifiedPageLayout {
     pub fn plan(
         dimensions: &Qwen4ModelDimensions,
         capacity: &Qwen4BackendCapacity,
-        precision: Qwen4CheckpointPrecision,
     ) -> Result<Self, Qwen4CudaBackendError> {
         Self::plan_qsa_page(dimensions, capacity).and_then(
             |PlannedQsaPage {
@@ -154,13 +162,15 @@ impl UnifiedPageLayout {
                  page_stride_bf16_elements,
                  qsa_layer_offsets,
              }| {
-                Self::fragment_sizes(dimensions, precision).and_then(|sizes| {
+                Self::fragment_sizes(dimensions).and_then(|sizes| {
                     Self::pack_recurrent_fragments(dimensions, page_stride_bytes, &sizes).map(
                         |PackedRecurrentLayout {
                              persistent_page_count,
                              kv_pages_per_recurrent_state,
                              fragments_per_slot,
                              fragment_locations,
+                             open_chunk_slot_bytes,
+                             open_chunk_fragment_offsets,
                              layer_fragments,
                              ple_snapshot_slices,
                              qsa_tail_snapshot_slices,
@@ -174,6 +184,8 @@ impl UnifiedPageLayout {
                             kv_pages_per_recurrent_state,
                             fragments_per_slot,
                             fragment_locations,
+                            open_chunk_slot_bytes,
+                            open_chunk_fragment_offsets,
                             layer_fragments,
                             ple_slot_bytes: sizes.ple_slot,
                             qsa_tail_slot_bytes: sizes.qsa_tail_slot,
@@ -188,17 +200,42 @@ impl UnifiedPageLayout {
         )
     }
 
+    fn checked_open_chunk_counts(
+        raw_open_bytes: usize,
+        persistent_fragment_count: usize,
+        open_chunk_fragment_count: usize,
+        persistent_page_count: usize,
+    ) -> Result<OpenChunkCounts, Qwen4CudaBackendError> {
+        raw_open_bytes
+            .checked_next_multiple_of(PAGE_FRAGMENT_ALIGNMENT_BYTES)
+            .zip(persistent_fragment_count.checked_add(open_chunk_fragment_count))
+            .and_then(|(open_chunk_slot_bytes, total_fragments)| {
+                u32::try_from(total_fragments)
+                    .ok()
+                    .and_then(NonZeroU32::new)
+                    .zip(
+                        u32::try_from(persistent_page_count)
+                            .ok()
+                            .and_then(NonZeroU32::new),
+                    )
+                    .map(
+                        |(fragments_per_slot, kv_pages_per_recurrent_state)| OpenChunkCounts {
+                            open_chunk_slot_bytes,
+                            fragments_per_slot,
+                            kv_pages_per_recurrent_state,
+                        },
+                    )
+            })
+            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
+    }
+
     fn fragment_sizes(
         dimensions: &Qwen4ModelDimensions,
-        precision: Qwen4CheckpointPrecision,
     ) -> Result<FragmentSizes, Qwen4CudaBackendError> {
         let tokens_per_chunk = DeltaRuleChunkCoefficients::tokens_per_chunk().get();
         let key_dim = dimensions.linear_attention_key_head_dim.get();
         let value_dim = dimensions.linear_attention_value_head_dim.get();
-        let state_scalar_bytes = match precision {
-            Qwen4CheckpointPrecision::Bf16Reference => size_of::<f32>(),
-            Qwen4CheckpointPrecision::Nvfp4Mixed => size_of::<u16>(),
-        };
+        let state_scalar_bytes = size_of::<f32>();
         let tail_len = dimensions.indexer_compress_ratio.get().saturating_sub(1);
 
         ArenaBuilder::checked_product_bytes(
@@ -285,7 +322,7 @@ impl UnifiedPageLayout {
         }: &FragmentSizes,
     ) -> Result<PackedRecurrentLayout, Qwen4CudaBackendError> {
         let gdn_layers = dimensions.gdn_layer_count();
-        let total_qsa_layers = dimensions.total_qsa_kv_layer_count();
+        let main_qsa_layers = dimensions.qsa_layer_count();
         let value_heads = dimensions.linear_attention_value_head_count.get();
         let key_heads = dimensions.linear_attention_key_head_count.get();
 
@@ -314,66 +351,69 @@ impl UnifiedPageLayout {
             })
             .and_then(|()| {
                 let ple_snapshot_slices = packer.pack_slices(ple_slot);
-                let qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>> = (0..total_qsa_layers)
+                let qsa_tail_snapshot_slices: Vec<Vec<PageByteSlice>> = (0..main_qsa_layers)
                     .map(|_| packer.pack_slices(qsa_tail_slot))
                     .collect();
                 let last_hyper_state_snapshot_slices = packer.pack_slices(last_hyper_state);
                 let persistent_page_count = packer.page_count();
 
+                let mut open_chunk_builder = ArenaBuilder::default();
+                let mut open_chunk_fragment_offsets = Vec::new();
                 let mut layer_fragments = Vec::with_capacity(gdn_layers as usize);
-                persistent_layer_starts
-                    .into_iter()
-                    .try_for_each(|(conv_fragment, first_value_head_fragment)| {
-                        let first_open_chunk_rows_fragment =
-                            u32::try_from(fragment_locations.len()).unwrap_or(0);
-                        (0..value_heads)
-                            .try_for_each(|_| {
-                                packer.pack_contiguous(open_chunk_rows).map(|loc| {
-                                    fragment_locations.push(loc);
-                                })
-                            })
-                            .and_then(|()| {
-                                let first_open_chunk_keys_fragment =
-                                    u32::try_from(fragment_locations.len()).unwrap_or(0);
-                                (0..key_heads)
-                                    .try_for_each(|_| {
-                                        packer.pack_contiguous(open_chunk_keys).map(|loc| {
-                                            fragment_locations.push(loc);
-                                        })
-                                    })
-                                    .map(|()| {
-                                        layer_fragments.push(GdnLayerFragmentOffsets {
-                                            conv: conv_fragment,
-                                            first_value_head: first_value_head_fragment,
-                                            first_open_chunk_rows: first_open_chunk_rows_fragment,
-                                            first_open_chunk_keys: first_open_chunk_keys_fragment,
-                                        });
-                                    })
-                            })
-                    })
-                    .and_then(|()| {
-                        u32::try_from(fragment_locations.len())
-                            .ok()
-                            .and_then(NonZeroU32::new)
-                            .zip(
-                                u32::try_from(packer.page_count())
-                                    .ok()
-                                    .and_then(NonZeroU32::new),
-                            )
-                            .ok_or(Qwen4CudaBackendError::ByteSizeOverflow)
-                            .map(|(fragments_per_slot, kv_pages_per_recurrent_state)| {
-                                PackedRecurrentLayout {
-                                    persistent_page_count,
-                                    kv_pages_per_recurrent_state,
-                                    fragments_per_slot,
-                                    fragment_locations,
-                                    layer_fragments,
-                                    ple_snapshot_slices,
-                                    qsa_tail_snapshot_slices,
-                                    last_hyper_state_snapshot_slices,
-                                }
-                            })
-                    })
+                let persistent_fragment_count = fragment_locations.len();
+                for (conv_fragment, first_value_head_fragment) in persistent_layer_starts {
+                    let first_open_chunk_rows_fragment = u32::try_from(
+                        persistent_fragment_count.saturating_add(open_chunk_fragment_offsets.len()),
+                    )
+                    .unwrap_or(0);
+                    for _ in 0..value_heads {
+                        open_chunk_fragment_offsets
+                            .push(open_chunk_builder.reserve(open_chunk_rows).byte_offset);
+                    }
+                    let first_open_chunk_keys_fragment = u32::try_from(
+                        persistent_fragment_count.saturating_add(open_chunk_fragment_offsets.len()),
+                    )
+                    .unwrap_or(0);
+                    for _ in 0..key_heads {
+                        open_chunk_fragment_offsets
+                            .push(open_chunk_builder.reserve(open_chunk_keys).byte_offset);
+                    }
+                    layer_fragments.push(GdnLayerFragmentOffsets {
+                        conv: conv_fragment,
+                        first_value_head: first_value_head_fragment,
+                        first_open_chunk_rows: first_open_chunk_rows_fragment,
+                        first_open_chunk_keys: first_open_chunk_keys_fragment,
+                    });
+                }
+
+                open_chunk_builder.total_bytes().and_then(|raw_open_bytes| {
+                    Self::checked_open_chunk_counts(
+                        raw_open_bytes,
+                        persistent_fragment_count,
+                        open_chunk_fragment_offsets.len(),
+                        persistent_page_count,
+                    )
+                    .map(
+                        |OpenChunkCounts {
+                             open_chunk_slot_bytes,
+                             fragments_per_slot,
+                             kv_pages_per_recurrent_state,
+                         }| {
+                            PackedRecurrentLayout {
+                                persistent_page_count,
+                                kv_pages_per_recurrent_state,
+                                fragments_per_slot,
+                                fragment_locations,
+                                open_chunk_slot_bytes,
+                                open_chunk_fragment_offsets,
+                                layer_fragments,
+                                ple_snapshot_slices,
+                                qsa_tail_snapshot_slices,
+                                last_hyper_state_snapshot_slices,
+                            }
+                        },
+                    )
+                })
             })
     }
 
@@ -381,7 +421,7 @@ impl UnifiedPageLayout {
         dimensions: &Qwen4ModelDimensions,
         capacity: &Qwen4BackendCapacity,
     ) -> Result<PlannedQsaPage, Qwen4CudaBackendError> {
-        let qsa_layers = dimensions.total_qsa_kv_layer_count();
+        let qsa_layers = dimensions.qsa_layer_count();
         let kv_heads = dimensions.full_attention_kv_head_count.get();
         let tokens_per_page = capacity.tokens_per_kv_page.get();
         let head_dim = dimensions.full_attention_head_dim.get();

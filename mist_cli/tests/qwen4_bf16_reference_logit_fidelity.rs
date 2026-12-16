@@ -37,16 +37,16 @@ fn assert_bf16_logit_fidelity_summary(
             "Tier 2 open-ended BF16->NVFP4 fidelity ({token_count} prompts): mean_kld={mean_kl_divergence:.5}, p95_kld={p95_kl_divergence:.5}, p99_kld={p99_kl_divergence:.5}, top1_agree={top_one_agreement_rate:.4}, flip_rate={flip_rate:.4}"
         );
         assert!(
-            mean_kl_divergence < 0.06,
-            "Tier 2 open-ended mean KLD exceeded 0.06: mean={mean_kl_divergence:.5}"
+            mean_kl_divergence < 0.04,
+            "Tier 2 open-ended mean KLD exceeded 0.04: mean={mean_kl_divergence:.5}"
         );
         assert!(
-            p95_kl_divergence < 0.16,
-            "Tier 2 open-ended p95 KLD exceeded 0.16: p95={p95_kl_divergence:.5}"
+            p95_kl_divergence < 0.12,
+            "Tier 2 open-ended p95 KLD exceeded 0.12: p95={p95_kl_divergence:.5}"
         );
         assert!(
-            p99_kl_divergence < 0.20,
-            "Tier 2 open-ended p99 KLD exceeded 0.20: p99={p99_kl_divergence:.5}"
+            p99_kl_divergence < 0.14,
+            "Tier 2 open-ended p99 KLD exceeded 0.14: p99={p99_kl_divergence:.5}"
         );
         assert!(
             top_one_agreement_rate >= 0.83,
@@ -72,16 +72,20 @@ fn assert_bf16_logit_fidelity_summary(
             "Tier 2 full-suite BF16->NVFP4 fidelity ({token_count} prompts): mean_kld={mean_kl_divergence:.5}, p95_kld={p95_kl_divergence:.5}, p99_kld={p99_kl_divergence:.5}, top1_agree={top_one_agreement_rate:.4}, flip_rate={flip_rate:.4}, worst={worst_prompt}({worst_kld:.5})"
         );
         assert!(
-            mean_kl_divergence < 0.14,
-            "Tier 2 full-suite mean KLD exceeded 0.14: mean={mean_kl_divergence:.5} worst={worst_prompt}({worst_kld:.5})"
+            mean_kl_divergence < 0.085,
+            "Tier 2 full-suite mean KLD exceeded 0.085: mean={mean_kl_divergence:.5} worst={worst_prompt}({worst_kld:.5})"
         );
         assert!(
-            p95_kl_divergence < 0.85,
-            "Tier 2 full-suite p95 KLD exceeded 0.85: p95={p95_kl_divergence:.5} worst={worst_prompt}({worst_kld:.5})"
+            p95_kl_divergence < 0.55,
+            "Tier 2 full-suite p95 KLD exceeded 0.55: p95={p95_kl_divergence:.5} worst={worst_prompt}({worst_kld:.5})"
         );
         assert!(
-            top_one_agreement_rate >= 0.91 && flip_rate <= 0.09,
-            "Tier 2 full-suite Top-1 agreement below 91%: top1={top_one_agreement_rate:.4} flip={flip_rate:.4}"
+            p99_kl_divergence < 0.75 && worst_kld < 0.80,
+            "Tier 2 full-suite tail KLD regression: p99={p99_kl_divergence:.5} worst={worst_prompt}({worst_kld:.5})"
+        );
+        assert!(
+            top_one_agreement_rate >= 0.93 && flip_rate <= 0.07,
+            "Tier 2 full-suite Top-1 agreement below 93%: top1={top_one_agreement_rate:.4} flip={flip_rate:.4}"
         );
     }
 }

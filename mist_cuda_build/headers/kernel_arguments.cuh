@@ -321,6 +321,14 @@ struct OutputColumnCount {
     std::uint32_t value;
 };
 
+struct OutputColumnOffset {
+    std::uint32_t value;
+};
+
+struct OutputRowStride {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct OutputChannelScales {
     Element* elements;

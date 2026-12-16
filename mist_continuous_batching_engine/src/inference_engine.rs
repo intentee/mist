@@ -908,18 +908,14 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .iter()
             .map(AdmittedSequence::gpu_speculative_sampling_mode)
             .collect();
-        let is_pure_decode = self
+        let verify_base_tokens: usize = self
             .admitted_sequences
             .iter()
             .zip(token_counts)
-            .zip(&sampling_modes)
-            .filter(|&((_, &count), _)| count > 0)
-            .all(|((seq, &count), mode)| {
-                count == 1 && mode.is_some() && seq.has_pending_mtp_confirmed_tokens()
-            });
+            .filter(|&(seq, &count)| count == 1 && seq.has_pending_mtp_confirmed_tokens())
+            .count();
 
-        let total_base_tokens: usize = token_counts.iter().copied().sum();
-        let mut remaining_draft_budget = self.step_token_budget.saturating_sub(total_base_tokens);
+        let mut remaining_draft_budget = self.step_token_budget.saturating_sub(verify_base_tokens);
         let mut d1_requests = Vec::new();
         let mut d1_state_indices: Vec<Option<usize>> = Vec::new();
         let mut draft_states: Vec<SequenceDraftState<TTokenConstraint>> = Vec::new();
@@ -934,7 +930,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             if count == 0 || !seq.has_pending_mtp_confirmed_tokens() {
                 continue;
             }
-            let budget = if is_pure_decode && remaining_draft_budget > 0 {
+            let eligible_for_drafting = count == 1 && sampling_mode.is_some();
+            let budget = if eligible_for_drafting && remaining_draft_budget > 0 {
                 let sequence_budget = seq
                     .speculative_draft_budget(max_draft, self.tokens_per_kv_page)
                     .min(remaining_draft_budget);
@@ -2699,7 +2696,8 @@ mod tests {
                 vec![Some(sampled_tok(4))],
                 vec![Some(sampled_tok(6))],
                 vec![Some(sampled_tok(7))],
-                vec![None],
+                vec![Some(sampled_tok(2))],
+                vec![Some(sampled_tok(9))],
                 vec![Some(sampled_tok(8)), None],
                 vec![None],
             ],
@@ -2715,7 +2713,10 @@ mod tests {
                     accepted_tok(7),
                     sampled_tok(1),
                 ])],
-                vec![sampled_output(vec![sampled_tok(2)]), highest_output(3)],
+                vec![
+                    sampled_output(vec![accepted_tok(2), sampled_tok(8), sampled_tok(9)]),
+                    highest_output(3),
+                ],
                 vec![
                     sampled_output(vec![sampled_tok(4), sampled_tok(9)]),
                     highest_output(5),
@@ -2729,7 +2730,7 @@ mod tests {
         let seq0 = engine
             .submit_generation(GenerationRequest {
                 prompt_token_ids: vec![1, 2],
-                max_generated_token_count: NonZeroUsize::new(9).unwrap(),
+                max_generated_token_count: NonZeroUsize::new(10).unwrap(),
                 stop_token_ids: BTreeSet::new(),
                 disallowed_token_ids: Arc::default(),
                 single_use_token_ids: BTreeSet::new(),
@@ -2753,7 +2754,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let step4 = engine.step().unwrap().generation_events;
-        assert_eq!(generated_token_ids(&step4, seq0), vec![2]);
+        assert_eq!(generated_token_ids(&step4, seq0), vec![2, 8]);
         assert_eq!(generated_token_ids(&step4, seq1), vec![3]);
 
         let step5 = engine.step().unwrap().generation_events;
@@ -2770,26 +2771,19 @@ mod tests {
         )));
 
         let commits = &engine.into_backend().recorded_commits;
-        assert_eq!(commits.len(), 3);
-        assert_eq!(
-            commits.first().and_then(|row| row.first()).map(
-                |&SpeculativeVerificationCommit {
-                     confirmed_token_count,
-                     ..
-                 }| confirmed_token_count
-            ),
-            Some(2)
-        );
-        assert_eq!(
-            commits.get(1).and_then(|row| row.first()).map(
-                |&SpeculativeVerificationCommit {
-                     confirmed_token_count,
-                     ..
-                 }| confirmed_token_count
-            ),
-            Some(3)
-        );
-        assert_eq!(commits.get(2).map(Vec::len), Some(2));
+        let first_confirmed: Vec<Option<u32>> = commits
+            .iter()
+            .map(|row| {
+                row.first().map(
+                    |&SpeculativeVerificationCommit {
+                         confirmed_token_count,
+                         ..
+                     }| confirmed_token_count,
+                )
+            })
+            .collect();
+        assert_eq!(first_confirmed, vec![Some(2), Some(3), Some(2), Some(1)]);
+        assert_eq!(commits.get(3).map(Vec::len), Some(2));
     }
 
     #[test]

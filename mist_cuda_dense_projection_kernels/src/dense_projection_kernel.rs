@@ -59,6 +59,7 @@ kernel_cubins_and_function_names!([
     LinearScaleSiluMmaShortTiles => "linear_scale_silu_mma_short_tiles",
     LinearScaleSiluMmaRowGridTiles => "linear_scale_silu_mma_row_grid_tiles",
     LinearMmaSplitKPartialTiles => "linear_mma_split_k_partial_tiles",
+    LinearMmaSplitKRowGridPartialTiles => "linear_mma_split_k_row_grid_partial_tiles",
     LinearScaleSiluMmaTallTiles => "linear_scale_silu_mma_tall_tiles",
     ReduceScaleSiluSplitKRows => "reduce_scale_silu_split_k_rows",
     LinearStreamMixMmaTiles => "linear_stream_mix_mma_tiles",
@@ -101,6 +102,7 @@ pub enum DenseProjectionKernel {
     LinearScaleSiluMmaShortTiles,
     LinearScaleSiluMmaRowGridTiles,
     LinearMmaSplitKPartialTiles,
+    LinearMmaSplitKRowGridPartialTiles,
     LinearScaleSiluMmaTallTiles,
     ReduceScaleSiluSplitKRows,
     LinearStreamMixMmaTiles,
@@ -129,6 +131,7 @@ impl DenseProjectionKernel {
                 | Self::LinearMmaLargeRowGridTilesStagedByTma
                 | Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma
                 | Self::LinearScaleSiluMmaRowGridTiles
+                | Self::LinearMmaSplitKRowGridPartialTiles
                 | Self::RouterAndSplitOutputLinearMmaRowGridTiles
         ) {
             DynamicSharedMemorySizing::ReadFromModuleSymbol
@@ -179,6 +182,7 @@ impl CudaKernelFamily for DenseProjectionKernel {
             Self::Nvfp4LogitMmaRowGridTiles,
             Self::Nvfp4LogitMmaRowGridTilesStagedByTma,
             Self::Nvfp4LogitMmaTallTiles,
+            Self::LinearMmaSplitKRowGridPartialTiles,
         ]
     }
 
@@ -230,6 +234,7 @@ impl CudaKernelFamily for DenseProjectionKernel {
             Self::Nvfp4LogitMmaRowGridTiles => 35,
             Self::Nvfp4LogitMmaRowGridTilesStagedByTma => 36,
             Self::Nvfp4LogitMmaTallTiles => 37,
+            Self::LinearMmaSplitKRowGridPartialTiles => 38,
         }
     }
 }

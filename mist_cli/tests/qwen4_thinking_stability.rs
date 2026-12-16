@@ -455,8 +455,9 @@ async fn served_qwen4_default_thinking_is_stable_and_enforces_sampling(
         "default thinking suite must close thinking on every prompt: {default_summary:?}"
     );
     assert!(
-        default_summary.p95_ngram_16_repetition_rate <= MAX_P95_NGRAM_16_REPETITION_RATE,
-        "default p95 16-gram repetition exceeds {MAX_P95_NGRAM_16_REPETITION_RATE}: {default_summary:?}"
+        default_summary.p95_ngram_16_repetition_rate <= MAX_P95_NGRAM_16_REPETITION_RATE
+            && default_summary.max_periodic_full_cycles <= 2,
+        "default repetition/cycle gate failed (max_rep={MAX_P95_NGRAM_16_REPETITION_RATE}, max_cycles=2): {default_summary:?}"
     );
     assert!(
         default_summary.median_thinking_tokens > 0,
@@ -499,7 +500,8 @@ async fn served_qwen4_low_and_high_efforts_are_stable_and_ordered(
         (low_summary.loop_free_rate - 1.0).abs() < 1e-12
             && (low_summary.natural_completion_rate - 1.0).abs() < 1e-12
             && (low_summary.closed_thinking_rate - 1.0).abs() < 1e-12
-            && low_summary.p95_ngram_16_repetition_rate <= MAX_P95_NGRAM_16_REPETITION_RATE,
+            && low_summary.p95_ngram_16_repetition_rate <= MAX_P95_NGRAM_16_REPETITION_RATE
+            && low_summary.max_periodic_full_cycles <= 2,
         "low effort suite failed stability gate: {low_summary:?}"
     );
     assert!(
@@ -507,12 +509,13 @@ async fn served_qwen4_low_and_high_efforts_are_stable_and_ordered(
             && (high_summary.natural_completion_rate - 1.0).abs() < 1e-12
             && (high_summary.closed_thinking_rate - 1.0).abs() < 1e-12
             && high_summary.p95_ngram_16_repetition_rate <= MAX_P95_NGRAM_16_REPETITION_RATE
+            && high_summary.max_periodic_full_cycles <= 2
             && high_summary.median_thinking_tokens > 0,
         "high effort suite failed stability gate: {high_summary:?}"
     );
     assert!(
-        low_summary.median_thinking_tokens <= high_summary.median_thinking_tokens,
-        "low effort ({}) should not think more than high effort ({})",
+        low_summary.median_thinking_tokens < high_summary.median_thinking_tokens,
+        "low effort ({}) must think strictly less than high effort ({})",
         low_summary.median_thinking_tokens,
         high_summary.median_thinking_tokens
     );

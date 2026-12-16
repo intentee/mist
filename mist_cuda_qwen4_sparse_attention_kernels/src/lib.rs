@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+pub mod attend_kv_ring_and_gate;
+#[cfg(feature = "cuda")]
 mod checked_strided_bf16_pages_bytes;
 #[cfg(feature = "cuda")]
 pub mod commit_qsa_tail_history;
@@ -10,6 +12,8 @@ pub mod constants;
 pub mod prepare_index_queries;
 #[cfg(feature = "cuda")]
 pub mod prepare_qkv_and_write_kv_pages;
+#[cfg(feature = "cuda")]
+pub mod prepare_qkv_and_write_kv_ring;
 #[cfg(feature = "cuda")]
 pub mod qwen4_sparse_attention_buffer_argument;
 #[cfg(feature = "cuda")]

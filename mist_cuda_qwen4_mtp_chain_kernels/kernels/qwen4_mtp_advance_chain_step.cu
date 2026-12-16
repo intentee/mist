@@ -32,8 +32,6 @@ extern "C" __global__ void __launch_bounds__(mist::mtp_chain::block_threads) qwe
     const mist::mtp_chain::ChainSampledRecordsPtr chain_sampled_records,
     const mist::mtp_chain::InputHyperStatesPtr input_hyper_states,
     const mist::mtp_chain::OutputHyperStatesPtr output_hyper_states,
-    const mist::mtp_chain::CommittedQsaTailPtr committed_qsa_tail,
-    const mist::mtp_chain::ScratchQsaTailPtr scratch_qsa_tail,
     const mist::SequenceSlots<const std::uint32_t> sequence_slots,
     const mist::mtp_chain::SequencePageTableOffsetsPtr sequence_page_table_offsets,
     const mist::mtp_chain::MutableSequenceTokenStartsPtr sequence_token_starts,
@@ -51,10 +49,8 @@ extern "C" __global__ void __launch_bounds__(mist::mtp_chain::block_threads) qwe
     const mist::mtp_chain::VocabularySize vocabulary_size,
     const mist::mtp_chain::HyperRowWords hyper_row_words,
     const mist::mtp_chain::InputHyperRowCount input_hyper_row_count,
-    const mist::mtp_chain::QsaTailSlotWords qsa_tail_slot_words,
     const mist::mtp_chain::ChainStepIndex step_index,
     const mist::mtp_chain::AdvanceForNextStep advance_for_next_step,
-    const mist::mtp_chain::CopyQsaTailFromCommitted copy_qsa_tail_from_committed,
     const mist::DependentLaunch dependent_launch)
 {
     using namespace mist::mtp_chain;
@@ -95,14 +91,6 @@ extern "C" __global__ void __launch_bounds__(mist::mtp_chain::block_threads) qwe
         copy_u32_slice(src_hyper, dst_hyper, hyper_row_words.value);
     } else {
         zero_u32_slice(dst_hyper, hyper_row_words.value);
-    }
-
-    if (copy_qsa_tail_from_committed.value != 0U && is_real) {
-        const std::uint64_t tail_offset = static_cast<std::uint64_t>(slot) * qsa_tail_slot_words.value;
-        copy_u32_slice(
-            committed_qsa_tail.elements + tail_offset,
-            scratch_qsa_tail.elements + tail_offset,
-            qsa_tail_slot_words.value);
     }
 
     __syncthreads();

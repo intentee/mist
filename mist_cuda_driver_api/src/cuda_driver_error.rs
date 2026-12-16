@@ -84,6 +84,16 @@ pub enum CudaDriverError {
     GraphNotInstantiated(CudaStatus),
     #[error("the CUDA executable graph cannot be launched: CUDA status {}", .0.code)]
     GraphNotLaunched(CudaStatus),
+    #[error("the global memory bus width cannot be queried: CUDA status {}", .0.code)]
+    GlobalMemoryBusWidthNotQueried(CudaStatus),
+    #[error("hardware capability attribute {attribute} reported invalid value {value}")]
+    InvalidHardwareCapabilityAttribute { attribute: &'static str, value: i32 },
+    #[error("the L2 cache size cannot be queried: CUDA status {}", .0.code)]
+    L2CacheSizeNotQueried(CudaStatus),
+    #[error("the device pointer of a mapped pinned host allocation cannot be obtained: CUDA status {}", .0.code)]
+    MappedPinnedHostDevicePointerNotObtained(CudaStatus),
+    #[error("the memory clock rate cannot be queried: CUDA status {}", .0.code)]
+    MemoryClockRateNotQueried(CudaStatus),
     #[error("the maximum resident threads per multiprocessor cannot be queried: CUDA status {}", .0.code)]
     MaxThreadsPerMultiprocessorNotQueried(CudaStatus),
     #[error("the multiprocessor count of the device cannot be queried: CUDA status {}", .0.code)]

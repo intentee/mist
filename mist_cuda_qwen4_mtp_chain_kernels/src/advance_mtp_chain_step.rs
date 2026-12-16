@@ -15,8 +15,6 @@ pub struct AdvanceMtpChainStep {
     pub chain_sampled_records: CudaDeviceRegion,
     pub input_hyper_states: CudaDeviceRegion,
     pub output_hyper_states: CudaDeviceRegion,
-    pub committed_qsa_tail: CudaDeviceRegion,
-    pub scratch_qsa_tail: CudaDeviceRegion,
     pub sequence_slots: CudaDeviceRegion,
     pub sequence_page_table_offsets: CudaDeviceRegion,
     pub sequence_token_starts: CudaDeviceRegion,
@@ -34,10 +32,8 @@ pub struct AdvanceMtpChainStep {
     pub vocabulary_size: NonZeroU32,
     pub hyper_row_u32_words: NonZeroU32,
     pub input_hyper_row_count: NonZeroU32,
-    pub qsa_tail_slot_u32_words: NonZeroU32,
     pub step_index: u32,
     pub advance_for_next_step: bool,
-    pub copy_qsa_tail_from_committed: bool,
 }
 
 impl AdvanceMtpChainStep {
@@ -144,10 +140,6 @@ impl AdvanceMtpChainStep {
         );
         let output_hyper_bytes =
             checked_region_byte_count(&[bucket, self.hyper_row_u32_words.get()], size_of::<u32>());
-        let qsa_tail_bytes = checked_region_byte_count(
-            &[self.slot_count.get(), self.qsa_tail_slot_u32_words.get()],
-            size_of::<u32>(),
-        );
 
         [
             (
@@ -169,16 +161,6 @@ impl AdvanceMtpChainStep {
                 Qwen4MtpChainBufferArgument::AdvanceOutputHyperStates,
                 self.output_hyper_states,
                 output_hyper_bytes,
-            ),
-            (
-                Qwen4MtpChainBufferArgument::AdvanceCommittedQsaTail,
-                self.committed_qsa_tail,
-                qsa_tail_bytes,
-            ),
-            (
-                Qwen4MtpChainBufferArgument::AdvanceScratchQsaTail,
-                self.scratch_qsa_tail,
-                qsa_tail_bytes,
             ),
         ]
         .into_iter()

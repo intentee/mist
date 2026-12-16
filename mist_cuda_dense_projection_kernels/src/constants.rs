@@ -49,7 +49,8 @@ pub(crate) const MMA_TALL_TILES_MAX_CALL_ROWS: c_uint = 64;
 /// The fewest column tiles on 64 × 64 row-grid tiles before narrow projections stay on tall tiles up to 64 rows.
 pub(crate) const MMA_ROW_GRID_MIN_COLUMN_TILES_ABOVE_TALL: u32 = 128;
 pub const LINEAR_SCALE_SILU_SPLIT_K_FACTOR: u32 = 8;
-pub const LINEAR_SCALE_SILU_SPLIT_K_MAX_ROWS: u32 = 64;
+pub const LINEAR_SCALE_SILU_SPLIT_K_MAX_ROWS: u32 = 256;
+pub(crate) const LINEAR_SCALE_SILU_SPLIT_K_TALL_MAX_ROWS: u32 = 32;
 pub(crate) const LINEAR_SCALE_SILU_SPLIT_K_MAX_OUTPUT_COLUMNS: u32 = 512;
 pub(crate) const LINEAR_SCALE_SILU_SPLIT_K_MIN_INPUT_COLUMNS: u32 = 2_048;
 pub(crate) const LINEAR_SCALE_SILU_REDUCE_THREADS: u32 = 256;

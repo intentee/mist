@@ -34,7 +34,7 @@ pub enum MistSubcommand {
         #[arg(long, default_value = "127.0.0.1:8080")]
         listen: SocketAddr,
         #[arg(long)]
-        max_active_slots: Option<NonZeroU32>,
+        active_slots: Option<NonZeroU32>,
         #[arg(long, default_value_t = DEFAULT_COMPLETION_DECODE_WINDOW_STEPS)]
         decision_decode_window: usize,
         #[arg(long)]
@@ -70,7 +70,7 @@ impl MistSubcommand {
             Self::Serve {
                 served_model_id,
                 listen,
-                max_active_slots,
+                active_slots,
                 decision_decode_window,
                 max_decision_slots,
                 checkpoint_dir,
@@ -84,7 +84,7 @@ impl MistSubcommand {
 
                 serve_qwen4(
                     *listen,
-                    *max_active_slots,
+                    *active_slots,
                     DecisionSchedulingPolicy {
                         prefill_deferral_policy: DecisionPrefillDeferralPolicy {
                             completion_decode_window_steps: *decision_decode_window,
@@ -128,7 +128,7 @@ mod tests {
             MistSubcommand::Serve {
                 served_model_id: "unknown".to_owned(),
                 listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-                max_active_slots: NonZeroU32::new(16),
+                active_slots: NonZeroU32::new(16),
                 decision_decode_window: 3,
                 max_decision_slots: None,
                 checkpoint_dir: None,

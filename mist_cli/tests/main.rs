@@ -35,6 +35,8 @@ use std::process::ExitCode;
 use std::process::Stdio;
 #[cfg(feature = "cuda")]
 use std::time::Duration;
+#[cfg(feature = "cuda")]
+use std::time::Instant;
 
 #[cfg(feature = "cuda")]
 use serde_json::Value;
@@ -63,9 +65,11 @@ use mist_systemd_notify::constants::STOPPING_PAYLOAD;
 
 #[cfg(feature = "cuda")]
 fn run_main_signal_check() -> ExitCode {
-    match verify_mist_serve_main_and_sigterm() {
+    match verify_mist_serve_fast_fail_impossible_active_slots()
+        .and_then(|()| verify_mist_serve_main_and_sigterm())
+    {
         Ok(()) => {
-            println!("{SERVED_MODEL_ID}: mist serve main + SIGTERM ok");
+            println!("{SERVED_MODEL_ID}: mist serve fast-fail + main + SIGTERM ok");
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -73,6 +77,41 @@ fn run_main_signal_check() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[cfg(feature = "cuda")]
+fn verify_mist_serve_fast_fail_impossible_active_slots() -> Result<(), String> {
+    let start = Instant::now();
+    let output = Command::new(env!("CARGO_BIN_EXE_mist"))
+        .args([
+            "serve",
+            SERVED_MODEL_ID,
+            "--active-slots",
+            "64",
+            "--listen",
+            "127.0.0.1:0",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|error| format!("failed spawning fast-fail mist serve: {error}"))?;
+    let elapsed = start.elapsed();
+    if output.status.success() {
+        return Err("mist serve --active-slots 64 unexpectedly succeeded".to_owned());
+    }
+    if elapsed > Duration::from_secs(10) {
+        return Err(format!(
+            "mist serve --active-slots 64 failed too slowly ({elapsed:?}); must reject before loading weights"
+        ));
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !stderr.contains("64") || !stderr.contains("100") {
+        return Err(format!(
+            "mist serve --active-slots 64 stderr missing SLA diagnostic: {stderr:?}"
+        ));
+    }
+    CudaDevice::verify_only_visible_released()
+        .map_err(|error| format!("CUDA device not released after fast-fail rejection: {error}"))
 }
 
 #[cfg(feature = "cuda")]
@@ -137,7 +176,11 @@ fn verify_mist_serve_main_and_sigterm() -> Result<(), String> {
         .build()
         .map_err(|error| format!("runtime error: {error}"))?
         .block_on(SocketJsonResponse::get(address, "/v1/health"))
-        .map_err(|error| format!("GET /v1/health failed: {error}"))?;
+        .map_err(|error| {
+            let status = child.try_wait();
+            let _: Result<(), io::Error> = child.kill();
+            format!("GET /v1/health failed: {error} (child status: {status:?})")
+        })?;
     if !health.status.is_success()
         || health.field("/readiness") != Some(Value::String("ready".to_owned()))
     {

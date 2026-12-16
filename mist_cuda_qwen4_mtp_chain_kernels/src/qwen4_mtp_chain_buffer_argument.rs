@@ -1,13 +1,11 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4MtpChainBufferArgument {
     AdvanceChainSampledRecords,
-    AdvanceCommittedQsaTail,
     AdvanceInputHyperStates,
     AdvanceOutputHyperStates,
     AdvanceReadoutRowIndices,
     AdvanceSampledLogitRecords,
     AdvanceSamplingRowConfigs,
-    AdvanceScratchQsaTail,
     AdvanceSequencePageTableOffsets,
     AdvanceSequencePastLengths,
     AdvanceSequenceSlots,

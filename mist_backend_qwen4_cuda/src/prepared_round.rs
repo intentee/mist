@@ -1,3 +1,4 @@
+use std::iter;
 use std::num::NonZeroU32;
 
 use mist_cuda_gated_delta_rule_kernels::causal_convolve_channels::CausalConvolveChannels;
@@ -24,6 +25,7 @@ pub struct PreparedRound {
     pub conv_chunk_count: NonZeroU32,
     pub delta_rule_chunk_count: NonZeroU32,
     pub token_ids: Vec<u32>,
+    pub token_slots: Vec<u32>,
     pub token_positions: Vec<u32>,
     pub token_page_table_offsets: Vec<u32>,
     pub page_tables: Vec<u32>,
@@ -73,6 +75,7 @@ impl PreparedRound {
             for offset in 0..per_seq {
                 let padded_token = seq_token_start.saturating_add(offset);
                 self.token_ids.push(0);
+                self.token_slots.push(dummy_slot);
                 self.token_positions.push(offset);
                 self.token_page_table_offsets.push(dummy_pt_offset);
                 self.ple_row_ids.push([0; PLE_NGRAM_HEAD_COUNT]);
@@ -132,6 +135,7 @@ impl PreparedRound {
 
         for padded_index in actual..target {
             self.token_ids.push(0);
+            self.token_slots.push(dummy_slot);
             self.token_positions.push(0);
             self.token_page_table_offsets.push(dummy_pt_offset);
             self.sequence_slots.push(dummy_slot);
@@ -167,14 +171,29 @@ impl PreparedRound {
         for _ in actual..target {
             self.sequence_slots.push(dummy_slot);
             self.sequence_token_starts.push(0);
-            self.sequence_token_counts.push(1);
+            self.sequence_token_counts.push(0);
             self.sequence_past_lengths.push(0);
             self.sequence_page_table_offsets.push(dummy_pt_offset);
+            self.readout_row_indices.push(0);
             self.readout_destinations.push(ReadoutDestination {
                 step_sequence_index: 0,
                 target: ReadoutTarget::HighestLogit,
             });
         }
+    }
+
+    /// Pads variable-length initial-step tokens up to `token_bucket` with `dummy_slot` for
+    /// graphed `d1` execution without altering real sequence counts or readout destinations.
+    pub fn pad_mtp_chain_initial_step_tokens(&mut self, token_bucket: NonZeroU32, dummy_slot: u32) {
+        let target = token_bucket.get() as usize;
+        if target <= self.token_ids.len() {
+            return;
+        }
+        let extra = target.saturating_sub(self.token_ids.len());
+        self.token_ids.extend(iter::repeat_n(0_u32, extra));
+        self.token_slots.extend(iter::repeat_n(dummy_slot, extra));
+        self.token_positions.extend(iter::repeat_n(0_u32, extra));
+        self.token_count = token_bucket;
     }
 
     /// Extends `token_ids` with zero padding up to `bucket_tokens` for piecewise mixed graph replay
@@ -208,6 +227,7 @@ mod tests {
             conv_chunk_count: NonZeroU32::new(2).unwrap(),
             delta_rule_chunk_count: NonZeroU32::new(2).unwrap(),
             token_ids: vec![1, 2, 3, 4],
+            token_slots: vec![0, 0, 1, 1],
             token_positions: vec![0, 1, 0, 1],
             token_page_table_offsets: vec![0, 0, 1, 1],
             page_tables: vec![10, 11],

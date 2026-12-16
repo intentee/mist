@@ -33,10 +33,12 @@ macro_rules! qwen4_sparse_attention_kernel_family {
 }
 
 qwen4_sparse_attention_kernel_family!([
+    AttendKvRingAndGate => "qwen4_qsa_attend_kv_ring_and_gate",
     CommitQsaTailHistory => "qwen4_qsa_commit_tail_history",
     CompressIndexKeys => "qwen4_qsa_compress_index_keys",
     PrepareIndexQueries => "qwen4_qsa_prepare_index_queries",
     PrepareQkvAndWriteKvPages => "qwen4_qsa_prep_qkv_and_write_kv_pages",
+    PrepareQkvAndWriteKvRing => "qwen4_qsa_prep_qkv_and_write_kv_ring",
     ScoreAndSelectKeyBlocks => "qwen4_qsa_score_and_select_groups",
     SparseAttendAndGate => "qwen4_qsa_sparse_attend_and_gate",
     SparseAttendGqa8SplitK => "qwen4_qsa_sparse_attend_gqa8_split_k",
@@ -45,10 +47,12 @@ qwen4_sparse_attention_kernel_family!([
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Qwen4SparseAttentionKernel {
+    AttendKvRingAndGate,
     CommitQsaTailHistory,
     CompressIndexKeys,
     PrepareIndexQueries,
     PrepareQkvAndWriteKvPages,
+    PrepareQkvAndWriteKvRing,
     ScoreAndSelectKeyBlocks,
     SparseAttendAndGate,
     SparseAttendGqa8SplitK,
