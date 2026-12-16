@@ -1,48 +1,68 @@
 # Mist
 
-Deterministic, single-model Rust + CUDA (`sm_120a`) inference engine specialized for **`Qwen4-35B-A3B`** on a single RTX 5090 (32 GiB VRAM) with host RAM for the FP8 Per-Layer Embedding (PLE) n-gram table and double-buffered pinned H2D staging.
+**Run multiple agents on a single GPU.**
+
+Mist is a high-throughput, deterministic Rust + CUDA (`sm_120a`) inference server for **`Qwen4-35B-A3B`**, built by [Intentee](https://intentee.com/) for parallel coding agents and production serving. It batches concurrent requests on one Blackwell GPU and can serve streaming completions and calibrated decisions at the same time from a single copy of the model.
+
+Website & live benchmark charts: **[mist.intentee.com](https://mist.intentee.com/)**
 
 ## Principles
 
-- **Single-model specialization:** Only `Qwen4-35B-A3B` (`RadixArk/Qwen4-35B-A3B-NVFP4`, BF16 dense/attention/hyper-connections + NVFP4 routed MoE experts + draft-only NVFP4 `lm_head` + host-RAM FP8 PLE table with double-buffered pinned staging).
-- **Predictable latency & testability:** Deterministic sampling, exact lossless MTP (`k = 3`) speculative verification, and typed schema-validated inputs with zero string heuristics.
-- **Static resource budgeting & startup SLA planning:** Pass `--active-slots N` (or omit to auto-solve the maximum SLA-compliant slot count); Mist solves an optimal bit-exact placement (`device`, `mapped_pinned_host` embeddings, or `dfloat11_static_bf16` static weights) against the interactive SLA (`>= 100 tok/s/user`, `>= 64k` context, `>= 16k` prompt, `>= 8,192` net unshared KV tokens/slot). Physically feasible counts outside the SLA start with a warning on stderr and in `/v1/capacity`; counts that cannot physically fit in device/host memory fail fast before loading weights. All static VRAM/host arenas are exported via `/v1/capacity`, `/v1/occupancy`, and `/v1/metrics`.
-- **Single-purpose crates:** Each crate owns one concern and at most one `thiserror::Error` enum (`heisenberg H082`). `unsafe` is confined strictly to `mist_cuda_driver_api` (`heisenberg H016`).
+- **Specialized for one model:** Built exclusively for `Qwen4-35B-A3B` (`RadixArk/Qwen4-35B-A3B-NVFP4`) on Blackwell GPUs (`sm_120a`). Active weights stay in VRAM while the n-gram embedding table (~19.1 GiB) lives in host RAM.
+- **Fast and deterministic:** Reproducible sampling via `seed`, lossless multi-token prediction (MTP `k = 3`, drafting 3 tokens ahead and verifying against the model), shared-prefix caching, and strict request validation.
+- **Predictable per-GPU capacity:** At startup, Mist budgets VRAM and host RAM for your `--active-slots` target (or solves the maximum SLA-compliant slot count automatically). Counts that cannot fit in memory fail fast before loading weights; physically feasible counts outside the interactive SLA (`>= 100 tok/s/user`, `>= 64k` context, `>= 16k` prompt, `>= 8,192` unshared KV tokens/slot) start with a warning.
+- **Completions and decisions together:** Serve streaming chat, tool calls, JSON Schema structured outputs, and calibrated multiple-choice decisions simultaneously from one loaded model, with slot isolation via `--max-decision-slots`.
 
-## Usage
+## Supported Hardware
+
+GeForce RTX 50 Series (`5090`, `5080`, `5070 Ti`, `5070`, `5060 Ti`, `5060`, `5050`) and RTX PRO Blackwell (`6000`, `5500`, `5000`, `4500`, `4000`, `2000`).
+
+Benchmarks below were measured on a single RTX 5090 (32 GiB VRAM) with 30 GiB usable system RAM.
+
+## Getting Started
+
+Requires Rust 1.100 and CUDA 13.2 with `nvcc` on `PATH` (or Nix with flakes enabled via `nix build`).
 
 ```bash
-# Download pinned Qwen4-35B-A3B-NVFP4 checkpoint to HF cache
+git clone --recurse-submodules https://github.com/intentee/mist.git
+cd mist
+cargo install --locked --path mist_cli --features cuda
+
+# Download the pinned Qwen4-35B-A3B-NVFP4 checkpoint to the Hugging Face cache
 mist fetch qwen4-35b-a3b
 
-# Serve OpenAI-compatible (/v1/models, /v1/chat/completions, /v1/completions),
-# calibrated decision (/v1/systemone), and native (/v1/generate, /v1/capacity,
-# /v1/occupancy, /v1/metrics, /v1/health) APIs
+# Start the server (OpenAI-compatible, decision, and operational APIs)
 mist serve qwen4-35b-a3b --listen 127.0.0.1:8080
+```
 
-# Pin exact active slots (warns if outside SLA; fails fast only if physically impossible)
-mist serve qwen4-35b-a3b --listen 127.0.0.1:8080 \
+Connect any OpenAI-compatible client (such as Pi or OpenCode) to `http://127.0.0.1:8080/v1` and select `qwen4-35b-a3b`.
+
+To pin concurrency and reserve headroom for completions during mixed workloads:
+
+```bash
+mist serve qwen4-35b-a3b \
+  --listen 127.0.0.1:8080 \
   --checkpoint-dir /path/to/Qwen4-35B-A3B-NVFP4 \
   --active-slots 32 \
   --decision-decode-window 3 \
   --max-decision-slots 4
 ```
 
-### Chat API (`/v1/chat/completions`)
+### Chat & Completions API (`/v1/chat/completions`, `/v1/completions`)
 
-Defaults activate Qwen4's native thinking (`high`) with Qwen4's official sampling parameters locked per mode — unsupported or mismatched values are rejected immediately with HTTP `400`:
+Supports streaming, tool calls, JSON Schema structured outputs, and deterministic replay via `"seed"`.
 
-- **Trained `reasoning_effort` states:** `"none"` (disables thinking), `"low"`, `"high"` (default when omitted), `"xhigh"`. Untrained values (`"medium"`, `"minimal"`, `"max"`) are rejected.
-- **Locked Qwen4 sampling parameters:** thinking uses `temperature = 1.0`, `top_p = 0.95`, `top_k = 20` (default budget `32,768` tokens); non-thinking uses `temperature = 0.7`, `top_p = 0.80`, `top_k = 20` (default budget `4,096` tokens). Omit them or pass matching values; pass `"seed"` for deterministic replay (omitted seeds advance a monotonic counter).
-- **Compatibility:** incoming assistant turns accept `"reasoning_content"` or `"reasoning"` (conflicting values return HTTP `400`). `/v1/completions` and `/v1/generate` remain explicitly configurable (including greedy `temperature = 0.0`) for low-level logit fidelity and benchmarking.
+- **Thinking mode (`"reasoning_effort"`):** defaults to `"high"`; supported values are `"none"`, `"low"`, `"high"`, and `"xhigh"`.
+- **Official Qwen4 sampling parameters:** thinking uses `temperature = 1.0`, `top_p = 0.95`, `top_k = 20` (`32,768` default token budget); non-thinking uses `temperature = 0.7`, `top_p = 0.80`, `top_k = 20` (`4,096` default token budget). Mismatched values on `/v1/chat/completions` return HTTP `400`.
+- **Compatibility:** incoming assistant turns accept `"reasoning_content"` or `"reasoning"`. For custom sampling (including greedy `temperature = 0.0`), use `/v1/completions` or `/v1/generate`.
 
 ### Decision API (`/v1/systemone`)
 
-Defaults use `mode: "balanced"`, its held-out calibrated temperature (`2.8687`), and no thinking escalation:
+Scores multiple-choice options with calibrated probabilities using the same loaded model (`0 B` extra weights):
 
 ```bash
 curl -s http://127.0.0.1:8080/v1/systemone \
-  -H 'content-type: application/json' \
+  -H 'Content-Type: application/json' \
   -d '{
     "model": "qwen4-35b-a3b",
     "state": "Customer reports double billing on invoice #4412 after card retry.",
@@ -51,17 +71,18 @@ curl -s http://127.0.0.1:8080/v1/systemone \
         "criterion": "Which queue should handle this ticket?",
         "options": ["Billing", "Technical Support", "Sales", "Abstain"]
       }
-    ]
+    ],
+    "escalate_below_confidence": 0.9
   }'
 ```
 
-- **Modes (`"mode"`):** `"fast"` (1 pass, `T = 2.9045`), `"balanced"` (default, 2 canonical + reversed passes, `T = 2.8687`), `"invariant"` (`min(K, 6)` cyclic passes, `0.00%` cyclic flip for $K \le 6$, `T = 2.7130`).
-- **Thinking escalation (`"escalate_below_confidence"`):** set a threshold in `0.0..=1.0` (e.g. `0.90`); questions with `confidence < threshold` automatically escalate to Qwen4 thinking mode on the same server and include an `"escalation": { "selected_option_index", "selected_option", "reasoning" }` object alongside the System-1 probabilities.
-- **Extras:** pass multiple `"questions"` over one `"state"` for shared-prefix GDN+KV caching, `"option_scores"` for `"expected_option_score"`, or `"temperature"` to override default calibration.
+- **Modes (`"mode"`):** `"fast"` (1 pass, `T = 2.9045`), `"balanced"` (default, 2 forward + reversed passes, `T = 2.8687`), `"invariant"` (`min(K, 6)` cyclic passes for `0.00%` cyclic flip when `K <= 6`, `T = 2.7130`).
+- **Enhanced Thinking (`"escalate_below_confidence"`):** if the top option's confidence falls below your `0.0..=1.0` threshold, Mist takes a second pass in Qwen4 thinking mode on the same server and returns the chosen option alongside its reasoning. Omit the threshold to skip the second pass.
+- **Shared-prefix batching:** send multiple `"questions"` over one `"state"` to reuse the cached context across questions. Also supports `"option_scores"` and custom `"temperature"`.
 
 ### NixOS Service
 
-Import `inputs.mist.nixosModules.default` and declare stateless, GPU-pinned instances under `services.mist.instances.<name>`:
+Import `inputs.mist.nixosModules.default` and declare one instance per GPU under `services.mist.instances.<name>`:
 
 ```nix
 services.mist.instances.gpu0 = {
@@ -75,13 +96,37 @@ services.mist.instances.gpu0 = {
 };
 ```
 
-Each instance runs with `Type=notify`, `DynamicUser=true`, `ProtectSystem=strict`, `IPAddressDeny=any`, and per-GPU `DeviceAllow` isolation.
+Each instance runs as a hardened systemd service (`Type=notify`, `DynamicUser=true`, `ProtectSystem=strict`, loopback-only by default, and per-GPU `DeviceAllow`).
 
-## Benchmarks (Single RTX 5090, `RadixArk/Qwen4-35B-A3B-NVFP4`)
+## Benchmarks (Single RTX 5090, `Qwen4-35B-A3B`)
 
-### Completion Benchmarks (Mist vs Real vLLM)
+### Streaming Throughput (Mist vs Basalt vs vLLM)
 
-Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) against `vllm/vllm-openai:qwen4` (`--engram-config '{"disk_offload": true}'`) on the same GPU:
+Same 45–55 token prompts, 128 streamed output tokens per reply, median of three runs on one RTX 5090 (one server at a time, 64 slots configured on all three). Mist (`fcbb01f2`) and vLLM (`f247de72b`) used `RadixArk/Qwen4-35B-A3B-NVFP4`; Basalt `0.8.0` used `jesdga/Qwen4-35B-A3B-Basalt` with an INT8 cache. Mist and Basalt kept the n-gram table in RAM; vLLM offloaded it to disk. (For interactive use, Mist recommends up to 33 slots on this GPU.)
+
+| Clients | Mist tok/s | Basalt tok/s | vLLM tok/s | Mist req | Basalt req | vLLM req | Mist TTFT | Basalt TTFT | vLLM TTFT |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `1` | `295.2` | **`543.0`** | `161.9` | `427.4 ms` | **`231.7 ms`** | `791.1 ms` | **`19.8 ms`** | `73.5 ms` | `24.4 ms` |
+| `2` | `452.9` | **`867.0`** | `273.9` | `564.0 ms` | **`294.5 ms`** | `934.3 ms` | **`38.1 ms`** | `78.1 ms` | `44.2 ms` |
+| `4` | `724.0` | **`1,251.6`** | `501.7` | `699.7 ms` | **`384.1 ms`** | `1,014.7 ms` | **`49.7 ms`** | `110.7 ms` | `84.8 ms` |
+| `8` | `1,058.1` | **`1,769.8`** | `867.4` | `939.4 ms` | **`534.9 ms`** | `1,183.4 ms` | **`62.1 ms`** | `148.4 ms` | `89.0 ms` |
+| `16` | `2,058.7` | **`2,503.4`** | `1,445.4` | `927.5 ms` | **`789.2 ms`** | `1,413.6 ms` | **`84.0 ms`** | `288.0 ms` | `99.5 ms` |
+| `32` | **`3,416.1`** | `3,088.0` | `2,452.2` | **`1,132.9 ms`** | `1,281.8 ms` | `1,645.8 ms` | **`101.1 ms`** | `533.4 ms` | `124.2 ms` |
+| `64` | **`4,839.7`** | `3,180.1` | `2,748.7` | **`1,578.9 ms`** | `2,506.5 ms` | `2,063.8 ms` | **`127.4 ms`** | `1,101.3 ms` | `210.2 ms` |
+
+Basalt led at 1–16 concurrent clients on total throughput; Mist led at 32 and 64 — generating **52% more tokens/s than Basalt** and **76% more than vLLM** at 64 clients — while maintaining the lowest median time to first token across every concurrency level. Raw measurements are published on [mist.intentee.com](https://mist.intentee.com/#benchmarks).
+
+### Agent, Steady-State & Mixed Workloads
+
+- **32-user steady-state decode (`--active-slots 32`, `fcbb01f2`):** **`102.9 tok/s/user`** (**`3,292.1 tok/s` aggregate**, **`150.4 ms`** median TTFT), with `376,000`-token max context and `8,640` guaranteed unshared KV tokens/slot.
+- **64-user steady-state decode (`--active-slots 64`, outside-SLA warning, `fcbb01f2`):** **`74.7 tok/s/user`** p50 (**`4,772.5 tok/s` aggregate**, **`290.8 ms`** median TTFT).
+- **Shared-prefix coding agent workload (`12k` shared + `1.5k` unique tokens × `32` concurrent thinking users, `T = 1.0, top_p = 0.95, top_k = 20`):** **`3.64 s`** p50 TTFT (**`6.07x`** faster than baseline) and **`1,175.5 tok/s`** aggregate (**`2.91x`** faster), with `100%` loop-free output (`<= 2` periodic cycles, `p95` 16-gram repetition `<= 0.084`) and `100%` natural termination. At `64` users: **`42.6 tok/s/user`** p50 (**`1,363.3 tok/s`** aggregate, `7.30 s` p50 TTFT).
+- **Mixed completions + decisions (`16` streaming completions + `2` concurrent `/v1/systemone` balanced workers, `256 -> 128`, `3944e8fe`):** **`1,177.4 tok/s`** completions (`81.8 tok/s/user`, `98.5 ms` TTFT p50) alongside **`3.06` decisions/s** on the same GPU (31% lower completion throughput vs `1,708.3 tok/s` completions-only).
+
+<details>
+<summary>Earlier 256-token prompt test (Mist <code>3944e8fe</code> vs vLLM)</summary>
+
+Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) on `RadixArk/Qwen4-35B-A3B-NVFP4` against `vllm/vllm-openai:qwen4` (`--engram-config '{"disk_offload": true}'`):
 
 | Concurrency | Mist tok/s | vLLM tok/s | Speedup | Mist p50 tok/s/user | vLLM p50 tok/s/user | Mist TTFT p50 | vLLM TTFT p50 |
 |---:|---:|---:|---:|---:|---:|---:|---:|
@@ -91,73 +136,40 @@ Streaming `/v1/completions` (`256 -> 128`, `seed = 42`) against `vllm/vllm-opena
 | `32` | `2,359.6` | `1,931.6` | `1.22x` | `85.1` | `59.7` | `224.1 ms` | `493.4 ms` |
 | `64` | `3,211.2` | `1,906.0` | `1.68x` | `55.6` | `33.5` | `232.3 ms` | `2,368.6 ms` |
 
-- **32-user RTX 5090 steady-state decode (`--active-slots 32`, FP32 GDN state, mapped-host embeddings, 1-pass warp-top-32 sampler, tiled HC kernels, bounded `2,048`-tok MTP KV ring):** **`102.9 tok/s/user`** (**`3,292.1 tok/s` aggregate**, **`150.4 ms`** median TTFT; **`1.70x`** aggregate and **`1.72x`** per-user vs vLLM `c = 32`'s `1,931.6 tok/s` / `59.7 tok/s/user`), with `376,000`-token max context and `8,640` guaranteed net unshared KV tokens/slot (`32` slots).
-- **64-user RTX 5090 steady-state decode (`--active-slots 64`, outside-SLA warning, mapped-host embeddings, `5,415` unified pages / `2,176` net unshared KV tokens/slot):** **`74.7 tok/s/user`** p50 (**`4,772.5 tok/s` aggregate decode**, **`290.8 ms`** median TTFT; **`2.50x`** aggregate and **`2.23x`** per-user vs vLLM `c = 64`'s `1,906.0 tok/s` / `33.5 tok/s/user`); on `pi` `12k` shared + `1.5k` unique × `64` thinking users, **`42.6 tok/s/user`** p50 (**`1,363.3 tok/s`** wall aggregate, `7.30 s` p50 TTFT).
-- **Real `pi` shared-prefix agent workload (`12k` shared + `1.5k` unique × `32` concurrent users, official thinking `T = 1.0, top_p = 0.95, top_k = 20`):** **`3.64 s`** p50 TTFT (**`6.07x`** faster than baseline) and **`1,175.5 tok/s`** aggregate (**`2.91x`** faster), with `100%` loop-free (`<= 2` periodic cycles, `p95` 16-gram repetition `<= 0.084`) and `100%` natural termination across the stability suite.
-- **Mixed workload (`c = 16` completions + 2 concurrent `/v1/systemone` balanced workers):** `1,177.4 tok/s` completions (`81.8 tok/s/user`, `98.5 ms` TTFT p50) plus `3.06` balanced decisions/s simultaneously on the same RTX 5090.
+</details>
 
 ### Decision Benchmarks (`/v1/systemone`, Zero-Shot Qwen4-35B-A3B vs Jev)
 
-Live `/v1/systemone` (`balanced` mode, `0 B` extra weights, scalar temperature calibrated strictly on held-out dev data) vs published `Jev 1.13.0` and `kev 8B` baselines from [arXiv:2610.29052](https://arxiv.org/abs/2610.29052):
+Live `/v1/systemone` (`balanced` mode, `0 B` extra weights, scalar temperature calibrated strictly on held-out dev data) compared against published `Jev 1.13.0` and `kev 8B` baselines from [arXiv:2610.29052](https://arxiv.org/abs/2610.29052):
 
 | Suite | n | Mist Acc | Jev 1.13.0 | kev 8B | vs Jev | Mist + Think | BSS | SmoothECE | AUROC |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `JevBench-Easy` | 48 | `100.0%` | — | — | — | — | `0.9985` | `0.0225` | — |
 | `JevBench-Original` | 72 | `95.8%` | — | — | — | — | `0.9015` | `0.0820` | `0.961` |
-| `JevBench-Hard` | 111 | `81.1%` | `73.0%` | `45.0%` | `+8.1 pp` | `94.6%` | `0.5486` | `0.0724` | `0.825` |
+| `JevBench-Hard` | 111 | `81.1%` | `73.0%` | `45.0%` | `+8.1 pp` | `98.2%` | `0.5486` | `0.0724` | `0.825` |
 | `KEV-Transfer-v1` | 200 | `87.5%` | — | — | — | — | `0.7995` | `0.0342` | `0.910` |
 | `KEV-Transfer-v2` | 200 | `72.5%` | — | — | — | — | `0.4609` | `0.0632` | `0.773` |
 | `KEV-Hard-v1` | 200 | `66.5%` | — | — | — | — | `0.3784` | `0.0754` | `0.785` |
 
-- **Additional quality metrics:** `KEV-Hard-v1` `Abstention F1 1.000`; `JevBench-Original` macro accuracy `97.6%`, `KEV-Transfer-v1` `93.0%`; permutation flip `0.000` (`JevBench-Easy`), `0.025` (`KEV-Transfer-v1`), `0.050` (`JevBench-Original`); LoRA-trained `arXiv:2610.29052` `Ours 35B-A3B` reference on `JevBench-Hard` is `79.3%` (exceeded zero-shot by Mist's `81.1%`).
-- **Throughput & prefix-cache latency (`128`-tok state, 1Q × 4 options):** `fast` `56.0 ms` p50 (`35.0 req/s` at `c = 16`), `balanced` `74.5 ms` p50 (`27.8 req/s` at `c = 16`), `invariant` `116.0 ms` p50 (`12.5 req/s` at `c = 8`). Shared-prefix branching over a `2.5k`-token state yields a `4.27x` warm speedup (`347.9 ms` cold 4Q -> `81.5 ms` warm 2Q).
+- **Enhanced Thinking on `JevBench-Hard` (`escalate_below_confidence = 0.90`):** **109 / 111 (`98.2%`)** correct — Mist answered 43 questions in a single pass (43/43 right) and escalated the remaining 68 to a second pass (66/68 right, with 1 failed request counted as incorrect).
+- **Additional quality metrics:** `KEV-Hard-v1` `Abstention F1 1.000`; `JevBench-Original` macro accuracy `97.6%`, `KEV-Transfer-v1` `93.0%`; permutation flip `0.000` (`JevBench-Easy`), `0.025` (`KEV-Transfer-v1`), `0.050` (`JevBench-Original`); Mist's zero-shot `81.1%` on `JevBench-Hard` exceeds the LoRA-trained `Ours 35B-A3B` reference (`79.3%`) in `arXiv:2610.29052`.
+- **Throughput & prefix-cache latency (`128`-tok state, 1Q × 4 options):** `fast` `56.0 ms` p50 (`35.0 req/s` at `c = 16`), `balanced` `74.5 ms` p50 (`27.8 req/s` at `c = 16`), `invariant` `116.0 ms` p50 (`12.5 req/s` at `c = 8`). Shared-prefix branching over a `2.5k`-token state gives a `4.27x` warm speedup (`347.9 ms` cold 4Q -> `81.5 ms` warm 2Q).
 
-## Deterministic Autoscaling
+## Metrics & Scaling
 
-Mist exports static pool sizes and SLA plan metadata at `/v1/capacity` (`active_slots`, `kv_page_count`, `kv_pages_per_recurrent_state`, `guaranteed_unshared_tokens_per_slot`, `served_context_tokens`, `max_prompt_tokens`, `predicted_decode_millitokens_per_second_per_slot`, `embedding_placement`, `weight_compression`, `mtp_draft_kv_window_tokens`, `sla_warning`) and live gauges at `/v1/occupancy` and `/v1/metrics` (`mist_admitted_generations`, `mist_queued_requests`, `mist_unreserved_sequence_slots`, `mist_unreserved_kv_pages`, `mist_evictable_kv_pages`, plus per-class `{completion,decision}` splits).
+Run one Mist instance per GPU behind your load balancer and inspect its capacity and live queue metrics directly:
 
-For each replica $i$, denote:
-- $A_i$: `mist_admitted_generations`, $Q_i$: `mist_queued_requests`, $F_i$: `mist_unreserved_sequence_slots`
-- $K$: `kv_page_count`, $P_{\mathrm{free},i}$: `mist_unreserved_kv_pages`, $P_{\mathrm{evict},i}$: `mist_evictable_kv_pages`
+- **`/v1/capacity`** — static limits computed at startup: configured `active_slots`, total `kv_page_count`, max context and prompt lengths, guaranteed unshared KV tokens per slot, and any `sla_warning`.
+- **`/v1/occupancy` & `/v1/metrics`** — live JSON and Prometheus gauges (also split by `{completion,decision}`):
+  - `mist_admitted_generations` — requests currently running on the GPU.
+  - `mist_queued_requests` — requests waiting for a slot or KV cache pages (plus `mist_queued_completion_requests` and `mist_queued_decision_requests`).
+  - `mist_unreserved_sequence_slots` — free concurrency slots.
+  - `mist_unreserved_kv_pages` — free KV cache pages.
+  - `mist_evictable_kv_pages` — cached prefix pages that can be reclaimed immediately for new requests.
 
-Slot capacity $S$ (pinned by `--active-slots`, e.g. $S = 32$ for a $\ge 100$ tok/s/user floor on RTX 5090) and pinned (non-evictable) KV pages $P_{\mathrm{pin},i}$ are:
-
-```math
-S = A_i + F_i, \qquad P_{\mathrm{pin},i} = K - (P_{\mathrm{free},i} + P_{\mathrm{evict},i})
-```
-
-Per-replica max-bottleneck pressure $U_i$:
-
-```math
-u_{\mathrm{slot},i} = \frac{A_i + Q_i}{S}, \qquad u_{\mathrm{kv},i} = \frac{P_{\mathrm{pin},i}}{K}, \qquad U_i = \max(u_{\mathrm{slot},i},\; u_{\mathrm{kv},i})
-```
-
-- $U_i \lt 1$: zero queueing (`mist_queued_requests == 0`); every active user stays above the `--active-slots` speed floor.
-- $U_i \ge 1$: replica is saturated on slots or KV pages and requests are queueing.
-
-Across $N$ replicas with target headroom $\tau \in (0, 1)$ (e.g. $\tau = 0.80$):
-
-```math
-N_{\mathrm{desired}} = \max\!\left( N_{\min},\; \left\lceil \frac{\sum_{i=1}^{N} (A_i + Q_i)}{\tau \cdot S} \right\rceil,\; \left\lceil \frac{\sum_{i=1}^{N} P_{\mathrm{pin},i}}{\tau \cdot K} \right\rceil \right)
-```
-
-- **Scale up:** when $N_{\mathrm{desired}} \gt N$ (or `mist_queued_requests > 0` persists past a short debounce window).
-- **Scale down:** when $N_{\mathrm{desired}} \lt N$ for a cooldown window; stop routing new requests to the victim replica and drain cleanly via `SIGTERM` (`STOPPING=1`) until `admitted_generations == 0` and `queued_requests == 0`.
-
-## Verification
-
-All checks require Rust 1.100.0 (edition 2024), CUDA 13.2 (`sm_120a`), `heisenberg`, and `clang-tidy`:
-
-```bash
-make fmt.check
-make clippy && make clippy.cuda
-make heisenberg.check
-make lint.cuda
-make test && make test.cuda
-nix flake check
-```
-
-Always run tests through `heisenberg` (`make test` / `make test.cuda`), never `cargo test`.
+**Scaling in practice:**
+- **Scale up** when `mist_queued_requests > 0` persists, or when active slots or pinned (non-evictable) KV pages approach your headroom threshold (e.g. `80%`). Start another instance on a free GPU and add it to your load balancer.
+- **Scale down** when utilization stays comfortably below target: stop routing new traffic to the instance and send `SIGTERM` so it drains in-flight requests cleanly until admitted and queued counts reach zero.
 
 ## License
 
