@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt::Debug;
@@ -1403,6 +1404,53 @@ fn scheduled_zeroed_sequence(
     }
 }
 
+fn assert_identity_selected_readout_matches_reference(
+    backend: &mut Qwen4CudaBackend,
+    slot0_pages: &[u32],
+    subset: &Arc<[u32]>,
+) -> TestResult {
+    let full_single = backend.run_step(&BackendStep {
+        sequences: vec![scheduled_zeroed_sequence(
+            0,
+            0,
+            slot0_pages.to_vec(),
+            vec![1_u32],
+            SequenceReadout::LastNewTokenLogits,
+        )],
+    })?;
+    let full_single_row = full_single
+        .sequences
+        .first()
+        .and_then(|SequenceReadoutOutput { vectors, .. }| vectors.first())
+        .ok_or("missing full logits for single-token identity readout")?;
+    let selected_single = backend.run_step(&BackendStep {
+        sequences: vec![scheduled_zeroed_sequence(
+            0,
+            0,
+            slot0_pages.to_vec(),
+            vec![1_u32],
+            SequenceReadout::LastNewTokenSelectedLogits {
+                token_ids: Arc::clone(subset),
+            },
+        )],
+    })?;
+    let selected_single_row = selected_single
+        .sequences
+        .first()
+        .and_then(
+            |SequenceReadoutOutput {
+                 selected_token_logit_rows,
+                 ..
+             }| selected_token_logit_rows.first(),
+        )
+        .ok_or("missing selected logits for single-token identity readout")?;
+    assert_selected_logits_match_reference(
+        selected_single_row,
+        full_single_row,
+        "identity selected logit readout diverges from full logits",
+    )
+}
+
 fn assert_mixed_selected_round_matches_reference(
     backend: &mut Qwen4CudaBackend,
     [slot0_pages, slot1_pages, slot2_pages]: [&[u32]; 3],
@@ -1562,6 +1610,7 @@ fn run_selected_option_logits_parity(precision: Qwen4CheckpointPrecision, seed: 
         "single selected logit diverges from full logits",
     )?;
 
+    assert_identity_selected_readout_matches_reference(&mut backend, &slot0_pages, &subset_a)?;
     assert_mixed_selected_round_matches_reference(
         &mut backend,
         [&slot0_pages, &slot1_pages, &slot2_pages],
@@ -1715,8 +1764,8 @@ struct ChunkBoundaryVerifyCase {
 struct TinyDeviceBudget;
 
 impl DeviceProfile for TinyDeviceBudget {
-    fn device_name(&self) -> &'static str {
-        "tiny"
+    fn device_name(&self) -> Cow<'_, str> {
+        Cow::Borrowed("tiny")
     }
 
     fn host_pinned_memory_budget_bytes(&self) -> u64 {
@@ -2351,7 +2400,7 @@ async fn qwen4_cuda_generation_http_server_serves_openai_and_releases_all_gpu_me
             startup_execution_plan: None,
             decision_scheduling_policy: DecisionSchedulingPolicy::default(),
             tensor_schemas: synthetic.tensor_schemas,
-            device_profile,
+            device_profile: &device_profile,
             weight_shard_paths: vec![synthetic.shard_path],
             tokenizer,
         }
@@ -2438,7 +2487,7 @@ async fn dropping_qwen4_cuda_server_without_explicit_shutdown_releases_gpu_clean
             startup_execution_plan: None,
             decision_scheduling_policy: DecisionSchedulingPolicy::default(),
             tensor_schemas: synthetic.tensor_schemas,
-            device_profile,
+            device_profile: &device_profile,
             weight_shard_paths: vec![synthetic.shard_path],
             tokenizer,
         }

@@ -229,6 +229,7 @@ impl StartupExecutionPlanner {
             .predict_decode_millitokens_per_second_per_slot(
                 active_slots,
                 hardware.device_memory_bandwidth_bytes_per_second,
+                hardware.device_multiprocessor_count,
                 candidate,
             );
 
@@ -396,12 +397,14 @@ impl StartupExecutionPlanner {
         &self,
         active_slots: NonZeroU32,
         memory_bandwidth_bytes_per_second: NonZeroU64,
+        device_multiprocessor_count: NonZeroU32,
         PlacementCandidate {
             embedding_placement,
             weight_compression,
         }: PlacementCandidate,
     ) -> u64 {
         let StartupExecutionProfile {
+            reference_multiprocessor_count,
             steady_state_weight_bytes_read_per_step,
             steady_state_kv_bytes_read_per_slot_per_step,
             steady_state_fixed_launch_overhead_nanoseconds_per_step,
@@ -422,9 +425,18 @@ impl StartupExecutionPlanner {
             u128::from(steady_state_kv_bytes_read_per_slot_per_step).saturating_mul(slots_u128),
         );
         let memory_nanos = total_step_bytes.saturating_mul(NANOS_PER_SECOND) / effective_bw;
+        let ref_sms = u128::from(reference_multiprocessor_count.get());
+        let dev_sms = NonZeroU128::from(device_multiprocessor_count);
+        let scaled_compute_nanos = u128::from(steady_state_compute_nanoseconds_per_slot_per_step)
+            .saturating_mul(slots_u128)
+            .saturating_mul(ref_sms)
+            / dev_sms;
         let dfloat11_nanos = match weight_compression {
-            WeightCompression::None => 0_u64,
-            WeightCompression::Dfloat11StaticBf16 => dfloat11_decode_step_overhead_nanoseconds,
+            WeightCompression::None => 0_u128,
+            WeightCompression::Dfloat11StaticBf16 => {
+                u128::from(dfloat11_decode_step_overhead_nanoseconds).saturating_mul(ref_sms)
+                    / dev_sms
+            }
         };
         let embed_nanos = match embedding_placement {
             EmbeddingPlacement::Device => 0_u64,
@@ -433,11 +445,8 @@ impl StartupExecutionPlanner {
             }
         };
         let compute_nanos = u128::from(steady_state_fixed_launch_overhead_nanoseconds_per_step)
-            .saturating_add(
-                u128::from(steady_state_compute_nanoseconds_per_slot_per_step)
-                    .saturating_mul(slots_u128),
-            )
-            .saturating_add(u128::from(dfloat11_nanos))
+            .saturating_add(scaled_compute_nanos)
+            .saturating_add(dfloat11_nanos)
             .saturating_add(u128::from(embed_nanos));
         let step_nanos = NonZeroU128::MIN
             .saturating_add(memory_nanos.saturating_add(compute_nanos).saturating_sub(1));
@@ -554,6 +563,7 @@ mod tests {
             workspace_and_graph_base_bytes: 440_000_000,
             workspace_bytes_per_active_slot: 7_000_000,
             mtp_draft_kv_window_tokens: 2_048,
+            reference_multiprocessor_count: NonZeroU32::MIN.saturating_add(169),
             steady_state_weight_bytes_read_per_step: 19_500_000_000,
             steady_state_kv_bytes_read_per_slot_per_step: 32_000_000,
             steady_state_fixed_launch_overhead_nanoseconds_per_step: 3_500_000,
@@ -743,5 +753,35 @@ mod tests {
             planner.plan(NonZeroU32::MIN.saturating_add(31), &tight_host_hw),
             Err(CapacityPlanError::ActiveSlotsExceedPhysicalCapacity { .. })
         ));
+    }
+
+    #[test]
+    fn scales_compute_and_dfloat11_latency_with_multiprocessor_count() {
+        let base_hw = rtx_5090_hardware();
+        let planner = StartupExecutionPlanner::new(
+            qwen4_rtx5090_profile(),
+            ServingSlaContract::qwen4_interactive(),
+        );
+        let fewer_sm_hw = HardwareCapabilities {
+            device_multiprocessor_count: NonZeroU32::MIN.saturating_add(109),
+            ..base_hw
+        };
+        let more_sm_hw = HardwareCapabilities {
+            device_multiprocessor_count: NonZeroU32::MIN.saturating_add(187),
+            ..base_hw
+        };
+        let slots_32 = NonZeroU32::MIN.saturating_add(31);
+        let plan_fewer = planner.plan(slots_32, &fewer_sm_hw).unwrap();
+        let plan_base = planner.plan(slots_32, &base_hw).unwrap();
+        let plan_more = planner.plan(slots_32, &more_sm_hw).unwrap();
+
+        assert!(
+            plan_fewer.predicted_decode_millitokens_per_second_per_slot
+                < plan_base.predicted_decode_millitokens_per_second_per_slot
+        );
+        assert!(
+            plan_base.predicted_decode_millitokens_per_second_per_slot
+                < plan_more.predicted_decode_millitokens_per_second_per_slot
+        );
     }
 }

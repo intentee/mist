@@ -22,6 +22,8 @@ use mist_continuous_batching_engine::decision_scheduling_policy::DecisionSchedul
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_generation_http_server::cuda_generation_server_specification::CudaGenerationServerSpecification;
 use mist_cuda_opened_device_with_kernels::cuda_serving_device::CudaServingDevice;
+use mist_device_profile::device_profile_origin::DeviceProfileOrigin;
+use mist_device_profile::resolved_device_profile::ResolvedDeviceProfile;
 use mist_http_node_lifecycle::mist_server::MistServer;
 use mist_huggingface_pinned_repository::checkpoint_file_role::CheckpointFileRole;
 use mist_qwen4_checkpoint_schema::constants::MAX_CONTEXT_TOKENS;
@@ -130,7 +132,7 @@ async fn serve_async(
 }
 
 fn release_serving_device(
-    CudaServingDevice { kernels, .. }: CudaServingDevice<'_>,
+    CudaServingDevice { kernels, .. }: CudaServingDevice,
 ) -> Result<(), MistCommandError> {
     kernels
         .unload()
@@ -168,6 +170,7 @@ async fn start_qwen4_server(
             .map_err(Box::new)
             .map_err(MistCommandError::CudaServingDevice)
             .and_then(|serving_device| {
+                warn_if_unverified_device(&serving_device.device_profile);
                 let plan_res = Qwen4CudaBackend::qwen4_35b_a3b_startup_execution_profile()
                     .map_err(Box::new)
                     .map_err(MistCommandError::Backend)
@@ -231,7 +234,7 @@ async fn start_qwen4_server(
                         startup_execution_plan: Some(startup_plan),
                         decision_scheduling_policy,
                         tensor_schemas: precision.tensor_schemas(),
-                        device_profile,
+                        device_profile: &device_profile,
                         weight_shard_paths: file_paths
                             .paths_for_role(CheckpointFileRole::WeightsShard),
                         tokenizer,
@@ -250,6 +253,23 @@ fn warn_if_outside_sla(sla_warning: Option<SlaComplianceWarning>) {
     if let Some(warning) = sla_warning {
         let mut handle = stderr().lock();
         let _: io::Result<()> = writeln!(handle, "warning: {warning}");
+    }
+}
+
+fn warn_if_unverified_device(
+    ResolvedDeviceProfile {
+        device_name,
+        device_memory_budget_bytes,
+        origin,
+        ..
+    }: &ResolvedDeviceProfile,
+) {
+    if *origin == DeviceProfileOrigin::ProbedHardwareProfile {
+        let mut handle = stderr().lock();
+        let _: io::Result<()> = writeln!(
+            handle,
+            "warning: {device_name} is an unverified compute capability 12.0 GPU; using probed VRAM budget ({device_memory_budget_bytes} bytes) and SM-scaled estimates",
+        );
     }
 }
 
@@ -276,9 +296,12 @@ pub fn serve_qwen4(
 
 #[cfg(test)]
 mod tests {
+    use mist_device_profile::device_profile_origin::DeviceProfileOrigin;
+    use mist_device_profile::resolved_device_profile::ResolvedDeviceProfile;
     use mist_serving_capacity_plan::sla_compliance_warning::SlaComplianceWarning;
 
     use crate::serve_qwen4::warn_if_outside_sla;
+    use crate::serve_qwen4::warn_if_unverified_device;
 
     #[test]
     fn warn_if_outside_sla_handles_none_and_some() {
@@ -296,5 +319,21 @@ mod tests {
             max_prompt_tokens: 65_472,
             required_max_prompt_tokens: 16_384,
         }));
+    }
+
+    #[test]
+    fn warn_if_unverified_device_handles_verified_and_unverified() {
+        warn_if_unverified_device(&ResolvedDeviceProfile {
+            device_name: "NVIDIA GeForce RTX 5090".to_owned(),
+            device_memory_budget_bytes: 32_749_125_632,
+            host_pinned_memory_budget_bytes: 23_622_320_128,
+            origin: DeviceProfileOrigin::VerifiedStaticProfile,
+        });
+        warn_if_unverified_device(&ResolvedDeviceProfile {
+            device_name: "NVIDIA RTX PRO 6000 Blackwell Workstation Edition".to_owned(),
+            device_memory_budget_bytes: 98_164_000_000,
+            host_pinned_memory_budget_bytes: 60_800_000_000,
+            origin: DeviceProfileOrigin::ProbedHardwareProfile,
+        });
     }
 }

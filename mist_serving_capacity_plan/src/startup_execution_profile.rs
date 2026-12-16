@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 
 /// Exact model memory and steady-state decode roofline parameters for startup planning.
@@ -16,6 +17,8 @@ pub struct StartupExecutionProfile {
     pub workspace_and_graph_base_bytes: u64,
     pub workspace_bytes_per_active_slot: u64,
     pub mtp_draft_kv_window_tokens: u64,
+    /// Multiprocessor (SM) count of the reference GPU on which per-slot compute and `DFloat11` decode latencies were calibrated.
+    pub reference_multiprocessor_count: NonZeroU32,
     pub steady_state_weight_bytes_read_per_step: u64,
     pub steady_state_kv_bytes_read_per_slot_per_step: u64,
     pub steady_state_fixed_launch_overhead_nanoseconds_per_step: u64,

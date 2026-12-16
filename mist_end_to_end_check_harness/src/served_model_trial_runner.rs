@@ -127,7 +127,7 @@ impl ServedModelTrialRunner {
                 startup_execution_plan: Some(startup_plan),
                 decision_scheduling_policy: DecisionSchedulingPolicy::default(),
                 tensor_schemas: precision.tensor_schemas(),
-                device_profile,
+                device_profile: &device_profile,
                 weight_shard_paths: file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
                 tokenizer,
             }

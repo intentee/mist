@@ -107,6 +107,8 @@ use crate::verify_commit_graph_key::VerifyCommitGraphKey;
 
 const DECODE_GRAPH_POOL_BYTES: u64 = 128 * 1024 * 1024;
 const DEFAULT_MAX_SPECULATIVE_DRAFT_TOKENS: u32 = 3;
+/// Streaming multiprocessor count of the reference RTX 5090 calibration hardware.
+const RTX_5090_MULTIPROCESSOR_COUNT: NonZeroU32 = NonZeroU32::MIN.saturating_add(169);
 
 fn decode_graph_key_for_round(
     PreparedRound {
@@ -1233,6 +1235,7 @@ impl Qwen4CudaBackend {
                                     workspace_and_graph_base_bytes,
                                     workspace_bytes_per_active_slot: 0,
                                     mtp_draft_kv_window_tokens: 2_048,
+                                    reference_multiprocessor_count: RTX_5090_MULTIPROCESSOR_COUNT,
                                     steady_state_weight_bytes_read_per_step: 19_500_000_000,
                                     steady_state_kv_bytes_read_per_slot_per_step: 32_000_000,
                                     steady_state_fixed_launch_overhead_nanoseconds_per_step:
@@ -3732,6 +3735,8 @@ mod tests {
     use mist_serving_capacity_plan::serving_sla_contract::ServingSlaContract;
     use mist_serving_capacity_plan::startup_execution_planner::StartupExecutionPlanner;
     use mist_serving_capacity_plan::weight_compression::WeightCompression;
+    use mist_supported_devices::probed_cuda_device::ProbedCudaDevice;
+    use mist_supported_devices::supported_devices::SupportedDevices;
     use mist_token_sampler::highest_logit::HighestLogit;
     use mist_token_sampler::row_sampling_mode::RowSamplingMode;
     use mist_token_sampler::sampled_token_logit::SampledTokenLogit;
@@ -3748,6 +3753,35 @@ mod tests {
     use crate::readout_destination::ReadoutDestination;
     use crate::readout_target::ReadoutTarget;
     use crate::unified_pool_sizing::UnifiedPoolSizing;
+
+    fn cc_120_hardware_fixture(
+        name: &str,
+        total_vram: u64,
+        bw_bytes_per_sec: u64,
+        sms: u32,
+        l2_bytes: u64,
+        host_available: u64,
+    ) -> HardwareCapabilities {
+        let host_total = host_available.saturating_add(4_000_000_000);
+        let resolved = SupportedDevices::default()
+            .validate_device(ProbedCudaDevice {
+                device_name: name,
+                compute_capability_major: 12,
+                compute_capability_minor: 0,
+                total_device_memory_bytes: total_vram,
+            })
+            .unwrap()
+            .resolve_profile(host_total, host_available);
+        HardwareCapabilities {
+            device_memory_budget_bytes: resolved.device_memory_budget_bytes,
+            host_pinned_memory_budget_bytes: resolved.host_pinned_memory_budget_bytes,
+            host_total_memory_bytes: host_total,
+            host_available_memory_bytes: host_available,
+            device_multiprocessor_count: NonZeroU32::new(sms).unwrap(),
+            device_memory_bandwidth_bytes_per_second: NonZeroU64::new(bw_bytes_per_sec).unwrap(),
+            device_l2_cache_bytes: l2_bytes,
+        }
+    }
 
     #[test]
     fn cpu_fallback_sampler_handles_finite_non_finite_and_empty_masks() {
@@ -3977,6 +4011,163 @@ mod tests {
             WeightCompression::Dfloat11StaticBf16
         );
         assert!(plan_2_tight.sla_warning.is_none());
+    }
+
+    #[test]
+    fn startup_execution_planner_plans_gb202_workstation_and_server_gpus() {
+        let profile = Qwen4CudaBackend::qwen4_35b_a3b_startup_execution_profile().unwrap();
+        let planner =
+            StartupExecutionPlanner::new(profile, ServingSlaContract::qwen4_interactive());
+
+        let pro_6000_ws = cc_120_hardware_fixture(
+            "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+            101_200_000_000,
+            1_792_000_000_000,
+            188,
+            128 * 1024 * 1024,
+            64_000_000_000,
+        );
+        let plan_6000_ws = planner
+            .plan_for_requested_or_max_active_slots(None, &pro_6000_ws)
+            .unwrap();
+        assert!(plan_6000_ws.active_slots.get() >= 35);
+        assert_eq!(plan_6000_ws.embedding_placement, EmbeddingPlacement::Device);
+        assert_eq!(plan_6000_ws.weight_compression, WeightCompression::None);
+        assert!(plan_6000_ws.sla_warning.is_none());
+
+        let pro_6000_srv = cc_120_hardware_fixture(
+            "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            101_200_000_000,
+            1_597_000_000_000,
+            188,
+            128 * 1024 * 1024,
+            64_000_000_000,
+        );
+        let plan_6000_srv = planner
+            .plan_for_requested_or_max_active_slots(None, &pro_6000_srv)
+            .unwrap();
+        assert!((28..35).contains(&plan_6000_srv.active_slots.get()));
+        assert_eq!(
+            plan_6000_srv.embedding_placement,
+            EmbeddingPlacement::Device
+        );
+        assert_eq!(plan_6000_srv.weight_compression, WeightCompression::None);
+        assert!(plan_6000_srv.sla_warning.is_none());
+
+        let pro_5500 = cc_120_hardware_fixture(
+            "NVIDIA RTX PRO 5500 Blackwell Workstation Edition",
+            88_500_000_000,
+            1_398_000_000_000,
+            170,
+            128 * 1024 * 1024,
+            64_000_000_000,
+        );
+        let plan_5500 = planner
+            .plan_for_requested_or_max_active_slots(None, &pro_5500)
+            .unwrap();
+        assert!((18..=22).contains(&plan_5500.active_slots.get()));
+        assert_eq!(plan_5500.embedding_placement, EmbeddingPlacement::Device);
+        assert_eq!(plan_5500.weight_compression, WeightCompression::None);
+        assert!(plan_5500.sla_warning.is_none());
+
+        for total_vram in [50_600_000_000_u64, 75_900_000_000_u64] {
+            let pro_5000 = cc_120_hardware_fixture(
+                "NVIDIA RTX PRO 5000 Blackwell",
+                total_vram,
+                1_344_000_000_000,
+                110,
+                96 * 1024 * 1024,
+                64_000_000_000,
+            );
+            let plan_5000 = planner
+                .plan_for_requested_or_max_active_slots(None, &pro_5000)
+                .unwrap();
+            assert!((10..=14).contains(&plan_5000.active_slots.get()));
+            assert_eq!(plan_5000.embedding_placement, EmbeddingPlacement::Device);
+            assert_eq!(plan_5000.weight_compression, WeightCompression::None);
+            assert!(plan_5000.sla_warning.is_none());
+        }
+    }
+
+    #[test]
+    fn startup_execution_planner_warns_or_rejects_weaker_cc_120_gpus() {
+        let profile = Qwen4CudaBackend::qwen4_35b_a3b_startup_execution_profile().unwrap();
+        let planner =
+            StartupExecutionPlanner::new(profile, ServingSlaContract::qwen4_interactive());
+
+        for bw in [896_000_000_000_u64, 800_000_000_000_u64] {
+            let pro_4500 = cc_120_hardware_fixture(
+                "NVIDIA RTX PRO 4500 Blackwell",
+                33_730_000_000,
+                bw,
+                82,
+                64 * 1024 * 1024,
+                32_000_000_000,
+            );
+            let auto_4500 = planner
+                .plan_for_requested_or_max_active_slots(None, &pro_4500)
+                .unwrap();
+            assert_eq!(auto_4500.active_slots.get(), 1);
+            assert_eq!(
+                auto_4500
+                    .sla_warning
+                    .unwrap()
+                    .max_sla_compliant_active_slots,
+                0
+            );
+            let explicit_4500 = planner
+                .plan(NonZeroU32::new(8).unwrap(), &pro_4500)
+                .unwrap();
+            assert_eq!(explicit_4500.active_slots.get(), 8);
+            assert!(explicit_4500.sla_warning.is_some());
+        }
+
+        let pro_4000 = cc_120_hardware_fixture(
+            "NVIDIA RTX PRO 4000 Blackwell",
+            25_300_000_000,
+            672_000_000_000,
+            70,
+            48 * 1024 * 1024,
+            32_000_000_000,
+        );
+        let auto_4000 = planner
+            .plan_for_requested_or_max_active_slots(None, &pro_4000)
+            .unwrap();
+        assert_eq!(auto_4000.active_slots.get(), 1);
+        assert_eq!(
+            auto_4000.embedding_placement,
+            EmbeddingPlacement::MappedPinnedHost
+        );
+        assert_eq!(auto_4000.weight_compression, WeightCompression::None);
+        assert!(auto_4000.sla_warning.is_some());
+
+        let explicit_4000 = planner
+            .plan(NonZeroU32::new(8).unwrap(), &pro_4000)
+            .unwrap();
+        assert_eq!(explicit_4000.active_slots.get(), 8);
+        assert_eq!(
+            explicit_4000.embedding_placement,
+            EmbeddingPlacement::MappedPinnedHost
+        );
+        assert_eq!(
+            explicit_4000.weight_compression,
+            WeightCompression::Dfloat11StaticBf16
+        );
+        assert!(explicit_4000.sla_warning.is_some());
+
+        let rtx_5080 = cc_120_hardware_fixture(
+            "NVIDIA GeForce RTX 5080",
+            16_860_000_000,
+            960_000_000_000,
+            84,
+            64 * 1024 * 1024,
+            32_000_000_000,
+        );
+        assert!(
+            planner
+                .plan_for_requested_or_max_active_slots(None, &rtx_5080)
+                .is_err()
+        );
     }
 
     #[test]

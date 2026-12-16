@@ -115,3 +115,4 @@ thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 mist_device_profile = { workspace = true }
+mist_supported_devices = { workspace = true }
