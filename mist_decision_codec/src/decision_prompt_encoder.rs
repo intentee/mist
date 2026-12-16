@@ -194,6 +194,24 @@ impl<TRenderer: ChatPromptRenderer> DecisionPromptEncoder<TRenderer> {
     /// Builds an escalated thinking-mode Lark grammar for already-validated label entries.
     #[must_use]
     pub fn escalation_grammar_for_entries(entries: &[OptionLabelEntry]) -> OutputGrammar {
+        let choices = Self::format_option_label_choices(entries);
+        OutputGrammar::Lark {
+            source: format!(
+                "start: REASONING? </think> option_label\nREASONING: /(.|\\n)+/\noption_label: {choices}"
+            ),
+        }
+    }
+
+    /// Builds a label-only Lark grammar constraining output to one valid option label for already-validated label entries.
+    #[must_use]
+    pub fn option_label_grammar_for_entries(entries: &[OptionLabelEntry]) -> OutputGrammar {
+        let choices = Self::format_option_label_choices(entries);
+        OutputGrammar::Lark {
+            source: format!("start: option_label\noption_label: {choices}"),
+        }
+    }
+
+    fn format_option_label_choices(entries: &[OptionLabelEntry]) -> String {
         let mut choices = String::new();
         for (index, OptionLabelEntry { label, .. }) in entries.iter().enumerate() {
             if index > 0 {
@@ -201,11 +219,7 @@ impl<TRenderer: ChatPromptRenderer> DecisionPromptEncoder<TRenderer> {
             }
             let _: Result<(), _> = write!(&mut choices, "\"{label}\"");
         }
-        OutputGrammar::Lark {
-            source: format!(
-                "start: REASONING? </think> option_label\nREASONING: /(.|\\n)+/\noption_label: {choices}"
-            ),
-        }
+        choices
     }
 
     fn format_user_content(
@@ -441,6 +455,17 @@ mod tests {
             grammar,
             OutputGrammar::Lark { source } if source.contains("\"A\" | \"B\" | \"C\"")
         ));
+
+        let label_only_grammar =
+            DecisionPromptEncoder::<QwenChatPromptRenderer>::option_label_grammar_for_entries(
+                encoder.label_table.entries_for_count(3).unwrap(),
+            );
+        assert_eq!(
+            label_only_grammar,
+            OutputGrammar::Lark {
+                source: "start: option_label\noption_label: \"A\" | \"B\" | \"C\"".to_owned(),
+            }
+        );
     }
 
     #[test]

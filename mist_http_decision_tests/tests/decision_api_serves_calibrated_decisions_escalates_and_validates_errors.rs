@@ -3,8 +3,16 @@ use std::num::NonZeroUsize;
 use axum::http::StatusCode;
 use serde_json::json;
 
+use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
+use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
+use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
+use mist_decision_codec::decision_prompt_encoder::DecisionPromptEncoder;
+use mist_decision_codec::decision_question_input::DecisionQuestionInput;
+use mist_decision_codec::option_label_table::OptionLabelTable;
 use mist_http_decision_tests::decision_test_server::DecisionTestServer;
 use mist_http_test_client::json_response::JsonResponse;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 use mist_tokenizer_fixtures::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 
@@ -114,12 +122,15 @@ async fn systemone_serves_calibrated_decisions_in_all_modes_and_escalates_when_r
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn systemone_returns_internal_error_when_escalation_truncates_before_label() {
-    let truncated_server = DecisionTestServer::start(vec![0xC3, 0xC3], NonZeroUsize::MIN)
-        .await
-        .unwrap();
-    let truncated_response = JsonResponse::post(
-        truncated_server.router.clone(),
+async fn systemone_recovers_truncated_escalation_with_closing_pass() {
+    let recovered_server = DecisionTestServer::start(
+        vec![u32::from(b'A'), u32::from(b'x'), u32::from(b'B')],
+        NonZeroUsize::MIN,
+    )
+    .await
+    .unwrap();
+    let recovered_response = JsonResponse::post(
+        recovered_server.router.clone(),
         "/v1/systemone",
         &json!({
             "model": "qwen4-test",
@@ -136,12 +147,162 @@ async fn systemone_returns_internal_error_when_escalation_truncates_before_label
     )
     .await
     .unwrap();
-    assert_eq!(truncated_response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(recovered_response.status, StatusCode::OK);
     assert_eq!(
-        truncated_response.field("/error/kind"),
-        Some(json!("escalated_option_label_invalid"))
+        recovered_response.field("/decisions/0/selected_option"),
+        Some(json!("Ignore"))
     );
-    truncated_server.engine_thread.shutdown().unwrap();
+    assert_eq!(
+        recovered_response.field("/decisions/0/escalation/selected_option_index"),
+        Some(json!(1))
+    );
+    assert_eq!(
+        recovered_response.field("/decisions/0/escalation/selected_option"),
+        Some(json!("Investigate"))
+    );
+    assert_eq!(
+        recovered_response.field("/decisions/0/escalation/reasoning"),
+        Some(json!("x"))
+    );
+    assert_eq!(
+        recovered_response.field("/decisions/0/escalation_error"),
+        None
+    );
+    recovered_server.engine_thread.shutdown().unwrap();
+
+    let opened = OpenedTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap();
+    let think_end = opened.model_tokenizer.token_id("</think>").unwrap();
+    let think_end_truncated_server = DecisionTestServer::start(
+        vec![u32::from(b'A'), u32::from(b'y'), think_end, u32::from(b'B')],
+        NonZeroUsize::MIN.saturating_add(1),
+    )
+    .await
+    .unwrap();
+    let think_end_recovered = JsonResponse::post(
+        think_end_truncated_server.router.clone(),
+        "/v1/systemone",
+        &json!({
+            "model": "qwen4-test",
+            "state": "s",
+            "mode": "fast",
+            "escalate_below_confidence": 0.9999,
+            "questions": [
+                {
+                    "criterion": "Choose action",
+                    "options": ["Ignore", "Investigate"]
+                }
+            ]
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(think_end_recovered.status, StatusCode::OK);
+    assert_eq!(
+        think_end_recovered.field("/decisions/0/selected_option"),
+        Some(json!("Ignore"))
+    );
+    assert_eq!(
+        think_end_recovered.field("/decisions/0/escalation/selected_option_index"),
+        Some(json!(1))
+    );
+    assert_eq!(
+        think_end_recovered.field("/decisions/0/escalation/selected_option"),
+        Some(json!("Investigate"))
+    );
+    assert_eq!(
+        think_end_recovered.field("/decisions/0/escalation/reasoning"),
+        Some(json!("y"))
+    );
+    assert_eq!(
+        think_end_recovered.field("/decisions/0/escalation_error"),
+        None
+    );
+    think_end_truncated_server.engine_thread.shutdown().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn systemone_preserves_original_decision_when_closing_pass_exceeds_context() {
+    let opened = OpenedTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap();
+    let mut memo = MemoizingTokenizer::new(&opened.model_tokenizer);
+    let chat_marker_token_ids = ChatMarkerTokenIds::new(&mut memo);
+    let fixed_text_token_ids =
+        FixedTextTokenIds::new(&QwenChatPromptRenderer.fixed_texts(), &mut memo);
+    let label_table = OptionLabelTable::from_tokenizer(&opened.model_tokenizer).unwrap();
+    let encoder = DecisionPromptEncoder {
+        chat_prompt_renderer: QwenChatPromptRenderer,
+        model_tokenizer: opened.model_tokenizer,
+        chat_marker_token_ids,
+        fixed_text_token_ids,
+        label_table,
+        tokens_per_kv_page: NonZeroUsize::MIN,
+    };
+    let entries = encoder.label_table.entries_for_count(2).unwrap();
+    let empty_state_prompt_len = encoder
+        .encode_escalation_prompt_for_entries(
+            "",
+            &DecisionQuestionInput {
+                criterion: "Choose action".to_owned(),
+                options: vec!["Ignore".to_owned(), "Investigate".to_owned()],
+                option_scores: None,
+            },
+            entries,
+        )
+        .unwrap()
+        .len();
+    let single_remaining_context_token_state =
+        "s".repeat(1_023_usize.saturating_sub(empty_state_prompt_len));
+    let overflow_server =
+        DecisionTestServer::start(vec![u32::from(b'A'), u32::from(b'x')], NonZeroUsize::MIN)
+            .await
+            .unwrap();
+    let overflow_response = JsonResponse::post(
+        overflow_server.router.clone(),
+        "/v1/systemone",
+        &json!({
+            "model": "qwen4-test",
+            "state": single_remaining_context_token_state,
+            "mode": "fast",
+            "escalate_below_confidence": 0.9999,
+            "questions": [
+                {
+                    "criterion": "Choose action",
+                    "options": ["Ignore", "Investigate"]
+                }
+            ]
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(overflow_response.status, StatusCode::OK);
+    assert_eq!(
+        overflow_response.field("/decisions/0/selected_option_index"),
+        Some(json!(0))
+    );
+    assert_eq!(
+        overflow_response.field("/decisions/0/selected_option"),
+        Some(json!("Ignore"))
+    );
+    assert_eq!(overflow_response.field("/decisions/0/escalation"), None);
+    assert_eq!(
+        overflow_response
+            .field("/decisions/0/probabilities")
+            .and_then(|value| value.as_array().map(Vec::len)),
+        Some(2)
+    );
+    assert_eq!(
+        overflow_response.field("/decisions/0/escalation_error/kind"),
+        Some(json!("submission_rejected"))
+    );
+    assert!(
+        overflow_response
+            .field("/decisions/0/escalation_error/message")
+            .is_some_and(|value| value
+                .as_str()
+                .is_some_and(|message| !message.trim().is_empty())),
+        "expected non-empty escalation_error message: {}",
+        overflow_response.body
+    );
+    overflow_server.engine_thread.shutdown().unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]

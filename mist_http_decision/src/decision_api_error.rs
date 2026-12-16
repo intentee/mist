@@ -15,8 +15,6 @@ use mist_http_native::native_error_response::NativeErrorResponse;
 /// Failures while serving `POST /v1/systemone`.
 #[derive(Debug, Error)]
 pub enum DecisionApiError<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError> {
-    #[error("escalated output label `{label}` does not match any valid option label")]
-    EscalatedOptionLabelInvalid { label: String },
     #[error("decision codec failed")]
     CodecFailed(#[source] DecisionCodecError),
     #[error("generation gateway failed")]
@@ -34,7 +32,6 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
 {
     const fn kind(&self) -> &'static str {
         match self {
-            Self::EscalatedOptionLabelInvalid { .. } => "escalated_option_label_invalid",
             Self::CodecFailed(_) => "decision_codec_failed",
             Self::GenerationFailed(error) => error.kind(),
             Self::InvalidEscalationThreshold => "invalid_escalation_threshold",
@@ -72,8 +69,7 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
                 | DecisionCodecError::NonFiniteLogit { .. }
                 | DecisionCodecError::PermutationIndexOutOfRange { .. }
                 | DecisionCodecError::PermutationLengthMismatch { .. },
-            )
-            | Self::EscalatedOptionLabelInvalid { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+            ) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }
@@ -91,5 +87,28 @@ where
             message: error_chain_message(&self),
         }
         .into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+
+    use axum::http::StatusCode;
+
+    use mist_backend_reference::reference_backend::ReferenceBackend;
+    use mist_decision_codec::decision_codec_error::DecisionCodecError;
+
+    use crate::decision_api_error::DecisionApiError;
+
+    type TestDecisionApiError = DecisionApiError<ReferenceBackend, Infallible, Infallible>;
+
+    #[test]
+    fn internal_codec_failure_maps_to_internal_server_error() {
+        let error = TestDecisionApiError::CodecFailed(DecisionCodecError::NoBranches);
+        assert_eq!(
+            (error.kind(), error.status_code()),
+            ("decision_codec_failed", StatusCode::INTERNAL_SERVER_ERROR)
+        );
     }
 }
