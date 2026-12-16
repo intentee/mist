@@ -15,7 +15,11 @@ Website & live benchmark charts: **[mist.intentee.com](https://mist.intentee.com
 
 ## Supported Hardware
 
-We tested Qwen4-35B-A3B on a GeForce RTX 5090 (32 GB VRAM) with 30 GiB of usable system RAM. The results below apply to this GPU.
+We validated and tuned Mist on a **GeForce RTX 5090** (32 GB VRAM) with 30 GiB of usable system RAM. All benchmarks below use this GPU. The published build at [7009de55](https://github.com/intentee/mist/tree/7009de55b5acebc7b22bbc52d251efbe75618c07) recognizes only the RTX 5090.
+
+**Experimental hardware support.** Development builds with hardware probing estimate capacity for other compute capability 12.0 (`sm_120a`) Blackwell GPUs using VRAM, memory bandwidth and SM count. These GPUs remain unverified.
+
+For Qwen4-35B-A3B, plan for at least 24 GB VRAM (32 GB recommended) and about 21–22 GiB of available host RAM for the n-gram table and pinned buffers. Cards with 16 GB VRAM or less cannot fit the model. Configurations that fit but fall below the interactive SLA start with a warning.
 
 ## Getting Started
 
@@ -83,6 +87,8 @@ curl -s http://127.0.0.1:8080/v1/systemone \
 Mist first scores the option labels with thinking disabled. If the highest calibrated probability falls below your threshold, Mist sends the original evidence, question and options through Qwen4 again with high reasoning effort. Qwen4 generates reasoning tokens before choosing a label. This uses Qwen4’s built-in reasoning ability. It costs extra inference time on those questions and requires no additional weights or training.
 
 Both stages use the same loaded [RadixArk Qwen4 NVFP4 checkpoint](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4). The decision API keeps the initial choice and probabilities. For each decision, use `escalation.selected_option` when present and `selected_option` otherwise. The explanation is in `escalation.reasoning`. The benchmark build allows up to 4,096 generated tokens for this step.
+
+Check the HTTP status first. The benchmark build returned HTTP 500 on an invalid final label. Development builds with `escalation_error` can preserve the initial decision when the closing pass fails. Treat that field as a failed review.
 
 For example, on [a public rounding question](https://github.com/fstandhartinger/jevbench/blob/609a664e81f46e03731600bd7bd9f1b7a61257c5/datasets/public/hard.jsonl#L80), Mist initially accepted 23.225 m² as the rounded value of 23.22576 m². Its 89.46% confidence fell below the 90% threshold. Enhanced Thinking rejected the answer. The correct value to three decimal places is 23.226 m².
 
