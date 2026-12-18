@@ -157,13 +157,13 @@ Try running several subagents in parallel. You can monitor active and queued req
 
 [Add Mist as a local provider](https://mist.intentee.com/#pi) in `~/.pi/agent/models.json`. Then use `/model` in Pi to select `qwen4-35b-a3b`.
 
-![Pi’s model selector showing qwen4-35b-a3b from Mist](https://mist.intentee.com/assets/pi_C7H35KQW.webp)
+![Pi’s model selector showing qwen4-35b-a3b from Mist](https://github.com/user-attachments/assets/f3b55e95-b2eb-4907-966a-ae892cdcb016)
 
 ### OpenCode
 
 [Add Mist as a local provider](https://mist.intentee.com/#use-cases) in `opencode.jsonc`. Set `model` to `mist/qwen4-35b-a3b`.
 
-![OpenCode with Mist selected and a prompt to run two Explore subagents in parallel](https://mist.intentee.com/assets/opencode_E6LLFCKR.webp)
+![OpenCode with Mist selected and a prompt to run two Explore subagents in parallel](https://github.com/user-attachments/assets/b218cb25-52e8-423f-a0cd-e95bf2b26495)
 
 ## Serving in production
 
