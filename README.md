@@ -1,3 +1,5 @@
+<img width="100%" src="https://github.com/user-attachments/assets/496ff5fb-39e8-4950-a524-fd109959d67d" />
+
 # Mist
 
 **Run multiple agents on a single GPU.**
@@ -8,7 +10,7 @@ Mist is a high-throughput LLM inference server for local and production use. It�
 
 ## Benchmarks
 
-[Run the benchmarks](https://github.com/intentee/mist-benchmarks) · [Results](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/RESULTS.md) · [Methodology](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/METHODS.md) · [Interactive charts](https://mist.intentee.com/#benchmarks)
+[Run the benchmarks](https://github.com/intentee/mist-benchmarks) · [Results](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/RESULTS.md) · [Methodology](https://github.com/intentee/mist-benchmarks/blob/fa2b4ae0520c24d27b5d391f9be5dbc58bb95704/study/METHODS.md)
 
 ### How does Mist compare?
 
